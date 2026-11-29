@@ -1,7 +1,7 @@
 import { NARRATOR_MOVE_PREFIX, decideFeatureAI, describeNarratorMove, paidUsageNotice, type NarratorMoveItem } from "../shared";
 import { noteFailure } from "../platform/failureLog";
-import { describeChoice, readAiChoices } from "../platform/aiAssignment";
-import { CLOUD_PROVIDERS, type CloudProviderId } from "../platform/aiKeys";
+import { readAiChoices } from "../platform/aiAssignment";
+import { loadUsableAis, localMachinesOf } from "../platform/usableAi";
 import { backgroundWork, whileWorking, type BackgroundWork } from "../platform/backgroundWork";
 import type { DeviceSettings } from "../platform/deviceSettings";
 import type { FileStore } from "../platform/fileStore";
@@ -17,7 +17,6 @@ import {
   type PrepareEnrichInput,
 } from "../platform/materialEnrich";
 import type { SecretVault } from "../platform/secretVault";
-import { typoCallerFor } from "../platform/typoCallers";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
 import { chooseAiForRun } from "./aiChoose";
 import { escapeHtml, renderAppBar } from "./menuScreen";
@@ -162,11 +161,11 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
     if (!isEnrichKind(deps.kind)) return fail("この種類の資料は、本文から読み直せません");
     const kind = deps.kind;
     const settings = await deps.settings;
-    const usable = new Set<CloudProviderId>();
-    for (const provider of CLOUD_PROVIDERS) if ((await deps.vault.get(provider.secret)) !== undefined) usable.add(provider.id);
+    // 使える AI（引継ぎ書 219章。`platform/usableAi.ts`）
+    const usable = await loadUsableAis({ vault: deps.vault, machines: localMachinesOf(settings) });
     const { assignments, defaultChoice } = readAiChoices(settings);
     let choice = decideFeatureAI("extract", assignments, defaultChoice, (id) => usable.has(id)).choice;
-    let provider = choice ? CLOUD_PROVIDERS.find((candidate) => candidate.id === choice!.provider) : undefined;
+    let provider = choice ? usable.entry(choice.provider) : undefined;
     let base: Omit<PrepareEnrichInput, "notes">;
     let name: string;
     let excerptCount: number;
@@ -193,19 +192,19 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
         `<textarea id="enrichNotes" rows="3" placeholder="${escapeHtml(ENRICH_NOTES_EXAMPLE)}"></textarea>` +
         `<dl class="estimate">` +
         `<div class="estimate-row"><dt>本文</dt><dd>名前の出る場面 ${excerptCount}か所</dd></div>` +
-        (usable.size > 0
-          ? `<div class="estimate-row"><dt>AI</dt><dd><button type="button" class="estimate-switch" id="enrichAi">${escapeHtml(choice ? describeChoice(choice) : "まだ選んでいません")}</button></dd></div>`
-          : `<div class="estimate-row"><dt>AI</dt><dd>${escapeHtml(choice ? describeChoice(choice) : "まだ選んでいません")}</dd></div>`) +
+        (usable.entries.length > 0
+          ? `<div class="estimate-row"><dt>AI</dt><dd><button type="button" class="estimate-switch" id="enrichAi">${escapeHtml(choice ? usable.describe(choice) : "まだ選んでいません")}</button></dd></div>`
+          : `<div class="estimate-row"><dt>AI</dt><dd>${escapeHtml(choice ? usable.describe(choice) : "まだ選んでいません")}</dd></div>`) +
         `<div class="estimate-row"><dt>料金</dt><dd>${escapeHtml(priceLine ?? "—")}</dd></div></dl>` +
         (problem
           ? `<p class="flag shu long" id="enrichProblem">${escapeHtml(problem)}</p>` + (choice ? "" : `<div class="menu-items"><button class="menu-item built" data-screen="ai">AI の設定</button></div>`)
           : `<div class="draft-actions"><button class="primary" id="enrichRun">読み直す</button></div>`) +
         `<p class="sync-result" id="enrichProgress" role="status"></p><div id="enrichAfter"></div>`;
       slot.querySelector<HTMLButtonElement>("#enrichAi")?.addEventListener("click", () => {
-        void chooseAiForRun(deps.vault, deps.toast).then((next) => {
+        void chooseAiForRun(usable, deps.toast).then((next) => {
           if (!next || !deps.stillHere()) return;
           choice = next;
-          provider = CLOUD_PROVIDERS.find((candidate) => candidate.id === next.provider);
+          provider = usable.entry(next.provider);
           showEstimate();
         });
       });
@@ -236,14 +235,13 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
         notice: { sends: `「${name}」の今の設定と、本文の名前の出る場面 約${material.prompt.length.toLocaleString("ja-JP")}字`, calls: 1 },
       });
       if (!ok || !deps.stillHere()) return;
-      const key = await deps.vault.get(chosenProvider.secret);
-      if (!key) return deps.toast("APIキーが見つかりません");
+      const caller = await usable.caller(chosenProvider.id, chosen.model);
+      if (!caller) return deps.toast("APIキーが見つかりません");
       run.disabled = true;
       slot.querySelector<HTMLTextAreaElement>("#enrichNotes")?.setAttribute("disabled", "");
       progress.textContent = "AI に見せています";
       let outcome: EnrichOutcome;
       try {
-        const caller = typoCallerFor(chosenProvider.id, key, chosen.model);
         outcome = await whileWorking(deps.background ?? backgroundWork(), "本文から読み直す", 1, async (step) => {
           try {
             return await runEnrich(material, (request) => caller({ ...request, signal: abort.signal }), { signal: abort.signal });

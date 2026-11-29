@@ -22,13 +22,27 @@ function memoryBackend(initial: Record<string, unknown> = {}): SettingsBackend &
 describe("割り当ての読み書き", () => {
   test("名前は本体の globalState と同じ。知らない AI・崩れた割り当ては読まない（書き戻さない）", async () => {
     const backend = memoryBackend({
-      [ASSIGNMENTS_KEY]: { typo: { provider: "claude", model: "m1" }, proofread: { provider: "ollama", model: "x" }, chat: { provider: "openai" } },
+      [ASSIGNMENTS_KEY]: { typo: { provider: "claude", model: "m1" }, proofread: { provider: "vscodelm", model: "x" }, chat: { provider: "openai" } },
       [DEFAULT_PROVIDER_KEY]: "gemini",
       [DEFAULT_MODEL_KEY]: "g1",
     });
     const { settings } = await DeviceSettings.load(backend);
     expect(readAiChoices(settings)).toEqual({ assignments: { typo: { provider: "claude", model: "m1" } }, defaultChoice: { provider: "gemini", model: "g1" } });
-    expect(JSON.parse(backend.store.get(ASSIGNMENTS_KEY)!).proofread).toEqual({ provider: "ollama", model: "x" });
+    expect(JSON.parse(backend.store.get(ASSIGNMENTS_KEY)!).proofread).toEqual({ provider: "vscodelm", model: "x" });
+  });
+
+  // ローカルLLM（引継ぎ書 221章）：Ollama・LM Studio は割り当てとして読む（本体の globalState と同じ名前 ollama・lmstudio）
+  test("ローカルLLM（ollama・lmstudio）の割り当ては読む", async () => {
+    const backend = memoryBackend({
+      [ASSIGNMENTS_KEY]: { proofread: { provider: "ollama", model: "gemma3" }, extract: { provider: "lmstudio", model: "m1" } },
+      [DEFAULT_PROVIDER_KEY]: "ollama",
+      [DEFAULT_MODEL_KEY]: "gemma3",
+    });
+    const { settings } = await DeviceSettings.load(backend);
+    expect(readAiChoices(settings)).toEqual({
+      assignments: { proofread: { provider: "ollama", model: "gemma3" }, extract: { provider: "lmstudio", model: "m1" } },
+      defaultChoice: { provider: "ollama", model: "gemma3" },
+    });
   });
 
   test("機能に割り当てる・外す（既定のまま）。既定の AI を選ぶ", async () => {

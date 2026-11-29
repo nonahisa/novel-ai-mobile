@@ -46,17 +46,21 @@ export function deviceLines(platform: DevicePlatform, userAgent: string): string
   return ["OS: ブラウザ", `WebView: ${chrome ? `Chrome ${chrome}` : safari ? `Safari ${safari}` : "（不明）"}`];
 }
 
-/** AI の行（既定と、機能ごとの割り当て）。モバイル版の AI はいまはクラウドだけ */
+/**
+ * AI の行（既定と、機能ごとの割り当て）。ローカルLLM（Ollama・LM Studio。引継ぎ書 221章）は種類の名前だけを出し、手元の印を付ける。
+ * パソコンの住所（〜.ts.net の機械名・tailnet 名）は割り当てに入っていないので、記録には出ない
+ */
 export function aiRows(assignments: Assignments, defaultChoice: DefaultChoice): IssueReportInput["environment"]["ais"] {
-  const name = (id: string) => CLOUD_PROVIDERS.find((p) => p.id === id)?.keyName ?? id;
+  const isLocal = (id: string) => id === "ollama" || id === "lmstudio";
+  const name = (id: string) => (id === "ollama" ? "Ollama" : id === "lmstudio" ? "LM Studio" : (CLOUD_PROVIDERS.find((p) => p.id === id)?.keyName ?? id));
   const rows: Array<IssueReportInput["environment"]["ais"][number]> = [];
   if (defaultChoice.provider && defaultChoice.model) {
-    rows.push({ label: "既定", provider: name(defaultChoice.provider), model: defaultChoice.model, local: false });
+    rows.push({ label: "既定", provider: name(defaultChoice.provider), model: defaultChoice.model, local: isLocal(defaultChoice.provider) });
   }
   for (const [feature, choice] of Object.entries(assignments)) {
     if (!choice) continue;
     const label = ASSIGNABLE_FEATURE_LABELS[feature as keyof typeof ASSIGNABLE_FEATURE_LABELS] ?? feature;
-    rows.push({ label, provider: name(choice.provider), model: choice.model, local: false });
+    rows.push({ label, provider: name(choice.provider), model: choice.model, local: isLocal(choice.provider) });
   }
   return rows;
 }

@@ -354,3 +354,27 @@ export {
   type IssueReport,
   type IssueReportInput,
 } from "novel-ai-assistant/src/core/issueReport";
+
+/*
+  ローカルLLM（作者のパソコンの Ollama・LM Studio。引継ぎ書 221章）：頼みの本体を作る・答えを読む・モデル情報を読む部品は本体のもの
+  （統合 v1.4.1 で vscode に頼らない形に切り出された。通信と設定は持たない。送るのはモバイル版の `platform/localCallers.ts`）
+*/
+export {
+  buildOllamaChatBody,
+  decideNumCtx,
+  effectiveContextWindow,
+  isGenerationModel,
+  isModelLoadFailure,
+  parseOllamaChatResponse,
+  parseOllamaShow,
+  parseOllamaTags,
+  UNKNOWN_CONTEXT_WINDOW,
+  type OllamaShowInfo,
+} from "novel-ai-assistant/src/core/ollamaChat";
+export {
+  buildLmStudioChatBody,
+  isLmStudioEmbeddingModel,
+  parseLmStudioChatResponse,
+  parseOpenAiModelEntries,
+} from "novel-ai-assistant/src/core/lmstudioChat";
+export { resolveTokensPerChar } from "novel-ai-assistant/src/core/sizeBudget";

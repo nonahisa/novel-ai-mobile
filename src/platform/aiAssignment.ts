@@ -8,7 +8,9 @@ import {
   type FeatureAssignment,
   type FeatureAssignments,
 } from "../shared";
-import { CLOUD_PROVIDERS, type CloudProviderId } from "./aiKeys";
+import { CLOUD_PROVIDERS } from "./aiKeys";
+import { LOCAL_AI_KIND_LABELS } from "./localAi";
+import type { AiProviderId } from "./usableAi";
 import type { DeviceSettings } from "./deviceSettings";
 
 /**
@@ -18,20 +20,21 @@ import type { DeviceSettings } from "./deviceSettings";
  * - 置き場は端末の設定（設計書 8章「AI の選び方は端末の設定に置き、同期しない」）。名前は本体の globalState と同じ
  *   （`novelai.ai.featureAssignments`・`novelai.ai.provider`・`novelai.ai.model`）
  * - 割り当ての無い機能は既定の AI。割り当てた AI が使えない（鍵を消した）ときも既定へ落とす（本体の `decideFeatureAI`）
- * - 選べる AI はいまはクラウドの4つ。手元の AI（Ollama・LM Studio。Tailscale の道だけ）は段2で足す
+ * - 選べる AI はクラウドの4つと、ローカルLLM（Ollama・LM Studio。Tailscale の https の住所で登録したパソコン。引継ぎ書 221章）
  */
 
 export const ASSIGNMENTS_KEY = "novelai.ai.featureAssignments";
 export const DEFAULT_PROVIDER_KEY = "novelai.ai.provider";
 export const DEFAULT_MODEL_KEY = "novelai.ai.model";
 
-export type Assignments = FeatureAssignments<CloudProviderId>;
+export type Assignments = FeatureAssignments<AiProviderId>;
 export interface DefaultChoice {
-  provider: CloudProviderId | undefined;
+  provider: AiProviderId | undefined;
   model: string | undefined;
 }
 
-const isProvider = (value: unknown): value is CloudProviderId => CLOUD_PROVIDERS.some((provider) => provider.id === value);
+const isProvider = (value: unknown): value is AiProviderId =>
+  value === "ollama" || value === "lmstudio" || CLOUD_PROVIDERS.some((provider) => provider.id === value);
 
 /** 端末の設定から読む。知らない AI・形の崩れた割り当ては読まない（無かったことにする。書き戻さない） */
 export function readAiChoices(settings: DeviceSettings): { assignments: Assignments; defaultChoice: DefaultChoice } {
@@ -55,20 +58,22 @@ export async function saveFeatureChoice(
   settings: DeviceSettings,
   current: Assignments,
   feature: AssignableFeature,
-  choice: FeatureAssignment<CloudProviderId> | undefined
+  choice: FeatureAssignment<AiProviderId> | undefined
 ): Promise<Assignments> {
   const next = choice ? withAssignment(current, feature, choice.provider, choice.model) : withoutAssignment(current, feature);
   await settings.update(ASSIGNMENTS_KEY, next);
   return next;
 }
 
-export async function saveDefaultChoice(settings: DeviceSettings, choice: FeatureAssignment<CloudProviderId>): Promise<void> {
+export async function saveDefaultChoice(settings: DeviceSettings, choice: FeatureAssignment<AiProviderId>): Promise<void> {
   await settings.update(DEFAULT_PROVIDER_KEY, choice.provider);
   await settings.update(DEFAULT_MODEL_KEY, choice.model);
 }
 
 /** 「Claude・claude-x」 */
-export function describeChoice(choice: { provider: CloudProviderId; model: string }): string {
+export function describeChoice(choice: { provider: AiProviderId; model: string }): string {
+  const local = choice.provider;
+  if (local === "ollama" || local === "lmstudio") return `${LOCAL_AI_KIND_LABELS[local]}・${choice.model}`;
   const provider = CLOUD_PROVIDERS.find((candidate) => candidate.id === choice.provider);
   return `${provider?.keyName ?? choice.provider}・${choice.model}`;
 }
@@ -83,7 +88,7 @@ export interface FeatureRow {
 }
 
 /** 機能ごとの行（並びと名前は本体のまま。実際に使う AI は本体の `decideFeatureAI` で決める） */
-export function featureRows(assignments: Assignments, defaultChoice: DefaultChoice, usable: ReadonlySet<CloudProviderId>): FeatureRow[] {
+export function featureRows(assignments: Assignments, defaultChoice: DefaultChoice, usable: { has(id: string): boolean }): FeatureRow[] {
   return ASSIGNABLE_FEATURES.map((feature) => {
     const assigned = assignments[feature];
     const decision = decideFeatureAI(feature, assignments, defaultChoice, (provider) => usable.has(provider));

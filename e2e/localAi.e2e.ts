@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openWithWorks } from "./support/fakeWorks";
+import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
 
 /**
  * **ローカルLLM の登録**（［ほか］→ AI。`src/platform/localAi.ts`。引継ぎ書 217章。2026-11-29 作者の答え「https にする」「見出しはローカルLLM」）。
@@ -54,4 +54,74 @@ test("つながらない住所は登録しない", async ({ page }) => {
   await page.locator(".dialog-choices button", { hasText: "LM Studio" }).click();
   await expect(page.locator("#toast")).toHaveText("つながりませんでした。パソコンと Tailscale がついているか、住所を確かめてください");
   await expect(page.locator("#aiLocal .ai-row")).toHaveCount(0);
+});
+
+// ローカルLLM で走らせる（引継ぎ書 221章）：登録したパソコンの Ollama を既定の AI にして誤字脱字。料金の窓は出さない。宛先を見積もりに出す
+test("登録したパソコンの Ollama で誤字脱字：num_ctx を明示して送り、指摘が［提案］に並ぶ。料金の窓は出ず、見積もりに宛先が出る", async ({ page }) => {
+  const FIRST = "灯台守_確認用/本文/第1話 手紙.txt";
+  const chats: Array<Record<string, unknown>> = [];
+  await page.route("https://mypc.tail1234.ts.net/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers: CORS });
+    if (path === "/api/tags") return route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ models: [{ name: "gemma3", capabilities: ["completion"] }] }) });
+    if (path === "/api/show") return route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ model_info: { "gemma3.context_length": 32768 }, capabilities: ["completion"] }) });
+    if (path === "/api/chat") {
+      chats.push(route.request().postDataJSON() as Record<string, unknown>);
+      const issues = [{ line: 1, original: "姉から手紙がが届いた。", target: "がが", suggestion: "が", reason: "衍字", confidence: "high" }];
+      return route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ message: { content: JSON.stringify({ issues }) }, done: true, done_reason: "stop" }) });
+    }
+    return route.fulfill({ status: 404, headers: CORS, body: "" });
+  });
+  await openWithWorks(page, "#/ai", { ...FAKE_WORKS, [FIRST]: "姉から手紙がが届いた。\n" });
+  await page.locator("[data-local-add]").click();
+  await page.locator("#dialogInput").fill("https://mypc.tail1234.ts.net");
+  await page.locator('[data-answer="yes"]').click();
+  await page.locator(".dialog-choices button", { hasText: "Ollama" }).click();
+  await page.locator('[data-answer="yes"]').click();
+  await expect(page.locator('.ai-row[data-local="https://mypc.tail1234.ts.net"]')).toBeVisible();
+  // 既定の AI をローカルLLM の Ollama に
+  await page.locator("[data-ai-default]").click();
+  await page.locator('[data-choice="ollama"]').click();
+  await page.locator('[data-choice="gemma3"]').click();
+  await expect(page.locator("#aiDefault")).toContainText("Ollama・gemma3");
+
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("#msEditor")).toBeVisible();
+  await page.locator(".appbar-back").click();
+  await expect(page.locator("#msEditor")).toHaveCount(0);
+  await page.locator('#tabbar [data-tab="proposals"]').click();
+  await page.locator("[data-typo-path]").click();
+  await expect(page.locator(".estimate")).toContainText("Ollama（mypc.tail1234.ts.net）・gemma3");
+  await page.locator("#typoRun").click();
+  // 手元の AI なので料金の確かめの窓は出ない
+  await expect(page.locator("#typoProgress")).toHaveText("指摘 1件");
+  await expect(page.locator(".paid-lines")).toHaveCount(0);
+  expect(chats).toHaveLength(1);
+  expect(chats[0]).toMatchObject({ model: "gemma3", stream: false, think: false });
+  expect((chats[0]!.options as { num_ctx?: number }).num_ctx).toBeGreaterThanOrEqual(4096);
+  expect(JSON.stringify(chats[0])).toContain("1: 姉から手紙がが届いた。");
+  await page.locator('[data-tab="proposals"]').last().click();
+  await expect(page.locator(".proposal mark")).toHaveText("がが");
+});
+
+// 2026-11-30 作者の答え「種類ごとに1台」：同じ種類の2台目を登録すると、前の1台と入れ替わる（窓で知らせる）
+test("同じ種類の2台目を登録すると、前の1台と入れ替わると知らせ、行は1つになる", async ({ page }) => {
+  for (const host of ["old.tail1234.ts.net", "new.tail1234.ts.net"]) {
+    await page.route(`https://${host}/**`, (route) =>
+      route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ models: [{ name: "gemma3" }] }) })
+    );
+  }
+  await openWithWorks(page, "#/ai");
+  for (const host of ["old.tail1234.ts.net", "new.tail1234.ts.net"]) {
+    await page.locator("[data-local-add]").click();
+    await page.locator("#dialogInput").fill(`https://${host}`);
+    await page.locator('[data-answer="yes"]').click();
+    await page.locator(".dialog-choices button", { hasText: "Ollama" }).click();
+    if (host.startsWith("new")) await expect(page.locator(".dialog-message")).toContainText("登録してある Ollama（old.tail1234.ts.net） と入れ替わります");
+    await page.locator('[data-answer="yes"]').click();
+  }
+  await expect(page.locator("#aiLocal .ai-row")).toHaveCount(1);
+  await expect(page.locator("#aiLocal .ai-row .name")).toHaveText("Ollama（new.tail1234.ts.net）");
 });

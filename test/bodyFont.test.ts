@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { applyBodyFont, clampBodySize, parseBodyFont, pinchedSize, readBodyFont, readBodySize, renderBodyFontSection, writeBodyFont, writeBodySize } from "../src/app/bodyFont";
+import { applyBodyFont, clampBodySize, renderBodySizeSection, steppedBodySize, parseBodyFont, pinchedSize, readBodyFont, readBodySize, renderBodyFontSection, writeBodyFont, writeBodySize } from "../src/app/bodyFont";
 
 /** 本文の書体（2026-11-18 作者の答え「案3 なろう寄り」：既定はゴシック。［表示］で明朝と切り替える） */
 describe("本文の書体", () => {
@@ -37,5 +37,25 @@ describe("本文の字の大きさ（設計書 5.2：2本指で広げる・つ�
     expect(readBodySize(storage)).toBe(16);
     writeBodySize(storage, 21.4);
     expect(readBodySize(storage)).toBe(21);
+  });
+});
+
+/** 2026-11-30 作者の答え「表示にも置く」：［ほか］→ 設定 →［表示］の「文字の大きさ」。2本指と同じ値を使う */
+describe("［表示］の文字の大きさ", () => {
+  test("［縮小］［拡大］は1px ずつ。12〜28px の外へは出ない", () => {
+    expect(steppedBodySize(16, 1)).toBe(17);
+    expect(steppedBodySize(16, -1)).toBe(15);
+    expect(steppedBodySize(28, 1)).toBe(28);
+    expect(steppedBodySize(12, -1)).toBe(12);
+  });
+  test("いまの大きさと見本の1行を出し、端では押せない", () => {
+    const html = renderBodySizeSection(16);
+    expect(html).toContain("<h2>文字の大きさ</h2>");
+    expect(html).toContain("16px");
+    expect(html).toContain('data-body-size-reset aria-pressed="true"');
+    expect(html).toContain("font-size: 16px");
+    expect(renderBodySizeSection(12)).toMatch(/data-body-size-step="-1"[^>]*disabled/);
+    expect(renderBodySizeSection(28)).toMatch(/data-body-size-step="1"[^>]*disabled/);
+    expect(renderBodySizeSection(20)).toContain('data-body-size-reset aria-pressed="false"');
   });
 });

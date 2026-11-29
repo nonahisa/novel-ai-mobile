@@ -83,3 +83,37 @@ test("原稿の欄の上で2本指で広げると字が大きくなり、開き�
   await expect(page.locator("#msEditor")).toBeVisible();
   await expect.poll(() => page.locator("#msEditor").evaluate((el) => getComputedStyle(el).fontSize)).toBe("24px");
 });
+
+/**
+ * **［表示］の「文字の大きさ」**（2026-11-30 作者の答え「表示にも置く」）。2本指と同じ値（端末ごとに覚える `novelai.bodySize`）を使う。
+ * iPad（11インチの幅）と AQUOS（SH-M25 の幅）の両方で、選んだ大きさが話の画面に効くかを見張る
+ */
+const DEVICES = [
+  { name: "iPad", width: 1180, height: 820 },
+  { name: "AQUOS", width: 393, height: 851 },
+];
+for (const device of DEVICES) {
+  test(`${device.name}：［表示］で選んだ文字の大きさが話の画面に効き、2本指で変えた値も［表示］に出る`, async ({ page }, info) => {
+    test.skip(info.project.name !== "phone-light", "端末の幅は phone-light で替えて見る");
+    await page.setViewportSize({ width: device.width, height: device.height });
+    await openWithWorks(page, "#/display", FAKE_WORKS);
+    const slot = page.locator("#bodySizeSlot");
+    await expect(slot.locator("h2")).toHaveText("文字の大きさ");
+    await expect(slot.locator("output")).toHaveText("16px");
+    for (let i = 0; i < 4; i++) await slot.locator('[data-body-size-step="1"]').click();
+    await expect(slot.locator("output")).toHaveText("20px");
+    await expect(slot.locator(".body-size-sample")).toHaveCSS("font-size", "20px");
+    expect(await page.evaluate(() => localStorage.getItem("novelai.bodySize"))).toBe("20");
+    const size = await editorFont(page);
+    expect(size.size).toBe("20px");
+
+    // 2本指で変えた値（この端末に覚えた値）を［表示］が出す。［標準］で 16px に戻る
+    await page.evaluate(() => localStorage.setItem("novelai.bodySize", "23"));
+    await page.reload();
+    await page.evaluate(() => (location.hash = "#/display"));
+    await expect(slot.locator("output")).toHaveText("23px");
+    await slot.locator("[data-body-size-reset]").click();
+    await expect(slot.locator("output")).toHaveText("16px");
+    expect((await editorFont(page)).size).toBe("16px");
+  });
+}

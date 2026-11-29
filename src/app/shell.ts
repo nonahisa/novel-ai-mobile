@@ -40,7 +40,7 @@ import {
 import { askChoice, askText, chooseFrom, chooseMany, tell } from "./dialog";
 import { checkEpisodeName, createEpisode, manuscriptFileNames, suggestEpisodeName } from "./newEpisode";
 import { planChapter, saveChapter } from "./newChapter";
-import { applyBodyFont, parseBodyFont, readBodyFont, renderBodyFontSection, writeBodyFont } from "./bodyFont";
+import { applyBodyFont, applyBodySize, DEFAULT_BODY_SIZE, parseBodyFont, readBodyFont, readBodySize, renderBodyFontSection, renderBodySizeSection, steppedBodySize, writeBodyFont, writeBodySize } from "./bodyFont";
 import { renameWork } from "../platform/workRename";
 import { openWorkSettings } from "./workSettingsMenu";
 import { followRenameOnDevice } from "./episodeRenameFollow";
@@ -1737,7 +1737,7 @@ async function loadInstalledFont(): Promise<void> {
 
 /** 表示の画面。明朝の大きさを示し、押したときだけ取り寄せる。照らして合ったものだけ書いて使う */
 function mountDisplayScreen(screen: HTMLElement, stillHere: () => boolean): void {
-  screen.innerHTML = `${renderAppBar("表示", { back: true })}<div id="lookSlot">${renderLookSection(readLook(globalThis.localStorage))}</div><div id="bodyFontSlot">${renderBodyFontSection(readBodyFont(globalThis.localStorage))}</div><div id="lineSlot">${renderLineSection(readCompositionLine(), readLeftLineTermColors())}</div>${renderDisplayScreen({ kind: "checking" })}`;
+  screen.innerHTML = `${renderAppBar("表示", { back: true })}<div id="lookSlot">${renderLookSection(readLook(globalThis.localStorage))}</div><div id="bodyFontSlot">${renderBodyFontSection(readBodyFont(globalThis.localStorage))}</div><div id="bodySizeSlot">${renderBodySizeSection(readBodySize(globalThis.localStorage))}</div><div id="lineSlot">${renderLineSection(readCompositionLine(), readLeftLineTermColors())}</div>${renderDisplayScreen({ kind: "checking" })}`;
   const slot = screen.querySelector<HTMLElement>("#fontSlot")!;
   const lineSlot = screen.querySelector<HTMLElement>("#lineSlot")!;
   const bodyFontSlot = screen.querySelector<HTMLElement>("#bodyFontSlot")!;
@@ -1748,6 +1748,22 @@ function mountDisplayScreen(screen: HTMLElement, stillHere: () => boolean): void
     writeBodyFont(globalThis.localStorage, font);
     applyBodyFont(document.documentElement, font);
     bodyFontSlot.innerHTML = renderBodyFontSection(font);
+  });
+  const bodySizeSlot = screen.querySelector<HTMLElement>("#bodySizeSlot")!;
+  bodySizeSlot.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
+    if (!button || button.disabled) return;
+    const current = readBodySize(globalThis.localStorage);
+    const next = button.hasAttribute("data-body-size-reset")
+      ? DEFAULT_BODY_SIZE
+      : button.dataset.bodySizeStep
+        ? steppedBodySize(current, button.dataset.bodySizeStep === "1" ? 1 : -1)
+        : undefined;
+    if (next === undefined) return;
+    writeBodySize(globalThis.localStorage, next);
+    applyBodySize(document.documentElement, next);
+    bodySizeSlot.innerHTML = renderBodySizeSection(next);
+    bodySizeSlot.querySelector<HTMLButtonElement>(button.hasAttribute("data-body-size-reset") ? "[data-body-size-reset]" : `[data-body-size-step="${button.dataset.bodySizeStep}"]:not(:disabled)`)?.focus();
   });
   const lookSlot = screen.querySelector<HTMLElement>("#lookSlot")!;
   lookSlot.addEventListener("click", (event) => {

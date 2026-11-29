@@ -96,6 +96,8 @@ async function openReport(page: Page): Promise<void> {
   const help = page.locator(".menu-section", { has: page.locator("h2", { hasText: "ヘルプ" }) });
   await help.locator(".menu-item", { hasText: "障害報告用の記録" }).click();
   await expect(page.locator("#reportMake")).toBeVisible();
+  // メニューと釦は名詞の形（2026-11-29 作者「足す、は文章です。メニューに使うなら「〜を追加」」）
+  await expect(page.locator("#reportMake")).toHaveText("記録の作成");
 }
 
 test.describe("障害報告用の記録", () => {

@@ -63,8 +63,8 @@ export const TABS: readonly PlannedTab[] = [
       {
         title: "作品の長押し",
         items: [
-          { label: "題を変える", action: "作品名変更" },
-          { label: "登録から外す", note: "GitHub の置き場は消さない" },
+          { label: "題の変更", action: "作品名変更" },
+          { label: "登録の解除", note: "GitHub の置き場は消さない" },
           { label: "シリーズ", action: "シリーズ連結" },
           { label: "作品の設定" },
         ],
@@ -95,7 +95,7 @@ export const TABS: readonly PlannedTab[] = [
         title: "上のバーの［…］",
         items: [
           { label: "新しい話" },
-          { label: "章を立てる", action: "章立て提案" },
+          { label: "章の追加", action: "章立て提案" },
           { label: "書き出し" },
           { label: "AI を走らせる" },
           { label: "AI に相談", action: "AIに相談" },

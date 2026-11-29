@@ -178,7 +178,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
         if (!next) return deps.toast("サブタイトルが空になりました");
         const ok = await askChoice(
           `「${fileName}」を「${next}」にします。本文は変えません。章立て・投稿状態・あらすじなど、この話を指す台帳も合わせます。名前を変えたことは、次の同期でパソコンへ送られます`,
-          "名前を変える",
+          "名前の変更",
           "やめる"
         );
         if (!ok || !deps.stillHere()) return;

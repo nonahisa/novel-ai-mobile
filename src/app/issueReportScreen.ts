@@ -98,7 +98,7 @@ function renderForm(): string {
     `<p class="report-lead">不具合を知らせるための記録を作ります。原稿と相談のやり取りは入れません。</p>` +
     `<fieldset class="report-range"><legend>範囲</legend>${ranges}</fieldset>` +
     `<label class="check-row"><input type="checkbox" id="reportMask" checked> 人物名・作品名を伏せる</label>` +
-    `<div class="menu-items"><button class="menu-item built" id="reportMake">記録を作る</button></div>` +
+    `<div class="menu-items"><button class="menu-item built" id="reportMake">記録の作成</button></div>` +
     `<div id="reportResult"></div>` +
     `</div>`
   );
@@ -117,7 +117,7 @@ export function renderReportResult(report: IssueReport): string {
     `<p class="report-masked">伏せたもの：${escapeHtml(counts.join("・"))}</p>` +
     `<details class="report-summary"><summary>要約を見る</summary><pre id="reportSummary">${escapeHtml(report.summary)}</pre></details>` +
     `<div class="menu-items">` +
-    `<button class="menu-item built" id="reportDiscord">Discord で報告する</button>` +
+    `<button class="menu-item built" id="reportDiscord">Discord で報告</button>` +
     `<button class="menu-item built" id="reportCopy">要約をコピー</button>` +
     `</div>` +
     `<div id="reportSteps"></div>`

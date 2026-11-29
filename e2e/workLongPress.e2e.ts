@@ -16,7 +16,7 @@ async function longPressWork(page: Page, title: string) {
 test("作品を長押し → 題を変える：一覧の題と設定ファイルの workTitle が替わる。フォルダーと話はそのまま", async ({ page }) => {
   await openWithWorks(page, "#/works", FAKE_WORKS);
   await longPressWork(page, "灯台守の手紙_確認用");
-  await page.locator(".dialog-choices button", { hasText: "題を変える" }).click();
+  await page.locator(".dialog-choices button", { hasText: "題の変更" }).click();
   await expect(page.locator("#dialogInput")).toHaveValue("灯台守の手紙_確認用");
   await page.locator("#dialogInput").fill("霧笛の灯台_確認用");
   await page.locator('[data-answer="yes"]').click();
@@ -29,7 +29,7 @@ test("作品を長押し → 題を変える：一覧の題と設定ファイル
 test("作品を長押し → 登録から外す：GitHub と結んでいない作品は外さず、訳を出す（フォルダーは残る）", async ({ page }) => {
   await openWithWorks(page, "#/works", FAKE_WORKS);
   await longPressWork(page, "灯台守の手紙_確認用");
-  await page.locator(".dialog-choices button", { hasText: "登録から外す" }).click();
+  await page.locator(".dialog-choices button", { hasText: "登録の解除" }).click();
   await expect(page.locator(".dialog-message")).toContainText("GitHub と結んでいない");
   await page.locator(".dialog [data-answer]").first().click();
   await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" })).toBeVisible();

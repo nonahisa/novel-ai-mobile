@@ -216,7 +216,7 @@ test("サブタイトル案を押して［名前を変える］と答えると�
   await expect(page.locator("#typoProgress")).toHaveText("1話のあらすじを書きました");
   await page.locator(".synopsis-subtitle", { hasText: "霧の朝" }).click();
   await expect(page.locator(".dialog-message")).toContainText("「第5話.txt」を「第5話_霧の朝.txt」にします");
-  await expect(page.locator("[data-answer=\"yes\"]")).toHaveText("名前を変える");
+  await expect(page.locator("[data-answer=\"yes\"]")).toHaveText("名前の変更");
   await page.locator('[data-answer="yes"]').click();
   await expect(page.locator(".synopsis-renamed")).toHaveText("ファイル名を「第5話_霧の朝.txt」にしました");
   await expect(page.locator(".synopsis-subtitle", { hasText: "姉の手紙" })).toBeDisabled();

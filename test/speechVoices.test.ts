@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findWebVoice, webVoiceChoices } from "../src/platform/speech";
+import { ANDROID_VOICE_HINT, androidVoiceChoices, betterVoiceHint, findWebVoice, IOS_VOICE_HINT, webVoiceChoices } from "../src/platform/speech";
 
 /**
  * ［ほか］→［設定］→［読み上げ］の声の並び（iOS・ブラウザ）。2026-11-29 Mac が iPad mini 6（0.2.4）で見つけた：
@@ -38,7 +38,7 @@ describe("webVoiceChoices", () => {
 
   it("名前も voiceURI も同じ声は、1つだけ並べる（同じ声が2回届いたとき）", () => {
     const same = voice("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko");
-    expect(webVoiceChoices([same, { ...same }])).toEqual([{ id: "com.apple.voice.compact.ja-JP.Kyoko", label: "Kyoko" }]);
+    expect(webVoiceChoices([same, { ...same }])).toEqual([{ id: "com.apple.voice.compact.ja-JP.Kyoko", label: "Kyoko", hintKind: "ios" }]);
   });
 
   it("voiceURI が空なら名前を鍵にする", () => {
@@ -59,5 +59,33 @@ describe("findWebVoice", () => {
 
   it("無ければ undefined", () => {
     expect(findWebVoice(all, "無い声")).toBeUndefined();
+  });
+});
+
+// 2026-11-29 作者の頼み「ユーザーに案内できるようにしてください」：高品質の声が無いときだけ、端末の設定で入れられることを1行で案内する
+describe("高品質の声の案内", () => {
+  it("iOS の声に enhanced も premium も無ければ案内し、あれば案内しない", () => {
+    const only = webVoiceChoices([voice("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko"), voice("Kyoko", "com.apple.voice.super-compact.ja-JP.Kyoko")]);
+    expect(only.some((c) => c.high)).toBe(false);
+    expect(betterVoiceHint(only)).toBe(IOS_VOICE_HINT);
+    const enhanced = webVoiceChoices([voice("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko"), voice("Kyoko", "com.apple.voice.enhanced.ja-JP.Kyoko")]);
+    expect(enhanced.map((c) => c.high === true)).toEqual([false, true]);
+    expect(betterVoiceHint(enhanced)).toBeUndefined();
+    expect(betterVoiceHint(webVoiceChoices([voice("Kyoko", "com.apple.voice.premium.ja-JP.Kyoko")]))).toBeUndefined();
+  });
+
+  it("Apple の声でないブラウザの声には案内しない（たどる場所が分からない）", () => {
+    expect(betterVoiceHint(webVoiceChoices([voice("Google 日本語", "Google 日本語")]))).toBeUndefined();
+  });
+
+  it("Android の声は品質の数で見る（400 以上が高品質）。無ければ案内する", () => {
+    expect(betterVoiceHint(androidVoiceChoices([{ name: "ja-jp-x-htm-local", network: false, quality: 300 }]))).toBe(ANDROID_VOICE_HINT);
+    expect(betterVoiceHint(androidVoiceChoices([{ name: "ja-jp-x-htm-local", network: false, quality: 400 }]))).toBeUndefined();
+    // 品質を返さない古い口（0.2.7 まで）では案内しない
+    expect(betterVoiceHint(androidVoiceChoices([{ name: "ja-jp-x-htm-local", network: false }]))).toBeUndefined();
+  });
+
+  it("声が1つも無いときは案内しない（「日本語の声が見つかりません」が出る）", () => {
+    expect(betterVoiceHint([])).toBeUndefined();
   });
 });

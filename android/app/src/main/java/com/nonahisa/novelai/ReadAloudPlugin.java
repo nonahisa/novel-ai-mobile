@@ -141,6 +141,8 @@ public class ReadAloudPlugin extends Plugin {
                     JSObject item = new JSObject();
                     item.put("name", voice.getName());
                     item.put("network", voice.isNetworkConnectionRequired());
+                    // 品質の数（Voice.QUALITY_HIGH は 400）。高品質の声が無いとき、設定の画面が入れ方を案内する
+                    item.put("quality", voice.getQuality());
                     list.put(item);
                 }
             }

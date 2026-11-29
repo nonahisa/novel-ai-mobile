@@ -1,4 +1,4 @@
-import type { Speaker } from "../platform/speech";
+import { betterVoiceHint, type Speaker, type SpeakerVoice } from "../platform/speech";
 import { escapeHtml, renderAppBar } from "./menuScreen";
 
 /**
@@ -20,10 +20,7 @@ export interface AloudPrefs {
 }
 
 /** 端末の日本語の声の1つ */
-export interface AloudVoice {
-  id: string;
-  label: string;
-}
+export type AloudVoice = SpeakerVoice;
 
 export function parseAloudRate(raw: string | null | undefined): number {
   const value = Number(raw);
@@ -85,6 +82,9 @@ export function renderAloudSettings(prefs: AloudPrefs, voices: readonly AloudVoi
     voicePart =
       (known ? "" : `<p class="flag warn long">前に選んだ声がこの端末に見つかりません。端末の決まりの声で読みます</p>`) +
       `<div class="seg aloud-voices">${button("", "端末の決まりの声")}${voices.map((voice) => button(voice.id, voice.label)).join("")}</div>`;
+    // 高品質の声が無ければ、端末の設定で入れられることを1行で（2026-11-29 作者の頼み「ユーザーに案内できるようにしてください」）
+    const hint = betterVoiceHint(voices);
+    if (hint) voicePart += `<p class="aloud-voice-hint">${escapeHtml(hint)}</p>`;
   }
   return (
     `<section class="menu-section"><h2>速さ</h2>${rates}</section>` +

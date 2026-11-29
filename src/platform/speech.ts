@@ -27,6 +27,43 @@ export interface Speaker {
 export interface SpeakerVoice {
   id: string;
   label: string;
+  /** 高品質の声（iOS の enhanced・premium、Android の品質 400 以上） */
+  high?: true;
+  /** 高品質の声を入れる案内の出し分け（Apple の声なら iOS、Android の声なら Android。分からなければ無し） */
+  hintKind?: "ios" | "android";
+}
+
+/**
+ * 高品質の声の案内（［設定］→［読み上げ］の声の一覧の下。2026-11-29 作者の頼み「ユーザーに案内できるようにしてください」）。
+ * 端末の設定で高品質の声を入れられることと、入れる場所
+ */
+export const IOS_VOICE_HINT =
+  "もっと聞きやすい声は、端末の［設定］→［アクセシビリティ］→［読み上げコンテンツ］→［声］→［日本語］→［Kyoko］で入れられます。入れたら、この画面を開き直してください";
+export const ANDROID_VOICE_HINT =
+  "もっと聞きやすい声は、端末の設定の「テキスト読み上げの出力」で、使っている読み上げエンジンの設定から日本語の音声データを入れると使えます（場所は機種で違います）。入れたら、この画面を開き直してください";
+
+/** 高品質の声が1つも無いときの案内。声が無い・たどる場所が分からない声なら出さない */
+export function betterVoiceHint(voices: readonly SpeakerVoice[]): string | undefined {
+  if (voices.length === 0 || voices.some((voice) => voice.high)) return undefined;
+  if (voices.some((voice) => voice.hintKind === "ios")) return IOS_VOICE_HINT;
+  if (voices.some((voice) => voice.hintKind === "android")) return ANDROID_VOICE_HINT;
+  return undefined;
+}
+
+/** Android の声の品質の数（`Voice.QUALITY_HIGH`）。これ以上を高品質とみなす */
+const ANDROID_QUALITY_HIGH = 400;
+
+/** Android の声（アプリの中の口が返すもの）を、設定の画面に並べる形に */
+export function androidVoiceChoices(voices: readonly { name: string; network: boolean; quality?: number }[]): SpeakerVoice[] {
+  return voices.map((voice) => {
+    const row: SpeakerVoice = { id: voice.name, label: voice.network ? `${voice.name}（ネットが要る）` : voice.name };
+    // 品質を返さない古い口では、案内を出さない（高いか分からない）
+    if (typeof voice.quality === "number") {
+      row.hintKind = "android";
+      if (voice.quality >= ANDROID_QUALITY_HIGH) row.high = true;
+    }
+    return row;
+  });
 }
 
 export const NO_JAPANESE_VOICE = "この端末には日本語の読み上げの声が見つかりません（端末の設定の「テキスト読み上げ」で日本語の声を入れると使えます）";
@@ -68,12 +105,19 @@ export function webVoiceChoices(voices: readonly WebVoiceLike[]): SpeakerVoice[]
   const sameBase = new Map<string, number>();
   for (const row of rows) sameBase.set(row.base, (sameBase.get(row.base) ?? 0) + 1);
   const order = new Map<string, number>();
-  return rows.map((row) => {
-    if (!row.shared) return { id: row.id, label: row.name };
-    if ((sameBase.get(row.base) ?? 0) < 2) return { id: row.id, label: row.base };
+  const labelOf = (row: (typeof rows)[number]): string => {
+    if (!row.shared) return row.name;
+    if ((sameBase.get(row.base) ?? 0) < 2) return row.base;
     const n = (order.get(row.base) ?? 0) + 1;
     order.set(row.base, n);
-    return { id: row.id, label: row.quality ? `${row.name}（${row.quality}・${n}）` : `${row.name}（${n}）` };
+    return row.quality ? `${row.name}（${row.quality}・${n}）` : `${row.name}（${n}）`;
+  };
+  return rows.map((row) => {
+    const choice: SpeakerVoice = { id: row.id, label: labelOf(row) };
+    const uri = byId.get(row.id)?.voiceURI ?? "";
+    if (/enhanced|premium/i.test(uri)) choice.high = true;
+    if (uri.startsWith("com.apple.")) choice.hintKind = "ios";
+    return choice;
   });
 }
 
@@ -155,7 +199,7 @@ export class WebSpeaker implements Speaker {
 interface ReadAloudPlugin {
   check(): Promise<{ available: boolean }>;
   speak(options: { text: string; rate: number; voice?: string }): Promise<{ end: SpeakEnd }>;
-  voices(): Promise<{ voices: { name: string; network: boolean }[] }>;
+  voices(): Promise<{ voices: { name: string; network: boolean; quality?: number }[] }>;
   stop(): Promise<void>;
 }
 
@@ -174,7 +218,7 @@ export class NativeSpeaker implements Speaker {
   async voices(): Promise<SpeakerVoice[]> {
     try {
       // Android の声の名前は「ja-jp-x-htm-local」の形。ネットが要る声は見出しにそう添える
-      return (await this.plugin.voices()).voices.map((voice) => ({ id: voice.name, label: voice.network ? `${voice.name}（ネットが要る）` : voice.name }));
+      return androidVoiceChoices((await this.plugin.voices()).voices);
     } catch {
       return [];
     }

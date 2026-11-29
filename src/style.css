@@ -2461,3 +2461,10 @@ a.gh-open {
 .aloud-voices button {
   overflow-wrap: anywhere;
 }
+/* 高品質の声が無いときの入れ方の案内（声の一覧の下に1行。説明の字と同じ大きさ） */
+.aloud-voice-hint {
+  margin: 8px 16px 0;
+  font-size: 0.9em;
+  color: var(--sub, #888);
+  overflow-wrap: anywhere;
+}

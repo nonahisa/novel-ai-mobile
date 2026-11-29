@@ -680,7 +680,7 @@ export function mountEpisodeScreen(
         ...(newEpisode ? [{ id: "newEpisode", label: "新しい話" }] : []),
         ...(newChapter ? [{ id: "newChapter", label: "章を立てる" }] : []),
         { id: "export", label: "書き出し" },
-        { id: "posted", label: "投稿しました" },
+        { id: "posted", label: "投稿の印" },
         { id: "aloud", label: "読み上げ" },
         ...(runAi
           ? [
@@ -1268,7 +1268,7 @@ export function mountEpisodeScreen(
     void tellWithLink(result.message, { label: `${postingSiteInfo(chosen.site).label}の投稿ページを開く`, url: pageUrl });
   };
   /**
-   * ［…］→［投稿しました］：投稿の台帳へ「投稿しました」の印を付ける（2026-11-28 作者の答え「付ける（ぶつかったら両方の印を残す）」。
+   * ［…］→［投稿の印］（2026-11-29 作者「メニューを文章にしないで下さい」で［投稿しました］から改名）：投稿の台帳へ「投稿しました」の印を付ける（2026-11-28 作者の答え「付ける（ぶつかったら両方の印を残す）」。
    * `platform/postingMark.ts`）。先に保存を済ませ（印は置き場の本文から取る）、登録した投稿先のうち、まだ出した印の無いサイトを選ぶ。
    * 付けた印を外す口は無い（本体の投稿キットにも無い。外すには台帳を手で直す）。出し直しの記録はパソコンの投稿キットで
    */
@@ -1285,7 +1285,7 @@ export function mountEpisodeScreen(
     if (read.kind === "blocked") return options.toast(read.message);
     const unposted = read.sites.filter((entry) => !entry.posted);
     if (unposted.length === 0) return options.toast("登録したサイトには、どれも出した印があります");
-    const picked = await chooseFrom(unposted.map((entry) => ({ id: entry.site, label: `${postingSiteInfo(entry.site).label}に投稿した` })));
+    const picked = await chooseFrom(unposted.map((entry) => ({ id: entry.site, label: postingSiteInfo(entry.site).label })));
     if (picked === undefined || destroyed) return;
     const site = picked as PostingSiteId;
     const posted = read.sites.filter((entry) => entry.posted).map((entry) => postingSiteInfo(entry.site).label);

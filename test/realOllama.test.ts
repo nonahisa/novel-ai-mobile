@@ -19,7 +19,12 @@ const BASE = process.env.NOVELAI_REAL_OLLAMA_URL ?? "http://localhost:11434";
 const LOCK = path.join(os.tmpdir(), "novelai-ollama.lock");
 
 /** 端末の通信（全部そろってから返す）と同じく、node の fetch で送る */
-const fetcher = (url: string, init: RequestInit, timeoutMs: number) => fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+const sent: Array<{ path: string; chars: number; numCtx?: number }> = [];
+const fetcher = (url: string, init: RequestInit, timeoutMs: number) => {
+  const body = typeof init.body === "string" ? (JSON.parse(init.body) as { options?: { num_ctx?: number } }) : undefined;
+  sent.push({ path: new URL(url).pathname, chars: typeof init.body === "string" ? init.body.length : 0, ...(body?.options?.num_ctx ? { numCtx: body.options.num_ctx } : {}) });
+  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+};
 
 describe.skipIf(!REAL)("本物の Ollama（作り物の本文）", () => {
   let held = false;
@@ -39,7 +44,7 @@ describe.skipIf(!REAL)("本物の Ollama（作り物の本文）", () => {
     const started = Date.now();
     const result = await checkEpisodeTypos({ path: "作り物_確認用/本文/第1話.txt", text: "姉から手紙がが届いた。\n", memoMarkers: DEFAULT_MEMO_MARKERS, properNouns: [] }, call);
     const seconds = Math.round((Date.now() - started) / 1000);
-    console.log(JSON.stringify({ model: MODEL, seconds, calls: result.calls, findings: result.findings.map((f) => [f.target, f.suggestion]), failures: result.failures.map((f) => f.reason) }));
+    console.log(JSON.stringify({ model: MODEL, seconds, sent, calls: result.calls, findings: result.findings.map((f) => [f.target, f.suggestion]), failures: result.failures.map((f) => f.reason) }));
     expect(result.failures).toEqual([]);
     expect(result.calls).toBe(1);
   }, 600_000);

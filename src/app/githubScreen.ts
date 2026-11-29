@@ -52,7 +52,7 @@ export const FAILURE_TEXT: Readonly<Record<DeviceFailureKind, string>> = {
   unknown: "サインインできませんでした",
 };
 
-export const SIGN_OUT_QUESTION = "この端末から GitHub の合言葉を消します。\nGitHub へ送る・GitHub から受け取るには、サインインし直します";
+export const SIGN_OUT_QUESTION = "この端末から GitHub の合言葉を消します。\nGitHub へ送信・GitHub から受信するには、サインインし直します";
 
 export type GithubView =
   | { kind: "busy" }

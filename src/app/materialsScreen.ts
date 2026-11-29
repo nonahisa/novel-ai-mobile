@@ -80,7 +80,7 @@ export function renderMaterialDetail(item: MaterialItem, root?: string): string 
     .join("");
   const enrich =
     root !== undefined && ENRICHABLE.has(item.kind)
-      ? `<a class="menu-item built" id="materialEnrich" href="${escapeHtml(materialEnrichHash(root, item.kind, item.id))}">本文から読み直す</a>`
+      ? `<a class="menu-item built" id="materialEnrich" href="${escapeHtml(materialEnrichHash(root, item.kind, item.id))}">本文から読み直し</a>`
       : "";
   // 関係を見るは人物だけ（本体の相関図も人物だけ）
   const relations =

@@ -60,6 +60,7 @@ test.describe("更新", () => {
     await expect(notice.locator(".update-summary li")).toHaveText(["話の一覧をたためるようにしました", "カーソルのちらつきを直しました"]);
     // パソコンのブラウザ（試し）は Android ではないので［入れる］は出ない
     await expect(notice.locator('[data-answer="install"]')).toHaveCount(0);
+    await expect(notice.locator('[data-answer="skip"]')).toHaveText("この版の見送り");
     await notice.locator('[data-answer="skip"]').click();
     await expect(notice).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem("novelai.update.skipped"))).toBe("9.9.9");

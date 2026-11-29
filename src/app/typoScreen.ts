@@ -328,7 +328,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
         });
       }
       progress.textContent = typoResultText(total);
-      slot.querySelector<HTMLElement>("#typoAfter")!.innerHTML = `<div class="menu-items"><button class="menu-item built" data-tab="proposals">提案を見る</button></div>`;
+      slot.querySelector<HTMLElement>("#typoAfter")!.innerHTML = `<div class="menu-items"><button class="menu-item built" data-tab="proposals">提案の一覧</button></div>`;
     };
 
     const showEstimate = async (notice?: string): Promise<void> => {
@@ -358,7 +358,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
           priceLine,
           aiSwitch: usable.entries.length > 0,
           ...(problem ? { problem } : {}),
-        }) + (rows.length > 1 ? `<div class="menu-items"><button class="menu-item built" id="typoPick">話を選ぶ</button></div>` : "");
+        }) + (rows.length > 1 ? `<div class="menu-items"><button class="menu-item built" id="typoPick">話の選択</button></div>` : "");
       slot.querySelector<HTMLButtonElement>("#typoPick")?.addEventListener("click", showPicker);
       slot.querySelector<HTMLButtonElement>("#typoAi")?.addEventListener("click", () => {
         void chooseAiForRun(usable, deps.toast).then((next) => {

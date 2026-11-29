@@ -163,7 +163,7 @@ async function openSisterEnrich(page: Page): Promise<void> {
   await page.locator(".materials-row", { hasText: "灯台に住む姉" }).click();
   await page.locator("#materialEnrich").click();
   await expect(page).toHaveURL(/\/enrich$/);
-  await expect(page.locator(".appbar-title")).toHaveText("本文から読み直す：姉");
+  await expect(page.locator(".appbar-title")).toHaveText("本文から読み直し：姉");
 }
 
 test("1件 →［本文から読み直す］→ 留意点 → 見積もり → 有料の確認 → 案。空欄を埋める案だけ選ばれている。［選んだ項目を反映］で資料に書く", async ({ page }) => {

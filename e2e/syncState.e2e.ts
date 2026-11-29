@@ -189,7 +189,7 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator(".appbar-title")).toContainText("同期");
     await expect(page.locator("#tabbar")).toBeVisible();
     await expect(page.locator(".sync-list .chap")).toHaveText("送っていない話：1");
-    await page.locator(".sync-actions button", { hasText: "GitHub へ送る" }).dispatchEvent("click");
+    await page.locator(".sync-actions button", { hasText: "GitHub へ送信" }).dispatchEvent("click");
     await expect(page.locator("#toast")).toHaveText("この作品の GitHub の置き場が分かりません");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     await page.locator(".sync-list .ep", { hasText: "第1話 手紙" }).click();
@@ -198,7 +198,7 @@ test.describe("同期の画面（G）", () => {
 
   test("サインインしていなければ、［送る］でサインインの画面を開く", async ({ page }) => {
     await openWithWorks(page, `#/sync/${encodeURIComponent(WORK)}`, await workAsRepo({}, "https://github.com/sakka-kakuninyou/toudai.git"));
-    await page.locator(".sync-actions button", { hasText: "GitHub へ送る" }).click();
+    await page.locator(".sync-actions button", { hasText: "GitHub へ送信" }).click();
     await expect(page).toHaveURL(/#\/github$/);
   });
 

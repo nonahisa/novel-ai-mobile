@@ -1409,6 +1409,8 @@ export function mountEpisodeScreen(
             onHistoryKey: (which) => void runTool(which, pane!),
             onGuard: (message) => options.toast(message),
             mode: notationModeFor(path),
+            // iPad は縦書き・横書きともカーソルの印をずれた所に描くので、こちらで描く（試しの画面と同じ。試しは novelai.debug.ownCaret）
+            ownCaret: Capacitor.getPlatform() === "ios" || globalThis.localStorage?.getItem("novelai.debug.ownCaret") === "on",
           })
         : readCompositionLine() === "right"
           ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id))

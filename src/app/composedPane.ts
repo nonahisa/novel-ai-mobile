@@ -49,6 +49,8 @@ export interface ComposedPane {
   applyEdit(edit: { text: string; selStart: number; selEnd: number }): void;
   /** 記法の字の位置にカーソルを置き、焦点を当てる（本文は替えない） */
   placeCaretAt(offset: number): void;
+  /** 記法の字の位置 start〜end の DOM の範囲（塊の中なら塊の外へ広げる）。読み上げの塗りに使う。選びは変えない */
+  rangeOf(start: number, end: number): Range;
   setText(text: string): void;
   /** 組んで出しているか（false なら、往復が合わなかったので記法のまま出している） */
   isComposed(): boolean;
@@ -751,6 +753,15 @@ export function mountComposedPane(
     placeCaretAt(offset) {
       element.focus({ preventScroll: true });
       placeCaret(offset);
+    },
+    rangeOf(start, end) {
+      const wide = widenToChunks(tokens, Math.max(0, start), Math.min(current.length, end));
+      const head = domPoint(wide.start);
+      const tail = domPoint(wide.end);
+      const range = document.createRange();
+      range.setStart(head.node, head.index);
+      range.setEnd(tail.node, tail.index);
+      return range;
     },
     setText(next) {
       if (next === current && element.childNodes.length > 0) return;

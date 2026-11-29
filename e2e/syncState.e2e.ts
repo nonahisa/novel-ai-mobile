@@ -79,6 +79,94 @@ test.describe("作品の同期の状態", () => {
   });
 });
 
+/**
+ * 作り物の書庫（`書庫_確認用` の1リポジトリに `港_確認用`・`岬_確認用` の2作品。中身は FAKE_WORKS の灯台守の写し）。
+ * `edits` は記録したあとに書き換える（道は書庫の中）
+ */
+async function libraryAsRepo(edits: Record<string, string> = {}): Promise<Record<string, FakeFile>> {
+  const LIB = "書庫_確認用";
+  const tmp = nodeFs.mkdtempSync(path.join(os.tmpdir(), "novelai-lib-"));
+  const dir = path.join(tmp, LIB);
+  try {
+    const own = Object.entries(FAKE_WORKS).filter(([p]) => p.startsWith(`${WORK}/`));
+    const inside: string[] = [];
+    for (const name of ["港_確認用", "岬_確認用"]) {
+      for (const [p, text] of own) {
+        let body = text as string;
+        // 作品の題はその作品の名前に（一覧で見分ける）
+        if (p.endsWith(".aiwriter/config.json")) body = JSON.stringify({ ...JSON.parse(body), workTitle: name });
+        const relative = `${name}/${p.slice(WORK.length + 1)}`;
+        const file = path.join(dir, relative);
+        nodeFs.mkdirSync(path.dirname(file), { recursive: true });
+        nodeFs.writeFileSync(file, body);
+        inside.push(relative);
+      }
+    }
+    await git.init({ fs: nodeFs, dir, defaultBranch: "main" });
+    for (const p of inside) await git.add({ fs: nodeFs, dir, filepath: p });
+    await git.commit({ fs: nodeFs, dir, message: "はじめ\n", author, committer: author });
+    for (const [p, text] of Object.entries(edits)) nodeFs.writeFileSync(path.join(dir, p), text);
+    const files: Record<string, FakeFile> = { ...FAKE_WORKS };
+    const walk = (folder: string) => {
+      for (const name of nodeFs.readdirSync(folder)) {
+        const full = path.join(folder, name);
+        if (nodeFs.statSync(full).isDirectory()) walk(full);
+        else files[path.relative(tmp, full).split(path.sep).join("/")] = { base64: nodeFs.readFileSync(full).toString("base64") };
+      }
+    };
+    walk(dir);
+    return files;
+  } finally {
+    nodeFs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+// 2026-11-29 作者の答え「案C」：書庫ごとにまとめ、見出しに同期の札、作品の行に送っていない話の数、見出しを［たたむ］でたためる
+test.describe("書庫ごとにまとめた作品一覧", () => {
+  test("書庫の見出しに札と最後に書いた日、作品の行にその作品の分の数。1作品だけの作品は後ろにいまの行のまま", async ({ page }) => {
+    await openWithWorks(page, "#/works", await libraryAsRepo({ "港_確認用/本文/第1話 手紙.txt": "書き足した。\n" }));
+    const section = page.locator('section.library[data-library="書庫_確認用"]');
+    await expect(section.locator(".library-title")).toHaveText("書庫_確認用");
+    await expect(section.locator(".library-head")).toContainText("2作品");
+    await expect(section.locator(".library-head [data-sync-flag]")).toHaveText("送っていない話：1");
+    await expect(section.locator(".library-head")).toContainText("最後に書いた日：今日");
+    await expect(section.locator(".work-card", { hasText: "港_確認用" }).locator("[data-work-unsent]")).toHaveText("送っていない話：1");
+    await expect(section.locator(".work-card", { hasText: "岬_確認用" }).locator("[data-work-unsent]")).toHaveCount(0);
+    // 書庫の中の作品の行には、同期の札を出さない
+    await expect(section.locator(".work-card [data-sync-flag]")).toHaveCount(0);
+    // 1作品だけの作品（git で持っていない作り物）は書庫の後ろ
+    const titles = await page.locator(".work-list > section .library-title, .work-list > .work-card .work-title").allTextContents();
+    expect(titles[0]).toBe("書庫_確認用");
+    expect(titles.slice(1)).toContain("灯台守の手紙_確認用");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
+
+  test("見出しの札を押すと書庫の同期の画面。書庫ぜんぶの送っていない話を並べ、［←］で作品一覧へ", async ({ page }) => {
+    await openWithWorks(page, "#/works", await libraryAsRepo({ "港_確認用/本文/第1話 手紙.txt": "書き足した。\n", "岬_確認用/本文/第1話 手紙.txt": "こちらも。\n" }));
+    await page.locator('section.library[data-library="書庫_確認用"] .library-head [data-sync-flag]').click();
+    await expect(page).toHaveURL(/#\/sync\//);
+    await expect(page.locator(".sync-list .chap")).toHaveText("送っていない話：2");
+    await page.locator(".appbar-back").click();
+    await expect(page).toHaveURL(/#\/works$/);
+  });
+
+  test("［たたむ］で作品の行を隠し、描き直しても覚えている。［広げる］で戻す", async ({ page }) => {
+    await openWithWorks(page, "#/works", await libraryAsRepo());
+    const section = page.locator('section.library[data-library="書庫_確認用"]');
+    await expect(section.locator(".work-card")).toHaveCount(2);
+    await section.locator(".library-fold").click();
+    await expect(section.locator(".library-fold")).toHaveText("広げる");
+    await expect(section.locator(".work-card").first()).toBeHidden();
+    await page.evaluate(() => (location.hash = "#/write"));
+    await page.evaluate(() => (location.hash = "#/works"));
+    await expect(section.locator(".library-fold")).toHaveText("広げる");
+    await expect(section.locator(".work-card").first()).toBeHidden();
+    await section.locator(".library-fold").click();
+    await expect(section.locator(".library-fold")).toHaveText("たたむ");
+    await expect(section.locator(".work-card").first()).toBeVisible();
+  });
+});
+
 test.describe("同期の画面（G）", () => {
   test("話の一覧の印を押すと開き、送っていない話を並べる。GitHub の置き場が分からなければ［送る］は灰色、話を押すと開く", async ({ page }) => {
     await openWithWorks(page, "#/works", await workAsRepo({ [`${WORK}/本文/第1話 手紙.txt`]: "書き足した。\n" }));

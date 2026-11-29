@@ -3,7 +3,9 @@ import { caretFromPoint, readCharBoxes } from "./tapCaret";
 import { collapseTo, editAtCaret, rangeOf, selectRange, type Orientation } from "./editContextModel";
 import type { EditContextPane, TermFinder } from "./editContextPane";
 import {
-  SINK_SENTINEL,
+  SINK_CARET,
+  SINK_IDLE,
+  sinkMoveFor,
   commitSinkValue,
   dropRangeForComposition,
   initialSinkState,
@@ -26,7 +28,8 @@ import {
  *   iOS は、人の操作（タッチの終わり・click）のうちに同期で `focus()` しないとキーボードを出さない。
  *   はじめは `pointerdown` で既定の動きを止めてから焦点を移していて、iOS ではキーボードが出なかった
  *   （2026-11-07 Mac の iOS シミュレーター。動いた受け口そのものを押すと出た）
- * - 受け口にはいつも見えない字（`SINK_SENTINEL`）を1つ入れておき、それが消えたことで「後ろへ消す」を読む
+ * - 受け口にはいつも見えない字を2つ（頭 `SINK_SENTINEL`・おしり `SINK_TAIL`）入れ、カーソルはそのあいだに置く。
+ *   頭が消えたことで「後ろへ消す」を読み、受け口の中でカーソルが動いたら原稿のカーソルを動かす（iPad のトラックパッド）
  *   （iOS は受け口が空だと ⌫ の知らせを出さないため）。改行と前へ消すは `beforeinput` で受ける
  */
 export function mountImeSinkPane(
@@ -97,23 +100,28 @@ export function mountImeSinkPane(
    * 空にするのが次の字の変換の途中に当たり、「ｋｙ」が全角の英字で確定し、そのあと変換中の字が残った）
    */
   let consumed = 0;
-  /** 受け口を「見えない字が1つ」の状態に戻し、カーソルをそのうしろへ */
+  /** 受け口を「見えない字が2つ」の状態に戻し、カーソルをそのあいだへ（`SINK_IDLE`・`SINK_CARET`） */
   const resetSink = () => {
     // 同じなら書かない（焦点が入った直後に中身や選択を書き換えると、キーボードがつなぎ直し、
     // その間に打った字が変換に入らない。2026-11-07 エミュレーター：押してすぐ打つと「k」だけ英字で入った）
-    if (sink.value !== SINK_SENTINEL) sink.value = SINK_SENTINEL;
+    if (sink.value !== SINK_IDLE) sink.value = SINK_IDLE;
     consumed = 0;
-    if (sink.selectionStart !== 1 || sink.selectionEnd !== 1) sink.setSelectionRange(1, 1);
+    if (sink.selectionStart !== SINK_CARET || sink.selectionEnd !== SINK_CARET) sink.setSelectionRange(SINK_CARET, SINK_CARET);
   };
   /** 受け口の中身を読んで、まだ当てていないことを本文に当て、受け口を空にする（変換していないときだけ） */
   const commit = () => {
     if (state.composing) return;
-    const { backspaces, inserted } = readSinkValue(sink.value, consumed);
+    const { backspaces, forwards, inserted } = readSinkValue(sink.value, consumed);
     resetSink();
     for (let n = 0; n < backspaces; n++) {
       const done = editAtCaret({ text: state.text, selection: state.selection, anchor: state.anchor, composing: false, formats: [] }, "backspace");
       if (done) state = { ...state, text: done.state.text, selection: done.state.selection, anchor: done.state.anchor };
       log("後ろへ消す（受け口の字が減った）");
+    }
+    for (let n = 0; n < forwards; n++) {
+      const done = editAtCaret({ text: state.text, selection: state.selection, anchor: state.anchor, composing: false, formats: [] }, "delete");
+      if (done) state = { ...state, text: done.state.text, selection: done.state.selection, anchor: done.state.anchor };
+      log("前へ消す（受け口のおしりの字が減った）");
     }
     state = commitSinkValue(state, inserted);
     if (inserted) log(`確定「${inserted}」（受け口）`);
@@ -168,7 +176,7 @@ export function mountImeSinkPane(
     render();
   };
   sink.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229 || sink.value !== SINK_SENTINEL) return;
+    if (e.isComposing || e.keyCode === 229 || sink.value !== SINK_IDLE) return;
     const vertical = element.classList.contains("vertical");
     const step = e.key === (vertical ? "ArrowUp" : "ArrowLeft") ? -1 : e.key === (vertical ? "ArrowDown" : "ArrowRight") ? 1 : 0;
     if (step === 0) return;
@@ -178,6 +186,23 @@ export function mountImeSinkPane(
     else moveCaret(state.selection + step);
     e.preventDefault();
   });
+  /**
+   * **受け口の中のカーソル・選択が動いた**（iPad のキーボードのトラックパッド：空白の長押し・指2本。矢印のキーの知らせは来ない）。
+   * 原稿のカーソルを1字動かす・範囲を1字のばし、受け口を元の位置へ戻す（戻すと、続けて動かせる）。
+   * 直す前は読んでおらず、原稿のカーソルが動かないうえ、見えない字の前へ出たあとに打つと原稿の字が1字消えた
+   * （2026-11-30 作者「シフト長押しカーソル移動すると挙動がおかしいです。範囲選択になりました」「なお右傍線モードです」）
+   */
+  const onSinkSelection = () => {
+    if (document.activeElement !== sink || state.composing) return;
+    const move = sinkMoveFor(sink.value, sink.selectionStart, sink.selectionEnd);
+    if (!move) return;
+    sink.setSelectionRange(SINK_CARET, SINK_CARET);
+    if (move.extend) setRange(state.anchor, state.selection + move.step);
+    else if (state.anchor !== state.selection) moveCaret(move.step < 0 ? rangeOf(state).start : rangeOf(state).end);
+    else moveCaret(state.selection + move.step);
+    log(move.extend ? "範囲をのばす（受け口の中の選択）" : "カーソルを動かす（受け口の中のカーソル）");
+  };
+  document.addEventListener("selectionchange", onSinkSelection);
   /** 字を押して焦点を移している最中（焦点の知らせの中では、カーソルを送らない） */
   let focusingFromTap = false;
   sink.addEventListener("focus", () => {
@@ -273,6 +298,7 @@ export function mountImeSinkPane(
       element.removeEventListener("click", onClick);
       element.removeEventListener("pointerdown", onPointerDown);
       stopWatching();
+      document.removeEventListener("selectionchange", onSinkSelection);
       element.removeEventListener("scroll", placeSink);
       window.removeEventListener("resize", placeSink);
       element.classList.remove("sink-pane", "has-focus");

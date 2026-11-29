@@ -81,6 +81,30 @@ export function dropRangeForComposition(state: SinkState): SinkState {
  * この字を1つ置いておき、**それが消えたことで「後ろへ消す」を読む**。本文には入れない。
  */
 export const SINK_SENTINEL = "\u200B";
+/**
+ * \u53D7\u3051\u53E3\u306E**\u304A\u3057\u308A**\u306E\u898B\u3048\u306A\u3044\u5B57\uFF08WORD JOINER U+2060\u3002\u982D\u3068\u306F\u5225\u306E\u5B57\u306B\u3057\u3066\u3001\u3069\u3061\u3089\u304C\u6D88\u3048\u305F\u304B\u3092\u8AAD\u307F\u5206\u3051\u308B\uFF09\u3002
+ * \u5E45\u306E\u306A\u3044\u975E\u63A5\u5408\u5B50 U+200C \u306F\u524D\u306E\u5B57\u306B\u304F\u3063\u3064\u304F\u5B57\uFF08\u66F8\u8A18\u7D20\u306E Extend\uFF09\u3067\u3001\u5909\u63DB\u4E2D\u306E\u5B57\u306E\u7BC4\u56F2\u306B\u5165\u308A\u3001\u78BA\u5B9A\u3067\u4E00\u7DD2\u306B\u7F6E\u304D\u63DB\u308F\u3063\u305F
+ * \uFF08\u30D1\u30BD\u30B3\u30F3\u306E Chromium\u3002\u300C\u624B\u7D19\u300D\u3092\u9078\u3093\u3067\u300C\u6587\u300D\u306B\u5909\u63DB\u3059\u308B\u3068\u300C\u304C\u300D\u307E\u3067\u6D88\u3048\u305F\uFF09\u3002U+2060 \u306F1\u5B57\u3067\u72EC\u308A\u7ACB\u3061\u3059\u308B
+ * iPad \u306E\u30AD\u30FC\u30DC\u30FC\u30C9\u306E\u30C8\u30E9\u30C3\u30AF\u30D1\u30C3\u30C9\uFF08\u7A7A\u767D\u306E\u9577\u62BC\u3057\u30FB\u63072\u672C\uFF09\u306F\u53D7\u3051\u53E3\u306E\u4E2D\u306E\u30AB\u30FC\u30BD\u30EB\u3060\u3051\u3092\u52D5\u304B\u3059\u306E\u3067\u3001
+ * \u524D\u306B\u3082\u3046\u3057\u308D\u306B\u30821\u3064\u52D5\u3051\u308B\u4F59\u5730\u3092\u7F6E\u304F\uFF082026-11-30 \u4F5C\u8005\u300C\u30B7\u30D5\u30C8\u9577\u62BC\u3057\u30AB\u30FC\u30BD\u30EB\u79FB\u52D5\u3059\u308B\u3068\u6319\u52D5\u304C\u304A\u304B\u3057\u3044\u300D\u300C\u306A\u304A\u53F3\u508D\u7DDA\u30E2\u30FC\u30C9\u3067\u3059\u300D\uFF09
+ */
+export const SINK_TAIL = "\u2060";
+/** \u4F55\u3082\u6253\u3063\u3066\u3044\u306A\u3044\u3068\u304D\u306E\u53D7\u3051\u53E3\u306E\u4E2D\u8EAB\u3002\u30AB\u30FC\u30BD\u30EB\u306F2\u3064\u306E\u898B\u3048\u306A\u3044\u5B57\u306E\u3042\u3044\u3060\uFF08`SINK_CARET`\uFF09 */
+export const SINK_IDLE = SINK_SENTINEL + SINK_TAIL;
+export const SINK_CARET = 1;
+
+/**
+ * \u53D7\u3051\u53E3\u306E\u4E2D\u306E\u30AB\u30FC\u30BD\u30EB\u30FB\u9078\u629E\u304C\u3001\u5143\u306E\u4F4D\u7F6E\uFF08\u898B\u3048\u306A\u3044\u5B57\u306E\u3042\u3044\u3060\uFF09\u304B\u3089\u52D5\u3044\u305F\u306E\u3092\u3001\u539F\u7A3F\u306E\u30AB\u30FC\u30BD\u30EB\u306E\u52D5\u304D\u306B\u8AAD\u307F\u66FF\u3048\u308B\u3002
+ * \u4E2D\u8EAB\u304C\u5143\u306E\u5F62\u3067\u306A\u3044\uFF08\u6253\u3063\u3066\u3044\u308B\u9014\u4E2D\uFF09\u30FB\u5143\u306E\u4F4D\u7F6E\u306E\u307E\u307E\u30FB\u4E21\u65B9\u306E\u898B\u3048\u306A\u3044\u5B57\u306B\u307E\u305F\u304C\u308B\u3068\u304D\u306F\u8AAD\u307E\u306A\u3044
+ */
+export function sinkMoveFor(value: string, start: number, end: number): { extend: boolean; step: -1 | 1 } | undefined {
+  if (value !== SINK_IDLE) return undefined;
+  if (start === 0 && end === 0) return { extend: false, step: -1 };
+  if (start === 2 && end === 2) return { extend: false, step: 1 };
+  if (start === 0 && end === 1) return { extend: true, step: -1 };
+  if (start === 1 && end === 2) return { extend: true, step: 1 };
+  return undefined;
+}
 
 /**
  * 受け口の今の中身から、まだ本文に当てていないことを読む（変換していないときの `input` と、確定のあと）。
@@ -89,15 +113,22 @@ export const SINK_SENTINEL = "\u200B";
  * `data` から本文へ移し、受け口は変換が止まってから空にする（`imeSinkPane.ts`）。そのあいだ受け口には
  * 移した字が残っているので、それを二度入れないために数えておく。
  *
- * - 頭の見えない字が消えていれば「後ろへ消す」が1回
+ * - 頭の見えない字が消えていれば「後ろへ消す」が1回。おしりの見えない字（`SINK_TAIL`）が消えていれば「前へ消す」が1回
  * - 移した字より短くなっていれば、減った数だけ「後ろへ消す」（移したあと、空にする前に ⌫ を押した）
  * - 移した字のうしろの字は、確定した字として本文へ入れる
  */
-export function readSinkValue(value: string, consumed = 0): { backspaces: number; inserted: string } {
+export function readSinkValue(value: string, consumed = 0): { backspaces: number; forwards: number; inserted: string } {
   const sentinelGone = !value.startsWith(SINK_SENTINEL);
-  const body = value.split(SINK_SENTINEL).join("");
+  // 両方とも消えた（空）ときは、いままでどおり「後ろへ消す」1回だけと読む
+  const tailGone = value !== "" && !value.endsWith(SINK_TAIL);
+  const body = stripSink(value);
   const shrunk = Math.max(0, consumed - body.length);
-  return { backspaces: shrunk + (sentinelGone ? 1 : 0), inserted: body.slice(consumed) };
+  return { backspaces: shrunk + (sentinelGone ? 1 : 0), forwards: tailGone ? 1 : 0, inserted: body.slice(consumed) };
+}
+
+/** 受け口の中身から見えない字（頭とおしり）を除く */
+function stripSink(value: string): string {
+  return value.split(SINK_SENTINEL).join("").split(SINK_TAIL).join("");
 }
 
 /**
@@ -108,6 +139,6 @@ export function readSinkValue(value: string, consumed = 0): { backspaces: number
 export function pageEditFor(inputType: string, sinkValue: string, composing: boolean): "delete" | "newline" | undefined {
   if (composing) return undefined;
   if (inputType === "insertLineBreak" || inputType === "insertParagraph") return "newline";
-  if (inputType === "deleteContentForward" && sinkValue.split(SINK_SENTINEL).join("") === "") return "delete";
+  if (inputType === "deleteContentForward" && stripSink(sinkValue) === "") return "delete";
   return undefined;
 }

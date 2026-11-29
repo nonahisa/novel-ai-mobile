@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
+  SINK_IDLE,
   SINK_SENTINEL,
+  SINK_TAIL,
+  sinkMoveFor,
   commitSinkValue,
   dropRangeForComposition,
   initialSinkState,
@@ -50,22 +53,25 @@ describe("確定して本文へ移す", () => {
 });
 
 describe("消す・改行はページが受け持つ", () => {
-  test("後ろへ消すは、受け口の見えない字が消えたことで読む（iOS は空の受け口で ⌫ の知らせを出さない）", () => {
-    expect(readSinkValue("")).toEqual({ backspaces: 1, inserted: "" });
-    expect(readSinkValue(SINK_SENTINEL)).toEqual({ backspaces: 0, inserted: "" });
+  test("後ろへ消すは、受け口の頭の見えない字が消えたことで読む（iOS は空の受け口で ⌫ の知らせを出さない）", () => {
+    expect(readSinkValue("")).toEqual({ backspaces: 1, forwards: 0, inserted: "" });
+    expect(readSinkValue(SINK_IDLE)).toEqual({ backspaces: 0, forwards: 0, inserted: "" });
+    expect(readSinkValue(SINK_SENTINEL)).toEqual({ backspaces: 0, forwards: 1, inserted: "" });
   });
-  test("見えない字のうしろの字は確定した字。本文に見えない字は入らない", () => {
-    expect(readSinkValue(`${SINK_SENTINEL}今日`)).toEqual({ backspaces: 0, inserted: "今日" });
-    // 見えない字が消えて字が入った（選んで打ち替えたなど）：消す1回と字
-    expect(readSinkValue("a")).toEqual({ backspaces: 1, inserted: "a" });
+  test("見えない字のあいだの字は確定した字。本文に見えない字は入らない", () => {
+    expect(readSinkValue(`${SINK_SENTINEL}今日${SINK_TAIL}`)).toEqual({ backspaces: 0, forwards: 0, inserted: "今日" });
+    // 頭の見えない字が消えて字が入った（選んで打ち替えたなど）：消す1回と字
+    expect(readSinkValue(`a${SINK_TAIL}`)).toEqual({ backspaces: 1, forwards: 0, inserted: "a" });
+    // おしりの見えない字が消えて字が入った：前へ消す1回と字
+    expect(readSinkValue(`${SINK_SENTINEL}a`)).toEqual({ backspaces: 0, forwards: 1, inserted: "a" });
   });
   test("確定でもう本文へ移した字は、二度入れない（2026-11-07 Mac：押してすぐ速く打つと崩れた）", () => {
     // 「今日」を確定で移し、受け口を空にする前に読んだ
-    expect(readSinkValue(`${SINK_SENTINEL}今日`, 2)).toEqual({ backspaces: 0, inserted: "" });
+    expect(readSinkValue(`${SINK_SENTINEL}今日${SINK_TAIL}`, 2)).toEqual({ backspaces: 0, forwards: 0, inserted: "" });
     // 移したあとに続けて字が入った（次の確定の字や、変換を通らない字）
-    expect(readSinkValue(`${SINK_SENTINEL}今日。`, 2)).toEqual({ backspaces: 0, inserted: "。" });
+    expect(readSinkValue(`${SINK_SENTINEL}今日。${SINK_TAIL}`, 2)).toEqual({ backspaces: 0, forwards: 0, inserted: "。" });
     // 移したあと、空にする前に ⌫ で1字減った
-    expect(readSinkValue(`${SINK_SENTINEL}今`, 2)).toEqual({ backspaces: 1, inserted: "" });
+    expect(readSinkValue(`${SINK_SENTINEL}今${SINK_TAIL}`, 2)).toEqual({ backspaces: 1, forwards: 0, inserted: "" });
   });
   test("改行と前へ消すは beforeinput で受ける。後ろへ消すは beforeinput では扱わない", () => {
     expect(pageEditFor("insertLineBreak", SINK_SENTINEL, false)).toBe("newline");
@@ -94,5 +100,25 @@ describe("選んだ範囲（2026-11-18 作者の答え D「右の欄で範囲を
   test("変換中は範囲の印を描かない", () => {
     const s = { ...initialSinkState("朝の駅"), selection: 1, anchor: 1, composing: true, compText: "あ" };
     expect(sinkDisplayState(s)).toMatchObject({ selection: 2, anchor: 2 });
+  });
+});
+
+/**
+ * iPad のキーボードのトラックパッド（空白の長押し・指2本）は、受け口の中のカーソル・選択だけを動かす
+ * （2026-11-30 作者「シフト長押しカーソル移動すると挙動がおかしい」「右傍線モード」）。受け口は「見えない字・カーソル・見えない字」
+ */
+describe("受け口の中のカーソルの動き", () => {
+  test("前・うしろへ1つ動いたら、原稿のカーソルも1字", () => {
+    expect(sinkMoveFor(SINK_IDLE, 0, 0)).toEqual({ extend: false, step: -1 });
+    expect(sinkMoveFor(SINK_IDLE, 2, 2)).toEqual({ extend: false, step: 1 });
+  });
+  test("見えない字が選ばれたら、原稿の範囲をその向きへ1字のばす", () => {
+    expect(sinkMoveFor(SINK_IDLE, 0, 1)).toEqual({ extend: true, step: -1 });
+    expect(sinkMoveFor(SINK_IDLE, 1, 2)).toEqual({ extend: true, step: 1 });
+  });
+  test("元の位置・中身が元の形でないとき（打っている途中）は何もしない", () => {
+    expect(sinkMoveFor(SINK_IDLE, 1, 1)).toBeUndefined();
+    expect(sinkMoveFor(`${SINK_SENTINEL}今${SINK_TAIL}`, 0, 0)).toBeUndefined();
+    expect(sinkMoveFor(SINK_IDLE, 0, 2)).toBeUndefined();
   });
 });

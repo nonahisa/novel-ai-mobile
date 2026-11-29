@@ -40,7 +40,7 @@ import {
 import { askChoice, askText, chooseFrom, chooseMany, tell } from "./dialog";
 import { checkEpisodeName, createEpisode, manuscriptFileNames, suggestEpisodeName } from "./newEpisode";
 import { planChapter, saveChapter } from "./newChapter";
-import { applyBodyFont, applyBodySize, DEFAULT_BODY_SIZE, parseBodyFont, readBodyFont, readBodySize, renderBodyFontSection, renderBodySizeSection, steppedBodySize, writeBodyFont, writeBodySize } from "./bodyFont";
+import { applyBodyFont, applyBodySize, DEFAULT_BODY_SIZE, parseBodyFont, readBodyFont, readBodySize, renderBodyFontSection, renderBodySizeSection, steppedBodySize, updateBodySizeSection, writeBodyFont, writeBodySize } from "./bodyFont";
 import { renameWork } from "../platform/workRename";
 import { openWorkSettings } from "./workSettingsMenu";
 import { followRenameOnDevice } from "./episodeRenameFollow";
@@ -1762,8 +1762,8 @@ function mountDisplayScreen(screen: HTMLElement, stillHere: () => boolean): void
     if (next === undefined) return;
     writeBodySize(globalThis.localStorage, next);
     applyBodySize(document.documentElement, next);
-    bodySizeSlot.innerHTML = renderBodySizeSection(next);
-    bodySizeSlot.querySelector<HTMLButtonElement>(button.hasAttribute("data-body-size-reset") ? "[data-body-size-reset]" : `[data-body-size-step="${button.dataset.bodySizeStep}"]:not(:disabled)`)?.focus();
+    // その場で書き替える（作り直すと、押している釦が消えて続けて押した分を取りこぼす）
+    updateBodySizeSection(bodySizeSlot, next);
   });
   const lookSlot = screen.querySelector<HTMLElement>("#lookSlot")!;
   lookSlot.addEventListener("click", (event) => {

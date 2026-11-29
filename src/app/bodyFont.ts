@@ -97,3 +97,18 @@ export function renderBodySizeSection(current: number): string {
     `<button data-body-size-step="${value}" aria-label="${label}"${size === edge ? " disabled" : ""}>${mark}</button>`;
   return `<section class="menu-section"><h2>文字の大きさ</h2><div class="seg body-size-choice">${step(-1, "縮小", "−", MIN_BODY_SIZE)}<output aria-live="polite">${size}px</output>${step(1, "拡大", "＋", MAX_BODY_SIZE)}<button data-body-size-reset aria-pressed="${size === DEFAULT_BODY_SIZE}">標準</button></div><p class="body-size-sample" style="font-size: ${size}px">姉から手紙が届いた。</p><p class="menu-how">話の画面で、原稿の欄を2本指で広げる・つまむのでも変えられます</p></section>`;
 }
+
+/**
+ * ［表示］の「文字の大きさ」をその場で書き替える（段を作り直さない）。押している釦を消すと、iOS で続けて押した分を取りこぼす
+ * （2026-11-30 Mac の iPad シミュレーター 0.2.28：間を空けずに4回押して 16→18）
+ */
+export function updateBodySizeSection(slot: ParentNode, current: number): void {
+  const size = clampBodySize(current);
+  const output = slot.querySelector("output");
+  if (output) output.textContent = `${size}px`;
+  slot.querySelector<HTMLButtonElement>('[data-body-size-step="-1"]')?.toggleAttribute("disabled", size === MIN_BODY_SIZE);
+  slot.querySelector<HTMLButtonElement>('[data-body-size-step="1"]')?.toggleAttribute("disabled", size === MAX_BODY_SIZE);
+  slot.querySelector("[data-body-size-reset]")?.setAttribute("aria-pressed", String(size === DEFAULT_BODY_SIZE));
+  const sample = slot.querySelector<HTMLElement>(".body-size-sample");
+  if (sample) sample.style.fontSize = `${size}px`;
+}

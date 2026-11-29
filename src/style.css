@@ -520,6 +520,10 @@ a.menu-item {
 /* hidden を付けた段・補いは出さない（.seg の display: flex が hidden に勝ち、A を選んでいても B の受け口の段が出ていた。
    2026-11-13 iPad の確かめが済んでから直した） */
 /* ［表示］の文字の大きさ：［−］いまの大きさ［＋］［標準］ */
+/* 続けて押したとき、iOS が2回目を「たたいて拡大」に取らない（2026-11-30 iPad シミュレーターで 4回押して 16→18） */
+.body-size-choice button {
+  touch-action: manipulation;
+}
 .body-size-choice output {
   flex: 1;
   align-self: center;

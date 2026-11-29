@@ -73,3 +73,30 @@ export function renderAssignmentSections(defaultText: string | undefined, rows: 
     `<section class="menu-section"><h2>機能ごとの割り当て</h2><div id="aiFeatures">${renderFeatureRows(rows)}</div></section>`
   );
 }
+
+/**
+ * **ローカルLLM**（作者のパソコンの Ollama・LM Studio。2026-11-29 作者の答え「見出しは「ローカルLLM」」「https にする」。引継ぎ書 217章）。
+ * 登録したパソコンごとに1行：見出し「Ollama（mypc.tail1234.ts.net）」と［接続の確認］［登録の解除］。いちばん下に［パソコンの登録］。
+ * メニュー・釦は名詞の形（2026-11-29 作者「メニューに使うなら「〜を追加」」）
+ */
+export type LocalRow = { url: string; label: string; result?: { text: string; ok: boolean } };
+
+export function renderLocalRows(rows: readonly LocalRow[]): string {
+  const items = rows
+    .map(({ url, label, result }) => {
+      const line = result ? `<p class="ai-result${result.ok ? "" : " warn"}" role="status">${escapeHtml(result.text)}</p>` : "";
+      return (
+        `<div class="ai-row" data-local="${escapeHtml(url)}">` +
+        `<div class="ai-head"><span class="name">${escapeHtml(label)}</span></div>` +
+        `<div class="ai-actions"><button data-local-check="${escapeHtml(url)}">接続の確認</button><button data-local-remove="${escapeHtml(url)}">登録の解除</button></div>${line}</div>`
+      );
+    })
+    .join("");
+  return `${items}<div class="ai-actions"><button data-local-add>パソコンの登録</button></div>`;
+}
+
+export function renderLocalSection(rows: readonly LocalRow[]): string {
+  return `<section class="menu-section"><h2>ローカルLLM</h2><div id="aiLocal">${renderLocalRows(rows)}</div></section>`;
+}
+
+export const LOCAL_ADDRESS_PROMPT = { message: "パソコンの住所", placeholder: "https://mypc.tail1234.ts.net" } as const;

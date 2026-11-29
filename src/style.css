@@ -2517,3 +2517,16 @@ a.gh-open {
 ::highlight(novelai-aloud) {
   background-color: color-mix(in srgb, #4fb3e8 35%, transparent);
 }
+
+/*
+  原稿エディターの見たままの欄（`seeingPane.ts`。引継ぎ書 212章）。試しの画面の .draft-input.composed と同じく、改行は本文の改行の
+  字のまま見せる（pre-wrap が無いと、改行が空白1つに見えて次の行が同じ行に続いた。2026-11-30 AQUOS の 0.2.23）。塊は中で折り返さない
+*/
+.ms-seeing {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ms-seeing .chunk {
+  white-space: nowrap;
+  cursor: default;
+}

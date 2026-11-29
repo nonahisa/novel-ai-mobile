@@ -133,6 +133,9 @@ describe("部品", () => {
   it("手順：Android は置いた所、iOS は「ファイル」から選ぶ", () => {
     expect(mobileReportSteps("android", "NAI-x.md", "Documents › 小説執筆")[2]).toContain("「Documents › 小説執筆」を開いて NAI-x.md");
     expect(mobileReportSteps("ios", "NAI-x.md", "")[2]).toContain("「ファイル」から");
+    // Discord のコマンドは「/不具合報告」（2026-11-30 作者の決め表。前は「/不具合を報告」）
+    expect(mobileReportSteps("android", "NAI-x.md", "")[1]).toContain("/不具合報告 と打ち");
+    expect(mobileReportSteps("android", "NAI-x.md", "").join(" ")).not.toContain("/不具合を報告");
   });
 });
 

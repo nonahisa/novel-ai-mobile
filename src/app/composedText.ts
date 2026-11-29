@@ -292,3 +292,32 @@ export function emphasisAction(text: string, tokens: readonly ComposedToken[], s
   if (BAD_IN_NOTATION[mode].test(inner)) return { kind: "none", reason: `${BAD_LABEL[mode]} を含む所には付けられません` };
   return { kind: "add", start, end, src: mode === "site" ? `《《${inner}》》` : `{{${inner}}}` };
 }
+
+/**
+ * **見たままの守り**（見たままの段2。引継ぎ書 211章）：打ったあとの読み戻し（`next`）で、打つ前の本文（`prev`）から消えた所が、
+ * 打つ前の選び（カーソル）の近くに収まっているか。ブラウザが離れた所の塊やほかの行まで消した・変えたときは false で、
+ * 呼ぶ側は保存の手前で止める（本文へ渡さず、打つ前の本文で記法のまま出し直す）。
+ *
+ * - 消えた所は、前と後ろから同じ字を外した残り。同じ字が続く所で前から外しすぎないよう、前は選びの頭までで止める
+ * - 近くとは、選びと同じ行の中で前後32字まで（行の頭の改行を ⌫ で消す・行の末の改行を Delete で消す分は含む）を、塊を割らないように
+ *   広げた範囲。Android の Gboard は前の語を打ち直すとき語の頭から変換し直すことがあるので、前後数字では打った字まで止めてしまう
+ */
+export function editStaysNearSelection(prev: string, next: string, tokens: readonly ComposedToken[], sel: { start: number; end: number }): boolean {
+  if (prev === next) return true;
+  const shorter = Math.min(prev.length, next.length);
+  let head = 0;
+  const headLimit = Math.min(shorter, Math.max(0, sel.start));
+  while (head < headLimit && prev[head] === next[head]) head += 1;
+  let tail = 0;
+  while (tail < shorter - head && prev[prev.length - 1 - tail] === next[next.length - 1 - tail]) tail += 1;
+  const lineStart = prev.lastIndexOf("\n", sel.start - 1) + 1;
+  const nextBreak = prev.indexOf("\n", sel.end);
+  const lineEnd = nextBreak === -1 ? prev.length : nextBreak;
+  const NEAR = 32;
+  const room = widenToChunks(
+    tokens,
+    Math.max(0, lineStart - 1, sel.start - NEAR),
+    Math.min(prev.length, lineEnd + 1, sel.end + NEAR)
+  );
+  return head >= room.start && prev.length - tail <= room.end;
+}

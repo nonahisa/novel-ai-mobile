@@ -81,3 +81,19 @@ export function pinchedSize(startSize: number, startDistance: number, distance: 
   if (startDistance <= 0) return clampBodySize(startSize);
   return clampBodySize((startSize * distance) / startDistance);
 }
+
+/** ［表示］の［縮小］［拡大］：1px ずつ（2本指と同じ 12〜28px） */
+export function steppedBodySize(size: number, step: 1 | -1): number {
+  return clampBodySize(clampBodySize(size) + step);
+}
+
+/**
+ * **［表示］の「文字の大きさ」**（2026-11-30 作者の答え「表示にも置く」）。2本指で広げる・つまむのと同じ値を使う（端末ごとに覚える）。
+ * いまの大きさ・［縮小］［拡大］（1px ずつ）・［標準］（16px）と、選んだ大きさの見本の1行
+ */
+export function renderBodySizeSection(current: number): string {
+  const size = clampBodySize(current);
+  const step = (value: 1 | -1, label: string, mark: string, edge: number) =>
+    `<button data-body-size-step="${value}" aria-label="${label}"${size === edge ? " disabled" : ""}>${mark}</button>`;
+  return `<section class="menu-section"><h2>文字の大きさ</h2><div class="seg body-size-choice">${step(-1, "縮小", "−", MIN_BODY_SIZE)}<output aria-live="polite">${size}px</output>${step(1, "拡大", "＋", MAX_BODY_SIZE)}<button data-body-size-reset aria-pressed="${size === DEFAULT_BODY_SIZE}">標準</button></div><p class="body-size-sample" style="font-size: ${size}px">姉から手紙が届いた。</p><p class="menu-how">話の画面で、原稿の欄を2本指で広げる・つまむのでも変えられます</p></section>`;
+}

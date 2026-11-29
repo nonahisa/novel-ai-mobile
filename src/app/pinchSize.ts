@@ -10,6 +10,8 @@ export function watchPinchSize(target: HTMLElement, root: HTMLElement = document
   const distanceOf = (touches: TouchList) => Math.hypot(touches[0]!.clientX - touches[1]!.clientX, touches[0]!.clientY - touches[1]!.clientY);
   const onStart = (e: TouchEvent) => {
     if (e.touches.length !== 2) return;
+    // ［表示］で変えたかもしれないので、指を置くたびに覚えた値から始める
+    size = readBodySize(globalThis.localStorage);
     start = { size, distance: distanceOf(e.touches) };
   };
   const onMove = (e: TouchEvent) => {

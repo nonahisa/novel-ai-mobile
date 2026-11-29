@@ -519,6 +519,18 @@ a.menu-item {
 }
 /* hidden を付けた段・補いは出さない（.seg の display: flex が hidden に勝ち、A を選んでいても B の受け口の段が出ていた。
    2026-11-13 iPad の確かめが済んでから直した） */
+/* ［表示］の文字の大きさ：［−］いまの大きさ［＋］［標準］ */
+.body-size-choice output {
+  flex: 1;
+  align-self: center;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.body-size-sample {
+  margin: 6px 0;
+  font-family: var(--font-body);
+  line-height: 1.8;
+}
 .seg[hidden],
 .menu-how[hidden] {
   display: none;

@@ -43,7 +43,7 @@ import { toStorePath } from "./paths";
  */
 
 export type PostingMarkRead =
-  /** 台帳が無い・投稿先が無い。［投稿しました］を出さない */
+  /** 台帳が無い・投稿先が無い。［投稿の印］を出さない（いまの一覧はいつも出す。作者に訊いている） */
   | { kind: "none" }
   /** 台帳か話の側の理由で付けられない（作者に見せる1行） */
   | { kind: "blocked"; message: string }
@@ -188,7 +188,7 @@ export async function markPosted(input: {
           : "投稿の台帳に書けませんでした",
     };
   }
-  return { ok: true, message: "投稿しましたの印を付けました" };
+  return { ok: true, message: "投稿の印を付けました" };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);

@@ -4,7 +4,7 @@ import { markPosted, mergePostingLedgerTexts, readPostingMark } from "../src/pla
 import { postingNotationTextHash, postingTitleHash } from "../src/shared";
 
 /**
- * ［…］→［投稿しました］：投稿の台帳（`設定/投稿状態.json`）へ「投稿しました」の印を付ける（2026-11-28 作者の答え
+ * ［…］→［投稿の印］：投稿の台帳（`設定/投稿状態.json`）へ「投稿しました」の印を付ける（2026-11-28 作者の答え
  * 「付ける（ぶつかったら両方の印を残す）」。本体の `postingKit.ts` の `withPost` と同じ記録）。作品は作り物（`_確認用`）だけ
  */
 const enc = (text: string) => new TextEncoder().encode(text);
@@ -67,7 +67,7 @@ describe("台帳から、この話をどのサイトへ出したかを読む", (
   });
 });
 
-describe("［投稿しました］で印を付ける", () => {
+describe("［投稿の印］で印を付ける", () => {
   it("本体と同じ記録（道・サイト・日時・本文の印・題の印）を posts に足し、ほかの欄は1字も変えない", async () => {
     const original = {
       schemaVersion: "1",

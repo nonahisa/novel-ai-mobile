@@ -179,9 +179,9 @@ test("見積もりの AI の行を押すと、その回だけ別の AI であら
 
 /**
  * **サブタイトル案を押すと、話のファイル名にする**（2026-11-21 作者の答え「パソコンと同じにする」）。
- * 「この名前にします」と確かめてから、`<元の名前>_<サブタイトル>` に変え、章立てなど話を指す台帳も合わせる。本文は変えない
+ * ［名前を変える］で確かめてから、`<元の名前>_<サブタイトル>` に変え、章立てなど話を指す台帳も合わせる。本文は変えない
  */
-test("サブタイトル案を押して「この名前にします」と答えると、ファイル名と章立て・あらすじの台帳が変わる。本文はそのまま。開き直しても作り直さない", async ({ page }) => {
+test("サブタイトル案を押して［名前を変える］と答えると、ファイル名と章立て・あらすじの台帳が変わる。本文はそのまま。開き直しても作り直さない", async ({ page }) => {
   await page.route("https://api.anthropic.com/v1/models**", (route) =>
     route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ data: [{ id: "claude-a" }] }) })
   );
@@ -216,6 +216,7 @@ test("サブタイトル案を押して「この名前にします」と答え�
   await expect(page.locator("#typoProgress")).toHaveText("1話のあらすじを書きました");
   await page.locator(".synopsis-subtitle", { hasText: "霧の朝" }).click();
   await expect(page.locator(".dialog-message")).toContainText("「第5話.txt」を「第5話_霧の朝.txt」にします");
+  await expect(page.locator("[data-answer=\"yes\"]")).toHaveText("名前を変える");
   await page.locator('[data-answer="yes"]').click();
   await expect(page.locator(".synopsis-renamed")).toHaveText("ファイル名を「第5話_霧の朝.txt」にしました");
   await expect(page.locator(".synopsis-subtitle", { hasText: "姉の手紙" })).toBeDisabled();

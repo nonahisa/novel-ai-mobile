@@ -24,7 +24,7 @@ export const PRODUCT_NAME = "モバイル版";
 
 /** 再現手順の案内（モバイル版の操作の例）。形はボットとの約束 */
 export const MOBILE_STEPS_HINT =
-  "（ここに、押した操作を順に書いてください。例：話の画面の［…］› 投稿しました を押した）";
+  "（ここに、押した操作を順に書いてください。例：話の画面の［…］› 投稿の印 を押した）";
 
 export type DevicePlatform = "android" | "ios" | "web";
 

@@ -74,8 +74,18 @@ export function renderSyncScreen(
   root: string,
   state: WorkSyncState | undefined,
   access: SyncAccess = "checking",
-  conflicts: readonly SyncConflictRow[] = []
+  conflicts: readonly SyncConflictRow[] = [],
+  /**
+   * `root` が書庫（書庫の見出しの札から開いた。#228）。話の行は、その話の作品（「書庫/作品」）で開く。書庫そのものを作品として
+   * 渡すと、字数の記録などが書庫の直下に書かれ、［送る］で出ていく。どの作品にも入らない書庫の直下のファイルは押せない行にする
+   */
+  library = false
 ): string {
+  const episodeRoot = (path: string): string | undefined => {
+    if (!library) return root;
+    const parts = path.split("/");
+    return parts.length >= 3 && parts[0] === root ? `${root}/${parts[1]}` : undefined;
+  };
   const actions = actionButtons(state ? access : "noRemote");
   if (!state) return `${actions}<div class="ep-list"><div class="work-empty" aria-hidden="true"></div></div>`;
   const others = state.otherCount > 0 ? `<span class="flag warn">${escapeHtml(`ほかの変更：${state.otherCount}`)}</span>` : "";
@@ -90,7 +100,11 @@ export function renderSyncScreen(
       if (file.deleted) {
         return `<div class="ep" aria-disabled="true"><span class="no"></span><span class="name">${escapeHtml(name)}</span><span class="chars"><span class="flag warn">${DELETED_STORY_LABEL}</span></span></div>`;
       }
-      return `<button class="ep" data-episode="${escapeHtml(file.path)}" data-root="${escapeHtml(root)}"><span class="no"></span><span class="name">${escapeHtml(name)}</span><span class="chars"></span></button>`;
+      const workRoot = episodeRoot(file.path);
+      if (workRoot === undefined) {
+        return `<div class="ep" aria-disabled="true"><span class="no"></span><span class="name">${escapeHtml(name)}</span><span class="chars"></span></div>`;
+      }
+      return `<button class="ep" data-episode="${escapeHtml(file.path)}" data-root="${escapeHtml(workRoot)}"><span class="no"></span><span class="name">${escapeHtml(name)}</span><span class="chars"></span></button>`;
     })
     .join("");
   return `${actions}${conflictHtml}<div class="ep-list sync-list"><h2 class="chap">${escapeHtml(`送っていない話：${state.unsent.length}`)}${others}</h2>${rows}</div>`;

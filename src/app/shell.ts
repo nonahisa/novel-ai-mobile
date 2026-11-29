@@ -1171,10 +1171,20 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
   let state: WorkSyncState | undefined;
   let running = false;
   const paint = async (result?: string) => {
-    const [next, access, conflicts] = await Promise.all([syncStateOf(store, root), syncAccessOf(store, root), conflictsOf(store, root)]);
+    const [next, access, conflicts, library] = await Promise.all([
+      syncStateOf(store, root),
+      syncAccessOf(store, root),
+      conflictsOf(store, root),
+      // 書庫か（中に作品がある）。作品一覧を通らずに来ても見分ける（話の行に書庫を作品として渡さない）
+      findWorkRoots(store).then(
+        (roots) => roots.some((work) => work.startsWith(`${root}/`)),
+        () => knownLibraries.has(root)
+      ),
+    ]);
     if (!stillHere()) return;
     state = next;
-    slot.innerHTML = renderSyncScreen(root, state, access, conflicts);
+    if (library) knownLibraries.add(root);
+    slot.innerHTML = renderSyncScreen(root, state, access, conflicts, library);
     // 競合を選び終えて取り込んだ結果は、戻ってきたこの画面に出す
     const shown = result ?? takeSyncNotice(root);
     if (shown) slot.querySelector<HTMLElement>("#syncResult")!.textContent = shown;

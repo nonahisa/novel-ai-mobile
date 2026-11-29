@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findWebVoice, webVoiceChoices } from "../src/platform/speech";
+import { ANDROID_VOICE_HINT, androidVoiceChoices, betterVoiceHint, findWebVoice, IOS_VOICE_HINT, iosSpeechRate, iosVoiceChoices, webVoiceChoices } from "../src/platform/speech";
 
 /**
  * ［ほか］→［設定］→［読み上げ］の声の並び（iOS・ブラウザ）。2026-11-29 Mac が iPad mini 6（0.2.4）で見つけた：
@@ -59,5 +59,80 @@ describe("findWebVoice", () => {
 
   it("無ければ undefined", () => {
     expect(findWebVoice(all, "無い声")).toBeUndefined();
+  });
+});
+
+// 2026-11-29 作者の頼み「ユーザーに案内できるようにしてください」：高品質の声が無いときだけ、端末の設定で入れられることを1行で案内する
+describe("高品質の声の案内", () => {
+  // 2026-11-29 作者の答え「声を Swift で読む」：iOS はアプリの中の口（AVSpeechSynthesizer）の声。品質は 1 標準・2 拡張・3 プレミアム
+  it("iOS の声に拡張もプレミアムも無ければ案内し、あれば案内しない", () => {
+    const only = iosVoiceChoices([ios("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko", 1)]);
+    expect(betterVoiceHint(only)).toBe(IOS_VOICE_HINT);
+    expect(betterVoiceHint(iosVoiceChoices([ios("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko", 1), ios("Kyoko", "com.apple.voice.enhanced.ja-JP.Kyoko", 2)]))).toBeUndefined();
+    expect(betterVoiceHint(iosVoiceChoices([ios("Kyoko", "com.apple.voice.premium.ja-JP.Kyoko", 3)]))).toBeUndefined();
+  });
+
+  it("案内の道は iPad の設定に出る名前のまま（「Kyoko（拡張）」）", () => {
+    expect(IOS_VOICE_HINT).toContain("［設定］→［アクセシビリティ］→［読み上げコンテンツ］→［声］→［日本語］");
+    expect(IOS_VOICE_HINT).toContain("「Kyoko（拡張）」");
+  });
+
+  it("WebKit の声（初めから入っている声しか見えない）には iOS の案内を出さない（入れても選べないため）", () => {
+    expect(betterVoiceHint(webVoiceChoices([voice("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko")]))).toBeUndefined();
+  });
+
+  it("Apple の声でないブラウザの声には案内しない（たどる場所が分からない）", () => {
+    expect(betterVoiceHint(webVoiceChoices([voice("Google 日本語", "Google 日本語")]))).toBeUndefined();
+  });
+
+  it("Android の声は品質の数で見る（400 以上が高品質）。無ければ案内する", () => {
+    expect(betterVoiceHint(androidVoiceChoices([{ name: "ja-jp-x-htm-local", network: false, quality: 300 }]))).toBe(ANDROID_VOICE_HINT);
+    expect(betterVoiceHint(androidVoiceChoices([{ name: "ja-jp-x-htm-local", network: false, quality: 400 }]))).toBeUndefined();
+    // 品質を返さない古い口（0.2.7 まで）では案内しない
+    expect(betterVoiceHint(androidVoiceChoices([{ name: "ja-jp-x-htm-local", network: false }]))).toBeUndefined();
+  });
+
+  it("声が1つも無いときは案内しない（「日本語の声が見つかりません」が出る）", () => {
+    expect(betterVoiceHint([])).toBeUndefined();
+  });
+});
+
+const ios = (name: string, id: string, quality: number, language = "ja-JP") => ({ name, id, quality, language });
+
+describe("iosVoiceChoices", () => {
+  it("日本語の声だけを、iPad の設定と同じ名前（拡張・プレミアム）で並べる", () => {
+    const choices = iosVoiceChoices([
+      ios("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko", 1),
+      ios("Kyoko", "com.apple.voice.enhanced.ja-JP.Kyoko", 2),
+      ios("O-ren", "com.apple.voice.premium.ja-JP.O-ren", 3),
+      ios("Samantha", "com.apple.voice.compact.en-US.Samantha", 1, "en-US"),
+    ]);
+    expect(choices.map((c) => c.label)).toEqual(["Kyoko", "Kyoko（拡張）", "O-ren（プレミアム）"]);
+    expect(choices.map((c) => c.high === true)).toEqual([false, true, true]);
+    expect(choices.map((c) => c.id)).toEqual(["com.apple.voice.compact.ja-JP.Kyoko", "com.apple.voice.enhanced.ja-JP.Kyoko", "com.apple.voice.premium.ja-JP.O-ren"]);
+  });
+
+  it("同じ見出しになる声は番号で見分け、同じ声は1つにする", () => {
+    const choices = iosVoiceChoices([
+      ios("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko", 1),
+      ios("Kyoko", "com.apple.voice.super-compact.ja-JP.Kyoko", 1),
+      ios("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko", 1),
+    ]);
+    expect(choices.map((c) => c.label)).toEqual(["Kyoko（1）", "Kyoko（2）"]);
+  });
+
+  it("0.2.7 までに WebKit の voiceURI で覚えた声は、同じ識別子なのでそのまま引ける", () => {
+    expect(iosVoiceChoices([ios("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko", 1)])[0]!.id).toBe("com.apple.voice.compact.ja-JP.Kyoko");
+  });
+});
+
+describe("iosSpeechRate", () => {
+  // AVSpeechUtterance の速さは 0〜1、ふつうは 0.5（WebKit も速さに 0.5 を掛けて渡す。今までと同じ速さで聞こえる）
+  it("1 はふつうの 0.5、2 は上限の 1、0.5 は 0.25", () => {
+    expect(iosSpeechRate(1)).toBe(0.5);
+    expect(iosSpeechRate(2)).toBe(1);
+    expect(iosSpeechRate(0.5)).toBe(0.25);
+    expect(iosSpeechRate(9)).toBe(1);
+    expect(iosSpeechRate(-1)).toBe(0);
   });
 });

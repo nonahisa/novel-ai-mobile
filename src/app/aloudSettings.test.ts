@@ -69,4 +69,15 @@ describe("renderAloudSettings", () => {
     const html = renderAloudSettings({ rate: 1, voice: "" }, [{ id: "<b>", label: "<b>" }]);
     expect(html).not.toContain("<b>");
   });
+
+  // 2026-11-29 作者の頼み「ユーザーに案内できるようにしてください」
+  it("高品質の声が無ければ、声の一覧の下に入れ方の案内を1行出す。あれば出さない", () => {
+    const plain = [{ id: "com.apple.voice.compact.ja-JP.Kyoko", label: "Kyoko", hintKind: "ios" as const }];
+    const html = renderAloudSettings({ rate: 1, voice: "" }, plain);
+    expect(html).toContain('class="aloud-voice-hint"');
+    expect(html).toContain("［アクセシビリティ］→［読み上げコンテンツ］");
+    expect(html.indexOf("aloud-voice-hint")).toBeGreaterThan(html.indexOf("aloud-voices"));
+    const high = [...plain, { id: "com.apple.voice.enhanced.ja-JP.Kyoko", label: "Kyoko（高品質）", high: true as const, hintKind: "ios" as const }];
+    expect(renderAloudSettings({ rate: 1, voice: "" }, high)).not.toContain("aloud-voice-hint");
+  });
 });

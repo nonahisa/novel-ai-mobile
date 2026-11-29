@@ -74,7 +74,8 @@ import { mountMaterialEdit } from "./materialEditScreen";
 import { createNewWork, newWorkResultText, repoNameProblem } from "../platform/newWork";
 import { DeviceFontShelf } from "../platform/fontShelf";
 import { CLOUD_PROVIDERS, checkApiKey, keyCheckText, saveApiKey, validateApiKeyFormat, type CloudProviderId } from "../platform/aiKeys";
-import { keyPrompt, removeQuestion, renderAiScreen, renderAssignmentSections, renderKeyRows, type KeyRow } from "./aiScreen";
+import { keyPrompt, LOCAL_ADDRESS_PROMPT, removeQuestion, renderAiScreen, renderAssignmentSections, renderKeyRows, renderLocalRows, renderLocalSection, type KeyRow, type LocalRow } from "./aiScreen";
+import { checkLocalAi, LOCAL_AI_KIND_LABELS, LOCAL_MACHINES_KEY, localAiCheckText, localAiLabel, parseLocalAddress, readLocalMachines, withLocalMachine, withoutLocalMachine, type LocalAiKind } from "../platform/localAi";
 import { PAID_ASSIGN_NOTICE, describeChoice, featureRows, readAiChoices, saveDefaultChoice, saveFeatureChoice } from "../platform/aiAssignment";
 import { DeviceSettings, capacitorPreferencesBackend } from "../platform/deviceSettings";
 import type { AssignableFeature } from "../shared";
@@ -1544,7 +1545,7 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
 /* ---------- 設定 → AI（クラウドの AI の鍵。引継ぎ書 71章） ---------- */
 
 function mountAiScreen(screen: HTMLElement, stillHere: () => boolean, toast: (text: string) => void): void {
-  screen.innerHTML = `${renderAppBar("AI", { back: true })}${renderAiScreen([])}<div id="aiAssign"></div>`;
+  screen.innerHTML = `${renderAppBar("AI", { back: true })}${renderAiScreen([])}${renderLocalSection([])}<div id="aiAssign"></div>`;
   const slot = screen.querySelector<HTMLElement>("#aiKeys")!;
   const assignSlot = screen.querySelector<HTMLElement>("#aiAssign")!;
   const results = new Map<CloudProviderId, { text: string; ok: boolean }>();
@@ -1652,7 +1653,67 @@ function mountAiScreen(screen: HTMLElement, stillHere: () => boolean, toast: (te
       await paint();
     })();
   });
+  // ローカルLLM（引継ぎ書 217章）：登録したパソコンは端末の設定に置く（同期しない）。宛先は Tailscale の https の住所だけ
+  const localSlot = screen.querySelector<HTMLElement>("#aiLocal")!;
+  const localResults = new Map<string, { text: string; ok: boolean }>();
+  const paintLocal = async () => {
+    const settings = await loaded;
+    const rows: LocalRow[] = readLocalMachines(settings.get<unknown>(LOCAL_MACHINES_KEY, [])).map((machine) => {
+      const result = localResults.get(machine.url);
+      return { url: machine.url, label: localAiLabel(machine), ...(result ? { result } : {}) };
+    });
+    if (stillHere()) localSlot.innerHTML = renderLocalRows(rows);
+  };
+  localSlot.addEventListener("click", (event) => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-local-add],[data-local-check],[data-local-remove]");
+    if (!target) return;
+    void (async () => {
+      const settings = await loaded;
+      const machines = readLocalMachines(settings.get<unknown>(LOCAL_MACHINES_KEY, []));
+      if (target.dataset.localAdd !== undefined) {
+        const address = await askText(LOCAL_ADDRESS_PROMPT.message, {
+          placeholder: LOCAL_ADDRESS_PROMPT.placeholder,
+          okLabel: "次へ",
+          validate: (raw) => {
+            const parsed = parseLocalAddress(raw);
+            return parsed.ok ? undefined : parsed.reason;
+          },
+        });
+        if (address === undefined) return;
+        const parsed = parseLocalAddress(address);
+        if (!parsed.ok) return;
+        const kind = (await chooseFrom([
+          { id: "ollama", label: LOCAL_AI_KIND_LABELS.ollama },
+          { id: "lmstudio", label: LOCAL_AI_KIND_LABELS.lmstudio },
+        ])) as LocalAiKind | undefined;
+        if (!kind) return;
+        const machine = { kind, url: parsed.url };
+        const check = await checkLocalAi(machine);
+        if (check.kind !== "ok") {
+          toast(localAiCheckText(check));
+          return;
+        }
+        if (!(await askChoice(`${localAiCheckText(check)}
+${localAiLabel(machine)}`, "登録", "やめる"))) return;
+        await settings.update(LOCAL_MACHINES_KEY, withLocalMachine(machines, machine));
+        localResults.set(machine.url, { text: localAiCheckText(check), ok: true });
+      } else if (target.dataset.localCheck) {
+        const machine = machines.find((m) => m.url === target.dataset.localCheck);
+        if (!machine) return;
+        const check = await checkLocalAi(machine);
+        localResults.set(machine.url, { text: localAiCheckText(check), ok: check.kind === "ok" });
+      } else if (target.dataset.localRemove) {
+        const machine = machines.find((m) => m.url === target.dataset.localRemove);
+        if (!machine) return;
+        if (!(await askChoice(`${localAiLabel(machine)} の登録を解除します`, "登録の解除", "やめる"))) return;
+        await settings.update(LOCAL_MACHINES_KEY, withoutLocalMachine(machines, machine.url));
+        localResults.delete(machine.url);
+      }
+      await paintLocal();
+    })();
+  });
   void paint();
+  void paintLocal();
 }
 
 /* ---------- 表示（書体の取り寄せ。引継ぎ書 68章） ---------- */

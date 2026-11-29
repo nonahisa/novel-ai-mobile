@@ -61,13 +61,21 @@ export interface IosVoiceRow {
 const IOS_QUALITY: Readonly<Record<number, string>> = { 2: "拡張", 3: "プレミアム" };
 
 /**
+ * iOS の Eloquence の声（Eddy・Flo・Grandma・Grandpa・Reed・Rocko・Sandy・Shelley）。古い機械音声で、多くの言語の声として
+ * 渡ってくる。2026-11-29 作者の答え「外す」で、一覧には並べない。名前ではなく識別子（`com.apple.eloquence.ja-JP.Eddy` の形）で見分ける
+ */
+function isEloquence(voice: IosVoiceRow): boolean {
+  return voice.id.toLowerCase().startsWith("com.apple.eloquence.");
+}
+
+/**
  * iOS の声を設定の画面に並べる形に（2026-11-29 作者の答え「声を Swift で読む」）。見出しは iPad の設定に出る名前と同じ
  * （「Kyoko」「Kyoko（拡張）」）。それでも同じ見出しになる声は番号で見分け、同じ声（識別子が同じ）は1つにする
  */
 export function iosVoiceChoices(voices: readonly IosVoiceRow[]): SpeakerVoice[] {
   const byId = new Map<string, IosVoiceRow>();
   for (const voice of voices) {
-    if (!voice.language.toLowerCase().startsWith("ja") || byId.has(voice.id)) continue;
+    if (!voice.language.toLowerCase().startsWith("ja") || byId.has(voice.id) || isEloquence(voice)) continue;
     byId.set(voice.id, voice);
   }
   // iOS の名前にはもともと「(Enhanced)」「(Premium)」が付くことがあるので、外してから品質の見出しを足す（二重にしない）

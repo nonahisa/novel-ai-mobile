@@ -131,6 +131,17 @@ describe("iosVoiceChoices", () => {
     expect(choices.map((c) => c.label)).toEqual(["Kyoko", "Kyoko（拡張）", "O-ren（プレミアム）", "Otoya（拡張）"]);
   });
 
+  it("iOS の Eloquence の声（Eddy・Grandma など。識別子が com.apple.eloquence.〜）は並べない（2026-11-29 作者の答え「外す」）", () => {
+    const choices = iosVoiceChoices([
+      ios("Eddy", "com.apple.eloquence.ja-JP.Eddy", 1),
+      ios("Grandma", "com.apple.eloquence.ja-JP.Grandma", 1),
+      ios("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko", 1),
+      ios("Shelley", "com.apple.eloquence.ja-JP.Shelley", 1),
+      ios("O-ren", "com.apple.voice.compact.ja-JP.O-ren", 1),
+    ]);
+    expect(choices.map((c) => c.label)).toEqual(["Kyoko", "O-ren"]);
+  });
+
   it("0.2.7 までに WebKit の voiceURI で覚えた声は、同じ識別子なのでそのまま引ける", () => {
     expect(iosVoiceChoices([ios("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko", 1)])[0]!.id).toBe("com.apple.voice.compact.ja-JP.Kyoko");
   });

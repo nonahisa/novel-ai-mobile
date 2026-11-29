@@ -56,10 +56,10 @@ import { readUnpostedEpisodes } from "../platform/postingUnposted";
 import { readWorkWritingDays, statsDayKey, writingSummary } from "../platform/writingStatsRead";
 import { renderWritingStats, todayLineHtml, type WorkWriting } from "./writingStatsView";
 import { lastCommitTime } from "../platform/git";
-import { dayLabel, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary } from "./workListView";
+import { dayLabel, libraryWorkUnsent, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary } from "./workListView";
 import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { latestUnsentTime, readWorkSync, workRepo, type WorkSyncState } from "../platform/workSync";
-import { renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
+import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
 import { mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
@@ -655,8 +655,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         mountConflictScreen(screen, store, route.root, route.path, stillHere);
         return;
       case "sync":
-        // ［←］は話の一覧へ
-        lastTabHash = workHash(route.root);
+        // ［←］は話の一覧へ。書庫の見出しの札から開いた書庫の同期の画面は、作品一覧へ
+        lastTabHash = knownLibraries.has(route.root) ? "#/works" : workHash(route.root);
         mountSyncScreen(screen, store, route.root, stillHere);
         return;
       case "episode":
@@ -1230,19 +1230,60 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
  * 送っていない話があれば、「最後に書いた日」はその話を書いた日にする（2026-11-16 作者の答え。引継ぎ書 48章）
  */
 async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () => boolean): Promise<void> {
+  /** 「最後に書いた日」を新しくする（無ければ足す） */
+  const setLastWritten = (meta: HTMLElement | null, latest: number | undefined) => {
+    if (latest === undefined || !meta) return;
+    const label = `最後に書いた日：${dayLabel(new Date(latest), new Date())}`;
+    const dateSpan = [...meta.children].find((el) => el.textContent?.startsWith("最後に書いた日："));
+    if (dateSpan) dateSpan.textContent = label;
+    else meta.insertAdjacentHTML("beforeend", `<span>${escapeHtml(label)}</span>`);
+  };
+  // 書庫（2026-11-29 作者の答え「案C」）：書庫ぜんぶの同期の状態は1回だけ調べ、札と最後に書いた日は見出しへ。
+  // 作品の行には、その作品の中で送っていない話の数だけ（本体の設計書 5.5.17）。見出しの札を押すと書庫の同期の画面
+  for (const section of [...slot.querySelectorAll<HTMLElement>("section.library[data-library]")]) {
+    const library = section.dataset.library!;
+    const [state, undecided] = await Promise.all([syncStateOf(store, library), undecidedCountOf(store, library)]);
+    if (!stillHere()) return;
+    const head = section.querySelector<HTMLElement>(".library-head")!;
+    head.querySelector(".library-fold")?.insertAdjacentHTML("beforebegin", flagButtonHtml(state, library, undecided));
+    setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(state));
+    for (const card of [...section.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
+      const mine = libraryWorkUnsent(state, card.dataset.work!);
+      if (mine.count > 0) card.insertAdjacentHTML("beforeend", `<span class="flag warn" data-work-unsent>${escapeHtml(`送っていない話：${mine.count}`)}</span>`);
+      setLastWritten(card.querySelector<HTMLElement>(".work-meta"), mine.latest);
+    }
+  }
   for (const card of [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
+    if (libraryOf(card.dataset.work!) !== undefined) continue;
     const [state, undecided] = await Promise.all([syncStateOf(store, card.dataset.work!), undecidedCountOf(store, card.dataset.work!)]);
     if (!stillHere()) return;
     card.insertAdjacentHTML("beforeend", flagHtml(state, "", undecided));
-    const latest = latestUnsentTime(state);
-    if (latest === undefined) continue;
-    const label = `最後に書いた日：${dayLabel(new Date(latest), new Date())}`;
-    const meta = card.querySelector<HTMLElement>(".work-meta");
-    const dateSpan = [...(meta?.children ?? [])].find((el) => el.textContent?.startsWith("最後に書いた日："));
-    if (dateSpan) dateSpan.textContent = label;
-    else meta?.insertAdjacentHTML("beforeend", `<span>${escapeHtml(label)}</span>`);
+    setLastWritten(card.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(state));
   }
 }
+
+/** たたんだ書庫（この端末で覚える。2026-11-29 作者の答え「案C」） */
+export const LIBRARY_FOLDED_KEY = "novelai.libraryFolded";
+
+function readFoldedLibraries(): Set<string> {
+  try {
+    const value = JSON.parse(globalThis.localStorage?.getItem(LIBRARY_FOLDED_KEY) ?? "[]") as unknown;
+    return new Set(Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeFoldedLibraries(folded: ReadonlySet<string>): void {
+  try {
+    globalThis.localStorage?.setItem(LIBRARY_FOLDED_KEY, JSON.stringify([...folded]));
+  } catch {
+    // 覚えられなくても、たたむのは効く
+  }
+}
+
+/** 作品一覧に出ている書庫（同期の画面の［←］を、書庫なら作品一覧へ戻すため） */
+const knownLibraries = new Set<string>();
 
 /**
  * まだ投稿していない話（2026-11-29 作者の答え「両方に出す」）。作品一覧の札に「未投稿：N話」を足す。
@@ -1295,9 +1336,28 @@ function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions
     slot.removeAttribute("aria-busy");
     return true;
   };
+  // 書庫の［たたむ］［広げる］：描き直さずに、その書庫の作品の行を隠す・出す
+  slot.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-library-fold]");
+    if (!button) return;
+    const name = button.dataset.libraryFold!;
+    const folded = readFoldedLibraries();
+    const close = !folded.has(name);
+    if (close) folded.add(name);
+    else folded.delete(name);
+    writeFoldedLibraries(folded);
+    const works = button.closest("section.library")?.querySelector<HTMLElement>(".library-works");
+    if (works) works.hidden = close;
+    button.setAttribute("aria-expanded", close ? "false" : "true");
+    button.textContent = close ? "広げる" : "たたむ";
+  });
   listWorks(store, options).then(
     (items) => {
-      if (!show(renderWorkList(items, new Date()))) return;
+      for (const item of items) {
+        const library = libraryOf(item.ok ? item.work.root : item.root);
+        if (library !== undefined) knownLibraries.add(library);
+      }
+      if (!show(renderWorkList(items, new Date(), readFoldedLibraries()))) return;
       void fillWorkSync(slot, store, stillHere);
       void fillWorkUnposted(slot, store, items, stillHere);
       void writingOf(store, items).then((rows) => {

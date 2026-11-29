@@ -12,10 +12,44 @@ import type { ScannedWork, WorkListItem } from "../platform/workScan";
  *   競合の印のある話は開かない（保存がいつも止まる。直すのは同期の画面 G）
  */
 
-/** 作品一覧（A）。押すと話の一覧を開く（`data-work`） */
-export function renderWorkList(items: readonly WorkListItem[], now: Date): string {
+/** 書庫の中の作品か（作品の場所が「書庫/作品」）。書庫の名前を返す */
+export function libraryOf(root: string): string | undefined {
+  const slash = root.indexOf("/");
+  return slash > 0 ? root.slice(0, slash) : undefined;
+}
+
+/**
+ * 作品一覧（A）。押すと話の一覧を開く（`data-work`）。
+ *
+ * **書庫ごとにまとめる**（2026-11-29 作者の答え「案C」。本体の設計書 6.97.7 の段と同じ考え）：書庫（1つのリポジトリに作品を
+ * 並べたもの）の中の作品は、書庫の見出し（名前・作品の数・［たたむ］）の下に並べる。書庫は名前の順に先、1作品だけの作品は後ろに
+ * いまの行のまま。本体は書庫が2つ以上のときだけ段を出すが、モバイル版は見出しに同期の札を置くので、1つでも出す。
+ * 同期の札と最後に書いた日は、描いたあとで見出しへ足す（`shell.ts` の `fillWorkSync`）。`folded` はたたんだ書庫（この端末で覚える）
+ */
+export function renderWorkList(items: readonly WorkListItem[], now: Date, folded: ReadonlySet<string> = new Set()): string {
   if (items.length === 0) return `<div class="work-list"><div class="work-empty" aria-hidden="true"></div></div>`;
-  return `<div class="work-list">${items.map((item) => cardHtml(workCard(item, now))).join("")}</div>`;
+  const rootOf = (item: WorkListItem) => (item.ok ? item.work.root : item.root);
+  const libraries = new Map<string, WorkListItem[]>();
+  const singles: WorkListItem[] = [];
+  for (const item of items) {
+    const library = libraryOf(rootOf(item));
+    if (library === undefined) singles.push(item);
+    else libraries.set(library, [...(libraries.get(library) ?? []), item]);
+  }
+  const sections = [...libraries.keys()]
+    .sort((a, b) => a.localeCompare(b, "ja"))
+    .map((name) => {
+      const works = libraries.get(name)!;
+      const closed = folded.has(name);
+      return (
+        `<section class="library" data-library="${escapeHtml(name)}">` +
+        `<div class="library-head"><span class="library-title">${escapeHtml(name)}</span><span class="work-meta"><span>${works.length}作品</span></span>` +
+        `<button type="button" class="library-fold" data-library-fold="${escapeHtml(name)}" aria-expanded="${closed ? "false" : "true"}">${closed ? "広げる" : "たたむ"}</button></div>` +
+        `<div class="library-works"${closed ? " hidden" : ""}>${works.map((item) => cardHtml(workCard(item, now))).join("")}</div>` +
+        `</section>`
+      );
+    });
+  return `<div class="work-list">${sections.join("")}${singles.map((item) => cardHtml(workCard(item, now))).join("")}</div>`;
 }
 
 function cardHtml(card: WorkCard): string {

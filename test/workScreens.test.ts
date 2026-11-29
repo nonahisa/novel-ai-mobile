@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { scanWorkFolder } from "../src/platform/workScan";
 import { CONFLICTED_EPISODE_MESSAGE, DUPLICATED_LABEL, LOCKED_LABEL, renderEpisodeList, renderWorkList } from "../src/app/workScreens";
+import { libraryWorkUnsent } from "../src/app/workListView";
 import { episodeHash, parseRoute } from "../src/app/shell";
 
 /** 作品一覧（A）と話の一覧（B）の HTML。作品は作り物（`_確認用`）だけ */
@@ -102,5 +103,59 @@ describe("話の一覧の印：校閲中の鍵・話数の重複や欠番（設�
     const html = renderWorkList([{ ok: true, work: await work() }], new Date());
     expect(visibleText(html)).toContain("話数の重複1件");
     expect(visibleText(html)).toContain("話数の欠番1件");
+  });
+});
+
+/**
+ * 作品の一覧を書庫ごとにまとめる（2026-11-29 作者の答え「案C」：見出しに同期の札をまとめ、作品の行に送っていない話の数、
+ * 見出しを［たたむ］でたためる）。書庫は1つのリポジトリに作品を並べたもの（作品の場所が「書庫/作品」）。作品は作り物（`_確認用`）だけ
+ */
+describe("書庫ごとにまとめた作品一覧", () => {
+  const scanned = async (root: string, title: string) => {
+    const store = new MemoryFileStore();
+    store.putExternally(`${root}/.aiwriter/config.json`, enc(JSON.stringify({ workTitle: title })));
+    store.putExternally(`${root}/本文/第1話.txt`, enc("海"));
+    return { ok: true as const, work: await scanWorkFolder(store, root) };
+  };
+
+  test("書庫の中の作品は書庫の見出しの下へ。書庫は名前の順に先、1作品だけの作品は後ろ", async () => {
+    const html = renderWorkList(
+      [await scanned("灯台_確認用", "灯台_確認用"), await scanned("書庫_確認用/港_確認用", "港_確認用"), await scanned("書庫_確認用/岬_確認用", "岬_確認用")],
+      new Date()
+    );
+    expect(html).toContain(`<section class="library" data-library="書庫_確認用">`);
+    expect(visibleText(html)).toMatch(/^書庫_確認用2作品たたむ港_確認用.*岬_確認用.*灯台_確認用/);
+    // 書庫の札は描いたあとで見出しへ足す（作品の札と同じ）
+    expect(html).toContain(`class="library-head"`);
+    expect(html.indexOf("灯台_確認用")).toBeGreaterThan(html.indexOf("</section>"));
+  });
+
+  test("たたんだ書庫は見出しだけ。釦は［広げる］", async () => {
+    const html = renderWorkList([await scanned("書庫_確認用/港_確認用", "港_確認用")], new Date(), new Set(["書庫_確認用"]));
+    expect(html).toContain(`<div class="library-works" hidden>`);
+    expect(html).toContain(`aria-expanded="false"`);
+    expect(visibleText(html)).toContain("広げる");
+  });
+
+  test("書庫が無ければ、いままでどおり作品の行だけ", async () => {
+    const html = renderWorkList([await scanned("灯台_確認用", "灯台_確認用")], new Date());
+    expect(html).not.toContain("library");
+  });
+});
+
+describe("書庫の中の作品の、送っていない話の数", () => {
+  const state = {
+    unsent: [
+      { path: "書庫_確認用/港_確認用/本文/第1話.txt", deleted: false, mtimeMs: 1000 },
+      { path: "書庫_確認用/港_確認用/本文/第2話.txt", deleted: false, mtimeMs: 3000 },
+      { path: "書庫_確認用/岬_確認用/本文/第1話.txt", deleted: false, mtimeMs: 2000 },
+    ],
+    otherCount: 4,
+  };
+  test("その作品の中の話だけを数える（パソコン版の設計書 5.5.17 と同じ考え）", () => {
+    expect(libraryWorkUnsent(state, "書庫_確認用/港_確認用")).toEqual({ count: 2, latest: 3000 });
+    expect(libraryWorkUnsent(state, "書庫_確認用/岬_確認用")).toEqual({ count: 1, latest: 2000 });
+    expect(libraryWorkUnsent(state, "書庫_確認用/港")).toEqual({ count: 0, latest: undefined });
+    expect(libraryWorkUnsent(undefined, "書庫_確認用/港_確認用")).toEqual({ count: 0, latest: undefined });
   });
 });

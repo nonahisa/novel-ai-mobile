@@ -166,6 +166,16 @@ export function syncFlag(state: WorkSyncState | undefined, undecided = 0): { tex
 }
 
 /**
+ * 書庫の中の作品の、送っていない話の数と、そのいちばん新しい書いた時刻（2026-11-29 作者の答え「案C」）。書庫の同期の状態は
+ * 書庫ぜんぶを1回だけ調べ、作品の行にはその作品の中の話だけを数えて出す（本体の設計書 5.5.17「その作品に触れたぶんだけを数える」）
+ */
+export function libraryWorkUnsent(state: WorkSyncState | undefined, workRoot: string): { count: number; latest: number | undefined } {
+  const mine = (state?.unsent ?? []).filter((file) => file.path.startsWith(`${workRoot}/`));
+  const times = mine.map((file) => file.mtimeMs).filter((t): t is number => t !== undefined);
+  return { count: mine.length, latest: times.length > 0 ? Math.max(...times) : undefined };
+}
+
+/**
  * まだ投稿していない話の札（作品一覧。2026-11-29 作者の答え「両方に出す」）。話の数で出す。0話なら出さない。
  * 数え方は `platform/postingUnposted.ts`（本体の作品一覧の「未投稿」と同じ見分け方）
  */

@@ -33,6 +33,8 @@ test.describe("設定 → AI", () => {
     await page.locator('[data-answer="yes"]').click();
     await expect(row.locator(".flag.ok")).toHaveText("登録済み");
     expect(await page.content()).not.toContain(FAKE);
+    // 登録してあれば［再入力］（2026-11-30 作者の答え。メニューと釦は名詞の形）
+    await expect(row.locator("[data-ai-set]")).toHaveText("再入力");
 
     await row.locator("[data-ai-check]").click();
     await expect(row.locator(".ai-result")).toHaveText("APIキーが違うか、使えないキーです");

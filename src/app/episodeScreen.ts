@@ -509,7 +509,7 @@ function mountRightLinePane(
           band: [
             { id: "ruby", label: "ルビ" },
             { id: "emphasis", label: "傍点" },
-            { id: "term", label: "資料を見る" },
+            { id: "term", label: "資料" },
             { id: "copy", label: "コピー", row: 1 },
             { id: "paste", label: "貼り付け", row: 1 },
           ],

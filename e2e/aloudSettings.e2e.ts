@@ -53,6 +53,8 @@ test("速さと声を選ぶと覚え、読み上げがその速さと声で読�
   await expect(page.locator('[data-aloud-rate="1.5"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('[data-aloud-voice="声B"]')).toHaveAttribute("aria-pressed", "true");
   // 試しに聞く
+  // メニューと釦は名詞の形（2026-11-30 作者の答え。表の B・C）
+  await expect(page.locator("#aloudTry")).toHaveText("試聴");
   await page.locator("#aloudTry").click();
   await expect.poll(() => asked(page)).toEqual([{ text: "読み上げの試しです。この速さと声で、原稿を読みます。", rate: 1.5, voice: "声B" }]);
 

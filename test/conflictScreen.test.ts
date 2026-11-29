@@ -36,7 +36,7 @@ describe("競合を選ぶ画面", () => {
     expect(theirsQuestion(deleted)).toEqual({ message: "あちらでは、この話を消しました。\nこの端末からも消します", yes: "消す" });
     expect(theirsQuestion(material("a\n", "b\n")).message).toContain("こちらの文は消えます");
     expect(theirsQuestion({ ...material("", "b\n"), ours: side("", false) }).message).toContain("あちらの文で戻します");
-    expect(applyFailureText({ ok: false, reason: "stale" })).toContain("［GitHub から受け取る］");
+    expect(applyFailureText({ ok: false, reason: "stale" })).toContain("［GitHub から受信］");
   });
 
   test("同期の画面に競合の話を並べ、選んだ話には選んだものの印。場所は往復できる", () => {

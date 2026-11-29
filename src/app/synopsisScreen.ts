@@ -357,7 +357,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
           aiSwitch: usable.entries.length > 0,
           ...(problem ? { problem } : {}),
         }) +
-        (rows.length > 1 ? `<div class="menu-items"><button class="menu-item built" id="typoPick">話を選ぶ</button></div>` : "");
+        (rows.length > 1 ? `<div class="menu-items"><button class="menu-item built" id="typoPick">話の選択</button></div>` : "");
       slot.querySelector<HTMLButtonElement>("#typoPick")?.addEventListener("click", () =>
         mountEpisodePicker(slot, rows, selected, (picked) => {
           selected = picked;

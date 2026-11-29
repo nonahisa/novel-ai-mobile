@@ -228,9 +228,9 @@ for (const build of ["EditContext", "受け口"] as const) {
       await page.mouse.up();
       const band = page.locator(".sel-band");
       await expect(band).toBeVisible();
-      await expect(band.locator("button")).toHaveText(["ルビ", "傍点", "資料を見る", "コピー", "貼り付け"]);
+      await expect(band.locator("button")).toHaveText(["ルビ", "傍点", "資料", "コピー", "貼り付け"]);
       // 2段（2026-11-19 夜 作者の決定「2段にして幅を詰める」）：上の段［ルビ］［傍点］［資料を見る］、下の段［コピー］［貼り付け］
-      await expect(band.locator(".sel-band-row").nth(0).locator("button")).toHaveText(["ルビ", "傍点", "資料を見る"]);
+      await expect(band.locator(".sel-band-row").nth(0).locator("button")).toHaveText(["ルビ", "傍点", "資料"]);
       await expect(band.locator(".sel-band-row").nth(1).locator("button")).toHaveText(["コピー", "貼り付け"]);
       const rows = await band.locator(".sel-band-row").evaluateAll((els) => els.map((el) => el.getBoundingClientRect()));
       expect(rows[1]!.top).toBeGreaterThanOrEqual(rows[0]!.bottom - 1);

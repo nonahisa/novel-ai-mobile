@@ -38,7 +38,7 @@ function actionButtons(access: SyncAccess): string {
         return `<button class="planned" aria-disabled="true">${escapeHtml(label)}</button>`;
     }
   };
-  return `<div class="seg sync-actions">${button("GitHub から受け取る", "fetch")}${button("GitHub へ送る", "send")}</div><p class="sync-result" id="syncResult" role="status"></p>`;
+  return `<div class="seg sync-actions">${button("GitHub から受信", "fetch")}${button("GitHub へ送信", "send")}</div><p class="sync-result" id="syncResult" role="status"></p>`;
 }
 
 /** 取ってきた版と競合した話（リポジトリの中の道）。選んだものは `decision` */

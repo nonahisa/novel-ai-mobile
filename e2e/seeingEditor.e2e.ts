@@ -41,6 +41,8 @@ test.describe("原稿エディターの見たまま（隠しの仕切り）", ()
     await expect(pane.locator(".chunk-em")).toHaveCount(1);
     await expect(page.locator("#saveState")).toHaveText("保存済み");
     expect(await readFakeFile(page, EPISODE)).toBe(ORIGINAL);
+    // 改行は改行のまま見せる（2026-11-30 AQUOS：pre-wrap が無く、改行が空白に見えて次の行が同じ行に続いた）
+    await expect(pane).toHaveCSS("white-space", "pre-wrap");
   });
 
   test("末に打つと保存され、ルビ・傍点の記法は1字も変わらない。［取り消し］で戻る", async ({ page }) => {

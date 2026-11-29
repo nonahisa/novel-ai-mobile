@@ -9,6 +9,8 @@ import { Keyboard } from "@capacitor/keyboard";
 import { watchCompact } from "./app/compactMode";
 import { applyLook, readLook } from "./app/look";
 import { applyBodyFont, applyBodySize, readBodyFont, readBodySize } from "./app/bodyFont";
+import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
+import { startVoiceDump, waitForVoices } from "./app/voiceDump";
 
 /**
  * モバイル版の入口。
@@ -49,4 +51,22 @@ applyBodySize(document.documentElement, readBodySize(globalThis.localStorage));
 */
 if (Capacitor.getPlatform() === "ios" && !/iPhone|iPod/.test(navigator.userAgent)) {
   void Keyboard.setAccessoryBarVisible({ isVisible: false }).catch(() => undefined);
+}
+
+/*
+  試しのときだけ（iOS の起動の引数 `-novelaiVoiceDump`）、端末の声の一覧を書き出す（`src/app/voiceDump.ts`。
+  2026-11-29 作者の答え「(ア) 書き出す口を足す」）。印が無ければ何もしない
+*/
+{
+  const w = window as unknown as Parameters<typeof startVoiceDump>[0] & {
+    webkit?: { messageHandlers?: { novelaiVoiceDump?: { postMessage(body: string): void } } };
+  };
+  void startVoiceDump(w, {
+    write: async (path, data) => {
+      await Filesystem.writeFile({ path, data, directory: Directory.Documents, encoding: Encoding.UTF8 });
+    },
+    post: (line) => w.webkit?.messageHandlers?.novelaiVoiceDump?.postMessage(line),
+    wait: waitForVoices(w),
+    now: () => new Date(),
+  }).catch(() => undefined);
 }

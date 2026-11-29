@@ -11,6 +11,11 @@ import Capacitor
  （`xcrun simctl launch --console-pty booted com.nonahisa.novelai -novelaiTouchTrace`、または UI テストの
  `app.launchArguments = ["-novelaiTouchTrace"]` と `log stream --predicate 'eventMessage CONTAINS "[novelai-touch]"'`）。
  引数が無ければ何も足さない（Capacitor の記録は切ったまま）
+
+ 声の一覧：起動の引数に `-novelaiVoiceDump` があるときだけ、ページに印（`window.__novelaiVoiceDumpOn`）と受け口
+ （`novelaiVoiceDump`）を入れる。ページは端末の声をすべて（voiceURI・name・lang・localService）この受け口へ送り
+ （NSLog の `[novelai-voices] …`）、Documents の直下の `novelai-voice-dump.json` にも書く（`src/app/voiceDump.ts`。
+ 2026-11-29 作者の答え「(ア) 書き出す口を足す」）。引数が無ければ何も足さない
  */
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
@@ -18,6 +23,10 @@ class MainViewController: CAPBridgeViewController {
         if ProcessInfo.processInfo.arguments.contains("-novelaiTouchTrace"), let controller = bridge?.webView?.configuration.userContentController {
             controller.addUserScript(WKUserScript(source: "window.__novelaiTouchTraceOn = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
             controller.add(TouchTraceHandler(), name: "novelaiTouchTrace")
+        }
+        if ProcessInfo.processInfo.arguments.contains("-novelaiVoiceDump"), let controller = bridge?.webView?.configuration.userContentController {
+            controller.addUserScript(WKUserScript(source: "window.__novelaiVoiceDumpOn = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            controller.add(VoiceDumpHandler(), name: "novelaiVoiceDump")
         }
     }
 }
@@ -27,5 +36,13 @@ final class TouchTraceHandler: NSObject, WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let line = message.body as? String else { return }
         NSLog("[novelai-touch] %@", line as NSString)
+    }
+}
+
+/** 声の一覧（1つの JSON の行）を、端末の記録へ */
+final class VoiceDumpHandler: NSObject, WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let line = message.body as? String else { return }
+        NSLog("[novelai-voices] %@", line as NSString)
     }
 }

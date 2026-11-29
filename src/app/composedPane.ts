@@ -104,10 +104,10 @@ export function mountComposedPane(
       composed = false;
       tokens = [{ kind: "text", start: 0, text: next }];
       element.textContent = plainValue(next);
-      log(`C 往復が合わなかったので、組まずに記法のまま出した（本文 ${next.length}字・読み戻し ${back.length}字）`);
+      log(`C 往復が合わなかったので、見たままにせず記法のまま出した（本文 ${next.length}字・読み戻し ${back.length}字）`);
       return;
     }
-    if (!composed) log("C 組めるようになった");
+    if (!composed) log("C 見たままで出せるようになった");
     composed = true;
   };
 
@@ -226,7 +226,7 @@ export function mountComposedPane(
         const caret = selectionOffsets()?.start ?? next.length;
         write(next);
         placeCaret(caret);
-        log(`C 組み直した（塊 ${tokens.filter(isChunk).length}つ、カーソル ${caret}字目）`);
+        log(`C 見たままに出し直した（塊 ${tokens.filter(isChunk).length}つ、カーソル ${caret}字目）`);
       } else {
         tokens = composed ? fresh : [{ kind: "text", start: 0, text: next }];
       }
@@ -681,7 +681,7 @@ export function mountComposedPane(
   element.addEventListener("touchcancel", onTouchEnd, { passive: true });
   document.addEventListener("selectionchange", onSelectionChange);
   write(text);
-  log(composed ? `C 組んだ（塊 ${tokens.filter(isChunk).length}つ）` : "C 記法のまま出した");
+  log(composed ? `C 見たままで出した（塊 ${tokens.filter(isChunk).length}つ）` : "C 記法のまま出した");
 
   return {
     getText: () => current,
@@ -689,7 +689,7 @@ export function mountComposedPane(
       if (next === current && element.childNodes.length > 0) return;
       write(next);
       // 開いたときは本文が空のまま組み、あとから本文が来る端末がある（iPad の 0.1.73 で「塊 0つ」と出た）
-      log(composed ? `C 組んだ（塊 ${tokens.filter(isChunk).length}つ）` : "C 記法のまま出した");
+      log(composed ? `C 見たままで出した（塊 ${tokens.filter(isChunk).length}つ）` : "C 記法のまま出した");
       // よそから本文が替わったら、積んだ手は当たらなくなるので捨てる
       settled = current;
       history.clear();
@@ -702,7 +702,7 @@ export function mountComposedPane(
     isComposed: () => composed,
     async addRuby(notify) {
       if (composing) return notify("変換を確定してから押してください");
-      if (!composed) return notify("組めていないので、記法のまま {漢字|かんじ} と打ってください");
+      if (!composed) return notify("見たままで出せていないので、記法のまま {漢字|かんじ} と打ってください");
       const sel = currentSel();
       const target = rubyTarget(current, tokens, sel.start, sel.end);
       if (target.kind === "none") {
@@ -727,7 +727,7 @@ export function mountComposedPane(
     },
     toggleEmphasis(notify) {
       if (composing) return notify("変換を確定してから押してください");
-      if (!composed) return notify("組めていないので、記法のまま {{語}} と打ってください");
+      if (!composed) return notify("見たままで出せていないので、記法のまま {{語}} と打ってください");
       const sel = currentSel();
       const action = emphasisAction(current, tokens, sel.start, sel.end);
       if (action.kind === "none") {

@@ -117,3 +117,24 @@ for (const device of DEVICES) {
     expect((await editorFont(page)).size).toBe("16px");
   });
 }
+
+/**
+ * **［＋］の連打**（2026-11-30 Mac の iPad シミュレーター 0.2.28：間を空けずに4回押して 16→18）。
+ * iOS では、拡大を止めていない画面で素早く2回たたくと、2回目が「たたいて拡大」に取られて押した数に入らない。
+ * 釦に `touch-action: manipulation` を付け、押すたびに段を作り直さず（押している釦を消さず）その場で書き替える
+ */
+test("［＋］［−］を間を空けずに続けて押しても、押した数だけ変わる", async ({ page }) => {
+  await openWithWorks(page, "#/display", FAKE_WORKS);
+  const slot = page.locator("#bodySizeSlot");
+  const plus = slot.locator('[data-body-size-step="1"]');
+  expect(await plus.evaluate((el) => getComputedStyle(el).touchAction)).toBe("manipulation");
+  // 押している釦が作り直されない（同じ要素のまま）
+  await plus.evaluate((el) => ((window as unknown as { plusBefore: Element }).plusBefore = el));
+  for (let i = 0; i < 4; i++) await plus.click({ delay: 0, noWaitAfter: true });
+  await expect(slot.locator("output")).toHaveText("20px");
+  expect(await plus.evaluate((el) => el === (window as unknown as { plusBefore: Element }).plusBefore)).toBe(true);
+  await expect(slot.locator(".body-size-sample")).toHaveCSS("font-size", "20px");
+  for (let i = 0; i < 3; i++) await slot.locator('[data-body-size-step="-1"]').click({ delay: 0, noWaitAfter: true });
+  await expect(slot.locator("output")).toHaveText("17px");
+  expect(await page.evaluate(() => localStorage.getItem("novelai.bodySize"))).toBe("17");
+});

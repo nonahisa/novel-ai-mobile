@@ -133,7 +133,7 @@ export function mobileReportSteps(platform: DevicePlatform, fileName: string, fo
       : `3. ファイルを選ぶ画面で、「${folderLabel}」を開いて ${fileName} を選ぶ`;
   return [
     "1. 下の［#不具合報告 を開く］で Discord を開く",
-    "2. #不具合報告 で /不具合を報告 と打ち、「添付」の欄を押す",
+    "2. #不具合報告 で /不具合報告 と打ち、「添付」の欄を押す",
     pick,
     "4. 送ったあと、出てくる［入力窓を開く］を押す",
     "5. 再現手順・期待した動き・実際の動きを書いて送る",

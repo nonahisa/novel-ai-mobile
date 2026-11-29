@@ -15,7 +15,7 @@ describe("同期の画面", () => {
       ],
       otherCount: 1,
     }, "ready");
-    expect(html).toContain(`<button data-sync-run="fetch">GitHub から受け取る</button><button data-sync-run="send">GitHub へ送る</button>`);
+    expect(html).toContain(`<button data-sync-run="fetch">GitHub から受信</button><button data-sync-run="send">GitHub へ送信</button>`);
     expect(html).toContain(`data-episode="灯台守_確認用/本文/第1話 &lt;手紙&gt;.txt" data-root="灯台守_確認用"`);
     expect(html).toContain(`<div class="ep" aria-disabled="true"><span class="no"></span><span class="name">第2話</span>`);
     expect(visibleText(html)).toContain("送っていない話：2");
@@ -24,10 +24,10 @@ describe("同期の画面", () => {
   });
 
   test("送っていなければ「同期済み」だけ。git で持っていなければ空の形", () => {
-    expect(visibleText(renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready"))).toBe("GitHub から受け取るGitHub へ送る送り済み");
+    expect(visibleText(renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready"))).toBe("GitHub から受信GitHub へ送信送り済み");
     const none = renderSyncScreen("灯台守_確認用", undefined);
     expect(none).toContain("work-empty");
-    expect(visibleText(none)).toBe("GitHub から受け取るGitHub へ送る");
+    expect(visibleText(none)).toBe("GitHub から受信GitHub へ送信");
     expect(none.match(/data-planned="この作品の GitHub の置き場が分かりません"/g)).toHaveLength(2);
   });
 

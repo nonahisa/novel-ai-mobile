@@ -19,7 +19,7 @@ export function renderKeyRows(rows: readonly KeyRow[]): string {
       const flag = registered ? `<span class="flag ok">登録済み</span>` : "";
       const line = result ? `<p class="ai-result${result.ok ? "" : " warn"}" role="status">${escapeHtml(result.text)}</p>` : "";
       const buttons = registered
-        ? `<button data-ai-check="${provider.id}">確かめる</button><button data-ai-set="${provider.id}">入力し直す</button><button data-ai-remove="${provider.id}">消す</button>`
+        ? `<button data-ai-check="${provider.id}">確かめる</button><button data-ai-set="${provider.id}">再入力</button><button data-ai-remove="${provider.id}">消す</button>`
         : `<button data-ai-set="${provider.id}">登録</button>`;
       return (
         `<div class="ai-row" data-provider="${provider.id}">` +

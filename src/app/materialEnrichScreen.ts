@@ -147,11 +147,11 @@ export function chosenValues(container: HTMLElement): Record<string, string> {
 }
 
 export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDeps): () => void {
-  screen.innerHTML = `${renderAppBar("本文から読み直す", { back: true })}<div class="enrich" id="enrichSlot" aria-busy="true"></div>`;
+  screen.innerHTML = `${renderAppBar("本文から読み直し", { back: true })}<div class="enrich" id="enrichSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#enrichSlot")!;
   const abort = new AbortController();
   const fail = (message: string) => {
-    noteFailure("本文から読み直す（読み込み）", message);
+    noteFailure("本文から読み直し（読み込み）", message);
     if (!deps.stillHere()) return;
     slot.removeAttribute("aria-busy");
     slot.innerHTML = `<p class="flag shu long" id="enrichProblem">${escapeHtml(message)}</p>`;
@@ -181,7 +181,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
     }
     if (!deps.stillHere()) return;
     const title = screen.querySelector<HTMLElement>(".appbar-title");
-    if (title) title.textContent = `本文から読み直す：${name}`;
+    if (title) title.textContent = `本文から読み直し：${name}`;
 
     const showEstimate = () => {
       const priceLine = choice && provider ? paidUsageNotice(provider.displayName, choice.model, { sends: "", calls: 1 }).lines[2]?.replace(/^料金[:：]\s*/, "") : undefined;
@@ -228,7 +228,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
         return;
       }
       const ok = await confirmPaidUsage({
-        actionLabel: "本文から読み直す",
+        actionLabel: "本文から読み直し",
         providerId: chosenProvider.id,
         providerName: chosenProvider.displayName,
         model: chosen.model,
@@ -242,7 +242,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
       progress.textContent = "AI に見せています";
       let outcome: EnrichOutcome;
       try {
-        outcome = await whileWorking(deps.background ?? backgroundWork(), "本文から読み直す", 1, async (step) => {
+        outcome = await whileWorking(deps.background ?? backgroundWork(), "本文から読み直し", 1, async (step) => {
           try {
             return await runEnrich(material, (request) => caller({ ...request, signal: abort.signal }), { signal: abort.signal });
           } finally {
@@ -251,7 +251,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
         });
       } catch (error) {
         if (!abort.signal.aborted) {
-          noteFailure("本文から読み直す", error, { 使用中のAI: `${chosenProvider.displayName} / ${chosen.model}` });
+          noteFailure("本文から読み直し", error, { 使用中のAI: `${chosenProvider.displayName} / ${chosen.model}` });
         }
         if (abort.signal.aborted || !deps.stillHere()) return;
         run.disabled = false;

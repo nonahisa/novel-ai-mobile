@@ -202,6 +202,7 @@ test.describe("誤字脱字", () => {
     await openFirstEpisode(page);
     await page.locator('#tabbar [data-tab="proposals"]').click();
     await page.locator("[data-typo-path]").click();
+    await expect(page.locator("#typoPick")).toHaveText("話の選択");
     await page.locator("#typoPick").click();
     const rows = page.locator(".pick-list .pick-row");
     await expect(rows).toHaveCount(4);

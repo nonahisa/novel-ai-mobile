@@ -55,7 +55,7 @@ export function showUpdateNotice(notice: Extract<Notice, { kind: "new" }>, canIn
       `<p class="dialog-message">${escapeHtml(`新しい版 ${notice.version} があります`)}</p>` +
       (lines ? `<ul class="update-summary">${lines}</ul>` : "") +
       `<p class="update-how">${escapeHtml(how)}</p>` +
-      `<div class="dialog-actions"><button type="button" data-answer="skip">この版は飛ばす</button><button type="button" data-answer="later">あとで</button>${install}</div></div>`;
+      `<div class="dialog-actions"><button type="button" data-answer="skip">この版の見送り</button><button type="button" data-answer="later">あとで</button>${install}</div></div>`;
     const close = (answer: NoticeAnswer) => {
       backdrop.remove();
       resolve(answer);

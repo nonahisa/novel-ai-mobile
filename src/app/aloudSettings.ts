@@ -89,7 +89,7 @@ export function renderAloudSettings(prefs: AloudPrefs, voices: readonly AloudVoi
   return (
     `<section class="menu-section"><h2>速さ</h2>${rates}</section>` +
     `<section class="menu-section"><h2>声</h2>${voicePart}</section>` +
-    `<section class="menu-section"><button type="button" class="menu-item built" id="aloudTry">試しに聞く</button></section>`
+    `<section class="menu-section"><button type="button" class="menu-item built" id="aloudTry">試聴</button></section>`
   );
 }
 

@@ -32,7 +32,7 @@ export function theirsQuestion(material: Pick<ConflictMaterial, "theirs" | "ours
 export function applyFailureText(result: Extract<ApplyChoiceResult, { ok: false }>): string {
   switch (result.reason) {
     case "stale":
-      return "GitHub の版が変わりました。もう一度［GitHub から受け取る］を押してください";
+      return "GitHub の版が変わりました。もう一度［GitHub から受信］を押してください";
     case "modified_externally":
       return "この話がこの端末で書き換わりました。もう一度選んでください";
     case "encoding_error":

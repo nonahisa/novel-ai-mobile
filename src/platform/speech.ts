@@ -70,7 +70,9 @@ export function iosVoiceChoices(voices: readonly IosVoiceRow[]): SpeakerVoice[] 
     if (!voice.language.toLowerCase().startsWith("ja") || byId.has(voice.id)) continue;
     byId.set(voice.id, voice);
   }
-  const baseOf = (voice: IosVoiceRow) => (IOS_QUALITY[voice.quality] ? `${voice.name}（${IOS_QUALITY[voice.quality]}）` : voice.name);
+  // iOS の名前にはもともと「(Enhanced)」「(Premium)」が付くことがあるので、外してから品質の見出しを足す（二重にしない）
+  const nameOf = (voice: IosVoiceRow) => voice.name.replace(/\s*[(（]\s*(enhanced|premium|拡張|プレミアム)\s*[)）]\s*$/i, "") || voice.name;
+  const baseOf = (voice: IosVoiceRow) => (IOS_QUALITY[voice.quality] ? `${nameOf(voice)}（${IOS_QUALITY[voice.quality]}）` : nameOf(voice));
   const count = new Map<string, number>();
   for (const voice of byId.values()) count.set(baseOf(voice), (count.get(baseOf(voice)) ?? 0) + 1);
   const order = new Map<string, number>();
@@ -80,7 +82,7 @@ export function iosVoiceChoices(voices: readonly IosVoiceRow[]): SpeakerVoice[] 
     if ((count.get(base) ?? 0) > 1) {
       const n = (order.get(base) ?? 0) + 1;
       order.set(base, n);
-      label = IOS_QUALITY[voice.quality] ? `${voice.name}（${IOS_QUALITY[voice.quality]}・${n}）` : `${voice.name}（${n}）`;
+      label = IOS_QUALITY[voice.quality] ? `${nameOf(voice)}（${IOS_QUALITY[voice.quality]}・${n}）` : `${nameOf(voice)}（${n}）`;
     }
     const row: SpeakerVoice = { id: voice.id, label, hintKind: "ios" };
     if (voice.quality >= 2) row.high = true;

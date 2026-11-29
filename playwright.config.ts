@@ -49,6 +49,9 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     channel,
     locale: "ja-JP",
+    // 試しのあいだ音を出さない（2026-11-29 作者「テスト中に音がなりますが、何に使ってるんですか？」）。読み上げの試しは声を偽物に
+    // 差し替えているが、ほかの音も含めて、起こした Edge・Chromium の音をまとめて消す。見張る中身は変えない
+    launchOptions: { args: ["--mute-audio"] },
   },
   projects: [
     { name: "phone-light", use: { ...phone, channel, colorScheme: "light" } },

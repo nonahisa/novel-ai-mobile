@@ -50,6 +50,49 @@ export function betterVoiceHint(voices: readonly SpeakerVoice[]): string | undef
   return undefined;
 }
 
+/** iOS の声（アプリの中の口 `ReadAloudPlugin.swift` が返すもの。`quality` は AVSpeechSynthesisVoiceQuality：1 標準・2 拡張・3 プレミアム） */
+export interface IosVoiceRow {
+  id: string;
+  name: string;
+  quality: number;
+  language: string;
+}
+
+const IOS_QUALITY: Readonly<Record<number, string>> = { 2: "拡張", 3: "プレミアム" };
+
+/**
+ * iOS の声を設定の画面に並べる形に（2026-11-29 作者の答え「声を Swift で読む」）。見出しは iPad の設定に出る名前と同じ
+ * （「Kyoko」「Kyoko（拡張）」）。それでも同じ見出しになる声は番号で見分け、同じ声（識別子が同じ）は1つにする
+ */
+export function iosVoiceChoices(voices: readonly IosVoiceRow[]): SpeakerVoice[] {
+  const byId = new Map<string, IosVoiceRow>();
+  for (const voice of voices) {
+    if (!voice.language.toLowerCase().startsWith("ja") || byId.has(voice.id)) continue;
+    byId.set(voice.id, voice);
+  }
+  const baseOf = (voice: IosVoiceRow) => (IOS_QUALITY[voice.quality] ? `${voice.name}（${IOS_QUALITY[voice.quality]}）` : voice.name);
+  const count = new Map<string, number>();
+  for (const voice of byId.values()) count.set(baseOf(voice), (count.get(baseOf(voice)) ?? 0) + 1);
+  const order = new Map<string, number>();
+  return [...byId.values()].map((voice) => {
+    const base = baseOf(voice);
+    let label = base;
+    if ((count.get(base) ?? 0) > 1) {
+      const n = (order.get(base) ?? 0) + 1;
+      order.set(base, n);
+      label = IOS_QUALITY[voice.quality] ? `${voice.name}（${IOS_QUALITY[voice.quality]}・${n}）` : `${voice.name}（${n}）`;
+    }
+    const row: SpeakerVoice = { id: voice.id, label, hintKind: "ios" };
+    if (voice.quality >= 2) row.high = true;
+    return row;
+  });
+}
+
+/** iOS の速さ（AVSpeechUtterance は 0〜1、ふつうは 0.5。WebKit と同じく 0.5 を掛ける＝今までと同じ速さに聞こえる） */
+export function iosSpeechRate(rate: number): number {
+  return Math.min(1, Math.max(0, rate * 0.5));
+}
+
 /** Android の声の品質の数（`Voice.QUALITY_HIGH`）。これ以上を高品質とみなす */
 const ANDROID_QUALITY_HIGH = 400;
 
@@ -116,7 +159,7 @@ export function webVoiceChoices(voices: readonly WebVoiceLike[]): SpeakerVoice[]
     const choice: SpeakerVoice = { id: row.id, label: labelOf(row) };
     const uri = byId.get(row.id)?.voiceURI ?? "";
     if (/enhanced|premium/i.test(uri)) choice.high = true;
-    if (uri.startsWith("com.apple.")) choice.hintKind = "ios";
+    // iOS の案内は付けない：WebKit は初めから入っている声しか見せない（WebKit の票 203689）ので、入れても選べない
     return choice;
   });
 }
@@ -199,13 +242,30 @@ export class WebSpeaker implements Speaker {
 interface ReadAloudPlugin {
   check(): Promise<{ available: boolean }>;
   speak(options: { text: string; rate: number; voice?: string }): Promise<{ end: SpeakEnd }>;
-  voices(): Promise<{ voices: { name: string; network: boolean; quality?: number }[] }>;
+  /** Android は name・network・quality、iOS は id・name・quality・language */
+  voices(): Promise<{ voices: Array<{ name: string; network?: boolean; quality?: number; id?: string; language?: string }> }>;
   stop(): Promise<void>;
 }
 
-/** Android：アプリの中の口（端末の TextToSpeech） */
+const readAloudPlugin = registerPlugin<ReadAloudPlugin>("ReadAloud");
+
+/**
+ * アプリの中の口（`ReadAloud`）。Android は端末の TextToSpeech（`ReadAloudPlugin.java`）、iOS は AVSpeechSynthesizer
+ * （`ReadAloudPlugin.swift`。2026-11-29 作者の答え「声を Swift で読む」：WebKit は端末で入れた拡張の声を見せないため）
+ */
 export class NativeSpeaker implements Speaker {
-  private readonly plugin = registerPlugin<ReadAloudPlugin>("ReadAloud");
+  constructor(private readonly platform: "android" | "ios" = "android") {}
+  private readonly plugin = readAloudPlugin;
+
+  /** 口がこの組み立てに入っているか（古い組み立てでは「無い」と投げる） */
+  async present(): Promise<boolean> {
+    try {
+      await this.plugin.check();
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   async unavailable(): Promise<string | undefined> {
     try {
@@ -218,7 +278,13 @@ export class NativeSpeaker implements Speaker {
   async voices(): Promise<SpeakerVoice[]> {
     try {
       // Android の声の名前は「ja-jp-x-htm-local」の形。ネットが要る声は見出しにそう添える
-      return androidVoiceChoices((await this.plugin.voices()).voices);
+      const list = (await this.plugin.voices()).voices;
+      if (this.platform === "ios") {
+        return iosVoiceChoices(
+          list.map((voice) => ({ id: voice.id ?? voice.name, name: voice.name, quality: voice.quality ?? 1, language: voice.language ?? "" }))
+        );
+      }
+      return androidVoiceChoices(list.map((voice) => ({ name: voice.name, network: voice.network === true, ...(voice.quality === undefined ? {} : { quality: voice.quality }) })));
     } catch {
       return [];
     }
@@ -226,7 +292,8 @@ export class NativeSpeaker implements Speaker {
 
   async speak(text: string, rate: number, voice?: string): Promise<SpeakEnd> {
     try {
-      return (await this.plugin.speak({ text, rate, ...(voice ? { voice } : {}) })).end === "done" ? "done" : "stopped";
+      const sent = this.platform === "ios" ? iosSpeechRate(rate) : rate;
+      return (await this.plugin.speak({ text, rate: sent, ...(voice ? { voice } : {}) })).end === "done" ? "done" : "stopped";
     } catch {
       return "stopped";
     }
@@ -237,6 +304,56 @@ export class NativeSpeaker implements Speaker {
   }
 }
 
+/**
+ * アプリの中の口があればそれで、無ければ代わり（今までの WebKit の声）で読む。口があるかは1回だけ調べる。
+ * iOS で口がうまく動かないときは、`deviceSpeaker` の iOS を `new WebSpeaker()` に戻せば今までの作りになる
+ */
+export class FallbackSpeaker implements Speaker {
+  private chosen: Promise<Speaker> | undefined;
+  private picked: Speaker | undefined;
+
+  constructor(
+    private readonly primary: Speaker,
+    private readonly fallback: Speaker,
+    private readonly hasPrimary: () => Promise<boolean>
+  ) {}
+
+  private pick(): Promise<Speaker> {
+    this.chosen ??= this.hasPrimary()
+      .catch(() => false)
+      .then((ok) => (this.picked = ok ? this.primary : this.fallback));
+    return this.chosen;
+  }
+
+  async unavailable(): Promise<string | undefined> {
+    return (await this.pick()).unavailable();
+  }
+
+  async speak(text: string, rate: number, voice?: string): Promise<SpeakEnd> {
+    return (await this.pick()).speak(text, rate, voice);
+  }
+
+  async voices(): Promise<SpeakerVoice[]> {
+    return (await this.pick()).voices();
+  }
+
+  stop(): void {
+    if (this.picked) return this.picked.stop();
+    this.primary.stop();
+    this.fallback.stop();
+  }
+}
+
+let iosSpeaker: FallbackSpeaker | undefined;
+
 export function deviceSpeaker(): Speaker {
-  return Capacitor.getPlatform() === "android" ? new NativeSpeaker() : new WebSpeaker();
+  const platform = Capacitor.getPlatform();
+  if (platform === "android") return new NativeSpeaker("android");
+  if (platform === "ios") {
+    // 口があるかを毎回調べないよう、1つを使い回す
+    const native = new NativeSpeaker("ios");
+    iosSpeaker ??= new FallbackSpeaker(native, new WebSpeaker(), () => native.present());
+    return iosSpeaker;
+  }
+  return new WebSpeaker();
 }

@@ -74,19 +74,14 @@ test("速さと声を選ぶと覚え、読み上げがその速さと声で読�
   await expect.poll(() => asked(page)).toEqual([{ text: "姉から手紙が届いた。", rate: 1.5, voice: "声B" }]);
 });
 
-// 2026-11-29 作者の頼み「ユーザーに案内できるようにしてください」：高品質の声が無ければ、声の一覧の下に入れ方の案内
-test("iOS の声に高品質の声が無ければ入れ方を案内し、高品質の声があれば案内しない", async ({ page }) => {
+// 2026-11-29：WebKit の声（ブラウザ・口の無い古い組み立て）には、高品質の声の案内を出さない。WebKit は端末で入れた拡張の声を
+// 見せないので、入れても選べない（WebKit の票 203689）。iOS・Android のアプリの中の口の声の案内は単体の試験（test/speechVoices.test.ts）
+test("WebKit の声だけのときは、高品質の声の入れ方を案内しない", async ({ page }) => {
   await page.addInitScript(() => {
     const voices = (window.speechSynthesis as unknown as { getVoices(): Array<Record<string, string>> }).getVoices();
     voices.splice(0, voices.length, { lang: "ja-JP", name: "Kyoko", voiceURI: "com.apple.voice.compact.ja-JP.Kyoko" });
-    if (localStorage.getItem("__e2eHigh") === "1") voices.push({ lang: "ja-JP", name: "Kyoko", voiceURI: "com.apple.voice.enhanced.ja-JP.Kyoko" });
   });
   await openWithWorks(page, "#/aloud", FAKE_WORKS);
-  const hint = page.locator(".aloud-voice-hint");
-  await expect(hint).toHaveText(/［設定］→［アクセシビリティ］→［読み上げコンテンツ］/);
-  await expect(hint).toBeInViewport();
-  await page.evaluate(() => localStorage.setItem("__e2eHigh", "1"));
-  await page.reload();
-  await expect(page.locator("[data-aloud-voice]")).toHaveText(["端末の決まりの声", "Kyoko（標準）", "Kyoko（高品質）"]);
-  await expect(hint).toHaveCount(0);
+  await expect(page.locator("[data-aloud-voice]")).toHaveText(["端末の決まりの声", "Kyoko"]);
+  await expect(page.locator(".aloud-voice-hint")).toHaveCount(0);
 });

@@ -4,7 +4,7 @@ import Capacitor
 
 /**
  アプリの中に置いた口（Capacitor のプラグイン）を登録するための画面の土台（Capacitor 6 からの登録の仕方）。
- いまは AiWorkPlugin（長い AI の処理のあいだの裏の猶予）だけ。SceneDelegate と Main.storyboard がこれを使う。
+ AiWorkPlugin（長い AI の処理のあいだの裏の猶予）と ReadAloudPlugin（読み上げ）。SceneDelegate と Main.storyboard がこれを使う。
 
  試しの記録：起動の引数に `-novelaiTouchTrace` があるときだけ、押しの道筋（`window.__novelaiTapTrace` の行。位置の数と
  要素の名前だけで、本文は入らない）を端末の記録（NSLog）にも出す。Mac が Safari の Web インスペクタなしで読むため
@@ -20,6 +20,8 @@ import Capacitor
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(AiWorkPlugin())
+        // 読み上げ（AVSpeechSynthesizer。端末で入れた拡張の声も使える。2026-11-29 作者の答え「声を Swift で読む」）
+        bridge?.registerPluginInstance(ReadAloudPlugin())
         if ProcessInfo.processInfo.arguments.contains("-novelaiTouchTrace"), let controller = bridge?.webView?.configuration.userContentController {
             controller.addUserScript(WKUserScript(source: "window.__novelaiTouchTraceOn = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
             controller.add(TouchTraceHandler(), name: "novelaiTouchTrace")

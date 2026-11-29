@@ -13,6 +13,7 @@ import { askChoice } from "./dialog";
 import { pickTestWorkFolders } from "./testWorks";
 
 /** 動作確認ページを描く（開発用。下のタブの［ほか］→ ヘルプから開く） */
+import { SEEING_DEBUG_KEY, wantsSeeingPane } from "./seeingPane";
 export function mountCheckPage(app: HTMLElement): void {
 /**
  * Android版の動作確認ページ。
@@ -125,6 +126,13 @@ app.innerHTML = `
     <p class="note">名前が「_確認用」で終わる作品のフォルダーだけを消します。ほかの作品には触りません。</p>
     <button id="clearTestWorks">作り物を探す</button>
     <pre id="clearTestWorksResult" class="result">まだ試していません</pre>
+  </section>
+
+  <section class="card">
+    <h2>11. 原稿エディターを見たままで開く（試し）</h2>
+    <p class="note">入れると、話を開いたときにルビ・傍点を見た目のまま打てる欄で開きます。作品は「_確認用」で試してください。往復で1字でも変わるときは、記法のまま出します。</p>
+    <button id="seeingToggle">入れる</button>
+    <pre id="seeingResult" class="result"></pre>
   </section>
 `;
 
@@ -421,6 +429,26 @@ document.querySelector<HTMLButtonElement>("#aiWorkTry")!.addEventListener("click
 /* ---------- 10. 作り物の作品を片づける（`testWorks.ts`。2026-11-19 iPad 実機に作り物が残った） ---------- */
 
 const clearResult = document.querySelector<HTMLPreElement>("#clearTestWorksResult")!;
+// 11. 見たまま（引継ぎ書 213章）：端末の覚え書き `novelai.debug.seeing` を入れる・切る。会員に見える設定には置かない
+const seeingToggle = document.querySelector<HTMLButtonElement>("#seeingToggle")!;
+const seeingResult = document.querySelector<HTMLPreElement>("#seeingResult")!;
+const paintSeeing = () => {
+  const on = wantsSeeingPane(window.localStorage);
+  seeingToggle.textContent = on ? "切る" : "入れる";
+  seeingResult.textContent = on ? "入っています（話を開き直すと見たままで開きます）" : "切ってあります（いままでの欄で開きます）";
+};
+paintSeeing();
+seeingToggle.addEventListener("click", () => {
+  try {
+    if (wantsSeeingPane(window.localStorage)) window.localStorage.removeItem(SEEING_DEBUG_KEY);
+    else window.localStorage.setItem(SEEING_DEBUG_KEY, "on");
+  } catch (error) {
+    seeingResult.textContent = `❌ 覚えられませんでした：${error instanceof Error ? error.message : String(error)}`;
+    return;
+  }
+  paintSeeing();
+});
+
 document.querySelector<HTMLButtonElement>("#clearTestWorks")!.addEventListener("click", async () => {
   const backend = new CapacitorGitFsBackend();
   try {

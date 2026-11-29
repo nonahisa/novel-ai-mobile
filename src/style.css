@@ -2512,3 +2512,8 @@ a.gh-open {
 .library-works[hidden] {
   display: none;
 }
+
+/* 見たままの欄の読み上げの塗り（`seeingPane.ts`。いままでの欄の .ms-aloud-marks mark と同じ色） */
+::highlight(novelai-aloud) {
+  background-color: color-mix(in srgb, #4fb3e8 35%, transparent);
+}

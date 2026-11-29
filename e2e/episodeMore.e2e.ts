@@ -16,7 +16,7 @@ test("［…］→ 誤字脱字：書きかけを保存してから、この話�
   await editor.press("End");
   await page.keyboard.type("足した");
   await page.locator("#episodeMore").click();
-  await expect(page.locator(".dialog-choices .dialog-list button")).toHaveText(["新しい話", "章を立てる", "書き出し", "読み上げ", "誤字脱字", "推敲", "あらすじ"]);
+  await expect(page.locator(".dialog-choices .dialog-list button")).toHaveText(["新しい話", "章の追加", "書き出し", "読み上げ", "誤字脱字", "推敲", "あらすじ"]);
   await page.locator(".dialog-choices button", { hasText: "誤字脱字" }).click();
   await expect(page).toHaveURL(/#\/typo\//);
   await expect(page.locator(".estimate")).toContainText("第1話 手紙");
@@ -60,9 +60,10 @@ test("［…］→ 章を立てる：その話から始まる章を章立てに�
   // 第2話（章立てに無い話）を開く
   await page.locator(".ep-list .ep").nth(1).click();
   await page.locator("#episodeMore").click();
-  await page.locator(".dialog-choices button", { hasText: "章を立てる" }).click();
+  await page.locator(".dialog-choices button", { hasText: "章の追加" }).click();
   await expect(page.locator(".dialog-message")).toHaveText("この話から始まる章の名前");
   await page.locator("#dialogInput").fill("第一章後半　階段");
+  await expect(page.locator('.dialog [data-answer="yes"]')).toHaveText("追加");
   await page.locator('.dialog [data-answer="yes"]').click();
   await expect(page.locator("#toast")).toHaveText("「第一章後半　階段」を立てました");
   const saved = JSON.parse((await readFakeFile(page, "灯台守_確認用/設定/章立て.json"))!);
@@ -74,7 +75,7 @@ test("［…］→ 章を立てる：その話から始まる章を章立てに�
   ]);
   // もう一度：今の名前が入っていて、改名になる
   await page.locator("#episodeMore").click();
-  await page.locator(".dialog-choices button", { hasText: "章を立てる" }).click();
+  await page.locator(".dialog-choices button", { hasText: "章の追加" }).click();
   await expect(page.locator("#dialogInput")).toHaveValue("第一章後半　階段");
   await page.locator("#dialogInput").fill("間章");
   await page.locator('.dialog [data-answer="yes"]').click();

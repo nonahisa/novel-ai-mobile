@@ -103,7 +103,7 @@ function renderUpdateScreen(current: string, auto: boolean): string {
     `<section class="menu-section"><h2>今の版</h2><p class="update-current">${escapeHtml(`モバイル版 ${current}`)}</p></section>` +
     `<section class="menu-section"><h2>新しい版を自動で確かめる</h2><div class="seg update-auto">${seg(true, "確かめる")}${seg(false, "確かめない")}</div>` +
     `<p class="update-note">起動したときに、1日1回まで GitHub の Release を見に行きます。送るのは見に行く問い合わせだけで、作品や設定は送りません</p></section>` +
-    `<section class="menu-section"><h2>今すぐ</h2><button data-update="check">今すぐ確かめる</button><p class="update-result" role="status"></p></section>`
+    `<section class="menu-section"><h2>今すぐ</h2><button data-update="check">今すぐ確認</button><p class="update-result" role="status"></p></section>`
   );
 }
 

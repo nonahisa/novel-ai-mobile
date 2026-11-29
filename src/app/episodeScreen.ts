@@ -683,7 +683,7 @@ export function mountEpisodeScreen(
       if (destroyed) return;
       void chooseFrom([
         ...(newEpisode ? [{ id: "newEpisode", label: "新しい話" }] : []),
-        ...(newChapter ? [{ id: "newChapter", label: "章を立てる" }] : []),
+        ...(newChapter ? [{ id: "newChapter", label: "章の追加" }] : []),
         { id: "export", label: "書き出し" },
         ...(posting.kind !== "none" ? [{ id: "posted", label: "投稿の印" }] : []),
         { id: "aloud", label: "読み上げ" },

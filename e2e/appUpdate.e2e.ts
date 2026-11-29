@@ -52,6 +52,7 @@ test.describe("更新", () => {
   test("［今すぐ確かめる］：新しい版の知らせ（版・中身の要約・［あとで］［この版は飛ばす］）。合言葉は送らない", async ({ page }) => {
     const { asked } = await fakeRelease(page, "9.9.9");
     await openWithWorks(page, "#/update");
+    await expect(page.locator('[data-update="check"]')).toHaveText("今すぐ確認");
     await page.locator('[data-update="check"]').click();
     const notice = page.locator(".update-notice");
     await expect(notice).toBeVisible();

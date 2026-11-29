@@ -49,7 +49,7 @@ test.describe("GitHub から取り寄せる", () => {
     const tabbar = (await page.locator("#tabbar").boundingBox())!;
     expect(fab.y + fab.height).toBeLessThanOrEqual(tabbar.y);
     await add.click();
-    await expect(page.locator(".dialog-list [data-choice]")).toHaveText(["GitHub から取り寄せる", "新しく作る"]);
+    await expect(page.locator(".dialog-list [data-choice]")).toHaveText(["GitHub から追加", "新規作成"]);
     await page.evaluate(() => document.dispatchEvent(new Event("backbutton")));
     await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
     await expect(page).toHaveURL(/#\/works$/);

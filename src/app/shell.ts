@@ -418,10 +418,10 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   watchLongPress(root, ".work-card[data-work]", (item) => {
     const workRoot = item.dataset.work!;
     void chooseFrom([
-      { id: "rename", label: "題を変える" },
+      { id: "rename", label: "題の変更" },
       { id: "series", label: "シリーズ" },
       { id: "settings", label: "作品の設定" },
-      { id: "remove", label: "登録から外す" },
+      { id: "remove", label: "登録の解除" },
     ]).then(async (picked) => {
       if (picked === "series") return void linkSeries(workRoot);
       if (picked === "settings") {
@@ -545,7 +545,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       const plan = await planChapter(store, root, path);
       const name = await askText("この話から始まる章の名前", {
         initial: plan.current ?? "",
-        okLabel: plan.current !== undefined ? "名前を変える" : "立てる",
+        okLabel: plan.current !== undefined ? "名前の変更" : "追加",
         validate: (value) => (value.trim() ? undefined : "章の名前を入れてください"),
       });
       if (name === undefined) return;
@@ -635,8 +635,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           add.textContent = "＋";
           add.addEventListener("click", () => {
             void chooseFrom([
-              { id: "import", label: "GitHub から取り寄せる" },
-              { id: "new", label: "新しく作る" },
+              { id: "import", label: "GitHub から追加" },
+              { id: "new", label: "新規作成" },
             ]).then((choice) => {
               if (choice === "import") location.hash = "#/import";
               else if (choice === "new") void startNewWork(store, toast);
@@ -1455,7 +1455,7 @@ function fillEpisodeSide(screen: HTMLElement, store: FileStore, root: string, pa
  * 取り寄せているあいだは、ほかの行を押せない
  */
 function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () => boolean): void {
-  screen.innerHTML = `${renderAppBar("GitHub から取り寄せる", { back: true })}<div id="importSlot"></div>`;
+  screen.innerHTML = `${renderAppBar("GitHub から追加", { back: true })}<div id="importSlot"></div>`;
   const slot = screen.querySelector<HTMLElement>("#importSlot")!;
   const backend = new CapacitorGitFsBackend();
   let repos: GithubRepo[] = [];

@@ -1835,8 +1835,8 @@ function mountAllActions(screen: HTMLElement): void {
 const MODE_NOTES = {
   A: "A：ブラウザの入力欄。変換中の線は左",
   B: "B：字と変換中の線をこの画面が描く（EditContext）。線は右",
-  C: "C：ルビ・傍点を組んだまま打つ。ルビ・傍点は1つの塊",
-  composeFailed: "C：組めなかったので、記法のまま出しています",
+  C: "C：ルビ・傍点を見たままで打つ。ルビ・傍点の付いた語はひとまとまり",
+  composeFailed: "C：見たままで出せなかったので、記法のまま出しています",
   sink: "B：見えない受け口で受け、字と線をこの画面が描く。線は右",
 } as const;
 
@@ -1878,7 +1878,7 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
     <div class="seg" role="group" aria-label="入力の形">
       <button data-mode="A" aria-pressed="true">A いまの形</button>
       <button data-mode="B" aria-pressed="false">B 右傍線</button>
-      <button data-mode="C" aria-pressed="false">C 組んで書く</button>
+      <button data-mode="C" aria-pressed="false">C 見たまま</button>
     </div>
     <div class="seg" role="group" aria-label="B の受け口" id="sinkSeg" hidden>
       <button data-sink="ec" aria-pressed="true"${support.ok ? "" : " disabled"}>EditContext</button>
@@ -1895,7 +1895,7 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
     <p class="draft-result" id="composedNote" role="status" hidden></p>
     <div class="draft-input vertical" id="draftInput" lang="ja" aria-label="原稿"></div>
     <div class="draft-input vertical" id="draftPane" lang="ja" aria-label="原稿（右傍線の形）" hidden></div>
-    <div class="draft-input composed vertical" id="draftComposed" lang="ja" aria-label="原稿（組んで書く）" hidden></div>
+    <div class="draft-input composed vertical" id="draftComposed" lang="ja" aria-label="原稿（見たまま）" hidden></div>
     <div class="draft-actions">
       <button class="primary" id="draftSave">保存して読み戻す</button>
       <button id="draftReload">読み直す</button>

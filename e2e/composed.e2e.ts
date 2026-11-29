@@ -69,7 +69,7 @@ test.describe("C 組んで書く", () => {
     const pane = page.locator("#draftComposed");
     await expect(pane).toHaveCSS("writing-mode", "vertical-rl");
     await expect(page.locator('[data-mode="C"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator("#modeNote")).toContainText("組んだまま");
+    await expect(page.locator("#modeNote")).toContainText("見たままで打つ");
     await expect(pane.locator(".chunk-ruby rt").first()).toHaveText("わがはい");
     await expect(pane.locator(".chunk-em .bouten").first()).toHaveText("頓と");
     await expect(pane.locator(".chunk").first()).toHaveAttribute("contenteditable", "false");
@@ -496,7 +496,7 @@ test.describe("C 組んで書く：iPad の塊の選び（2026-11-17 Mac の iPa
 
   test("あとから本文を入れても、組んだ塊の数を記録に出す", async ({ page }) => {
     await openC(page);
-    await expect(page.locator("#imeLog")).toContainText(/C 組んだ（塊 [1-9]\d*つ）/);
+    await expect(page.locator("#imeLog")).toContainText(/C 見たままで出した（塊 [1-9]\d*つ）/);
   });
 });
 

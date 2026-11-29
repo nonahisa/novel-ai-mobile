@@ -121,6 +121,16 @@ describe("iosVoiceChoices", () => {
     expect(choices.map((c) => c.label)).toEqual(["Kyoko（1）", "Kyoko（2）"]);
   });
 
+  it("iOS の名前にもともと付く「(Enhanced)」「(Premium)」は外してから（拡張）などを足す（二重にしない。2026-11-29 iPad mini 6 で「Kyoko (Enhanced)（拡張）」と出た）", () => {
+    const choices = iosVoiceChoices([
+      ios("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko", 1),
+      ios("Kyoko (Enhanced)", "com.apple.voice.enhanced.ja-JP.Kyoko", 2),
+      ios("O-ren (Premium)", "com.apple.voice.premium.ja-JP.O-ren", 3),
+      ios("Otoya（拡張）", "com.apple.voice.enhanced.ja-JP.Otoya", 2),
+    ]);
+    expect(choices.map((c) => c.label)).toEqual(["Kyoko", "Kyoko（拡張）", "O-ren（プレミアム）", "Otoya（拡張）"]);
+  });
+
   it("0.2.7 までに WebKit の voiceURI で覚えた声は、同じ識別子なのでそのまま引ける", () => {
     expect(iosVoiceChoices([ios("Kyoko", "com.apple.voice.compact.ja-JP.Kyoko", 1)])[0]!.id).toBe("com.apple.voice.compact.ja-JP.Kyoko");
   });

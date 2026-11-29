@@ -37,7 +37,7 @@ describe.skipIf(!REAL)("本物の Ollama（作り物の本文）", () => {
   it("誤字脱字の頼みを1話（作り物の1行）送り、答えを読める", async () => {
     const call = ollamaCaller({ kind: "ollama", url: BASE }, MODEL, fetcher);
     const started = Date.now();
-    const result = await checkEpisodeTypos({ path: "作り物_確認用/本文/第1話.txt", text: "姉から手紙がが届いた。\n" }, call);
+    const result = await checkEpisodeTypos({ path: "作り物_確認用/本文/第1話.txt", text: "姉から手紙がが届いた。\n", memoMarkers: DEFAULT_MEMO_MARKERS, properNouns: [] }, call);
     const seconds = Math.round((Date.now() - started) / 1000);
     console.log(JSON.stringify({ model: MODEL, seconds, calls: result.calls, findings: result.findings.map((f) => [f.target, f.suggestion]), failures: result.failures.map((f) => f.reason) }));
     expect(result.failures).toEqual([]);

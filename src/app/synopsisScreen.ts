@@ -1,6 +1,6 @@
 import { containsConflictMarkers, countChars, decideFeatureAI, paidUsageNotice } from "../shared";
 import { describeChoice, readAiChoices } from "../platform/aiAssignment";
-import { CLOUD_PROVIDERS, type CloudProviderId } from "../platform/aiKeys";
+import { loadUsableAis } from "../platform/usableAi";
 import type { DeviceSettings } from "../platform/deviceSettings";
 import type { FileStore } from "../platform/fileStore";
 import { toStorePath } from "../platform/paths";
@@ -8,7 +8,6 @@ import type { SecretVault } from "../platform/secretVault";
 import { planSynopses, runSynopses, type SynopsisPart } from "../platform/synopsisRun";
 import { loadSynopses, saveFailureText, saveSynopses, type LoadedSynopses } from "../platform/synopsisStore";
 import { readTextFile } from "../platform/textFile";
-import { typoCallerFor } from "../platform/typoCallers";
 import type { ModelCall } from "../platform/typoCheck";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
 import { readWorkTerms } from "../platform/workTerms";
@@ -112,12 +111,12 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
     let rows: PickRow[];
     let undecided: Set<string>;
     const settings = await deps.settings;
-    const usable = new Set<CloudProviderId>();
-    for (const provider of CLOUD_PROVIDERS) if ((await deps.vault.get(provider.secret)) !== undefined) usable.add(provider.id);
+    // 使える AI（引継ぎ書 219章。`platform/usableAi.ts`）
+    const usable = await loadUsableAis({ vault: deps.vault });
     const { assignments, defaultChoice } = readAiChoices(settings);
     // その回だけ替えられる（見積もりの AI の行を押す。設定は変えない）
     let choice = decideFeatureAI("generate", assignments, defaultChoice, (id) => usable.has(id)).choice;
-    let provider = choice ? CLOUD_PROVIDERS.find((candidate) => candidate.id === choice!.provider) : undefined;
+    let provider = choice ? usable.entry(choice.provider) : undefined;
     try {
       const content = await readTextFile(deps.store, deps.path);
       if (containsConflictMarkers(content.text)) return fail("競合が残っている話には AI を当てません");
@@ -232,12 +231,11 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
         notice: { sends: `本文 約${chars.toLocaleString("ja-JP")}字（${list.length}話）`, calls },
       });
       if (!ok || !deps.stillHere()) return;
-      const key = await deps.vault.get(chosenProvider.secret);
-      if (!key) return deps.toast("APIキーが見つかりません");
+      const caller = await usable.caller(chosenProvider.id, chosen.model);
+      if (!caller) return deps.toast("APIキーが見つかりません");
       run.disabled = true;
       slot.querySelector<HTMLButtonElement>("#typoPick")?.setAttribute("disabled", "");
       const progress = slot.querySelector<HTMLElement>("#typoProgress")!;
-      const caller = typoCallerFor(chosenProvider.id, key, chosen.model);
       let done = 0;
       progress.textContent = `AI に見せています（0/${calls}）`;
       const made: { label: string; synopsis: string; subtitles: string[]; path: string }[] = [];
@@ -356,7 +354,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
           chars,
           ai: choice ? describeChoice(choice) : undefined,
           priceLine,
-          aiSwitch: usable.size > 0,
+          aiSwitch: usable.entries.length > 0,
           ...(problem ? { problem } : {}),
         }) +
         (rows.length > 1 ? `<div class="menu-items"><button class="menu-item built" id="typoPick">話を選ぶ</button></div>` : "");
@@ -367,10 +365,10 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
         })
       );
       slot.querySelector<HTMLButtonElement>("#typoAi")?.addEventListener("click", () => {
-        void chooseAiForRun(deps.vault, deps.toast).then((next) => {
+        void chooseAiForRun(usable, deps.toast).then((next) => {
           if (!next || !deps.stillHere()) return;
           choice = next;
-          provider = CLOUD_PROVIDERS.find((candidate) => candidate.id === next.provider);
+          provider = usable.entry(next.provider);
           // 作り直すかはモデルでも変わる（モデルが違えば作り直す。本体と同じ）
           plans.clear();
           void showEstimate(notice);

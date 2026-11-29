@@ -45,3 +45,37 @@ describe("同期の画面", () => {
     for (const bad of ["#/sync/..%2F壊", "#/sync/.git", "#/sync/a%2Fb%2Fc", "#/sync/%E0%A4%A"]) expect(parseRoute(bad).kind).toBe("tab");
   });
 });
+
+/**
+ * 書庫の同期の画面（書庫の見出しの札から開く。#228）。送っていない話を押すと、話の画面にはその話の作品（「書庫/作品」）を渡す。
+ * 書庫そのものを作品として渡すと、字数の記録などが書庫の直下に書かれ、［送る］で GitHub へ出ていく（2026-11-29 見つけた穴）
+ */
+describe("書庫の同期の画面", () => {
+  const state = {
+    unsent: [
+      { path: "書庫_確認用/港_確認用/本文/第1話.txt", deleted: false },
+      { path: "書庫_確認用/岬_確認用/本文/第2話.txt", deleted: false },
+      { path: "書庫_確認用/はぐれ.txt", deleted: false },
+    ],
+    otherCount: 0,
+  };
+
+  test("話の行は、その話の作品（書庫/作品）で開く。書庫を作品として渡さない", () => {
+    const html = renderSyncScreen("書庫_確認用", state, "ready", [], true);
+    expect(html).toContain(`data-episode="書庫_確認用/港_確認用/本文/第1話.txt" data-root="書庫_確認用/港_確認用"`);
+    expect(html).toContain(`data-episode="書庫_確認用/岬_確認用/本文/第2話.txt" data-root="書庫_確認用/岬_確認用"`);
+    expect(html).not.toContain(`data-root="書庫_確認用"`);
+  });
+
+  test("どの作品にも入らない書庫の直下のファイルは、押せない行（数には入れる）", () => {
+    const html = renderSyncScreen("書庫_確認用", state, "ready", [], true);
+    expect(html).not.toContain(`data-episode="書庫_確認用/はぐれ.txt"`);
+    expect(visibleText(html)).toContain("はぐれ");
+    expect(visibleText(html)).toContain("送っていない話：3");
+  });
+
+  test("作品の同期の画面は、いままでどおりその作品で開く", () => {
+    const html = renderSyncScreen("灯台守_確認用", { unsent: [{ path: "灯台守_確認用/本文/第1話.txt", deleted: false }], otherCount: 0 });
+    expect(html).toContain(`data-episode="灯台守_確認用/本文/第1話.txt" data-root="灯台守_確認用"`);
+  });
+});

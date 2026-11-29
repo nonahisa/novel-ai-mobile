@@ -3,7 +3,7 @@ import git from "isomorphic-git";
 import nodeFs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { FAKE_WORKS, openWithWorks, type FakeFile } from "./support/fakeWorks";
+import { FAKE_WORKS, listFakeFiles, openWithWorks, readFakeFile, type FakeFile } from "./support/fakeWorks";
 
 /**
  * **作品の同期の状態**（`src/platform/workSync.ts`。設計書 6章。見本の作品一覧の「送っていない話：1」「同期済み」）。
@@ -148,6 +148,19 @@ test.describe("書庫ごとにまとめた作品一覧", () => {
     await expect(page.locator(".sync-list .chap")).toHaveText("送っていない話：2");
     await page.locator(".appbar-back").click();
     await expect(page).toHaveURL(/#\/works$/);
+  });
+
+  // 2026-11-29 見つけた穴：書庫の同期の画面から話を開くと、作品として書庫そのものを渡していた（字数の記録などが書庫の直下に書かれうる）
+  test("書庫の同期の画面から話を開くと、その話の作品（書庫/作品）で開く。書庫の直下に何も書かない", async ({ page }) => {
+    await openWithWorks(page, `#/sync/${encodeURIComponent("書庫_確認用")}`, await libraryAsRepo({ "港_確認用/本文/第1話 手紙.txt": "書き足した。\n" }));
+    await page.locator(".sync-list .ep", { hasText: "第1話 手紙" }).click();
+    await expect(page).toHaveURL(new RegExp(`#/episode/${encodeURIComponent("書庫_確認用/港_確認用")}/`));
+    await expect(page.locator("#msEditor")).toHaveValue("書き足した。\n");
+    await page.locator("#msEditor").press("End");
+    await page.locator("#msEditor").pressSequentially("あ");
+    await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 10_000 });
+    expect(await readFakeFile(page, "書庫_確認用/.aiwriter/config.json")).toBeUndefined();
+    expect(await listFakeFiles(page, "書庫_確認用/.aiwriter")).toEqual([]);
   });
 
   test("［たたむ］で作品の行を隠し、描き直しても覚えている。［広げる］で戻す", async ({ page }) => {

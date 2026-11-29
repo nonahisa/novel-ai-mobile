@@ -26,6 +26,8 @@ export const AUTO_FETCH_INTERVAL_MS = 5 * 60_000;
 export interface AutoFetch {
   /** 走らせる。走ったら取り込んだ作品を返す（走らなければ undefined） */
   run(): Promise<{ fetched: string[] } | undefined>;
+  /** いま走っているか（引き下げての最新化と重ねない） */
+  isRunning(): boolean;
 }
 
 export function createAutoFetch(deps: AutoFetchDeps, minIntervalMs = AUTO_FETCH_INTERVAL_MS): AutoFetch {
@@ -33,6 +35,7 @@ export function createAutoFetch(deps: AutoFetchDeps, minIntervalMs = AUTO_FETCH_
   let last = Number.NEGATIVE_INFINITY;
   let running = false;
   return {
+    isRunning: () => running,
     async run() {
       if (running || !deps.canRun() || now() - last < minIntervalMs) return undefined;
       running = true;

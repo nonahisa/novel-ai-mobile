@@ -2468,3 +2468,11 @@ a.gh-open {
   color: var(--sub, #888);
   overflow-wrap: anywhere;
 }
+
+/* 引き下げての最新化（`pullRefresh.ts`）：作品の一覧の上に、引いているあいだと取ってくるあいだだけ1行 */
+.pull-hint {
+  margin: 8px 16px 0;
+  text-align: center;
+  font-size: 0.9em;
+  color: var(--sub, #888);
+}

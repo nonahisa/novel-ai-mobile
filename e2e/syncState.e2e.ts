@@ -207,6 +207,84 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
   });
 
+  /** 作品の一覧のいちばん上で、指で下へ引いて離す（`pullRefresh.ts` の `watchPullDown`） */
+  const pullDown = (page: import("@playwright/test").Page, distance = 120) =>
+    page.evaluate((dy) => {
+      const target = document.querySelector<HTMLElement>("#workListSlot")!;
+      const touch = (y: number) => new Touch({ identifier: 1, target, clientX: 100, clientY: y });
+      const fire = (type: string, touches: Touch[], changed: Touch[]) =>
+        target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches, changedTouches: changed }));
+      fire("touchstart", [touch(100)], [touch(100)]);
+      fire("touchmove", [touch(100 + dy / 2)], [touch(100 + dy / 2)]);
+      fire("touchmove", [touch(100 + dy)], [touch(100 + dy)]);
+      fire("touchend", [], [touch(100 + dy)]);
+    }, distance);
+
+  /** 偽の GitHub でサインインする（GitHub の置き場への問い合わせは `onRepo` が答える） */
+  async function signIn(page: import("@playwright/test").Page, onRepo: (route: import("@playwright/test").Route) => Promise<void>) {
+    const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    await page.addInitScript(() => ((globalThis as { __novelaiTestGithubClientId?: string }).__novelaiTestGithubClientId = "Ov-e2e"));
+    await page.route("https://github.com/login/device/code", (route) =>
+      route.fulfill({
+        headers: CORS,
+        contentType: "application/json",
+        body: JSON.stringify({ device_code: "d".repeat(40), user_code: "WDJB-MJHT", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 1 }),
+      })
+    );
+    await page.route("https://github.com/login/oauth/access_token", (route) =>
+      route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ access_token: "gho_tukurimono_pull", scope: "repo" }) })
+    );
+    await page.route("https://api.github.com/user", (route) =>
+      route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ login: "sakka-kakuninyou", id: 4321 }) })
+    );
+    await page.route("https://github.com/sakka-kakuninyou/**", onRepo);
+    await openWithWorks(page, "#/github", await workAsRepo({}, "https://github.com/sakka-kakuninyou/toudai.git"));
+    await page.getByRole("button", { name: "サインイン" }).click();
+    await expect(page.locator(".gh-state")).toContainText("サインイン済み", { timeout: 10_000 });
+    await page.evaluate(() => (location.hash = "#/works"));
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("同期済み");
+  }
+
+  // 2026-11-29 作者「作品タブで下にスライドさせたら、状況を最新化したりできないでしょうか？」（引継ぎ書 205章）
+  test("引き下げての最新化：作品の一覧を下へ引いて離すと、GitHub とつないだ作品を取りに行き、結果を1行出す", async ({ page }) => {
+    const asked: string[] = [];
+    await signIn(page, (route) => {
+      asked.push(route.request().url());
+      return route.fulfill({ status: 401, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" });
+    });
+    // 引きが足りなければ取りに行かない
+    await pullDown(page, 20);
+    await page.waitForTimeout(300);
+    expect(asked).toEqual([]);
+    await pullDown(page);
+    await expect(page.locator("#toast")).toHaveText("GitHub にサインインし直してください。");
+    expect(asked[0]).toContain("/sakka-kakuninyou/toudai.git/info/refs");
+    expect(asked.join(" ")).not.toContain("gho_tukurimono_pull");
+    // 札は前のまま。引いているあいだの1行は消える
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("同期済み");
+    await expect(page.locator("#pullHint")).toBeHidden();
+  });
+
+  test("引き下げての最新化：通信できなければ、前の札のまま1行だけ", async ({ page }) => {
+    await signIn(page, (route) => route.abort("internetdisconnected"));
+    await pullDown(page);
+    await expect(page.locator("#toast")).toHaveText("通信できないので、前のままです");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("同期済み");
+  });
+
+  test("引き下げての最新化：サインインしていなければ取りに行かない", async ({ page }) => {
+    const asked: string[] = [];
+    await page.route("https://github.com/**", (route) => {
+      asked.push(route.request().url());
+      return route.abort();
+    });
+    await openWithWorks(page, "#/works", await workAsRepo({}, "https://github.com/sakka-kakuninyou/toudai.git"));
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("同期済み");
+    await pullDown(page);
+    await expect(page.locator("#toast")).toHaveText("GitHub にサインインしていないので、取ってきていません");
+    expect(asked).toEqual([]);
+  });
+
   test("そろっていれば「同期済み」だけ", async ({ page }) => {
     await openWithWorks(page, `#/sync/${encodeURIComponent(WORK)}`, await workAsRepo());
     await expect(page.locator(".sync-state")).toHaveText("同期済み");

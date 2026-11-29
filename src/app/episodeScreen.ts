@@ -7,6 +7,7 @@ import { readWorkMemoMarkers } from "../platform/memoMarkers";
 import { readingSpansForEpisode } from "../platform/readingDictionary";
 import { nameReadingSpansForWork } from "../platform/nameReadings";
 import { markPosted, readPostingMark } from "../platform/postingMark";
+import { mountSeeingPane, wantsSeeingPane } from "./seeingPane";
 import { readPostingSites } from "../platform/postingSites";
 import { readAloudPrefs } from "./aloudSettings";
 import { aloudStartIndex, readingMemoEdit, readingPlanFor, resumeIndexAt, runAloud, type AloudPlan, type AloudRun } from "./readAloud";
@@ -1401,7 +1402,17 @@ export function mountEpisodeScreen(
         return;
       }
       session = result.session;
-      pane ??= readCompositionLine() === "right" ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id)) : mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
+      // 見たまま（段2の後半。隠しの仕切り `novelai.debug.seeing` が on のときだけ。会員に見える設定は置かない。引継ぎ書 212章）
+      pane ??= wantsSeeingPane(globalThis.localStorage)
+        ? mountSeeingPane(host, shownOrientation(), {
+            onChange: onEdit,
+            onHistoryKey: (which) => void runTool(which, pane!),
+            onGuard: (message) => options.toast(message),
+            mode: notationModeFor(path),
+          })
+        : readCompositionLine() === "right"
+          ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id))
+          : mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
       // 前に縦書きの入力が崩れた端末なら、開いたときに一度だけ知らせる（勝手に横へは開かない。設計書 5.3）
       if (!remindedVerticalBroken && readCompositionLine() !== "right" && orientation === "vertical" && rememberedBroken(window.localStorage, navigator.userAgent)) {
         remindedVerticalBroken = true;

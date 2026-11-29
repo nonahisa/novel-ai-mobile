@@ -1,7 +1,7 @@
 import { NARRATOR_MOVE_PREFIX, decideFeatureAI, describeNarratorMove, paidUsageNotice, type NarratorMoveItem } from "../shared";
 import { noteFailure } from "../platform/failureLog";
-import { describeChoice, readAiChoices } from "../platform/aiAssignment";
-import { loadUsableAis } from "../platform/usableAi";
+import { readAiChoices } from "../platform/aiAssignment";
+import { loadUsableAis, localMachinesOf } from "../platform/usableAi";
 import { backgroundWork, whileWorking, type BackgroundWork } from "../platform/backgroundWork";
 import type { DeviceSettings } from "../platform/deviceSettings";
 import type { FileStore } from "../platform/fileStore";
@@ -162,7 +162,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
     const kind = deps.kind;
     const settings = await deps.settings;
     // 使える AI（引継ぎ書 219章。`platform/usableAi.ts`）
-    const usable = await loadUsableAis({ vault: deps.vault });
+    const usable = await loadUsableAis({ vault: deps.vault, machines: localMachinesOf(settings) });
     const { assignments, defaultChoice } = readAiChoices(settings);
     let choice = decideFeatureAI("extract", assignments, defaultChoice, (id) => usable.has(id)).choice;
     let provider = choice ? usable.entry(choice.provider) : undefined;
@@ -193,8 +193,8 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
         `<dl class="estimate">` +
         `<div class="estimate-row"><dt>本文</dt><dd>名前の出る場面 ${excerptCount}か所</dd></div>` +
         (usable.entries.length > 0
-          ? `<div class="estimate-row"><dt>AI</dt><dd><button type="button" class="estimate-switch" id="enrichAi">${escapeHtml(choice ? describeChoice(choice) : "まだ選んでいません")}</button></dd></div>`
-          : `<div class="estimate-row"><dt>AI</dt><dd>${escapeHtml(choice ? describeChoice(choice) : "まだ選んでいません")}</dd></div>`) +
+          ? `<div class="estimate-row"><dt>AI</dt><dd><button type="button" class="estimate-switch" id="enrichAi">${escapeHtml(choice ? usable.describe(choice) : "まだ選んでいません")}</button></dd></div>`
+          : `<div class="estimate-row"><dt>AI</dt><dd>${escapeHtml(choice ? usable.describe(choice) : "まだ選んでいません")}</dd></div>`) +
         `<div class="estimate-row"><dt>料金</dt><dd>${escapeHtml(priceLine ?? "—")}</dd></div></dl>` +
         (problem
           ? `<p class="flag shu long" id="enrichProblem">${escapeHtml(problem)}</p>` + (choice ? "" : `<div class="menu-items"><button class="menu-item built" data-screen="ai">AI の設定</button></div>`)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkLocalAi, LOCAL_AI_ONLY_TAILSCALE, localAiCheckText, localAiLabel, parseLocalAddress, readLocalMachines, withLocalMachine, withoutLocalMachine } from "../src/platform/localAi";
+import { checkLocalAi, LOCAL_AI_ONLY_TAILSCALE, replacedBy, localAiCheckText, localAiLabel, parseLocalAddress, readLocalMachines, withLocalMachine, withoutLocalMachine } from "../src/platform/localAi";
 
 /**
  * **ローカルLLM**（作者のパソコンの Ollama・LM Studio。2026-11-29 作者の答え「https にする」「見出しはローカルLLM」。引継ぎ書 217章）。
@@ -29,6 +29,19 @@ describe("登録したパソコンの並び", () => {
     expect(readLocalMachines([{ kind: "ollama", url: "https://a.tail1.ts.net" }, { kind: "x", url: "https://b.tail1.ts.net" }, { kind: "ollama", url: "http://c.tail1.ts.net" }, "壊れ"])).toEqual([
       { kind: "ollama", url: "https://a.tail1.ts.net" },
     ]);
+  });
+
+  // 2026-11-30 作者の答え「種類ごとに1台」：同じ種類の2台目を登録すると、前の1台と入れ替わる
+  it("同じ種類の2台目は前の1台と入れ替わる（種類が違えば並ぶ）", () => {
+    let list = withLocalMachine([], { kind: "ollama", url: "https://old.tail1.ts.net" });
+    list = withLocalMachine(list, { kind: "lmstudio", url: "https://lm.tail1.ts.net:8443" });
+    list = withLocalMachine(list, { kind: "ollama", url: "https://new.tail1.ts.net" });
+    expect(list).toEqual([
+      { kind: "lmstudio", url: "https://lm.tail1.ts.net:8443" },
+      { kind: "ollama", url: "https://new.tail1.ts.net" },
+    ]);
+    expect(replacedBy(list, { kind: "lmstudio", url: "https://lm2.tail1.ts.net" })).toEqual({ kind: "lmstudio", url: "https://lm.tail1.ts.net:8443" });
+    expect(replacedBy(list, { kind: "ollama", url: "https://new.tail1.ts.net" })).toBeUndefined();
   });
 
   it("見出しは「Ollama（住所）」", () => {

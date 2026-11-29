@@ -61,9 +61,17 @@ export function readLocalMachines(raw: unknown): LocalMachine[] {
   return out;
 }
 
-/** 足す（同じ住所は入れ替える） */
+/**
+ * 足す。**種類ごとに1台**（2026-11-30 作者の答え）：同じ種類の前の1台と入れ替わる（同じ住所も入れ替える）。
+ * 機能に割り当てるのは種類（ollama・lmstudio）なので、1種類に1台なら本文の送り先が1つに決まる
+ */
 export function withLocalMachine(list: readonly LocalMachine[], machine: LocalMachine): LocalMachine[] {
-  return [...list.filter((m) => m.url !== machine.url), machine];
+  return [...list.filter((m) => m.url !== machine.url && m.kind !== machine.kind), machine];
+}
+
+/** 登録すると入れ替わる前の1台（同じ種類で、住所が違うもの）。無ければ undefined */
+export function replacedBy(list: readonly LocalMachine[], machine: LocalMachine): LocalMachine | undefined {
+  return list.find((m) => m.kind === machine.kind && m.url !== machine.url);
 }
 
 export function withoutLocalMachine(list: readonly LocalMachine[], url: string): LocalMachine[] {

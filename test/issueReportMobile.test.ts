@@ -148,3 +148,15 @@ describe("placeReportFailure", () => {
     expect(placeReportFailure("x")).toBe("記録を置けませんでした（x）");
   });
 });
+
+// ローカルLLM（引継ぎ書 221章）：種類の名前と手元の印だけ。パソコンの住所は記録に出ない
+describe("AI の行のローカルLLM", () => {
+  it("Ollama・LM Studio は手元の印を付け、住所は出さない", () => {
+    const rows = aiRows({ proofread: { provider: "lmstudio", model: "m1" } }, { provider: "ollama", model: "gemma3" });
+    expect(rows).toEqual([
+      { label: "既定", provider: "Ollama", model: "gemma3", local: true },
+      expect.objectContaining({ provider: "LM Studio", model: "m1", local: true }),
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("ts.net");
+  });
+});

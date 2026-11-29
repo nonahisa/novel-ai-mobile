@@ -74,9 +74,9 @@ import { mountMaterialEdit } from "./materialEditScreen";
 import { createNewWork, newWorkResultText, repoNameProblem } from "../platform/newWork";
 import { DeviceFontShelf } from "../platform/fontShelf";
 import { CLOUD_PROVIDERS, checkApiKey, keyCheckText, saveApiKey, validateApiKeyFormat, type CloudProviderId } from "../platform/aiKeys";
-import { loadUsableAis } from "../platform/usableAi";
+import { loadUsableAis, localMachinesOf, type AiProviderId } from "../platform/usableAi";
 import { keyPrompt, LOCAL_ADDRESS_PROMPT, removeQuestion, renderAiScreen, renderAssignmentSections, renderKeyRows, renderLocalRows, renderLocalSection, type KeyRow, type LocalRow } from "./aiScreen";
-import { checkLocalAi, LOCAL_AI_KIND_LABELS, LOCAL_MACHINES_KEY, localAiCheckText, localAiLabel, parseLocalAddress, readLocalMachines, withLocalMachine, withoutLocalMachine, type LocalAiKind } from "../platform/localAi";
+import { checkLocalAi, LOCAL_AI_KIND_LABELS, LOCAL_MACHINES_KEY, localAiCheckText, localAiLabel, parseLocalAddress, readLocalMachines, replacedBy, withLocalMachine, withoutLocalMachine, type LocalAiKind } from "../platform/localAi";
 import { PAID_ASSIGN_NOTICE, describeChoice, featureRows, readAiChoices, saveDefaultChoice, saveFeatureChoice } from "../platform/aiAssignment";
 import { DeviceSettings, capacitorPreferencesBackend } from "../platform/deviceSettings";
 import type { AssignableFeature } from "../shared";
@@ -1552,7 +1552,7 @@ function mountAiScreen(screen: HTMLElement, stillHere: () => boolean, toast: (te
   const results = new Map<CloudProviderId, { text: string; ok: boolean }>();
   // 機能ごとの割り当て（引継ぎ書 74章）。端末の設定に置く（同期しない）
   const loaded = DeviceSettings.load(capacitorPreferencesBackend).then(({ settings }) => settings);
-  const models = new Map<CloudProviderId, string[]>();
+  const models = new Map<AiProviderId, string[]>();
   const registeredSet = async (): Promise<Set<CloudProviderId>> => {
     const usable = new Set<CloudProviderId>();
     for (const provider of CLOUD_PROVIDERS) if ((await secretVault().get(provider.secret)) !== undefined) usable.add(provider.id);
@@ -1571,11 +1571,11 @@ function mountAiScreen(screen: HTMLElement, stillHere: () => boolean, toast: (te
       defaultChoice.provider && defaultChoice.model ? describeChoice({ provider: defaultChoice.provider, model: defaultChoice.model }) : undefined;
     if (!stillHere()) return;
     slot.innerHTML = renderKeyRows(rows);
-    assignSlot.innerHTML = renderAssignmentSections(defaultText, featureRows(assignments, defaultChoice, usable));
+    assignSlot.innerHTML = renderAssignmentSections(defaultText, featureRows(assignments, defaultChoice, await loadUsableAis({ vault: secretVault(), machines: localMachinesOf(settings) })));
   };
   /** 使える AI を選び、そのモデルを選ぶ。`keepDefault` なら頭に「既定のまま」（"default" を返す）。使える AI は `platform/usableAi.ts`（引継ぎ書 219章） */
-  const chooseAi = async (keepDefault: boolean): Promise<{ provider: CloudProviderId; model: string } | "default" | undefined> => {
-    const usable = await loadUsableAis({ vault: secretVault() });
+  const chooseAi = async (keepDefault: boolean): Promise<{ provider: AiProviderId; model: string } | "default" | undefined> => {
+    const usable = await loadUsableAis({ vault: secretVault(), machines: localMachinesOf(await loaded) });
     if (usable.entries.length === 0) {
       toast("先に APIキーを登録してください");
       return undefined;
@@ -1694,8 +1694,10 @@ function mountAiScreen(screen: HTMLElement, stillHere: () => boolean, toast: (te
           toast(localAiCheckText(check));
           return;
         }
-        if (!(await askChoice(`${localAiCheckText(check)}
-${localAiLabel(machine)}`, "登録", "やめる"))) return;
+        // 種類ごとに1台（2026-11-30 作者の答え）：同じ種類が登録してあれば、入れ替わることを見せる
+        const replaced = replacedBy(machines, machine);
+        const lines = [localAiCheckText(check), localAiLabel(machine), ...(replaced ? [`登録してある ${localAiLabel(replaced)} と入れ替わります`] : [])];
+        if (!(await askChoice(lines.join("\n"), "登録", "やめる"))) return;
         await settings.update(LOCAL_MACHINES_KEY, withLocalMachine(machines, machine));
         localResults.set(machine.url, { text: localAiCheckText(check), ok: true });
       } else if (target.dataset.localCheck) {

@@ -1,6 +1,6 @@
 import { containsConflictMarkers, countChars, decideFeatureAI, paidUsageNotice } from "../shared";
-import { describeChoice, readAiChoices } from "../platform/aiAssignment";
-import { loadUsableAis } from "../platform/usableAi";
+import { readAiChoices } from "../platform/aiAssignment";
+import { loadUsableAis, localMachinesOf } from "../platform/usableAi";
 import type { DeviceSettings } from "../platform/deviceSettings";
 import type { FileStore } from "../platform/fileStore";
 import { toStorePath } from "../platform/paths";
@@ -112,7 +112,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
     let undecided: Set<string>;
     const settings = await deps.settings;
     // 使える AI（引継ぎ書 219章。`platform/usableAi.ts`）
-    const usable = await loadUsableAis({ vault: deps.vault });
+    const usable = await loadUsableAis({ vault: deps.vault, machines: localMachinesOf(settings) });
     const { assignments, defaultChoice } = readAiChoices(settings);
     // その回だけ替えられる（見積もりの AI の行を押す。設定は変えない）
     let choice = decideFeatureAI("generate", assignments, defaultChoice, (id) => usable.has(id)).choice;
@@ -352,7 +352,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
         renderTypoEstimate({
           episode: pickedEpisodesText(selected.map(episodeName)),
           chars,
-          ai: choice ? describeChoice(choice) : undefined,
+          ai: choice ? usable.describe(choice) : undefined,
           priceLine,
           aiSwitch: usable.entries.length > 0,
           ...(problem ? { problem } : {}),

@@ -5,6 +5,7 @@ import {
   composedHtml,
   deleteRange,
   describeCaretAt,
+  editStaysNearSelection,
   emphasisAction,
   readingProblem,
   rubySource,
@@ -18,6 +19,7 @@ import {
 import { askText } from "./dialog";
 import { LINE_SUPPORT, plainValue, replaceRange } from "./editableText";
 import { UndoHistory } from "./undoHistory";
+import type { NotationMode } from "../shared";
 
 /**
  * **C（組んで書く）の入力欄**（2026-11-13 作者の答え「まず縦書きの試しで、本体と同じ『塊』の形を試す」）。
@@ -41,6 +43,12 @@ import { UndoHistory } from "./undoHistory";
  */
 export interface ComposedPane {
   getText(): string;
+  /** いまの選び（記法の字の位置。焦点が外れていれば、欄の中の最後の選び） */
+  selection(): { start: number; end: number };
+  /** 本文を替えて選びを置く（原稿エディターの道具帯・取り消し。打ったのと同じく onChange へ "other" で渡す） */
+  applyEdit(edit: { text: string; selStart: number; selEnd: number }): void;
+  /** 記法の字の位置にカーソルを置き、焦点を当てる（本文は替えない） */
+  placeCaretAt(offset: number): void;
   setText(text: string): void;
   /** 組んで出しているか（false なら、往復が合わなかったので記法のまま出している） */
   isComposed(): boolean;
@@ -60,13 +68,27 @@ export interface ComposedPane {
 export function mountComposedPane(
   element: HTMLElement,
   text: string,
-  onChange: (text: string) => void,
+  onChange: (text: string, kind: "type" | "other") => void,
   log: (line: string) => void = () => undefined,
   /** 取り消し・やり直しができるかが変わったら呼ぶ（ボタンを押せる・押せないに） */
   onHistory: (state: { canUndo: boolean; canRedo: boolean }) => void = () => undefined,
   /** iPad：カーソルをこちらで描く（縦書き・横書きとも。2026-11-17） */
-  options: { ownCaret?: boolean } = {}
+  options: {
+    ownCaret?: boolean;
+    /** 記法（話のファイルの名前で決める。`.txt` は `site`。既定は試しの画面の `curly`） */
+    mode?: NotationMode;
+    /**
+     * 取り消し・やり直しを外（原稿エディター）で持つ。ブラウザの取り消しのキーはここへ渡し、欄の中の手は使わない
+     * （見たままの段2。手の積み方を2つ持つと食い違う）
+     */
+    onHistoryKey?: (which: "undo" | "redo") => void;
+    /** 見たままの守りで止めたとき（打つ前の本文へ戻し、記法のまま出した）。作者へ1行知らせる */
+    onGuard?: (message: string) => void;
+  } = {}
 ): ComposedPane {
+  const mode: NotationMode = options.mode ?? "curly";
+  const rubyExample = mode === "site" ? "｜漢字《かんじ》" : "{漢字|かんじ}";
+  const emphasisExample = mode === "site" ? "《《語》》" : "{{語}}";
   element.contentEditable = "true";
   element.setAttribute("role", "textbox");
   element.setAttribute("aria-multiline", "true");
@@ -97,7 +119,7 @@ export function mountComposedPane(
   /** 欄を本文から組み直す。往復が合わなければ記法のまま出す */
   const write = (next: string) => {
     current = next;
-    tokens = tokenizeComposed(next);
+    tokens = tokenizeComposed(next, mode);
     element.innerHTML = composedHtml(tokens);
     const back = readComposed(element);
     if (back !== next) {
@@ -109,6 +131,15 @@ export function mountComposedPane(
     }
     if (!composed) log("C 見たままで出せるようになった");
     composed = true;
+  };
+
+  /** 守りの基準（打つ前の本文と選び）。打ち終えて読み戻したら捨てる */
+  let guardBase: { text: string; sel: { start: number; end: number } } | undefined;
+  /** 守りで止めたあと：本文を記法のまま出す（往復が合わなかったときと同じ形） */
+  const forcePlain = () => {
+    composed = false;
+    tokens = [{ kind: "text", start: 0, text: current }];
+    element.textContent = plainValue(current);
   };
 
   /** 欄の頭から (container, offset) までの本文の字の数（塊は記法の字の数。塊の中なら塊の末まで） */
@@ -192,7 +223,8 @@ export function mountComposedPane(
     write(done.text);
     commit("other");
     placeCaret(done.caret);
-    onChange(current);
+    guardBase = undefined;
+    onChange(current, "other");
     log(`C ${why}：${wide.start}〜${wide.end}字目 → カーソル ${done.caret}字目${wide.start !== start || wide.end !== end ? "（塊にかかったので塊ごと）" : ""}`);
     requestAnimationFrame(() => revealCaret(caretMark(), element));
   };
@@ -218,9 +250,23 @@ export function mountComposedPane(
   /** 打ったあと：本文を読み戻し、欄の形が本文と合わなければ（変換していないときに）組み直す */
   const readBack = () => {
     const next = readComposed(element);
+    // 見たままの守り：打つ前の選びから離れた所（ほかの塊・ほかの行）まで変わっていたら、保存の手前で止める。
+    // 打つ前の本文へ戻し、記法のまま出す（往復の安全弁と同じ逃げ道。`editStaysNearSelection`）
+    if (!composing && guardBase && !editStaysNearSelection(guardBase.text, next, tokenizeComposed(guardBase.text, mode), guardBase.sel)) {
+      const base = guardBase;
+      guardBase = undefined;
+      write(base.text);
+      forcePlain();
+      placeCaret(base.sel.start);
+      log(`C 見たままの守りで止めた（打つ前 ${base.text.length}字・読み戻し ${next.length}字。打つ前の本文へ戻し、記法のまま出した）`);
+      options.onGuard?.("打った字が思わぬ所まで変えたので、打つ前に戻し、記法のまま出しました");
+      onChange(current, "other");
+      return;
+    }
+    if (!composing) guardBase = undefined;
     current = next;
     if (!composing) {
-      const fresh = tokenizeComposed(next);
+      const fresh = tokenizeComposed(next, mode);
       const mismatch = composed && (chunkSignature(fresh) !== domSignature() || !flatShape());
       if (mismatch) {
         const caret = selectionOffsets()?.start ?? next.length;
@@ -232,7 +278,7 @@ export function mountComposedPane(
       }
       commit("type");
     }
-    onChange(current);
+    onChange(current, "type");
   };
 
   /** 取り消し・やり直しの結果を欄へ出す */
@@ -247,7 +293,7 @@ export function mountComposedPane(
     write(back.text);
     settled = current;
     placeCaret(back.caret);
-    onChange(current);
+    onChange(current, "other");
     tellHistory();
     log(`C ${which === "undo" ? "取り消した" : "やり直した"}：カーソル ${back.caret}字目`);
     requestAnimationFrame(() => revealCaret(caretMark(), element));
@@ -260,11 +306,15 @@ export function mountComposedPane(
     // ブラウザの取り消し（Ctrl+Z・iPad の取り消しのキーなど）は使わず、こちらの手で戻す
     if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
       e.preventDefault();
-      step(e.inputType === "historyUndo" ? "undo" : "redo");
+      const which = e.inputType === "historyUndo" ? "undo" : "redo";
+      if (options.onHistoryKey) options.onHistoryKey(which);
+      else step(which);
       return;
     }
     const sel = selectionOffsets();
     if (!sel) return;
+    // 守りの基準：打つ前の本文と選び（変換は始まりで取る）
+    guardBase = { text: current, sel };
     if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") {
       e.preventDefault();
       replace(sel.start, sel.end, "\n", "改行");
@@ -552,6 +602,7 @@ export function mountComposedPane(
     releaseByTyping();
     flushSnap();
     composing = true;
+    guardBase ??= { text: current, sel: currentSel() };
     logCaret("C 変換の始まり");
   };
   const onCompEnd = (e: CompositionEvent) => {
@@ -685,6 +736,22 @@ export function mountComposedPane(
 
   return {
     getText: () => current,
+    selection: () => currentSel(),
+    applyEdit(edit) {
+      if (composing) return;
+      guardBase = undefined;
+      write(edit.text);
+      settled = current;
+      history.clear();
+      tellHistory();
+      if (edit.selStart === edit.selEnd) placeCaret(edit.selStart);
+      else placeRange(snapOutOfChunk(tokens, edit.selStart), snapOutOfChunk(tokens, edit.selEnd));
+      onChange(current, "other");
+    },
+    placeCaretAt(offset) {
+      element.focus({ preventScroll: true });
+      placeCaret(offset);
+    },
     setText(next) {
       if (next === current && element.childNodes.length > 0) return;
       write(next);
@@ -702,9 +769,9 @@ export function mountComposedPane(
     isComposed: () => composed,
     async addRuby(notify) {
       if (composing) return notify("変換を確定してから押してください");
-      if (!composed) return notify("見たままで出せていないので、記法のまま {漢字|かんじ} と打ってください");
+      if (!composed) return notify(`見たままで出せていないので、記法のまま ${rubyExample} と打ってください`);
       const sel = currentSel();
-      const target = rubyTarget(current, tokens, sel.start, sel.end);
+      const target = rubyTarget(current, tokens, sel.start, sel.end, mode);
       if (target.kind === "none") {
         log(`C ［ルビ］：振らなかった（${target.reason}）`);
         return notify(target.reason);
@@ -713,7 +780,7 @@ export function mountComposedPane(
       const reading = await askText(`「${base}」の読み`, {
         initial: target.kind === "edit" ? target.chunk.reading : "",
         note: target.kind === "edit" ? "読みを消して決めると、ルビを外します" : "",
-        validate: readingProblem,
+        validate: (value) => readingProblem(value, mode),
       });
       element.focus({ preventScroll: true });
       if (reading === undefined || (target.kind === "new" && reading === "")) {
@@ -723,13 +790,13 @@ export function mountComposedPane(
       }
       const start = target.kind === "new" ? target.start : target.chunk.start;
       const end = target.kind === "new" ? target.end : target.chunk.start + target.chunk.src.length;
-      replace(start, end, rubySource(base, reading), target.kind === "new" ? `ルビを振った（${rubySource(base, reading)}）` : reading === "" ? `ルビを外した（${base}）` : `ルビの読みを直した（${rubySource(base, reading)}）`);
+      replace(start, end, rubySource(base, reading, mode), target.kind === "new" ? `ルビを振った（${rubySource(base, reading, mode)}）` : reading === "" ? `ルビを外した（${base}）` : `ルビの読みを直した（${rubySource(base, reading, mode)}）`);
     },
     toggleEmphasis(notify) {
       if (composing) return notify("変換を確定してから押してください");
-      if (!composed) return notify("見たままで出せていないので、記法のまま {{語}} と打ってください");
+      if (!composed) return notify(`見たままで出せていないので、記法のまま ${emphasisExample} と打ってください`);
       const sel = currentSel();
-      const action = emphasisAction(current, tokens, sel.start, sel.end);
+      const action = emphasisAction(current, tokens, sel.start, sel.end, mode);
       if (action.kind === "none") {
         log(`C ［傍点］：付けなかった（${action.reason}）`);
         return notify(action.reason);

@@ -585,3 +585,25 @@ test.describe("C 組んで書く：iPad の横書きのカーソルも、字の�
     expect(Math.abs(seen.mark!.left - seen.ch.right)).toBeLessThanOrEqual(3);
   });
 });
+
+// 見たままの段2（引継ぎ書 211章）：打ったあとの読み戻しで、離れた所の塊まで消えていたら、保存の手前で止めて打つ前に戻す
+test.describe("見たままの守り", () => {
+  test("打ったときにブラウザが離れた行の塊まで消したら、打つ前の本文に戻し、記法のまま出す", async ({ page }) => {
+    await openC(page);
+    const before = await aText(page);
+    await caretToEnd(page);
+    const pane = page.locator("#draftComposed");
+    await expect(pane.locator(".chunk").first()).toBeVisible();
+    // 打つ前の知らせ（beforeinput）のあと、ブラウザが末に字を足しつつ、頭の塊も消した、という形をまねる
+    await pane.evaluate((el) => {
+      el.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertText", data: "あ", bubbles: true, cancelable: true }));
+      el.querySelector(".chunk")!.remove();
+      el.appendChild(document.createTextNode("あ"));
+      el.dispatchEvent(new InputEvent("input", { inputType: "insertText", data: "あ", bubbles: true }));
+    });
+    await expect(page.locator("#imeLog")).toContainText("見たままの守りで止めた");
+    await expect(pane.locator(".chunk")).toHaveCount(0);
+    await page.locator('[data-mode="A"]').click();
+    expect(await aText(page)).toBe(before);
+  });
+});

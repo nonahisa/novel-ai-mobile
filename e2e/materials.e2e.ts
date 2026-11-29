@@ -416,3 +416,28 @@ test("［直す］：世界観の分類は選ぶ。読めない関係の行・�
   await expect(page).toHaveURL(/char_001\/edit$/);
   await expect(page.locator('.edit-field[data-key="relations"] .edit-input')).toHaveValue("だれでもない行");
 });
+
+// 実装の残り 46行「資料を直したら付け直す」：用語の色と札は話を開くたびに資料から作るので、［直す］で書いたあと原稿へ戻ると新しい値で出る
+test("原稿の札 →［資料を開く］→［直す］で紹介を書き換えて戻ると、原稿の札の紹介も新しい値になる", async ({ page }) => {
+  await openWithWorks(page, "#/display", MATERIALS);
+  await page.locator('[data-line="right"]').click();
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  const editor = page.locator("#msEditor");
+  await editor.locator(".term-character").click();
+  await page.locator("#termTag").click();
+  await expect(page.locator("#termSheet")).toContainText("灯台に住む姉");
+  await page.locator("#termSheetOpen").click();
+  await page.locator("#materialEdit").click();
+  await page.locator('.edit-field[data-key="summary"] .edit-input').fill("岬で灯を守る姉");
+  await page.locator("#editSave").click();
+  await expect(page.locator(".materials-detail")).toContainText("岬で灯を守る姉");
+  await pressBack(page);
+  await expect(page).toHaveURL(/#\/episode\//);
+  await expect(editor.locator(".term-character")).toHaveCount(1);
+  await editor.locator(".term-character").click();
+  await page.locator("#termTag").click();
+  await expect(page.locator("#termSheet")).toContainText("岬で灯を守る姉");
+  await expect(page.locator("#termSheet")).not.toContainText("灯台に住む姉");
+});

@@ -1,4 +1,4 @@
-import { INTERNAL_EMPHASIS_SOURCE, INTERNAL_RUBY_SOURCE } from "../shared";
+import { NOTATION_RULES, type NotationMode } from "../shared";
 import { LINE_SUPPORT, stripSupport } from "./editableText";
 
 /**
@@ -25,10 +25,19 @@ export type ComposedToken =
 
 export type ComposedChunk = Exclude<ComposedToken, { kind: "text" }>;
 
-const NOTATION = new RegExp(`${INTERNAL_EMPHASIS_SOURCE}|${INTERNAL_RUBY_SOURCE}`, "g");
+/**
+ * 記法はファイルの名前で決める（本体の `notationModeFor`）：`.md` は拡張機能の書き方 `curly`（`{漢字|かんじ}`・`{{語}}`）、
+ * `.txt` は投稿サイトの書き方 `site`（`｜漢字《かんじ》`・`漢字《かんじ》`・`《《語》》`）。規則は本体の `NOTATION_RULES` をそのまま使う
+ * （写さない。捕獲の番号も本体のとおり）
+ */
+const NOTATION: Record<NotationMode, RegExp> = {
+  curly: new RegExp(NOTATION_RULES.curly.pattern, "g"),
+  site: new RegExp(NOTATION_RULES.site.pattern, "g"),
+};
 
 /** 本文を、地の字と塊（ルビ・傍点）に分ける。**本文は1字も落とさない**（全部つなぐと元の本文） */
-export function tokenizeComposed(text: string): ComposedToken[] {
+export function tokenizeComposed(text: string, mode: NotationMode = "curly"): ComposedToken[] {
+  const rules = NOTATION_RULES[mode];
   const out: ComposedToken[] = [];
   let last = 0;
   const pushText = (end: number) => {
@@ -39,14 +48,16 @@ export function tokenizeComposed(text: string): ComposedToken[] {
     else out.push({ kind: "text", start: last, text: text.slice(last, end) });
     last = end;
   };
-  for (const match of text.matchAll(NOTATION)) {
+  for (const match of text.matchAll(NOTATION[mode])) {
     const start = match.index;
     const src = match[0];
     pushText(start);
-    if (match[1] !== undefined) {
-      out.push({ kind: "emphasis", start, src, inner: match[1] });
-    } else if (match[3]) {
-      out.push({ kind: "ruby", start, src, base: match[2]!, reading: match[3] });
+    const inner = rules.emphasis.map((at) => match[at]).find((value) => value !== undefined);
+    const ruby = rules.ruby.map(([baseAt, readingAt]) => [match[baseAt], match[readingAt]] as const).find(([base]) => base !== undefined);
+    if (inner !== undefined) {
+      out.push({ kind: "emphasis", start, src, inner });
+    } else if (ruby && ruby[1]) {
+      out.push({ kind: "ruby", start, src, base: ruby[0]!, reading: ruby[1] });
     } else {
       // 読みが空のルビは組まない（地の字として、記法のまま見せる）
       pushText(start + src.length);
@@ -214,7 +225,8 @@ export function describeCaretAt(tokens: readonly ComposedToken[], offset: number
  */
 
 /** ルビ・傍点の親の字に使えない字（記法を壊す字と改行） */
-const BAD_IN_NOTATION = /[{}|\r\n]/;
+const BAD_IN_NOTATION: Record<NotationMode, RegExp> = { curly: /[{}|\r\n]/, site: /[《》|｜\r\n]/ };
+const BAD_LABEL: Record<NotationMode, string> = { curly: "改行や { } |", site: "改行や 《 》 ｜" };
 /** カーソルの前の漢字のまとまり（選んでいないときに振る所。Android詳細設計書 5.6） */
 const KANJI_RUN = /[一-鿿㐀-䶿豈-﫿々〆ヶ]+$/u;
 
@@ -230,14 +242,14 @@ export type RubyTarget =
  * - 範囲を選んでいれば、その字に振る（改行・記法の字・ほかの塊を含むなら振らない）
  * - 選んでいなければ、カーソルの前の漢字のまとまりに振る
  */
-export function rubyTarget(text: string, tokens: readonly ComposedToken[], start: number, end: number): RubyTarget {
+export function rubyTarget(text: string, tokens: readonly ComposedToken[], start: number, end: number, mode: NotationMode = "curly"): RubyTarget {
   const isRuby = (t: ComposedToken): t is Extract<ComposedChunk, { kind: "ruby" }> => t.kind === "ruby";
   const touching = tokens.find((t) => isRuby(t) && ((start < t.start + t.src.length && end > t.start) || t.start + t.src.length === start && start === end));
   if (touching && isRuby(touching)) return { kind: "edit", chunk: touching };
   if (start !== end) {
     const base = text.slice(start, end);
     if (tokens.some((t) => isChunk(t) && t.start < end && t.start + t.src.length > start)) return { kind: "none", reason: "傍点の塊を含む所には振れません" };
-    if (BAD_IN_NOTATION.test(base)) return { kind: "none", reason: "改行や { } | を含む所には振れません" };
+    if (BAD_IN_NOTATION[mode].test(base)) return { kind: "none", reason: `${BAD_LABEL[mode]} を含む所には振れません` };
     return { kind: "new", start, end, base };
   }
   const run = KANJI_RUN.exec(text.slice(0, start));
@@ -246,13 +258,15 @@ export function rubyTarget(text: string, tokens: readonly ComposedToken[], start
 }
 
 /** 読みとして使えるか。使えなければ理由 */
-export function readingProblem(reading: string): string | undefined {
-  return BAD_IN_NOTATION.test(reading) ? "読みに改行や { } | は使えません" : undefined;
+export function readingProblem(reading: string, mode: NotationMode = "curly"): string | undefined {
+  return BAD_IN_NOTATION[mode].test(reading) ? `読みに${BAD_LABEL[mode]} は使えません` : undefined;
 }
 
 /** ルビの記法（読みが空なら親の字だけ。ルビを外す） */
-export function rubySource(base: string, reading: string): string {
-  return reading === "" ? base : `{${base}|${reading}}`;
+export function rubySource(base: string, reading: string, mode: NotationMode = "curly"): string {
+  if (reading === "") return base;
+  // 投稿サイトの書き方は、縦線なしで振ってあったルビも縦線ありで書く（本体の `rubyEditReplacement`。縦線があればどのサイトでもルビになる）
+  return mode === "site" ? `｜${base}《${reading}》` : `{${base}|${reading}}`;
 }
 
 export type EmphasisAction =
@@ -266,7 +280,7 @@ export type EmphasisAction =
  * - 範囲を選んでいれば、その字に傍点を付ける（改行・記法の字・ルビの塊を含むなら付けない）
  * - 選んでいなければ、字を選ぶよう知らせる
  */
-export function emphasisAction(text: string, tokens: readonly ComposedToken[], start: number, end: number): EmphasisAction {
+export function emphasisAction(text: string, tokens: readonly ComposedToken[], start: number, end: number, mode: NotationMode = "curly"): EmphasisAction {
   const em = tokens.find(
     (t): t is Extract<ComposedChunk, { kind: "emphasis" }> =>
       t.kind === "emphasis" && ((start < t.start + t.src.length && end > t.start) || (start === end && t.start + t.src.length === start))
@@ -275,6 +289,6 @@ export function emphasisAction(text: string, tokens: readonly ComposedToken[], s
   if (start === end) return { kind: "none", reason: "傍点を付ける字を選んでから押してください" };
   const inner = text.slice(start, end);
   if (tokens.some((t) => isChunk(t) && t.start < end && t.start + t.src.length > start)) return { kind: "none", reason: "ルビの塊を含む所には付けられません" };
-  if (BAD_IN_NOTATION.test(inner)) return { kind: "none", reason: "改行や { } | を含む所には付けられません" };
-  return { kind: "add", start, end, src: `{{${inner}}}` };
+  if (BAD_IN_NOTATION[mode].test(inner)) return { kind: "none", reason: `${BAD_LABEL[mode]} を含む所には付けられません` };
+  return { kind: "add", start, end, src: mode === "site" ? `《《${inner}》》` : `{{${inner}}}` };
 }

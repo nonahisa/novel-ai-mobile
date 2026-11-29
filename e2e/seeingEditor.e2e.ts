@@ -195,3 +195,90 @@ test("見たままでも、設定資料の人物の名前に色が付き、名�
   });
   await expect(page.locator("#termTag")).toHaveText("姉（人物） ›");
 });
+
+/** 見たままの欄で、記法の字の位置 offset にカーソルを置く（e2e だけ。字の節を頭から数える。塊は記法の字の数） */
+async function placeAt(page: Page, offset: number): Promise<void> {
+  await page.locator("#msSeeing").click();
+  await page.locator("#msSeeing").evaluate((el, at) => {
+    let left = at;
+    for (const node of Array.from(el.childNodes)) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const raw = node.nodeValue ?? "";
+        const visible = raw.split("​").join("");
+        if (left <= visible.length) {
+          let index = 0;
+          let count = 0;
+          while (count < left) {
+            if (raw[index] !== "​") count += 1;
+            index += 1;
+          }
+          const range = document.createRange();
+          range.setStart(node, index);
+          range.collapse(true);
+          window.getSelection()!.removeAllRanges();
+          window.getSelection()!.addRange(range);
+          return;
+        }
+        left -= visible.length;
+      } else if (node instanceof HTMLElement && node.dataset.src !== undefined) {
+        left -= node.dataset.src.length;
+      }
+    }
+  }, offset);
+}
+
+/** 見たままの欄の本文（記法の字のまま。支えの字は除く） */
+const seeingText = (page: Page) =>
+  page.locator("#msSeeing").evaluate((el) => {
+    let out = "";
+    for (const node of Array.from(el.childNodes)) {
+      if (node.nodeType === Node.TEXT_NODE) out += (node.nodeValue ?? "").split("​").join("");
+      else if (node instanceof HTMLElement && node.dataset.src !== undefined) out += node.dataset.src;
+    }
+    return out;
+  });
+
+// 見たままの段4の2本目（引継ぎ書 215章）：外で変わったときの合わせと、書きかけの控えは画面の側の作り。見たままでも働くか
+test("見たままでも、外の変更と書きかけが重ならなければ、黙って両方を合わせて保存する", async ({ page }) => {
+  await openSeeing(page);
+  await expect(page.locator("#msSeeing .chunk-ruby")).toHaveCount(1);
+  // あちら：3行目を足す。こちら：1行目の「届いた」の前に「やっと」を打つ（間に変わっていない2行目がある）
+  await page.evaluate(
+    async ({ path, text }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("Disc", 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const store = db.transaction(["FileStorage"], "readwrite").objectStore("FileStorage");
+      const record = await new Promise<Record<string, unknown>>((resolve) => {
+        const get = store.get(`/DATA/works/${path}`);
+        get.onsuccess = () => resolve(get.result as Record<string, unknown>);
+      });
+      record.content = btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+      store.put(record);
+      db.close();
+    },
+    { path: EPISODE, text: ORIGINAL + "妹からも届いた。\n" }
+  );
+  await placeAt(page, "｜姉《あね》から《《手紙》》が".length);
+  await page.keyboard.type("やっと");
+  await expect(page.locator("#toast")).toHaveText("外の変更と合わせて保存しました", { timeout: 10_000 });
+  const merged = "｜姉《あね》から《《手紙》》がやっと届いた。\n// 付箋：ここは後で直す\n妹からも届いた。\n";
+  expect(await readFakeFile(page, EPISODE)).toBe(merged);
+  await expect.poll(() => seeingText(page)).toBe(merged);
+  await expect(page.locator("#msSeeing .chunk-ruby")).toHaveCount(1);
+});
+
+test("見たままでも、止められる前の書きかけを戻す（本文が同じなら訊かずに）", async ({ page }) => {
+  const { createHash } = await import("node:crypto");
+  const journal = `.novelai-drafts/${createHash("sha256").update(EPISODE).digest("hex")}.txt`;
+  const draft = "｜姉《あね》から《《手紙》》が届いた。止められる前の字。\n";
+  await page.addInitScript(() => window.localStorage.setItem("novelai.debug.seeing", "on"));
+  await openWithWorks(page, "#/works", { ...WORKS, [journal]: `#novelai-draft base=${createHash("sha256").update(ORIGINAL).digest("hex")}\n${draft}` });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("#toast")).toHaveText("保存していない書きかけを戻しました");
+  await expect.poll(() => seeingText(page)).toBe(draft);
+  await expect(page.locator("#msSeeing .chunk-em")).toHaveCount(1);
+});

@@ -91,3 +91,22 @@ test.describe("原稿エディターの見たまま（隠しの仕切り）", ()
     await expect(page.locator("#msSeeing .chunk-ruby")).toHaveCount(2);
   });
 });
+
+// 見たままの段3（引継ぎ書 213章）：作者の手で試せるよう、動作確認ページ（「すべての機能」のいちばん下の「試し」）で入れる・切る
+test("動作確認ページの［入れる］で、原稿エディターが見たままで開く。［切る］でいままでの欄に戻る", async ({ page }) => {
+  await openWithWorks(page, "#/check", WORKS);
+  await expect(page.locator("#seeingResult")).toHaveText("切ってあります（いままでの欄で開きます）");
+  await page.locator("#seeingToggle").click();
+  await expect(page.locator("#seeingToggle")).toHaveText("切る");
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("#msSeeing .chunk-ruby")).toHaveCount(1);
+  await page.evaluate(() => (location.hash = "#/check"));
+  await page.locator("#seeingToggle").click();
+  await expect(page.locator("#seeingResult")).toHaveText("切ってあります（いままでの欄で開きます）");
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("#msEditor")).toBeVisible();
+});

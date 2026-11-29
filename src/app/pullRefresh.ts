@@ -48,7 +48,7 @@ export async function refreshWorks(deps: RefreshDeps): Promise<RefreshResult> {
   const repos = await deps.listRepos();
   if (repos.length === 0) return { message: undefined, failures: [] };
   const token = await deps.token();
-  if (!token) return { message: "GitHub にサインインしていないので、取ってきていません", failures: [] };
+  if (!token) return { message: "GitHub にサインインしていないので、受け取っていません", failures: [] };
   let fetched = 0;
   let conflicts = 0;
   let offline = 0;
@@ -76,7 +76,7 @@ export async function refreshWorks(deps: RefreshDeps): Promise<RefreshResult> {
     const reasons = [...new Set(failures.map((failure) => failure.text))];
     return { message: reasons.length === 1 ? reasons[0] : `取れなかった作品：${failures.length}`, failures };
   }
-  const head = fetched > 0 ? `取ってきました（${fetched}作品）` : "新しい変更はありません";
+  const head = fetched > 0 ? `受け取りました（${fetched}作品）` : "新しい変更はありません";
   return { message: failures.length > 0 ? `${head}。取れなかった作品：${failures.length}` : head, failures };
 }
 

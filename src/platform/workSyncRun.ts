@@ -78,17 +78,17 @@ export type SyncOutcome =
 export function outcomeText(outcome: SyncOutcome): string {
   switch (outcome.kind) {
     case "pushed":
-      return outcome.adopted ? "送りました" : "送りました（手元の印は次の［取ってくる］でそろいます）";
+      return outcome.adopted ? "送りました" : "送りました（手元の印は次の［GitHub から受け取る］でそろいます）";
     case "nothing_to_push":
       return "送る変更はありません";
     case "behind":
-      return "GitHub のほうが新しいので送っていません。先に［取ってくる］を押してください";
+      return "GitHub のほうが新しいので送っていません。先に［GitHub から受け取る］を押してください";
     case "fetched":
-      return outcome.taken > 0 ? `取ってきました（${outcome.taken}件）` : "取ってきました";
+      return outcome.taken > 0 ? `受け取りました（${outcome.taken}件）` : "受け取りました";
     case "up_to_date":
       return "新しい変更はありません";
     case "held":
-      return "GitHub に新しい版があります。［取ってくる］で取り込みます";
+      return "GitHub に新しい版があります。［GitHub から受け取る］で取り込みます";
     case "conflicts":
       return `両方で書き換えた話があります（${outcome.paths.length}話）。選ぶと取り込みます`;
     case "changed_meanwhile":

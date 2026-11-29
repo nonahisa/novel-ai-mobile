@@ -38,7 +38,7 @@ function actionButtons(access: SyncAccess): string {
         return `<button class="planned" aria-disabled="true">${escapeHtml(label)}</button>`;
     }
   };
-  return `<div class="seg sync-actions">${button("取ってくる", "fetch")}${button("送る", "send")}</div><p class="sync-result" id="syncResult" role="status"></p>`;
+  return `<div class="seg sync-actions">${button("GitHub から受け取る", "fetch")}${button("GitHub へ送る", "send")}</div><p class="sync-result" id="syncResult" role="status"></p>`;
 }
 
 /** 取ってきた版と競合した話（リポジトリの中の道）。選んだものは `decision` */
@@ -91,7 +91,7 @@ export function renderSyncScreen(
   const others = state.otherCount > 0 ? `<span class="flag warn">${escapeHtml(`ほかの変更：${state.otherCount}`)}</span>` : "";
   const conflictHtml = conflictList(root, conflicts);
   if (state.unsent.length === 0) {
-    const flag = others || (conflictHtml ? "" : `<span class="flag ok">同期済み</span>`);
+    const flag = others || (conflictHtml ? "" : `<span class="flag ok">送り済み</span>`);
     return `${actions}${conflictHtml}${flag ? `<p class="sync-state">${flag}</p>` : ""}`;
   }
   const rows = state.unsent

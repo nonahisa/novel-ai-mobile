@@ -40,13 +40,13 @@ describe("refreshWorks", () => {
 
   it("サインインしていなければ取りに行かず、1行で知らせる", async () => {
     const d = deps({ "同期試験_確認用": { kind: "up_to_date" } }, { token: async () => undefined });
-    expect((await refreshWorks(d)).message).toBe("GitHub にサインインしていないので、取ってきていません");
+    expect((await refreshWorks(d)).message).toBe("GitHub にサインインしていないので、受け取っていません");
     expect(d.asked).toEqual([]);
   });
 
   it("新しい分を取り込んだ作品があれば、その数", async () => {
     const d = deps({ a: { kind: "fetched", taken: 1, kept: 0 }, b: { kind: "up_to_date" }, c: { kind: "fetched", taken: 2, kept: 0 } });
-    expect((await refreshWorks(d)).message).toBe("取ってきました（2作品）");
+    expect((await refreshWorks(d)).message).toBe("受け取りました（2作品）");
     expect(d.asked).toEqual(["a", "b", "c"]);
   });
 
@@ -67,7 +67,7 @@ describe("refreshWorks", () => {
 
   it("一部だけ取れなかったら、取れた分のあとに数を添える", async () => {
     const result = await refreshWorks(deps({ a: { kind: "fetched", taken: 1, kept: 0 }, b: { kind: "failed", reason: "no_access" } }));
-    expect(result.message).toBe("取ってきました（1作品）。取れなかった作品：1");
+    expect(result.message).toBe("受け取りました（1作品）。取れなかった作品：1");
     expect(result.failures).toEqual([{ root: "b", text: "この作品のリポジトリに書き込めません。リポジトリの名前と、サインインした GitHub のアカウントを確かめてください。", kind: "no_access" }]);
   });
 

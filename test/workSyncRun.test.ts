@@ -130,7 +130,7 @@ describe("送る", () => {
     expect(other).toBe(gh.head);
     const behind = await send();
     expect(behind).toEqual({ kind: "behind" });
-    expect(outcomeText(behind)).toContain("［取ってくる］");
+    expect(outcomeText(behind)).toContain("［GitHub から受け取る］");
     expect(await fetch()).toEqual({ kind: "fetched", taken: 1, kept: 1 });
     expect(await read("本文/第2話 灯.txt")).toBe("あちらで書いた\n");
     expect(await read("本文/第1話 手紙.txt")).toBe("こちらで書いた\n");

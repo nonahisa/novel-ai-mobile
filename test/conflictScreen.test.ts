@@ -36,7 +36,7 @@ describe("競合を選ぶ画面", () => {
     expect(theirsQuestion(deleted)).toEqual({ message: "あちらでは、この話を消しました。\nこの端末からも消します", yes: "消す" });
     expect(theirsQuestion(material("a\n", "b\n")).message).toContain("こちらの文は消えます");
     expect(theirsQuestion({ ...material("", "b\n"), ours: side("", false) }).message).toContain("あちらの文で戻します");
-    expect(applyFailureText({ ok: false, reason: "stale" })).toContain("［取ってくる］");
+    expect(applyFailureText({ ok: false, reason: "stale" })).toContain("［GitHub から受け取る］");
   });
 
   test("同期の画面に競合の話を並べ、選んだ話には選んだものの印。場所は往復できる", () => {
@@ -48,7 +48,7 @@ describe("競合を選ぶ画面", () => {
     expect(html).toContain(`data-conflict="本文/第1話 手紙.txt" data-root="灯台守_確認用"`);
     expect(visibleText(html)).toContain("選んでください");
     expect(visibleText(html)).toContain("両方");
-    expect(visibleText(html)).not.toContain("同期済み");
+    expect(visibleText(html)).not.toContain("送り済み");
     expect(parseRoute(conflictHash("灯台守_確認用", "本文/第1話 手紙.txt"))).toEqual({ kind: "conflict", root: "灯台守_確認用", path: "本文/第1話 手紙.txt" });
     expect(parseRoute("#/conflict/灯台守_確認用/..%2Fx.txt").kind).toBe("tab");
     expect(parseRoute("#/conflict/灯台守_確認用/.git%2Fconfig").kind).toBe("tab");

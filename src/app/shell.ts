@@ -67,6 +67,7 @@ import type { ConflictChoice, ConflictMaterial } from "../platform/syncConflict"
 import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser, writeGithubUser } from "./githubScreen";
 import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
+import { refreshWorks, watchPullDown } from "./pullRefresh";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
@@ -616,7 +617,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           route.tab,
           route.tab.id === "other" ? `モバイル版 ${__APP_VERSION__}（本体の部品 ${SHARED_VERSION}）` : undefined,
           route.tab.id === "works"
-            ? `<div id="workListSlot" aria-busy="true"></div>`
+            ? `<p class="pull-hint" id="pullHint" role="status" hidden></p><div id="workListSlot" aria-busy="true"></div>`
             : route.tab.id === "write"
               ? renderWriteLead(lastEpisodeInWorks(), recentEpisodesInWorks())
               : route.tab.id === "proposals"
@@ -864,24 +865,70 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   void loadInstalledFont();
 
   // 自動の取得（設計書 6章。引継ぎ書 66章）：開いたとき・前に出たとき。原稿を開いていないときだけ、早送りだけ
+  const gitRepos = async (): Promise<string[]> => {
+    if (!(store instanceof CapacitorFileStore)) return [];
+    const backend = new CapacitorGitFsBackend();
+    const repos: string[] = [];
+    for (const name of await backend.readdir("/").catch(() => [] as string[])) {
+      if (!name.startsWith(".") && (await backend.stat(`/${name}/.git`))) repos.push(name);
+    }
+    return repos;
+  };
+  const githubToken = async () => (store instanceof CapacitorFileStore ? secretVault().get(GITHUB_TOKEN_SECRET) : undefined);
+  /** 引き下げての最新化が走っているか（自動の取得と重ねない） */
+  let pulling = false;
   const autoFetch = createAutoFetch({
-    listRepos: async () => {
-      if (!(store instanceof CapacitorFileStore)) return [];
-      const backend = new CapacitorGitFsBackend();
-      const repos: string[] = [];
-      for (const name of await backend.readdir("/").catch(() => [] as string[])) {
-        if (!name.startsWith(".") && (await backend.stat(`/${name}/.git`))) repos.push(name);
-      }
-      return repos;
-    },
-    token: async () => (store instanceof CapacitorFileStore ? secretVault().get(GITHUB_TOKEN_SECRET) : undefined),
+    listRepos: gitRepos,
+    token: githubToken,
     // 1回の取得ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     fetchOne: (root, token) =>
       fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store, fastForwardOnly: true }).then(afterIntegrated(store, root)),
     canRun: () => {
       const kind = parseRoute(location.hash).kind;
       // 同期の画面（G）も外す（［取ってくる］［送る］と同じ作品の git を重ねて触らない）
-      return !leaveGuard && kind !== "episode" && kind !== "conflict" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
+      return !pulling && !leaveGuard && kind !== "episode" && kind !== "conflict" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
+    },
+  });
+  // 引き下げての最新化（2026-11-29 作者「作品タブで下にスライドさせたら、状況を最新化したりできないでしょうか？」。`pullRefresh.ts`）：
+  // 作品の一覧のいちばん上で下へ引いて離すと、GitHub とつないだ作品を［取ってくる］と同じ取り方で取ってきて、札と字数を出し直す
+  const onWorkList = () => {
+    const route = parseRoute(location.hash);
+    return route.kind === "tab" && route.tab.id === "works";
+  };
+  const pullHint = (text: string | undefined) => {
+    const hint = screen.querySelector<HTMLElement>("#pullHint");
+    if (!hint) return;
+    hint.hidden = text === undefined;
+    hint.textContent = text ?? "";
+  };
+  watchPullDown(screen, {
+    atTop: () => onWorkList() && window.scrollY <= 0,
+    busy: () => pulling || autoFetch.isRunning(),
+    onStage: (stage) => {
+      if (pulling) return;
+      pullHint(stage === "ready" ? "離すと最新にします" : stage === "pulling" ? "引いて離すと最新にします" : undefined);
+    },
+    onPull: () => {
+      pulling = true;
+      pullHint("最新にしています…");
+      void refreshWorks({
+        listRepos: gitRepos,
+        token: githubToken,
+        fetchOne: (root, token) =>
+          fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store }).then(afterIntegrated(store, root)),
+        canRun: () => !leaveGuard && onWorkList(),
+      })
+        .then((result) => {
+          for (const failure of result.failures) noteFailure("引き下げての最新化", failure.text, { 種別: failure.kind, 作品: failure.root });
+          if (result.message) toast(result.message);
+        })
+        .catch((error: unknown) => noteFailure("引き下げての最新化", error))
+        .finally(() => {
+          pulling = false;
+          pullHint(undefined);
+          // 札（同期済み・競合・未投稿）と字数を出し直す
+          if (onWorkList() && !leaveGuard) render();
+        });
     },
   });
   const autoFetchNow = () =>

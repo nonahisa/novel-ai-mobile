@@ -938,6 +938,15 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       if (result && result.fetched.length > 0 && !leaveGuard && (kind === "tab" || kind === "work")) render();
     });
   autoFetchNow();
+  // 話の画面から一覧（作品一覧・話の一覧）へ戻ったときにも取る（2026-11-29 作者の答え「両方」。5分に1回までは同じ。
+  // 話の画面を開いているあいだは取らないので、戻った所で取らないと、前に出し直すまで新しい分が来なかった）
+  let lastRouteKind = parseRoute(location.hash).kind;
+  window.addEventListener("hashchange", () => {
+    const route = parseRoute(location.hash);
+    const backToList = lastRouteKind === "episode" && (route.kind === "work" || (route.kind === "tab" && route.tab.id === "works"));
+    lastRouteKind = route.kind;
+    if (backToList) autoFetchNow();
+  });
   // 新しい版の確かめ（設定がオンのとき、1日1回まで。引継ぎ書 154章）
   const updateCheckNow = () => void runAutoUpdateCheck(updateDeps(toast));
   updateCheckNow();
@@ -1193,7 +1202,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
   /** 同期の結果を1行にする。うまくいかなかったものは失敗の記録にも残す（障害報告用の記録の材料） */
   const told = (kind: "fetch" | "send", outcome: SyncOutcome): string => {
     if (outcome.kind === "failed" || outcome.kind === "changed_meanwhile") {
-      noteFailure(kind === "fetch" ? "同期（取ってくる）" : "同期（送る）", outcomeText(outcome), {
+      noteFailure(kind === "fetch" ? "同期（受け取る）" : "同期（送る）", outcomeText(outcome), {
         種別: outcome.kind === "failed" ? outcome.reason : outcome.kind,
       });
     }
@@ -1224,7 +1233,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     const kind = target.dataset.syncRun === "fetch" ? "fetch" : "send";
     void run(kind)
       .catch((error: unknown) => {
-        noteFailure(kind === "fetch" ? "同期（取ってくる）" : "同期（送る）", error);
+        noteFailure(kind === "fetch" ? "同期（受け取る）" : "同期（送る）", error);
         return outcomeText({ kind: "failed", reason: "unknown" });
       })
       .then((result) => {

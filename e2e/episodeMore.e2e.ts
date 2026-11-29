@@ -16,7 +16,7 @@ test("［…］→ 誤字脱字：書きかけを保存してから、この話�
   await editor.press("End");
   await page.keyboard.type("足した");
   await page.locator("#episodeMore").click();
-  await expect(page.locator(".dialog-choices .dialog-list button")).toHaveText(["新しい話", "章を立てる", "書き出し", "投稿の印", "読み上げ", "誤字脱字", "推敲", "あらすじ"]);
+  await expect(page.locator(".dialog-choices .dialog-list button")).toHaveText(["新しい話", "章を立てる", "書き出し", "読み上げ", "誤字脱字", "推敲", "あらすじ"]);
   await page.locator(".dialog-choices button", { hasText: "誤字脱字" }).click();
   await expect(page).toHaveURL(/#\/typo\//);
   await expect(page.locator(".estimate")).toContainText("第1話 手紙");
@@ -182,13 +182,14 @@ test("［…］→ 投稿の印：書きかけを保存してから、選んだ�
   await expect(page.locator("#toast")).toHaveText("登録したサイトには、どれも出した印があります");
 });
 
-test("［…］→ 投稿の印：投稿先を登録していない作品では、台帳を作らずに知らせる", async ({ page }) => {
+// 2026-11-29 作者の答え「投稿先の登録が無い作品では出さない」
+test("［…］→ 投稿の印：投稿先を登録していない作品では［投稿の印］を出さない。台帳も作らない", async ({ page }) => {
   await openWithWorks(page, "#/works", FAKE_WORKS);
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
   await page.locator(".ep-list .ep").first().click();
   await page.locator("#episodeMore").click();
-  await page.locator(".dialog-choices button", { hasText: "投稿の印" }).click();
-  await expect(page.locator("#toast")).toHaveText("この作品には投稿先が登録されていません（パソコンの投稿キットで登録します）");
+  await expect(page.locator(".dialog-choices .dialog-list button", { hasText: "書き出し" })).toBeVisible();
+  await expect(page.locator(".dialog-choices .dialog-list button", { hasText: "投稿の印" })).toHaveCount(0);
   expect(await readFakeFile(page, "灯台守_確認用/設定/投稿状態.json")).toBeUndefined();
 });
 
@@ -352,6 +353,8 @@ test("［…］→ 読み上げ →［⚑ 引っかかった］：文の上に�
   await expect(page.locator("#aloudNow")).toHaveText("二つ目の文。");
   // 読んでいるあいだにカーソルを三つ目へ動かしておく（挿した行の分だけ後ろへずれる）
   await editor.evaluate((el: HTMLTextAreaElement, at) => el.setSelectionRange(at, at), caret);
+  // 2026-11-29 作者の答え：釦の名前は［⚑ 引っかかり］（メニューと釦を文章の形にしない）
+  await expect(page.locator("#aloudFlag")).toHaveText("⚑ 引っかかり");
   await page.locator("#aloudFlag").click();
   const marked = "一つ目の文。\n// 音読：ここで引っかかった\n二つ目の文。\n三つ目の文。";
   await expect(editor).toHaveValue(marked);

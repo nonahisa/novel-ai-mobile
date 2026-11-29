@@ -162,7 +162,7 @@ export function syncFlag(state: WorkSyncState | undefined, undecided = 0): { tex
   if (undecided > 0) return { text: `競合：${undecided}話`, tone: "shu" };
   if (state.unsent.length > 0) return { text: `送っていない話：${state.unsent.length}`, tone: "warn" };
   if (state.otherCount > 0) return { text: `送っていない変更：${state.otherCount}`, tone: "warn" };
-  return { text: "同期済み", tone: "ok" };
+  return { text: "送り済み", tone: "ok" };
 }
 
 /**

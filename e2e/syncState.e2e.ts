@@ -75,7 +75,7 @@ test.describe("作品の同期の状態", () => {
 
   test("そろっていれば「同期済み」", async ({ page }) => {
     await openWithWorks(page, "#/works", await workAsRepo());
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("同期済み");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
   });
 });
 
@@ -189,7 +189,7 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator(".appbar-title")).toContainText("同期");
     await expect(page.locator("#tabbar")).toBeVisible();
     await expect(page.locator(".sync-list .chap")).toHaveText("送っていない話：1");
-    await page.locator(".sync-actions button", { hasText: "送る" }).dispatchEvent("click");
+    await page.locator(".sync-actions button", { hasText: "GitHub へ送る" }).dispatchEvent("click");
     await expect(page.locator("#toast")).toHaveText("この作品の GitHub の置き場が分かりません");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     await page.locator(".sync-list .ep", { hasText: "第1話 手紙" }).click();
@@ -198,7 +198,7 @@ test.describe("同期の画面（G）", () => {
 
   test("サインインしていなければ、［送る］でサインインの画面を開く", async ({ page }) => {
     await openWithWorks(page, `#/sync/${encodeURIComponent(WORK)}`, await workAsRepo({}, "https://github.com/sakka-kakuninyou/toudai.git"));
-    await page.locator(".sync-actions button", { hasText: "送る" }).click();
+    await page.locator(".sync-actions button", { hasText: "GitHub へ送る" }).click();
     await expect(page).toHaveURL(/#\/github$/);
   });
 
@@ -256,9 +256,9 @@ test.describe("同期の画面（G）", () => {
     await page.locator("[data-cf-choice=theirs]").click();
     await page.locator('[data-answer="yes"]').click();
     await expect(page).toHaveURL(/#\/sync\//);
-    await expect(page.locator("#syncResult")).toHaveText("取ってきました");
+    await expect(page.locator("#syncResult")).toHaveText("受け取りました");
     await expect(page.locator(".conflict-list")).toHaveCount(0);
-    await expect(page.locator(".sync-state")).toHaveText("同期済み");
+    await expect(page.locator(".sync-state")).toHaveText("送り済み");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 
@@ -308,6 +308,25 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
   });
 
+  // 2026-11-29 作者の答え「両方」：話の画面から一覧へ戻ったときにも自動の取得を走らせる（5分に1回まで）
+  test("自動の取得：話の画面から話の一覧へ戻ったときにも GitHub へ取りに行く（前に出し直さなくても）", async ({ page }) => {
+    const asked: string[] = [];
+    await signIn(page, (route) => {
+      asked.push(route.request().url());
+      return route.fulfill({ status: 401, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" });
+    });
+    await page.evaluate((root) => (location.hash = `#/work/${encodeURIComponent(root)}`), WORK);
+    await page.locator("#episodeSlot .ep").first().click();
+    await expect(page.locator("#msEditor")).toBeVisible();
+    await page.waitForTimeout(300);
+    const before = asked.length;
+    await page.locator(".appbar-back").click();
+    await expect(page).toHaveURL(/#\/work\//);
+    await expect.poll(() => asked.length).toBeGreaterThan(before);
+    expect(asked[asked.length - 1]).toContain("/sakka-kakuninyou/toudai.git/info/refs");
+    await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
+  });
+
   /** 作品の一覧のいちばん上で、指で下へ引いて離す（`pullRefresh.ts` の `watchPullDown`） */
   const pullDown = (page: import("@playwright/test").Page, distance = 120) =>
     page.evaluate((dy) => {
@@ -343,7 +362,7 @@ test.describe("同期の画面（G）", () => {
     await page.getByRole("button", { name: "サインイン" }).click();
     await expect(page.locator(".gh-state")).toContainText("サインイン済み", { timeout: 10_000 });
     await page.evaluate(() => (location.hash = "#/works"));
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("同期済み");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
   }
 
   // 2026-11-29 作者「作品タブで下にスライドさせたら、状況を最新化したりできないでしょうか？」（引継ぎ書 205章）
@@ -362,7 +381,7 @@ test.describe("同期の画面（G）", () => {
     expect(asked[0]).toContain("/sakka-kakuninyou/toudai.git/info/refs");
     expect(asked.join(" ")).not.toContain("gho_tukurimono_pull");
     // 札は前のまま。引いているあいだの1行は消える
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("同期済み");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
     await expect(page.locator("#pullHint")).toBeHidden();
   });
 
@@ -370,7 +389,7 @@ test.describe("同期の画面（G）", () => {
     await signIn(page, (route) => route.abort("internetdisconnected"));
     await pullDown(page);
     await expect(page.locator("#toast")).toHaveText("通信できないので、前のままです");
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("同期済み");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
   });
 
   test("引き下げての最新化：サインインしていなければ取りに行かない", async ({ page }) => {
@@ -380,15 +399,15 @@ test.describe("同期の画面（G）", () => {
       return route.abort();
     });
     await openWithWorks(page, "#/works", await workAsRepo({}, "https://github.com/sakka-kakuninyou/toudai.git"));
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("同期済み");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
     await pullDown(page);
-    await expect(page.locator("#toast")).toHaveText("GitHub にサインインしていないので、取ってきていません");
+    await expect(page.locator("#toast")).toHaveText("GitHub にサインインしていないので、受け取っていません");
     expect(asked).toEqual([]);
   });
 
   test("そろっていれば「同期済み」だけ", async ({ page }) => {
     await openWithWorks(page, `#/sync/${encodeURIComponent(WORK)}`, await workAsRepo());
-    await expect(page.locator(".sync-state")).toHaveText("同期済み");
+    await expect(page.locator(".sync-state")).toHaveText("送り済み");
     await expect(page.locator(".sync-list")).toHaveCount(0);
   });
 });

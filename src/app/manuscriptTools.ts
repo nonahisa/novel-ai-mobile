@@ -1,4 +1,5 @@
 import { emphasisAction, readingProblem, rubySource, rubyTarget, tokenizeComposed, type RubyTarget } from "./composedText";
+import type { NotationMode } from "../shared";
 
 /**
  * **原稿エディターの道具帯の中身**（設計書 5.6。並びは作者が実機で打ってから決める【案】）。
@@ -33,25 +34,25 @@ export function wrapBrackets(text: string, start: number, end: number, open = "�
 }
 
 /** ［ルビ］：どこに振るか（読みを訊く前に決める） */
-export function rubyPlan(text: string, start: number, end: number): RubyTarget {
-  return rubyTarget(text, tokenizeComposed(text), start, end);
+export function rubyPlan(text: string, start: number, end: number, mode: NotationMode = "curly"): RubyTarget {
+  return rubyTarget(text, tokenizeComposed(text, mode), start, end, mode);
 }
 
 /** ［ルビ］：読みが決まったあと。読みが空なら、直すルビを外す（親の字だけ残す） */
-export function applyRuby(text: string, target: Exclude<RubyTarget, { kind: "none" }>, reading: string): ToolResult {
-  const problem = readingProblem(reading);
+export function applyRuby(text: string, target: Exclude<RubyTarget, { kind: "none" }>, reading: string, mode: NotationMode = "curly"): ToolResult {
+  const problem = readingProblem(reading, mode);
   if (problem) return { ok: false, reason: problem };
   const [from, to, base] =
     target.kind === "new"
       ? [target.start, target.end, target.base]
       : [target.chunk.start, target.chunk.start + target.chunk.src.length, target.chunk.base];
   if (target.kind === "new" && reading === "") return { ok: false, reason: "読みを入れてください" };
-  return { ok: true, edit: insertText(text, from, to, rubySource(base, reading)) };
+  return { ok: true, edit: insertText(text, from, to, rubySource(base, reading, mode)) };
 }
 
 /** ［傍点］：付け外しの切り替え */
-export function toggleEmphasis(text: string, start: number, end: number): ToolResult {
-  const action = emphasisAction(text, tokenizeComposed(text), start, end);
+export function toggleEmphasis(text: string, start: number, end: number, mode: NotationMode = "curly"): ToolResult {
+  const action = emphasisAction(text, tokenizeComposed(text, mode), start, end, mode);
   if (action.kind === "none") return { ok: false, reason: action.reason };
   return { ok: true, edit: insertText(text, action.start, action.end, action.src) };
 }

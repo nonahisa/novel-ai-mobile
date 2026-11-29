@@ -35,7 +35,7 @@ import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
 import { readPendingEditorProposals } from "../platform/editorProposals";
-import { applyFindingToText, DEFAULT_MEMO_MARKERS, mergeReadingSpans, parseMemos, postingSiteInfo, type MemoMarkers, type PostingSiteId, type ProposalView } from "../shared";
+import { applyFindingToText, DEFAULT_MEMO_MARKERS, mergeReadingSpans, notationModeFor, parseMemos, postingSiteInfo, type MemoMarkers, type PostingSiteId, type ProposalView } from "../shared";
 import { watchPinchSize } from "./pinchSize";
 import { mountRangeGestures } from "./rangeGestures";
 import { createTrialLog } from "./trialLogFile";
@@ -1341,13 +1341,14 @@ export function mountEpisodeScreen(
       case "ellipsis":
         return target.apply(insertText(text, start, end, "……"));
       case "emphasis": {
-        const result = toggleEmphasis(text, start, end);
+        const result = toggleEmphasis(text, start, end, notationModeFor(path));
         if (result.ok) target.apply(result.edit);
         else options.toast(result.reason);
         return;
       }
       case "ruby": {
-        const plan = rubyPlan(text, start, end);
+        // 記法は話のファイルの名前で決める（.txt は ｜漢字《かんじ》・《《語》》、.md は {漢字|かんじ}・{{語}}。本体の notationModeFor）
+        const plan = rubyPlan(text, start, end, notationModeFor(path));
         if (plan.kind === "none") return options.toast(plan.reason);
         const base = plan.kind === "new" ? plan.base : plan.chunk.base;
         const reading = await askText(`「${base}」の読み`, {
@@ -1357,7 +1358,7 @@ export function mountEpisodeScreen(
         });
         // 訊いているあいだに本文が替わっていたら振らない（同期・取り消し）
         if (reading === undefined || target.value() !== text) return;
-        const result = applyRuby(text, plan, reading);
+        const result = applyRuby(text, plan, reading, notationModeFor(path));
         if (result.ok) target.apply(result.edit);
         else options.toast(result.reason);
         return;

@@ -79,15 +79,15 @@ for (const build of ["EditContext", "受け口"] as const) {
       await expect(page.locator(".dialog-message")).toHaveText("「手紙」の読み");
       await page.locator("#dialogInput").fill("てがみ");
       await page.locator('.dialog [data-answer="yes"]').click();
-      await expect.poll(() => paneText(page)).toBe("姉から{手紙|てがみ}が届いた。\n// 付箋：ここは後で直す\n");
+      await expect.poll(() => paneText(page)).toBe("姉から｜手紙《てがみ》が届いた。\n// 付箋：ここは後で直す\n");
       await expect(page.locator("#msEditor .sel")).toHaveCount(0);
 
       await caretBefore(page, 0);
       await extend(page, 1);
       await tool(page, "傍点").click();
-      await expect.poll(() => paneText(page)).toBe("{{姉}}から{手紙|てがみ}が届いた。\n// 付箋：ここは後で直す\n");
+      await expect.poll(() => paneText(page)).toBe("《《姉》》から｜手紙《てがみ》が届いた。\n// 付箋：ここは後で直す\n");
       await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 5000 });
-      expect(await readFakeFile(page, EPISODE)).toBe("{{姉}}から{手紙|てがみ}が届いた。\n// 付箋：ここは後で直す\n");
+      expect(await readFakeFile(page, EPISODE)).toBe("《《姉》》から｜手紙《てがみ》が届いた。\n// 付箋：ここは後で直す\n");
     });
 
     test("範囲を選んで打つと置き換わり、⌫ で範囲が消える。押すと範囲は外れる", async ({ page }) => {
@@ -171,7 +171,7 @@ for (const build of ["EditContext", "受け口"] as const) {
 
       // 選んだ範囲にそのまま傍点
       await tool(page, "傍点").click();
-      await expect.poll(() => paneText(page)).toBe("姉から{{手紙が届}}いた。\n// 付箋：ここは後で直す\n");
+      await expect.poll(() => paneText(page)).toBe("姉から《《手紙が届》》いた。\n// 付箋：ここは後で直す\n");
       await expect(handles).toHaveCount(0);
 
       // 短く押せば範囲は作らない
@@ -238,7 +238,7 @@ for (const build of ["EditContext", "受け口"] as const) {
       await band.locator('[data-band="term"]').click();
       await expect(page.locator("#toast")).toHaveText("選んだ字は、資料の名前ではありません");
       await band.locator('[data-band="emphasis"]').click();
-      await expect.poll(() => paneText(page)).toBe("姉から{{手紙}}が届いた。\n// 付箋：ここは後で直す\n");
+      await expect.poll(() => paneText(page)).toBe("姉から《《手紙》》が届いた。\n// 付箋：ここは後で直す\n");
       await expect(band).toBeHidden();
     });
 

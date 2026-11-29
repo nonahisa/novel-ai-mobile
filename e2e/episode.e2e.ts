@@ -225,10 +225,10 @@ test.describe("原稿エディター（C）の土台", () => {
       await expect(page.locator(".dialog-message")).toHaveText("「手紙」の読み");
       await page.locator("#dialogInput").fill("てがみ");
       await page.locator('.dialog [data-answer="yes"]').click();
-      await expect(page.locator("#msEditor")).toHaveValue("姉から{手紙|てがみ}が届いた。\n// 付箋：ここは後で直す\n");
+      await expect(page.locator("#msEditor")).toHaveValue("姉から｜手紙《てがみ》が届いた。\n// 付箋：ここは後で直す\n");
       await caret(page, 0, 1);
       await tool(page, "傍点").click();
-      await expect(page.locator("#msEditor")).toHaveValue("{{姉}}から{手紙|てがみ}が届いた。\n// 付箋：ここは後で直す\n");
+      await expect(page.locator("#msEditor")).toHaveValue("《《姉》》から｜手紙《てがみ》が届いた。\n// 付箋：ここは後で直す\n");
       await caret(page, 20);
       await tool(page, "傍点").click();
       await expect(page.locator("#toast")).toHaveText("傍点を付ける字を選んでから押してください");

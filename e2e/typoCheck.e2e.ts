@@ -113,7 +113,9 @@ test.describe("誤字脱字", () => {
   });
 
   test("話の一覧で話を長押しすると、その話の誤字脱字へ（設計書 4.4）。短く押せば話が開く", async ({ page }) => {
-    await openWithWorks(page, "#/works", WORKS);
+    // AI が無いと誤字脱字は灰色で、押しても見積もりへは行かない（`e2e/aiGray.e2e.ts`）
+    await setUpClaude(page);
+    await page.evaluate(() => (location.hash = "#/works"));
     await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
     const episode = page.locator(".ep-list .ep").first();
     const box = (await episode.boundingBox())!;
@@ -394,7 +396,15 @@ test.describe("誤字脱字", () => {
     await openWithWorks(page, "#/works", WORKS);
     await openFirstEpisode(page);
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-typo-path]").click();
+    // ［提案］の頭は灰色で、押すと訳を出す（2026-11-30 作者の答え。`e2e/aiGray.e2e.ts`）
+    await expect(page.locator("[data-typo-path]")).toHaveClass(/\boff\b/);
+    // 灰色を通らずに見積もりの画面へ来たとき（前に開いていた画面へ戻ったときなど）も、走らせない
+    const href = await page.evaluate(() => {
+      const entry = document.querySelector<HTMLElement>("[data-typo-path]")!;
+      const root = entry.dataset.typoRoot!;
+      return `#/typo/${encodeURIComponent(root)}/${encodeURIComponent(entry.dataset.typoPath!.slice(root.length + 1))}`;
+    });
+    await page.evaluate((hash) => (location.hash = hash), href);
     await expect(page.locator("#typoProblem")).toHaveText("誤字脱字に使う AI がまだありません");
     await expect(page.locator("#typoRun")).toHaveCount(0);
     await expect(page.locator('[data-screen="ai"]')).toBeVisible();

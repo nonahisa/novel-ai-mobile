@@ -50,8 +50,8 @@ export function sinkDisplayState(state: SinkState): PaneState {
   };
 }
 
-export function renderSinkHtml(state: SinkState, terms: readonly TermSpan[] = []): string {
-  return renderPaneHtml(sinkDisplayState(state), terms);
+export function renderSinkHtml(state: SinkState, terms: readonly TermSpan[] = [], tcy: readonly { start: number; end: number }[] = []): string {
+  return renderPaneHtml(sinkDisplayState(state), terms, tcy);
 }
 
 /** 受け口の中身（確定した字）を本文のカーソルの位置へ移す。範囲を選んでいれば、範囲と置き換える */

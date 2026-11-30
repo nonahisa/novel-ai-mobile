@@ -140,17 +140,39 @@ export function lineClassAt(state: PaneState, index: number): string {
  * 1字ずつ span にした HTML（候補の窓の位置を IME へ返すとき、字の場所が要るため）。
  * サロゲートペアは2つの位置を1つの span にまとめる（`data-i` は頭の位置、`data-n` は単位の数）
  */
-export function renderPaneHtml(state: PaneState, terms: readonly TermSpan[] = []): string {
+/**
+ * **縦中横の字の中にあるカーソルを、外へ出す**（2026-11-30 作者の答え「右傍線にだけ入れる」。統合の 0.75.2 と同じ考え：
+ * 立てた字は中が横組みなので、中に止まると矢印の向きが変わる）。`dir` は動いた向き（前へ -1・うしろへ 1・0 は近い側）
+ */
+export function snapOutOfRuns(runs: readonly { start: number; end: number }[], at: number, dir: number): number {
+  for (const run of runs) {
+    if (at > run.start && at < run.end) {
+      if (dir < 0) return run.start;
+      if (dir > 0) return run.end;
+      return at - run.start <= run.end - at ? run.start : run.end;
+    }
+  }
+  return at;
+}
+
+/**
+ * `tcy` は縦中横にする字の並び（縦書きのときだけ渡す。本体の `tcyRuns`）。1つの字として `span.tcy` で描く
+ * （`data-n` はその字数。押した所・つまみもまるごと1字として扱う）。カーソルが中にある並びは立てない（変換中の字の端など）
+ */
+export function renderPaneHtml(state: PaneState, terms: readonly TermSpan[] = [], tcy: readonly { start: number; end: number }[] = []): string {
   let html = "";
   let i = 0;
   // 用語は前から順に並んでいて重ならない（`findTermSpans`）。字を進めながら、いま当たっている用語を追う
   let t = 0;
   // 選んだ範囲の字に印（変換中は範囲を持たない）
   const range = state.composing ? { start: 0, end: 0 } : rangeOf(state);
+  let r = 0;
   while (i <= state.text.length) {
     if (i === state.selection) html += '<span class="caret" aria-hidden="true">&#8203;</span>';
     if (i === state.text.length) break;
-    const n = nextLength(state.text, i);
+    while (r < tcy.length && tcy[r].end <= i) r++;
+    const run = r < tcy.length && tcy[r].start === i && !(state.selection > tcy[r].start && state.selection < tcy[r].end) ? tcy[r] : undefined;
+    const n = run ? run.end - run.start : nextLength(state.text, i);
     const ch = state.text.slice(i, i + n);
     if (ch === "\n") {
       html += `<span data-i="${i}" data-n="1">\n</span>`;
@@ -158,7 +180,7 @@ export function renderPaneHtml(state: PaneState, terms: readonly TermSpan[] = []
       while (t < terms.length && terms[t].end <= i) t++;
       const term = t < terms.length && terms[t].start <= i ? `term-${terms[t].kind}` : "";
       const sel = i >= range.start && i < range.end ? "sel" : "";
-      const cls = [lineClassAt(state, i), term, sel].filter(Boolean).join(" ");
+      const cls = [lineClassAt(state, i), term, sel, run ? "tcy" : ""].filter(Boolean).join(" ");
       html += `<span data-i="${i}" data-n="${n}"${cls ? ` class="${cls}"` : ""}>${escapeChar(ch)}</span>`;
     }
     i += n;

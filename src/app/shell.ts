@@ -79,6 +79,7 @@ import { keyPrompt, LOCAL_ADDRESS_PROMPT, removeQuestion, renderAiScreen, render
 import { checkLocalAi, LOCAL_AI_KIND_LABELS, LOCAL_MACHINES_KEY, localAiCheckText, localAiLabel, parseLocalAddress, readLocalMachines, replacedBy, withLocalMachine, withoutLocalMachine, type LocalAiKind } from "../platform/localAi";
 import { PAID_ASSIGN_NOTICE, describeChoice, featureRows, readAiChoices, saveDefaultChoice, saveFeatureChoice } from "../platform/aiAssignment";
 import { DeviceSettings, capacitorPreferencesBackend } from "../platform/deviceSettings";
+import { markAiOff, pressAiOff, readAiBlocks, type AiAction, type AiBlock } from "./aiReach";
 import type { AssignableFeature } from "../shared";
 import { MINCHO_FONT, downloadFont, readVerifiedFont, useFont } from "../platform/fontDownload";
 import { FONT_FAILURE, renderDisplayScreen, renderFontRow, renderLicenses, renderLineSection, type FontView } from "./displayScreen";
@@ -284,6 +285,13 @@ const SCREEN_HASH = { tategaki: "#/tategaki", check: "#/check", allActions: "#/a
  * Client ID は、ブラウザのときだけテストが `__novelaiTestGithubClientId` で差し込める（端末では使わない）
  */
 let vault: SecretVault | undefined;
+/** AI が使えない訳を、いまの端末の設定と鍵で読む（通信しない。`aiReach.ts`） */
+function aiBlocksNow(actions: readonly AiAction[]): Promise<Map<AiAction, AiBlock>> {
+  return readAiBlocks(actions, { settings: DeviceSettings.load(capacitorPreferencesBackend).then(({ settings }) => settings), vault: secretVault() }).catch(
+    () => new Map<AiAction, AiBlock>()
+  );
+}
+
 function secretVault(): SecretVault {
   vault ??= Capacitor.isNativePlatform() ? new DeviceSecretVault() : new MemorySecretVault();
   return vault;
@@ -398,17 +406,23 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     話の一覧で話を長押し → その話の AI の手（設計書 4.4「話の一覧で話を長押し → その話の誤字脱字・推敲・あらすじ」）。
     作ってあるものだけを並べる（いまは誤字脱字だけ。推敲・あらすじは作ったら足す）
   */
-  watchLongPress(root, "[data-episode][data-root]", (item) => {
+  watchLongPress(root, "[data-episode][data-root]", async (item) => {
     const workRoot = item.dataset.root!;
     const episode = item.dataset.episode!;
+    // AI が使えない機能は灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
+    const blocks = await aiBlocksNow(["typo", "proofread", "synopsis"]);
     void chooseFrom([
-      { id: "typo", label: "誤字脱字" },
-      { id: "proofread", label: "推敲" },
-      { id: "synopsis", label: "あらすじ" },
+      { id: "typo", label: "誤字脱字", off: blocks.has("typo") },
+      { id: "proofread", label: "推敲", off: blocks.has("proofread") },
+      { id: "synopsis", label: "あらすじ", off: blocks.has("synopsis") },
     ]).then((picked) => {
-      if (picked === "synopsis") location.hash = synopsisHash(workRoot, episode);
-      if (picked === "typo") location.hash = typoHash(workRoot, episode);
-      if (picked === "proofread") location.hash = proofreadHash(workRoot, episode);
+      if (picked !== "typo" && picked !== "proofread" && picked !== "synopsis") return;
+      const go = () => {
+        location.hash = picked === "synopsis" ? synopsisHash(workRoot, episode) : picked === "typo" ? typoHash(workRoot, episode) : proofreadHash(workRoot, episode);
+      };
+      // 灰色なら、その場でもう一度確かめ、使えればそのまま始める
+      if (blocks.has(picked)) return void pressAiOff(picked, async () => (await aiBlocksNow([picked])).get(picked), go);
+      go();
     });
   });
 
@@ -682,6 +696,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             ...(caret !== undefined ? { initialCaret: caret } : {}),
             ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
             // ［…］→ AI（離れるときに書きかけは保存される）
+            aiBlocks: aiBlocksNow,
             runAi: (kind) => {
               location.hash = kind === "typo" ? typoHash(episodeRoot, route.path) : kind === "proofread" ? proofreadHash(episodeRoot, route.path) : synopsisHash(episodeRoot, route.path);
             },
@@ -812,7 +827,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         }
         // 関係の［←］は、その1件へ
         if (route.relations && route.root !== undefined && route.materialKind !== undefined && route.id !== undefined) lastTabHash = materialsHash(route.root, route.materialKind, route.id);
-        mountMaterialsScreen(screen, store, { root: route.root, kind: route.materialKind, id: route.id, ...(route.relations ? { relations: true as const } : {}) }, stillHere);
+        mountMaterialsScreen(screen, store, { root: route.root, kind: route.materialKind, id: route.id, ...(route.relations ? { relations: true as const } : {}) }, stillHere, aiBlocksNow);
         return;
       case "update":
         lastTabHash = "#/other";
@@ -1849,9 +1864,29 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     if (slot) slot.innerHTML = renderProposals(list);
   };
   let busy = false;
+  // 「AI で見る」の2つ：AI が使えなければ灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
+  let blocks = new Map<AiAction, AiBlock>();
+  void aiBlocksNow(["typo", "proofread"]).then((found) => {
+    blocks = found;
+    const typo = host.querySelector<HTMLElement>("[data-typo-path]");
+    const proofread = host.querySelector<HTMLElement>("[data-proofread-path]");
+    if (typo) markAiOff(typo, found.has("typo"));
+    if (proofread) markAiOff(proofread, found.has("proofread"));
+  });
   host.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     const entry = target.closest<HTMLElement>("[data-typo-path]");
+    const proofreadEntry = target.closest<HTMLElement>("[data-proofread-path]");
+    const ai = entry ? "typo" : proofreadEntry ? "proofread" : undefined;
+    // 灰色なら、その場でもう一度確かめ、使えればそのまま始める
+    if (ai && blocks.has(ai)) {
+      const go = () => {
+        if (entry?.dataset.typoPath && entry.dataset.typoRoot) location.hash = typoHash(entry.dataset.typoRoot, entry.dataset.typoPath);
+        else if (proofreadEntry?.dataset.proofreadPath && proofreadEntry.dataset.proofreadRoot)
+          location.hash = proofreadHash(proofreadEntry.dataset.proofreadRoot, proofreadEntry.dataset.proofreadPath);
+      };
+      return void pressAiOff(ai, async () => (await aiBlocksNow([ai])).get(ai), go);
+    }
     if (entry?.dataset.typoPath && entry.dataset.typoRoot) {
       location.hash = typoHash(entry.dataset.typoRoot, entry.dataset.typoPath);
       return;

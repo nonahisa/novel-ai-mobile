@@ -1,7 +1,9 @@
 import { revealCaret, watchVisibleBand } from "./caretVisible";
 import { caretFromPoint, readCharBoxes } from "./tapCaret";
-import { collapseTo, editAtCaret, rangeOf, selectRange, type Orientation } from "./editContextModel";
+import { collapseTo, editAtCaret, rangeOf, selectRange, snapOutOfRuns, type Orientation } from "./editContextModel";
 import type { EditContextPane, TermFinder } from "./editContextPane";
+import { termsKeeper } from "./composingTerms";
+import { tcyRuns } from "../shared";
 import {
   SINK_CARET,
   SINK_IDLE,
@@ -41,6 +43,14 @@ export function mountImeSinkPane(
 ): EditContextPane & { setShowSink(show: boolean): void } {
   let state: SinkState = initialSinkState(text);
   let findTerms: TermFinder = () => [];
+  /** 用語を本文の全部から探した回数（試しと e2e で見る） */
+  const countScan: TermFinder = (text) => {
+    element.dataset.termScans = String(Number(element.dataset.termScans ?? 0) + 1);
+    return findTerms(text);
+  };
+  const keeper = termsKeeper(() => countScan);
+  /** 縦中横にする字の並び（縦書きのときだけ。本体の `tcyRuns`。引継ぎ書 237章） */
+  const tcyOf = (text: string) => (element.classList.contains("vertical") ? tcyRuns(text) : []);
   element.classList.add("ec-pane", "sink-pane");
   element.innerHTML = `<div class="sink-view"></div><textarea class="ime-sink" lang="ja" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="原稿の入力"></textarea>`;
   const view = element.querySelector<HTMLElement>(".sink-view")!;
@@ -89,7 +99,9 @@ export function mountImeSinkPane(
   };
   const render = () => {
     // 描くのは変換中の字を挟んだ仮の本文なので、用語もその本文で探す
-    view.innerHTML = renderSinkHtml(state, findTerms(sinkDisplayState(state).text));
+    // 変換中は用語を探し直さず、前に探した位置をずらすだけ（`composingTerms.ts`）
+    const shown = sinkDisplayState(state).text;
+    view.innerHTML = renderSinkHtml(state, keeper.terms(shown, state.composing), tcyOf(shown));
     placeSink();
     revealWhenSafe();
   };
@@ -171,12 +183,13 @@ export function mountImeSinkPane(
     changed();
   });
   const moveCaret = (to: number) => {
-    state = collapseTo(state, to);
+    state = collapseTo(state, snapOutOfRuns(tcyOf(state.text), to, to - state.selection));
     render();
   };
-  /** 範囲を選ぶ（`anchor` は動かない側の端） */
+  /** 範囲を選ぶ（`anchor` は動かない側の端）。縦中横の字の中では止まらない */
   const setRange = (anchor: number, focus: number) => {
-    state = selectRange(state, anchor, focus);
+    const runs = tcyOf(state.text);
+    state = selectRange(state, snapOutOfRuns(runs, anchor, 0), snapOutOfRuns(runs, focus, focus - state.selection));
     render();
   };
   sink.addEventListener("keydown", (e) => {
@@ -294,6 +307,7 @@ export function mountImeSinkPane(
     },
     setTerms(find) {
       findTerms = find;
+      keeper.reset();
       render();
     },
     setShowSink(show: boolean) {

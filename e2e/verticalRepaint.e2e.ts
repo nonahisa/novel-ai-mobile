@@ -6,9 +6,9 @@ import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
  * シミュレーター。0.2.31 から前からある。ファイルは元に戻るのに、画面に消した字が残る。横書きでは起きない）。
  *
  * パソコンの Chromium では起きないので、ここでは赤にできない。候補は隠しの仕切り `novelai.debug.verticalRepaint`
- * （"value"：欄の中身を書き直す／"style"：字の間をごく少し替えて戻す）の裏に置き、既定は切ってある。
- * ここで見るのは「候補を入れても、本文・カーソル・ファイルが変わらない」ことと「候補が消したときに動く」ことまで。
- * どれが iOS で効くかは Mac に比べてもらう（引継ぎ書 233章）
+ * （"value"：欄の中身を書き直す／"style"：字の間をごく少し替えて戻す／"off"：しない）で選べる。
+ * Mac で比べて差が見えなかったので、iOS の既定は本文に触らない "style"（引継ぎ書 233・234章）。
+ * ここで見るのは「候補を入れても、本文・カーソル・ファイルが変わらない」ことと「候補が消したときに動く」ことまで
  */
 
 const EPISODE = "灯台守_確認用/本文/第1話 手紙.txt";
@@ -69,7 +69,7 @@ for (const mode of ["value", "style"] as const) {
   });
 }
 
-test("仕切りが無いとき（既定）は、何もしない", async ({ page }) => {
+test("仕切りが無く、iOS でもないときは、何もしない", async ({ page }) => {
   await openVertical(page, null);
   await page.keyboard.insertText("あ");
   await page.keyboard.press("Backspace");
@@ -81,6 +81,32 @@ test("横書きでは、仕切りがあっても何もしない（横書きで�
   await openVertical(page, "value");
   await page.locator("#orientToggle").click();
   await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
+  await page.keyboard.insertText("あ");
+  await page.keyboard.press("Backspace");
+  await expect(page.locator("#msEditor")).toHaveValue(ORIGINAL);
+  expect(await repaints(page)).toBe(0);
+});
+
+/**
+ * **iOS の既定は "style"**（2026-11-30 Mac の iPad mini シミュレーター 0.2.36：どちらの候補でも残らず、差は見えなかった。
+ * 本文に触らない "style" を既定にする）。iOS の手当てに入る仕切り `novelai.test.iosTextarea` でまねる
+ */
+const IOS_TEXTAREA_KEY = "novelai.test.iosTextarea";
+
+test("iOS（の手当てに入る）ときは、仕切りが無くても \"style\" で描き直す。本文・カーソルは変わらない", async ({ page }) => {
+  await page.addInitScript((key) => window.localStorage.setItem(key, "1"), IOS_TEXTAREA_KEY);
+  await openVertical(page, null);
+  await page.keyboard.insertText("あ");
+  await page.keyboard.press("Backspace");
+  await expect(page.locator("#msEditor")).toHaveValue(ORIGINAL);
+  await expect.poll(() => repaints(page)).toBeGreaterThan(0);
+  expect(await page.locator("#msEditor").evaluate((el) => el.dataset.repaintMode)).toBe("style");
+  expect(await selection(page)).toEqual([5, 5]);
+});
+
+test("iOS でも、仕切りに \"off\" を入れれば描き直さない（比べるため）", async ({ page }) => {
+  await page.addInitScript((key) => window.localStorage.setItem(key, "1"), IOS_TEXTAREA_KEY);
+  await openVertical(page, "off");
   await page.keyboard.insertText("あ");
   await page.keyboard.press("Backspace");
   await expect(page.locator("#msEditor")).toHaveValue(ORIGINAL);

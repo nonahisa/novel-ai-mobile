@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { FAKE_WORKS, listFakeFiles, openWithWorks, readFakeFile } from "./support/fakeWorks";
 
 /** 原稿エディターの上のバーの［…］（設計書 4.4・4.4.2）：この話で AI を走らせる。離れる前に書きかけは保存する。作品は作り物（`_確認用`）だけ */
@@ -7,8 +7,27 @@ const character = (id: string, name: string, extra: Record<string, unknown> = {}
 
 const PATH = "灯台守_確認用/本文/第1話 手紙.txt";
 
+/**
+ * AI を1つ選んでおく（AI が無いと［…］の AI の3つは灰色で、押しても先へ行かない。`e2e/aiGray.e2e.ts`）。
+ * Anthropic は偽物（どこにも送らない）。鍵は作り物
+ */
+async function openWithAi(page: Page): Promise<void> {
+  await page.route("https://api.anthropic.com/v1/models**", (route) =>
+    route.fulfill({ headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, contentType: "application/json", body: JSON.stringify({ data: [{ id: "claude-a" }] }) })
+  );
+  await openWithWorks(page, "#/ai", FAKE_WORKS);
+  await page.locator('[data-ai-set="claude"]').click();
+  await page.locator("#dialogInput").fill("sk-ant-tukurimono-more");
+  await page.locator('[data-answer="yes"]').click();
+  await page.locator("[data-ai-default]").click();
+  await page.locator('[data-choice="claude"]').click();
+  await page.locator('[data-choice="claude-a"]').click();
+  await expect(page.locator("#aiDefault")).toContainText("claude-a");
+  await page.evaluate(() => (location.hash = "#/works"));
+}
+
 test("［…］→ 誤字脱字：書きかけを保存してから、この話の見積もりへ", async ({ page }) => {
-  await openWithWorks(page, "#/works", FAKE_WORKS);
+  await openWithAi(page);
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
   await page.locator(".ep-list .ep").first().click();
   const editor = page.locator("textarea#msEditor");
@@ -24,7 +43,7 @@ test("［…］→ 誤字脱字：書きかけを保存してから、この話�
 });
 
 test("［…］→ あらすじ：この話のあらすじの画面へ", async ({ page }) => {
-  await openWithWorks(page, "#/works", FAKE_WORKS);
+  await openWithAi(page);
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
   await page.locator(".ep-list .ep").first().click();
   await page.locator("#episodeMore").click();

@@ -1605,6 +1605,12 @@ a.gh-open {
 .dialog-list button.planned {
   color: var(--muted);
 }
+/* AI が使えないときの AI の釦（灰色で残し、押すと訳を出す。`src/app/aiReach.ts`） */
+.dialog-list button.off,
+.menu-item.off {
+  color: var(--muted);
+  opacity: 0.6;
+}
 /* ［＋］が最後の札を隠さないように */
 #workListSlot {
   padding-bottom: 72px;

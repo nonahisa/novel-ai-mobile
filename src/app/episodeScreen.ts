@@ -47,6 +47,7 @@ import { traceTouch, wantsIosTextareaFixes, watchTextareaLongPress } from "./tex
 import { watchOwnCaret } from "./textareaCaret";
 import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from "./verticalInputCheck";
 import { paneMeasure, switchKeeping, textareaMeasure } from "./orientKeep";
+import { explainAiBlocked, type AiAction, type AiBlock } from "./aiReach";
 
 /**
  * **原稿エディター（C）の土台**：話の一覧から押した話を開いて書く画面（設計書 5.1〜5.4）。
@@ -711,6 +712,8 @@ export function mountEpisodeScreen(
     initialCaret?: number;
     /** この話で AI を走らせる画面へ（上のバーの［…］。設計書 4.4「上のバーの［…］：… AI を走らせる」） */
     runAi?: (kind: "typo" | "proofread" | "synopsis") => void;
+    /** AI が使えない訳（使えない機能だけ）。［…］の AI の3つを灰色にし、押すと訳を出す（`aiReach.ts`） */
+    aiBlocks?: (actions: readonly AiAction[]) => Promise<Map<AiAction, AiBlock>>;
     /** この作品に新しい話を作って開く（上のバーの［…］→ 新しい話。設計書 4.4） */
     newEpisode?: () => void;
     /** この話から始まる章を立てる（上のバーの［…］→ 章を立てる。設計書 4.4） */
@@ -790,6 +793,7 @@ export function mountEpisodeScreen(
       // ［投稿の印］は投稿先を登録した作品でだけ出す（2026-11-29 作者の答え「投稿先の登録が無い作品では出さない」）。
       // 台帳が読めない・壊れているときは出す（押すと訳を知らせる）
       const posting = options.workRoot ? await readPostingMark(store, options.workRoot, path).catch(() => ({ kind: "blocked" as const })) : { kind: "none" as const };
+      const blocks = runAi && options.aiBlocks ? await options.aiBlocks(["typo", "proofread", "synopsis"]).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
       if (destroyed) return;
       void chooseFrom([
         ...(newEpisode ? [{ id: "newEpisode", label: "新しい話" }] : []),
@@ -799,9 +803,9 @@ export function mountEpisodeScreen(
         { id: "aloud", label: "読み上げ" },
         ...(runAi
           ? [
-              { id: "typo", label: "誤字脱字" },
-              { id: "proofread", label: "推敲" },
-              { id: "synopsis", label: "あらすじ" },
+              { id: "typo", label: "誤字脱字", off: blocks.has("typo") },
+              { id: "proofread", label: "推敲", off: blocks.has("proofread") },
+              { id: "synopsis", label: "あらすじ", off: blocks.has("synopsis") },
             ]
           : []),
       ]).then((picked) => {
@@ -810,7 +814,11 @@ export function mountEpisodeScreen(
         if (picked === "export") void exportForPosting();
         if (picked === "posted") void markPostedFlow();
         if (picked === "aloud") void startAloud();
-        if (picked === "typo" || picked === "proofread" || picked === "synopsis") runAi?.(picked);
+        if (picked === "typo" || picked === "proofread" || picked === "synopsis") {
+          const block = blocks.get(picked);
+          if (block) void explainAiBlocked(picked, block);
+          else runAi?.(picked);
+        }
       });
     });
     screen.querySelector<HTMLElement>(".appbar")!.appendChild(more);

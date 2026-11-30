@@ -167,7 +167,8 @@ export function tellWithLink(message: string, link: { label: string; url: string
  * まだ作っていないもの（`planned`）は灰色の「未」で出し、選ぶと `id` を返す（呼ぶ側が「まだ作っていません」と知らせる）
  */
 export function chooseFrom(
-  options: readonly { id: string; label: string; planned?: boolean }[],
+  /** `off`：灰色で出す（押すと選んだことになる。押した先で訳を知らせる。`aiReach.ts`） */
+  options: readonly { id: string; label: string; planned?: boolean; off?: boolean }[],
   cancelLabel = "やめる"
 ): Promise<string | undefined> {
   return new Promise((resolve) => {
@@ -180,6 +181,10 @@ export function chooseFrom(
       button.type = "button";
       button.dataset.choice = option.id;
       button.textContent = option.label;
+      if (option.off) {
+        button.classList.add("off");
+        button.setAttribute("aria-disabled", "true");
+      }
       if (option.planned) {
         button.classList.add("planned");
         const badge = document.createElement("span");

@@ -3,6 +3,7 @@ import { readMaterialRelations, type MaterialRelations } from "../platform/mater
 import { findMaterial, readWorkMaterials, type MaterialItem, type WorkMaterials } from "../platform/workMaterials";
 import { findWorkRoots, readWorkLayout } from "../platform/workScan";
 import { escapeHtml, renderAppBar } from "./menuScreen";
+import { explainAiBlocked, markAiOff, type AiAction, type AiBlock } from "./aiReach";
 
 /**
  * **設定資料（E）を見る**（設計書 4章の画面 E。2026-11-21。読むだけ）。
@@ -121,7 +122,14 @@ export interface MaterialsRoute {
 }
 
 /** 画面を組む。題は作品を読んでから差し替える */
-export function mountMaterialsScreen(screen: HTMLElement, store: FileStore, route: MaterialsRoute, stillHere: () => boolean): void {
+export function mountMaterialsScreen(
+  screen: HTMLElement,
+  store: FileStore,
+  route: MaterialsRoute,
+  stillHere: () => boolean,
+  /** AI が使えない訳。［本文から読み直し］を灰色にし、押すと訳を出す（`aiReach.ts`） */
+  aiBlocks?: (actions: readonly AiAction[]) => Promise<Map<AiAction, AiBlock>>
+): void {
   screen.innerHTML = `${renderAppBar("設定資料", { back: true })}<div class="materials" id="materialsSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#materialsSlot")!;
   const done = (html: string) => {
@@ -165,5 +173,14 @@ export function mountMaterialsScreen(screen: HTMLElement, store: FileStore, rout
     }
     const item = findMaterial(materials, route.kind, route.id);
     done(item ? renderMaterialDetail(item, route.root) : `<p class="materials-missing">${MATERIAL_MISSING}</p>`);
+    const enrich = slot.querySelector<HTMLAnchorElement>("#materialEnrich");
+    if (!enrich || !aiBlocks) return;
+    const block = (await aiBlocks(["enrich"]).catch(() => new Map<AiAction, AiBlock>())).get("enrich");
+    if (!block || !stillHere()) return;
+    markAiOff(enrich, true);
+    enrich.addEventListener("click", (event) => {
+      event.preventDefault();
+      void explainAiBlocked("enrich", block);
+    });
   })();
 }

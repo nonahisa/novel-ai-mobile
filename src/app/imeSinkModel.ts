@@ -123,6 +123,60 @@ export function sinkMoveFor(value: string, start: number, end: number): { extend
 }
 
 /**
+ * **受け口の選び → 原稿のカーソル・範囲**（右傍線の空白キーの長押し。2026-12-01 作者の答え「作り直す」。引継ぎ書 239章）。
+ *
+ * 受け口に幅のある見えない字を並べ、箱を字の大きさにすると、iPad のトラックパッドは指の距離に合わせて受け口の中の
+ * 選びを動かす（Mac の記録：真ん中 9 から、ゆっくり右 11・13・14、戻る 12・10・9）。動きは「動き始めの位置からの差」で
+ * 写す（動くたびに足し上げない。受け口も動くたびには戻さない。0.2.30 は戻していたので、動かした回数で進んだ）。
+ * `step` は原稿の字で数えて進む関数（サロゲートペア・縦中横の並びを1字に数える `stepUnits`）
+ */
+export function sinkDragTarget(
+  home: number,
+  start: number,
+  end: number,
+  direction: "forward" | "backward" | "none" | string,
+  base: number,
+  step: (from: number, count: number) => number = (from, count) => from + count
+): { anchor: number; focus: number } {
+  const focusAt = direction === "backward" ? start : end;
+  const anchorAt = direction === "backward" ? end : start;
+  return { anchor: step(base, anchorAt - home), focus: step(base, focusAt - home) };
+}
+
+/**
+ * **頭の字・おしりの字を、受け口の選びに入れない**。入れたまま打つと、頭やおしりの字が打った字に置き換わり、
+ * 「後ろへ消す」「前へ消す」と読まれて原稿の字が消える（2026-12-01 Mac：指2本のあと選び 17-18 のまま「あい」を打つと、
+ * 原稿の「た」が消えた）。縮めるべきなら縮めた選びを、そのままでよければ undefined を返す
+ */
+export function clampSinkSelection(start: number, end: number, length: number): { start: number; end: number } | undefined {
+  const lo = 1;
+  const hi = Math.max(lo, length - 1);
+  const s = Math.min(Math.max(start, lo), hi);
+  const e = Math.min(Math.max(end, lo), hi);
+  return s === start && e === end ? undefined : { start: s, end: Math.max(s, e) };
+}
+
+/** 原稿の字で数えて `count` 字進む（負なら戻る）。サロゲートペアと縦中横の並びは1字。本文の端で止まる */
+export function stepUnits(text: string, from: number, count: number, runs: readonly { start: number; end: number }[] = []): number {
+  let at = Math.min(Math.max(from, 0), text.length);
+  const dir = count < 0 ? -1 : 1;
+  for (let n = 0; n < Math.abs(count); n++) {
+    if (dir > 0) {
+      if (at >= text.length) break;
+      const run = runs.find((r) => r.start === at);
+      at = run ? run.end : at + (isHigh(text.charCodeAt(at)) && at + 1 < text.length ? 2 : 1);
+    } else {
+      if (at <= 0) break;
+      const run = runs.find((r) => r.end === at);
+      at = run ? run.start : at - (isLow(text.charCodeAt(at - 1)) && at >= 2 ? 2 : 1);
+    }
+  }
+  return at;
+}
+const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff;
+const isLow = (code: number) => code >= 0xdc00 && code <= 0xdfff;
+
+/**
  * 受け口の今の中身から、まだ本文に当てていないことを読む（変換していないときの `input` と、確定のあと）。
  *
  * `consumed` は、受け口の中の字のうち**もう本文へ移した数**。確定（`compositionend`）の字はその場で

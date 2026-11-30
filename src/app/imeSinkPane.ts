@@ -9,6 +9,9 @@ import {
   sinkCaret,
   sinkIdle,
   sinkMoveFor,
+  sinkDragTarget,
+  clampSinkSelection,
+  stepUnits,
   commitSinkValue,
   dropRangeForComposition,
   initialSinkState,
@@ -35,8 +38,21 @@ import {
  *   頭が消えたことで「後ろへ消す」を読み、受け口の中でカーソルが動いたら原稿のカーソルを動かす（iPad のトラックパッド）
  *   （iOS は受け口が空だと ⌫ の知らせを出さないため）。改行と前へ消すは `beforeinput` で受ける
  */
-/** 受け口の試し（`mountImeSinkPane` の `trial`） */
-export type SinkTrial = "hold" | "pad" | "padbox";
+/**
+ * 受け口の形（`mountImeSinkPane` の `trial`）。既定は "map"（2026-12-01 作者の答え「作り直す」。引継ぎ書 238・239章）。
+ * ほかは試しの画面と、隠しの仕切り `novelai.debug.sinkTrial` で選ぶ（比べるため）
+ */
+export type SinkTrial = "map" | "hold" | "pad" | "padbox";
+/** 受け口の形の隠しの仕切り（試しの画面の切り替えと同じ鍵。原稿の画面もこれを読む） */
+export const SINK_TRIAL_KEY = "novelai.debug.sinkTrial";
+export function readSinkTrial(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): SinkTrial {
+  try {
+    const value = storage?.getItem(SINK_TRIAL_KEY);
+    return value === "hold" || value === "pad" || value === "padbox" ? value : "map";
+  } catch {
+    return "map";
+  }
+}
 /** 試しで真ん中の左右に置く、幅のある見えない字の数 */
 export const SINK_TRIAL_PAD = 8;
 
@@ -47,19 +63,23 @@ export function mountImeSinkPane(
   onChange: (text: string) => void,
   log: (line: string) => void = () => undefined,
   /**
-   * 受け口の試し（試しの画面 `#/tategaki` だけが渡す。原稿の画面はいつも "hold"。2026-12-01 作者の答え「作り直す」。引継ぎ書 238章）：
-   * - "hold"：いままで（見えない字2つ。中で動いたら元へ戻すだけ）
-   * - "pad"：幅のある見えない字を真ん中の左右に並べ、中で動いても戻さず、動きを記録に書くだけ
-   * - "padbox"："pad" に加えて、受け口の箱を字の大きさにする（ふだんは 1px）
+   * 受け口の形（2026-12-01 作者の答え「作り直す」。引継ぎ書 238・239章）：
+   * - "map"（既定）：幅のある見えない字を並べ、箱を字の大きさにし、中の選びの動きを原稿のカーソル・範囲へ写す
+   * - "hold"：0.2.41 まで（見えない字2つ・1px の箱。中で動いたら元へ戻すだけ）
+   * - "pad"：幅のある見えない字を並べ、中で動いても戻さず、動きを記録に書くだけ（測る試し）
+   * - "padbox"："pad" に加えて、受け口の箱を字の大きさにする（測る試し）
    */
-  trial: SinkTrial = "hold"
+  trial: SinkTrial = "map"
 ): EditContextPane & { setShowSink(show: boolean): void } {
   let state: SinkState = initialSinkState(text);
   /** 受け口の何も打っていないときの中身と、そのときのカーソル */
   const pad = trial === "hold" ? 0 : SINK_TRIAL_PAD;
   const idle = sinkIdle(pad);
   const sinkHome = sinkCaret(pad);
-  if (trial !== "hold") log(`受け口の試し：${trial === "pad" ? "幅のある字" : "幅のある字・広い箱"}（左右に ${pad}字ずつ）`);
+  if (trial !== "hold") log(`受け口の形：${trial === "map" ? "動きを写す" : trial === "pad" ? "幅のある字" : "幅のある字・広い箱"}（左右に ${pad}字ずつ）`);
+  /** いま写している動き（動き始めの原稿のカーソル）。止まって少しすると終える（`settleDrag`） */
+  let drag: { base: number } | undefined;
+  let settleTimer = 0;
   let findTerms: TermFinder = () => [];
   /** 用語を本文の全部から探した回数（試しと e2e で見る） */
   const countScan: TermFinder = (text) => {
@@ -73,7 +93,7 @@ export function mountImeSinkPane(
   element.innerHTML = `<div class="sink-view"></div><textarea class="ime-sink" lang="ja" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="原稿の入力"></textarea>`;
   const view = element.querySelector<HTMLElement>(".sink-view")!;
   const sink = element.querySelector<HTMLTextAreaElement>(".ime-sink")!;
-  sink.classList.toggle("wide", trial === "padbox");
+  sink.classList.toggle("wide", trial === "padbox" || trial === "map");
 
   const setOrientation = (next: Orientation) => {
     element.classList.toggle("vertical", next === "vertical");
@@ -88,6 +108,8 @@ export function mountImeSinkPane(
    */
   const placeSink = (force = false) => {
     if (state.composing && !force) return;
+    // 写しているあいだは受け口の箱を動かさない（iPad が指の動きを受け口の中で数えているので、箱が動くと位置が跳ぶ見込み）
+    if (drag && !force) return;
     const caret = view.querySelector(".caret");
     if (!caret) return;
     const c = caret.getBoundingClientRect();
@@ -137,6 +159,9 @@ export function mountImeSinkPane(
   let consumed = 0;
   /** 受け口を何も打っていない形（`idle`）に戻し、カーソルを真ん中（`sinkHome`）へ。試しでなければ見えない字2つとそのあいだ */
   const resetSink = () => {
+    // 受け口を戻すときは、写している動きも終える（打った・押した・止まった）
+    drag = undefined;
+    window.clearTimeout(settleTimer);
     // 同じなら書かない（焦点が入った直後に中身や選択を書き換えると、キーボードがつなぎ直し、
     // その間に打った字が変換に入らない。2026-11-07 エミュレーター：押してすぐ打つと「k」だけ英字で入った）
     if (sink.value !== idle) sink.value = idle;
@@ -236,6 +261,7 @@ export function mountImeSinkPane(
    */
   const onSinkSelection = () => {
     if (document.activeElement !== sink) return;
+    if (trial === "map") return mapSinkSelection();
     // 試し：動きをすべて記録に書くだけ（戻さない。iPad で、指の距離で位置が変わるかを測る）
     if (trial !== "hold") {
       const time = Math.round(performance.now());
@@ -246,6 +272,42 @@ export function mountImeSinkPane(
     if (!sinkMoveFor(sink.value, sink.selectionStart, sink.selectionEnd)) return;
     sink.setSelectionRange(SINK_CARET, SINK_CARET);
     log("受け口のカーソルを元へ戻す（原稿のカーソルは動かさない）");
+  };
+  /**
+   * **受け口の選びの動きを、原稿のカーソル・範囲へ写す**（既定の "map"。引継ぎ書 239章）。
+   * - 動き始めの原稿のカーソルからの差で写す（`sinkDragTarget`。足し上げない）。字は原稿の字で数える（縦中横・サロゲートペア）
+   * - 頭の字・おしりの字に掛かった選びは縮める（`clampSinkSelection`。掛かったまま打つと原稿の字が消えた）
+   * - 変換中は写さない（中身にも選びにも触らない。iOS は変換中の字の中で動かす）
+   * - 止まって 0.5 秒たったら、受け口を真ん中へ戻して終える。次の動きはそこから
+   */
+  const mapSinkSelection = () => {
+    if (state.composing) return;
+    const start = sink.selectionStart;
+    const end = sink.selectionEnd;
+    log(`受け口の選び ${start}-${end}（真ん中 ${sinkHome}・${Math.round(performance.now())}ms）`);
+    const fixed = clampSinkSelection(start, end, sink.value.length);
+    if (fixed) {
+      sink.setSelectionRange(fixed.start, fixed.end, sink.selectionDirection);
+      return;
+    }
+    if (sink.value !== idle) return;
+    if (!drag) {
+      if (start === sinkHome && end === sinkHome) return;
+      drag = { base: state.selection };
+    }
+    const runs = tcyOf(state.text);
+    const target = sinkDragTarget(sinkHome, start, end, sink.selectionDirection, drag.base, (from, count) => stepUnits(state.text, from, count, runs));
+    if (target.anchor === target.focus) moveCaret(target.focus);
+    else setRange(target.anchor, target.focus);
+    window.clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(settleDrag, 500);
+  };
+  const settleDrag = () => {
+    if (!drag || state.composing || sink.value !== idle) return;
+    drag = undefined;
+    resetSink();
+    placeSink();
+    log("受け口を真ん中へ戻した（原稿のカーソルはそのまま）");
   };
   document.addEventListener("selectionchange", onSinkSelection);
   /** 字を押して焦点を移している最中（焦点の知らせの中では、カーソルを送らない） */

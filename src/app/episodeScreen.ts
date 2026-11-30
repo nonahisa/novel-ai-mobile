@@ -111,6 +111,9 @@ function writeOrientation(value: WritingOrientation): void {
 }
 
 /** 上のバーの向きの押し口の字（押すと移る先） */
+/** 変換中に［横で書く］［縦で書く］を押したときの知らせ */
+export const ORIENT_COMPOSING_TOAST = "変換中は切り替えません。確定してから押してください";
+
 export function orientationButtonLabel(current: WritingOrientation): string {
   return current === "vertical" ? "横で書く" : "縦で書く";
 }
@@ -146,6 +149,13 @@ interface WritingPane {
   /** 道具帯・取り消しで本文を替える（打ったのと同じく onChange へ渡す） */
   apply(edit: TextEdit): void;
   setOrientation(orientation: WritingOrientation): void;
+  /** 変換中か（変換中は向きを替えない。iOS は書く向きを替えると変換中の字を確定してしまう。2026-11-30 Mac） */
+  composing?(): boolean;
+  /**
+   * 欄に焦点を当て直し、カーソル・範囲をそのままにする（向きを替えたあと。iOS は押し口を押すとキーボードが閉じた。
+   * 押した操作のうちに同期で呼ぶ。iOS は人の操作のうちでないとキーボードを出さない）
+   */
+  refocus?(): void;
   /** 用語の色（右の線の欄と、色を付ける左の線の欄〈テスト中〉。色を付けない textarea は中の字に色を付けられない） */
   setTerms?(find: TermFinder): void;
   /** カーソルを置いて欄に焦点を当てる（名前が出る行へ飛んだとき）。本文は替えず、手も積まない */
@@ -204,7 +214,20 @@ function mountWritingPane(
     ? watchVerticalInput(area, { vertical: () => area.classList.contains("vertical"), warn: onVerticalBroken, storage: window.localStorage })
     : undefined;
   const marks = mountAloudMarks(area);
+  let composing = false;
+  const onCompositionStart = () => (composing = true);
+  const onCompositionEnd = () => (composing = false);
+  area.addEventListener("compositionstart", onCompositionStart);
+  area.addEventListener("compositionend", onCompositionEnd);
   return {
+    composing: () => composing,
+    refocus() {
+      const { selectionStart, selectionEnd, selectionDirection } = area;
+      // 焦点が残っていても、iOS はキーボードを閉じていることがあるので、いったん外して当て直す
+      if (document.activeElement === area) area.blur();
+      area.focus({ preventScroll: true });
+      area.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    },
     markReading: (range) => marks.mark(range),
     setText(text) {
       area.value = text;
@@ -234,6 +257,8 @@ function mountWritingPane(
     destroy() {
       area.removeEventListener("input", onInput);
       area.removeEventListener("beforeinput", onBeforeInput);
+      area.removeEventListener("compositionstart", onCompositionStart);
+      area.removeEventListener("compositionend", onCompositionEnd);
       stopLongPress?.();
       stopOwnCaret?.();
       stopInputCheck?.();
@@ -525,6 +550,14 @@ function mountRightLinePane(
       : {}),
   });
   return {
+    composing: () => pane.isComposing(),
+    refocus() {
+      // 焦点が残っていても、iOS はキーボードを閉じていることがあるので、いったん外して当て直す（カーソル・範囲は欄が持つ）
+      if (element.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      // EditContext の欄は欄そのものに焦点を当てる。送りは変えない（ふつうに当てると、送った欄が送り直された）
+      if (support.ok) element.focus({ preventScroll: true });
+      else pane.focus();
+    },
     pressedChar: () => pressed,
     setText: (text) => pane.setText(text),
     value: () => pane.getText(),
@@ -630,6 +663,8 @@ export function mountEpisodeScreen(
   }
 ): EpisodeLeaveGuard {
   let orientation = readOrientation();
+  /** 押し口を押した時点で、欄で書いていたか（iOS は指を離すと欄から焦点が外れる） */
+  let editorFocusedAtPress = false;
   /** 横向きの電話でキーボードが出ているあいだの、自動の横書き（作者の選びは書き換えない。`landscapeKeyboard.ts`） */
   let autoHorizontal = false;
   const shownOrientation = (): WritingOrientation => (autoHorizontal ? "horizontal" : orientation);
@@ -677,7 +712,11 @@ export function mountEpisodeScreen(
   toggle.textContent = orientationButtonLabel(orientation);
   // 押しても欄の焦点とカーソルを外さない（道具帯と同じ）。崩れたときに横へ移って、そのまま続けて打てるように
   // （2026-11-19 AQUOS：変換中に押すと、字と位置は残ったが焦点が押し口へ移り、キーボードが閉じた）
-  toggle.addEventListener("pointerdown", (event) => event.preventDefault());
+  toggle.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    // iOS は、このあと（指を離したとき）欄から焦点を外す。押した時点で書いていたかを覚えておく
+    editorFocusedAtPress = document.getElementById("msEditor")?.contains(document.activeElement) ?? false;
+  });
   screen.querySelector<HTMLElement>(".appbar")!.appendChild(toggle);
   // ［…］：この話の操作（設計書 4.4・4.4.2「走らせる入口は話の長押しと［…］」）。作ってあるものだけ並べる（いまは AI の3つ）
   // 書き出し（投稿サイト向けの本文を写す）はいつも出す（2026-11-19 夜 作者の決定）
@@ -1384,11 +1423,21 @@ export function mountEpisodeScreen(
   };
 
   toggle.addEventListener("click", () => {
+    // 変換中は替えない（iOS は書く向きを替えると変換中の字を確定してしまう。2026-11-30 Mac の iPad mini シミュレーター）
+    if (pane?.composing?.()) {
+      options.toast(ORIENT_COMPOSING_TOAST);
+      return;
+    }
+    const editor = document.getElementById("msEditor");
+    const refocus = editorFocusedAtPress || (editor?.contains(document.activeElement) ?? false);
+    editorFocusedAtPress = false;
     toggle.classList.remove("orient-hint");
     orientation = orientation === "vertical" ? "horizontal" : "vertical";
     writeOrientation(orientation);
     toggle.textContent = orientationButtonLabel(orientation);
     pane?.setOrientation(shownOrientation());
+    // 欄で書いていたなら、焦点を戻してキーボードを出したままにする（iOS は押すとキーボードが閉じた）
+    if (refocus) pane?.refocus?.();
   });
 
   // 捨てる側（［戻さない］）を「はい」に置く。askChoice の焦点・背景は「いいえ」の側

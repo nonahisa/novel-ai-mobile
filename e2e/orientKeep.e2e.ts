@@ -16,6 +16,49 @@ const LONG = Array.from({ length: 80 }, (_, n) => `${String(n).padStart(2, "0")}
 const MIDDLE = LONG.indexOf("40行目") + 3;
 
 type Kind = "left" | "sink" | "ec";
+const COMPOSING_TOAST = "変換中は切り替えません。確定してから押してください";
+
+/** iOS のまね：押し口を押すと、欄から焦点が外れる（指を離したとき。click の前） */
+const blurOnToggle = (page: Page) =>
+  page.evaluate(() => {
+    document.addEventListener(
+      "pointerup",
+      (event) => {
+        if ((event.target as Element | null)?.closest("#orientToggle")) (document.activeElement as HTMLElement | null)?.blur();
+      },
+      true
+    );
+  });
+
+/** iPad のまね：キーボードが出て、見える範囲（visualViewport）が欄の上の方だけになる。見える範囲の下の端を返す */
+const fakeKeyboard = (page: Page) =>
+  page.evaluate(() => {
+    const r = document.querySelector("#msEditor")!.getBoundingClientRect();
+    const height = Math.round(r.top + r.height * 0.35);
+    const fake = { offsetTop: 0, offsetLeft: 0, height, width: innerWidth, scale: 1, pageTop: 0, pageLeft: 0, addEventListener: () => undefined, removeEventListener: () => undefined };
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => fake });
+    return height;
+  });
+
+/** カーソルの下の端（左傍線は写しで測る） */
+const caretBottom = (page: Page) =>
+  page.locator("#msEditor").evaluate((el) => {
+    if (!(el instanceof HTMLTextAreaElement)) return el.querySelector(".caret")!.getBoundingClientRect().bottom;
+    const r = el.getBoundingClientRect();
+    const mirror = document.createElement("div");
+    const style = getComputedStyle(el);
+    for (const name of Array.from(style)) mirror.style.setProperty(name, style.getPropertyValue(name));
+    Object.assign(mirror.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, margin: "0", visibility: "hidden", whiteSpace: "pre-wrap" });
+    const marker = document.createElement("span");
+    marker.textContent = "​";
+    mirror.append(el.value.slice(0, el.selectionEnd), marker, el.value.slice(el.selectionEnd));
+    document.body.appendChild(mirror);
+    mirror.scrollTop = el.scrollTop;
+    mirror.scrollLeft = el.scrollLeft;
+    const bottom = marker.getBoundingClientRect().bottom;
+    mirror.remove();
+    return bottom;
+  });
 
 async function openLong(page: Page, kind: Kind): Promise<void> {
   if (kind === "sink") {
@@ -143,15 +186,44 @@ for (const [kind, name] of [
       await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "あ" + LONG.slice(MIDDLE));
     });
 
-    test("変換中に切り替えても、変換中の字は壊れず、確定するとカーソルの所に入る", async ({ page }) => {
+    test("変換中は切り替えず、そう知らせる（iOS は変換中に書く向きを替えると、変換中の字を確定してしまう）。確定してから押せば切り替わる", async ({ page }) => {
       await openLong(page, kind);
       await placeCaret(page, kind, MIDDLE);
       await compose(page, "あい");
       await page.locator("#orientToggle").click();
-      await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
+      await expect(page.locator("#toast")).toHaveText(COMPOSING_TOAST);
+      await expect(page.locator("#msEditor")).toHaveClass(/vertical/);
+      await expect(page.locator("#orientToggle")).toHaveText("横で書く");
       await commit(page, "愛");
       await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "愛" + LONG.slice(MIDDLE));
+      await page.locator("#orientToggle").click();
+      await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
       await expect.poll(() => caretShown(page)).toBe(true);
+      expect(await caretIndex(page, kind)).toEqual([MIDDLE + 1, MIDDLE + 1]);
+    });
+
+    test("押し口を押したときに欄から焦点が外れても（iOS）、切り替えたあと欄に焦点を戻し、カーソルもそのまま", async ({ page }) => {
+      await openLong(page, kind);
+      await placeCaret(page, kind, MIDDLE);
+      await blurOnToggle(page);
+      for (const next of ["horizontal", "vertical"] as const) {
+        await page.locator("#orientToggle").click();
+        await expect(page.locator("#msEditor")).toHaveClass(new RegExp(next));
+        expect(await focusInEditor(page)).toBe(true);
+        expect(await caretIndex(page, kind)).toEqual([MIDDLE, MIDDLE]);
+        await expect.poll(() => caretShown(page)).toBe(true);
+      }
+      await page.keyboard.insertText("あ");
+      await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "あ" + LONG.slice(MIDDLE));
+    });
+
+    test("キーボードで見える範囲が狭いときは、カーソルの字をキーボードの上に見せる", async ({ page }) => {
+      await openLong(page, kind);
+      await placeCaret(page, kind, MIDDLE);
+      const band = await fakeKeyboard(page);
+      await page.locator("#orientToggle").click();
+      await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
+      await expect.poll(() => caretBottom(page)).toBeLessThanOrEqual(band);
     });
   });
 }
@@ -242,5 +314,26 @@ for (const [kind, name] of [
       expect(await selected(page)).toEqual(range);
       expect(await focusInEditor(page)).toBe(true);
     }
+  });
+}
+
+for (const [kind, name] of [
+  ["sink", "右傍線（見えない受け口）"],
+  ["ec", "右傍線（EditContext）"],
+] as const) {
+  test(`${name}：範囲の終わりが見えない所まで欄を送ったら、範囲の近くの帯を隠す。戻せばまた出す`, async ({ page }) => {
+    await openLong(page, kind);
+    await placeCaret(page, kind, MIDDLE);
+    await extend(page, 3);
+    const band = page.locator(".sel-band");
+    await expect(band).toBeVisible();
+    const back = await page.locator("#msEditor").evaluate((el) => {
+      const was = el.scrollLeft;
+      el.scrollLeft = 0;
+      return was;
+    });
+    await expect(band).toBeHidden();
+    await page.locator("#msEditor").evaluate((el, x) => (el.scrollLeft = x), back);
+    await expect(band).toBeVisible();
   });
 }

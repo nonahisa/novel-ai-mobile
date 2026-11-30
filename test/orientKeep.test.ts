@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstShown, keepScrollDelta, sideOf } from "../src/app/orientKeep";
+import { clipToBand, firstShown, keepScrollDelta, sideOf } from "../src/app/orientKeep";
 
 const box = { left: 100, top: 100, right: 400, bottom: 500 };
 const at = (left: number, top: number) => ({ left, top, right: left + 20, bottom: top + 20 });
@@ -39,5 +39,15 @@ describe("keepScrollDelta（目じるしを見せる送り）", () => {
   it("頭の字は欄の頭へ（横書きは上の端、縦書きは右の端）", () => {
     expect(keepScrollDelta(at(200, 900), box, "horizontal", "start")).toEqual({ dx: 0, dy: 800 });
     expect(keepScrollDelta(at(-500, 200), box, "vertical", "start")).toEqual({ dx: -880, dy: 0 });
+  });
+});
+
+describe("clipToBand（キーボードの分を除いた欄の見える所）", () => {
+  it("見えている範囲で上下を切る", () => {
+    expect(clipToBand(box, { top: 0, height: 300 })).toEqual({ ...box, bottom: 300 });
+  });
+  it("見えている範囲が無い・切ると低すぎるときは切らない", () => {
+    expect(clipToBand(box, undefined)).toEqual(box);
+    expect(clipToBand(box, { top: 0, height: 130 })).toEqual(box);
   });
 });

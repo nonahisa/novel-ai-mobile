@@ -9,8 +9,9 @@ import {
   sinkCaret,
   sinkIdle,
   sinkMoveFor,
-  sinkDragTarget,
+  sinkDragStep,
   clampSinkSelection,
+  type SinkDrag,
   stepUnits,
   commitSinkValue,
   dropRangeForComposition,
@@ -86,7 +87,9 @@ export function mountImeSinkPane(
   /** 受け口の上の押し（"maptouch"）。押しているあいだは、受け口の選びの動きを写さない（iOS が押した所へ置くため） */
   let tapping = false;
   /** いま写している動き（動き始めの原稿のカーソル）。止まって少しすると終える（`settleDrag`） */
-  let drag: { base: number } | undefined;
+  let drag: SinkDrag | undefined;
+  /** こちらが受け口の選びを縮めたときの知らせ（1回）は、指の動きとして写さない */
+  let ignoreNext = false;
   let settleTimer = 0;
   let findTerms: TermFinder = () => [];
   /** 用語を本文の全部から探した回数（試しと e2e で見る） */
@@ -299,23 +302,34 @@ export function mountImeSinkPane(
     const end = sink.selectionEnd;
     log(`受け口の選び ${start}-${end} ${sink.selectionDirection}（真ん中 ${sinkHome}・中身 ${sink.value.length}字${state.composing ? "・変換中" : ""}${tapping ? "・押している" : ""}・${Math.round(performance.now())}ms）`);
     if (state.composing || tapping) return;
+    if (ignoreNext) {
+      ignoreNext = false;
+      return;
+    }
+    // 頭・おしりの見えない字に掛かった選びは、写すかどうかにかかわらず縮める（掛かったまま打つと原稿の字が消えた）
     const fixed = clampSinkSelection(start, end, sink.value.length);
     if (fixed) {
       log(`受け口の選びを縮める ${start}-${end} → ${fixed.start}-${fixed.end}`);
+      ignoreNext = true;
       sink.setSelectionRange(fixed.start, fixed.end, sink.selectionDirection);
-      return;
     }
     if (sink.value !== idle) return;
     if (!drag) {
       if (start === sinkHome && end === sinkHome) return;
-      drag = { base: state.selection };
-      log(`動き始め（原稿 ${state.selection}）`);
+      drag = { home: sinkHome, length: sink.value.length, base: state.selection, anchor: state.anchor, last: sinkHome };
+      log(`動き始め（原稿 ${state.anchor}-${state.selection}）`);
     }
     const runs = tcyOf(state.text);
-    const target = sinkDragTarget(sinkHome, start, end, sink.selectionDirection, drag.base, (from, count) => stepUnits(state.text, from, count, runs));
-    log(`写す：受け口 ${start}-${end} → 原稿 ${target.anchor}-${target.focus}`);
-    if (target.anchor === target.focus) moveCaret(target.focus);
-    else setRange(target.anchor, target.focus);
+    const result = sinkDragStep(drag, start, end, sink.selectionDirection, (from, count) => stepUnits(state.text, from, count, runs));
+    if (result.kind === "ignore") {
+      // 行をまたぐ向き（受け口の端へいきなり飛んだ）。写さない（243章）
+      log(`写さない：受け口 ${start}-${end}（端へいきなり飛んだ）`);
+    } else {
+      drag.last = start === end ? end : sink.selectionDirection === "backward" ? start : end - sinkHome >= sinkHome - start ? end : start;
+      log(`写す：受け口 ${start}-${end} → 原稿 ${result.anchor}-${result.focus}`);
+      if (result.anchor === result.focus) moveCaret(result.focus);
+      else setRange(result.anchor, result.focus);
+    }
     window.clearTimeout(settleTimer);
     settleTimer = window.setTimeout(settleDrag, 500);
   };

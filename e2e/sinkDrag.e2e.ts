@@ -127,3 +127,38 @@ test("変換中に受け口の選びが動いても、原稿のカーソルは�
   await cdp.detach();
   await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "愛" + BODY.slice(5));
 });
+
+/** 0.2.45 の Mac の結果から（引継ぎ書 243章） */
+test("行をまたぐ向き：受け口の真ん中から端（18・0）へいきなり飛んだ選びは写さない（縦の右・横の下で前へ8字跳んだ）", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  await moveSink(page, 18);
+  await expect.poll(() => sinkState(page)).toMatchObject({ end: 17 });
+  await page.waitForTimeout(200);
+  expect(await caretIndex(page)).toBe(5);
+  await expect.poll(() => sinkState(page), { timeout: 3000 }).toEqual({ length: 18, start: 9, end: 9 });
+  await moveSink(page, 0);
+  await page.waitForTimeout(200);
+  expect(await caretIndex(page)).toBe(5);
+  // 端の近くから少しずつ着いたときは写す
+  for (const [at, caret] of [
+    [13, 9],
+    [16, 12],
+    [18, 13],
+  ] as const) {
+    await moveSink(page, at);
+    await expect.poll(() => caretIndex(page)).toBe(caret);
+  }
+});
+
+test("指2本：シフトを押した瞬間の真ん中の前後1字は範囲にせず、のばした範囲は押した所から始まる（1字前から選ばれた）", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  await moveSink(page, 8, 9);
+  await page.waitForTimeout(200);
+  await expect(page.locator("#msEditor .sel")).toHaveCount(0);
+  await moveSink(page, 8, 13);
+  await expect(page.locator("#msEditor .sel")).toHaveText(["が", "届", "い", "た"]);
+  await page.keyboard.insertText("あい");
+  await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "あい" + BODY.slice(9));
+});

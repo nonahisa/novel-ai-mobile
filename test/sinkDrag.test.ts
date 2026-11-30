@@ -60,3 +60,44 @@ describe("stepUnits（原稿の字で数えて進む・戻る）", () => {
     expect(stepUnits(text, 3, -99, runs)).toBe(0);
   });
 });
+
+import { sinkDragStep } from "../src/app/imeSinkModel";
+
+/**
+ * **0.2.45 の Mac の結果から**（2026-12-01。引継ぎ書 243章）：
+ * - 行をまたぐ向き：縦の右・横の下で、前へ8字跳んだ。受け口は1行なので、iPad は選びを受け口の端（0 か 18）へいきなり置く。
+ *   真ん中から端へいきなり飛んだ選びは写さない（端の近くから少しずつ着いたときだけ写す）
+ * - 指2本：範囲が押した所の1字前から始まった。シフトを押した瞬間に iPad が受け口の真ん中の前後1字を選ぶ（記録 8-9・9-10）。
+ *   範囲の動かない端は、指を置いた時の原稿のカーソル。受け口の中の端は使わない
+ */
+describe("sinkDragStep（受け口の選び → 写す・写さない）", () => {
+  const drag = { home: 9, length: 18, base: 30, anchor: 30, last: 9 };
+  const plain = (from: number, count: number) => from + count;
+
+  it("真ん中から端（18・0）へいきなり飛んだ選びは写さない（行をまたぐ向き）", () => {
+    expect(sinkDragStep(drag, 18, 18, "none", plain)).toEqual({ kind: "ignore" });
+    expect(sinkDragStep(drag, 0, 0, "none", plain)).toEqual({ kind: "ignore" });
+  });
+  it("端の近くから少しずつ着いたときは写す（縮めた端の字まで）", () => {
+    expect(sinkDragStep({ ...drag, last: 16 }, 18, 18, "none", plain)).toEqual({ kind: "move", anchor: 38, focus: 38 });
+    expect(sinkDragStep({ ...drag, last: 2 }, 0, 0, "none", plain)).toEqual({ kind: "move", anchor: 22, focus: 22 });
+  });
+  it("ふつうの動きは、動き始めからの差で写す", () => {
+    expect(sinkDragStep(drag, 13, 13, "none", plain)).toEqual({ kind: "move", anchor: 34, focus: 34 });
+  });
+  it("指2本：シフトを押した瞬間の真ん中の前後1字（8-9・9-10）は範囲にしない", () => {
+    expect(sinkDragStep(drag, 8, 9, "none", plain)).toEqual({ kind: "move", anchor: 30, focus: 30 });
+    expect(sinkDragStep(drag, 9, 10, "none", plain)).toEqual({ kind: "move", anchor: 30, focus: 30 });
+  });
+  it("指2本：のばした範囲の動かない端は、指を置いた時の原稿のカーソル（記録 8-13 → 30-34。受け口の 8 は使わない）", () => {
+    expect(sinkDragStep(drag, 8, 13, "none", plain)).toEqual({ kind: "move", anchor: 30, focus: 34 });
+    expect(sinkDragStep(drag, 9, 14, "none", plain)).toEqual({ kind: "move", anchor: 30, focus: 35 });
+  });
+  it("指2本：前へのばした範囲も同じ（5-9 → 26-30、動かない端は 30）", () => {
+    expect(sinkDragStep(drag, 5, 9, "none", plain)).toEqual({ kind: "move", anchor: 30, focus: 26 });
+    expect(sinkDragStep(drag, 5, 10, "none", plain)).toEqual({ kind: "move", anchor: 30, focus: 26 });
+  });
+  it("前から選んでいた範囲の続き：動かない端は、選んでいた範囲の動かない端のまま", () => {
+    expect(sinkDragStep({ ...drag, base: 34, anchor: 30 }, 9, 11, "none", plain)).toEqual({ kind: "move", anchor: 30, focus: 36 });
+  });
+});

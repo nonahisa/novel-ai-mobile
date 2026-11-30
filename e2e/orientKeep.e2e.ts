@@ -60,6 +60,10 @@ const caretBottom = (page: Page) =>
   });
 
 async function openLong(page: Page, kind: Kind): Promise<void> {
+  await openLongIn(page, kind, "vertical");
+}
+
+async function openLongIn(page: Page, kind: Kind, orientation: "vertical" | "horizontal"): Promise<void> {
   if (kind === "sink") {
     await page.addInitScript(() => {
       delete (window as unknown as { EditContext?: unknown }).EditContext;
@@ -74,7 +78,7 @@ async function openLong(page: Page, kind: Kind): Promise<void> {
   await page.locator(".ep-list .ep").first().click();
   if (kind === "left") await expect(page.locator("#msEditor")).toHaveValue(LONG);
   else await expect(page.locator("#msEditor [data-i]").first()).toBeVisible();
-  await expect(page.locator("#msEditor")).toHaveClass(/vertical/);
+  await expect(page.locator("#msEditor")).toHaveClass(new RegExp(orientation));
 }
 
 /** 欄の見える所に、カーソル（左傍線は選びの動く側の端）があるか。左傍線は textarea と同じ見た目の写しで測る */
@@ -337,3 +341,64 @@ for (const [kind, name] of [
     await expect(band).toBeVisible();
   });
 }
+
+/**
+ * **iOS の枝**（2026-11-30 Mac の iPad mini シミュレーター 0.2.32・0.2.34）。iOS は、変換中に書く向きを替えると、自分で変換中の字を
+ * 確定した（0.2.32）。焦点を外して当て直すと確定しなくなり（0.2.34）、右傍線では受け口が前の向きの位置に残って、
+ * 打つたびに欄が頭へ跳び、横→縦では真っ白になった。iOS で変換中は、焦点に触らずに向きだけを替える。
+ * パソコンの Chromium は向きを替えても確定しないので、変換が続いたままの形（0.2.34 の iOS と同じ）を、この枝で見る
+ */
+const IOS_SWITCH_KEY = "novelai.debug.iosOrientSwitch";
+
+for (const [kind, name] of [
+  ["left", "左傍線"],
+  ["sink", "右傍線（見えない受け口）"],
+] as const) {
+  for (const first of ["vertical", "horizontal"] as const) {
+    test(`iOS の枝・${name}・${first === "vertical" ? "縦→横" : "横→縦"}：変換中に切り替えても焦点に触らず、変換が続いても欄は跳ばず、確定すればカーソルの所に入る`, async ({ page }) => {
+      await page.addInitScript(
+        ([key, orient]) => {
+          window.localStorage.setItem(key as string, "1");
+          window.localStorage.setItem("novelai.episodeOrientation", orient as string);
+        },
+        [IOS_SWITCH_KEY, first] as const
+      );
+      await openLongIn(page, kind, first);
+      await placeCaret(page, kind, MIDDLE);
+      await compose(page, "あい");
+      const blurs = await page.evaluate(() => {
+        const w = window as unknown as { __blurs: number };
+        w.__blurs = 0;
+        document.addEventListener("focusout", () => w.__blurs++, true);
+        return 0;
+      });
+      expect(blurs).toBe(0);
+      const next = first === "vertical" ? "horizontal" : "vertical";
+      await page.locator("#orientToggle").click();
+      await expect(page.locator("#msEditor")).toHaveClass(new RegExp(next));
+      expect(await page.evaluate(() => (window as unknown as { __blurs: number }).__blurs)).toBe(0);
+      // 続けて打つ（変換中の字がのびる）。欄は跳ばず、カーソルは見える所。隠してある側の送りは 0
+      await compose(page, "あいう");
+      await expect.poll(() => caretShown(page)).toBe(true);
+      expect(await hiddenAxisScroll(page)).toBe(0);
+      if (kind === "sink") await expect.poll(() => sinkNearCaret(page)).toBe(true);
+      await commit(page, "愛鵜");
+      await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "愛鵜" + LONG.slice(MIDDLE));
+      await expect.poll(() => caretIndex(page, kind)).toEqual([MIDDLE + 2, MIDDLE + 2]);
+      await expect.poll(() => caretShown(page)).toBe(true);
+    });
+  }
+}
+
+/** 向きの送らない側（縦書きは縦、横書きは横）の送りの量 */
+const hiddenAxisScroll = (page: Page) =>
+  page.locator("#msEditor").evaluate((el) => (el.classList.contains("vertical") ? el.scrollTop : el.scrollLeft));
+
+/** 受け口がカーソルの印の近く（行の高さの2倍以内）にあるか */
+const sinkNearCaret = (page: Page) =>
+  page.locator("#msEditor").evaluate((el) => {
+    const sink = el.querySelector(".ime-sink")!.getBoundingClientRect();
+    const caret = el.querySelector(".caret")!.getBoundingClientRect();
+    const line = parseFloat(getComputedStyle(el).lineHeight) || 34;
+    return Math.abs(sink.left - caret.left) < line * 2 + sink.width && Math.abs(sink.top - caret.top) < line * 2 + sink.height;
+  });

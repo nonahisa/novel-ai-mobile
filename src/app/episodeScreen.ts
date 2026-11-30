@@ -111,6 +111,17 @@ function writeOrientation(value: WritingOrientation): void {
 }
 
 /** 上のバーの向きの押し口の字（押すと移る先） */
+/** iOS の切り替えの枝（e2e からは隠しの仕切りで入る。会員に見える設定は置かない） */
+const IOS_ORIENT_SWITCH_KEY = "novelai.debug.iosOrientSwitch";
+function iosOrientSwitch(): boolean {
+  if (Capacitor.getPlatform() === "ios") return true;
+  try {
+    return window.localStorage.getItem(IOS_ORIENT_SWITCH_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function orientationButtonLabel(current: WritingOrientation): string {
   return current === "vertical" ? "横で書く" : "縦で書く";
 }
@@ -1434,8 +1445,12 @@ export function mountEpisodeScreen(
     const editor = document.getElementById("msEditor");
     const refocus = editorFocusedAtPress || (editor?.contains(document.activeElement) ?? false);
     // 変換中なら、その場で確定してから替える（2026-11-30 作者の答え「その場で確定して切り替える」）。
-    // 確定しないまま書く向きを替えると、iOS が変換中の字を勝手に確定し、⌫ で一部しか消えなかった（Mac の iPad mini シミュレーター）
-    if (pane?.composing?.()) pane.finishComposition?.();
+    // iOS は、変換中に書く向きを替えると自分で確定する（0.2.32）。こちらが焦点を外して当て直すと、かえって確定しなくなり、
+    // 右傍線では欄が跳んだ（0.2.34。Mac の iPad mini シミュレーター）。iOS で変換中は、焦点に触らずに向きだけを替える。
+    // ほか（Android・パソコン）は向きを替えても確定しないので、焦点を外して確定させ、当て直す
+    const composingNow = pane?.composing?.() ?? false;
+    const iosComposing = composingNow && iosOrientSwitch();
+    if (composingNow && !iosComposing) pane?.finishComposition?.();
     editorFocusedAtPress = false;
     toggle.classList.remove("orient-hint");
     orientation = orientation === "vertical" ? "horizontal" : "vertical";
@@ -1443,7 +1458,7 @@ export function mountEpisodeScreen(
     toggle.textContent = orientationButtonLabel(orientation);
     pane?.setOrientation(shownOrientation());
     // 欄で書いていたなら、焦点を戻してキーボードを出したままにする（iOS は押すとキーボードが閉じた）
-    if (refocus) pane?.refocus?.();
+    if (refocus && !iosComposing) pane?.refocus?.();
   });
 
   // 捨てる側（［戻さない］）を「はい」に置く。askChoice の焦点・背景は「いいえ」の側

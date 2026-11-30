@@ -1,0 +1,217 @@
+/**
+ * **縦書き⇔横書きを切り替えても、同じ字の所を見せる**（2026-11-30 作者「モバイル版で縦書きと横書きに切り替える際、
+ * 位置がおかしくなりました。縦書きと横書きで同じ場所にフォーカスしてください」。引継ぎ書 229章）。
+ *
+ * 原稿の欄（#msEditor）は、縦書きでは横へ、横書きでは縦へ送る。切り替えると送りの量がそのまま残り、
+ * カーソルの字が見えない所へ行っていた。そこで、切り替える前に「目じるしの字」を決め、切り替えたあとにその字を見せる：
+ *
+ * - カーソルが見えていたら、カーソルの字が目じるし。切り替えたあとも見えていれば送らず、見えなければ欄の真ん中へ送る
+ * - カーソルが見えていなければ（読むために送っていた）、見えている頭の字が目じるし。切り替えたあとも頭に見せる
+ *
+ * カーソル・範囲・焦点・本文には触らない（送りだけを変える）。
+ */
+
+export type Orientation = "vertical" | "horizontal";
+
+export interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** 目じるし：本文の位置と、カーソルか見えている頭の字か */
+export interface KeepAnchor {
+  offset: number;
+  place: "caret" | "start";
+}
+
+/** 字が欄の見える所より前（-1）・中（0）・後ろ（1）のどこか。縦書き（右から左へ進む）は横、横書きは縦で見る */
+export function sideOf(rect: Rect, box: Rect, orientation: Orientation): -1 | 0 | 1 {
+  if (orientation === "vertical") {
+    if (rect.left >= box.right - 1) return -1;
+    if (rect.right <= box.left + 1) return 1;
+    return 0;
+  }
+  if (rect.bottom <= box.top + 1) return -1;
+  if (rect.top >= box.bottom - 1) return 1;
+  return 0;
+}
+
+/**
+ * 前から並んだ `count` 個の字のうち、見える所に入る最初の字（前にある字が無くなる所）。
+ * `sideAt` は前から順に -1 … 0 … 1 と並ぶので、半分ずつ探す。見える字が無ければ undefined
+ */
+export function firstShown(count: number, sideAt: (index: number) => -1 | 0 | 1): number | undefined {
+  let lo = 0;
+  let hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sideAt(mid) < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < count && sideAt(lo) === 0 ? lo : undefined;
+}
+
+/**
+ * 目じるしの字を見せるための送りの量（`scrollLeft`・`scrollTop` に足す）。
+ * カーソルは、見えていれば送らず、見えなければ欄の真ん中へ。頭の字は、欄の頭（縦書きは右の端、横書きは上の端）へ
+ */
+export function keepScrollDelta(rect: Rect, box: Rect, orientation: Orientation, place: KeepAnchor["place"]): { dx: number; dy: number } {
+  if (place === "caret") {
+    if (sideOf(rect, box, orientation) === 0) return { dx: 0, dy: 0 };
+    return orientation === "vertical"
+      ? { dx: (rect.left + rect.right) / 2 - (box.left + box.right) / 2, dy: 0 }
+      : { dx: 0, dy: (rect.top + rect.bottom) / 2 - (box.top + box.bottom) / 2 };
+  }
+  return orientation === "vertical" ? { dx: rect.right - box.right, dy: 0 } : { dx: 0, dy: rect.top - box.top };
+}
+
+/** 欄の見える所（枠と送り棒を除く。画面の窓の頭からの位置） */
+export function contentBox(el: HTMLElement): Rect {
+  const r = el.getBoundingClientRect();
+  const left = r.left + el.clientLeft;
+  const top = r.top + el.clientTop;
+  return { left, top, right: left + el.clientWidth, bottom: top + el.clientHeight };
+}
+
+const orientationOf = (el: HTMLElement): Orientation => (el.classList.contains("vertical") ? "vertical" : "horizontal");
+
+/**
+ * 欄（textarea・字をこの画面が描く欄の両方）で、目じるしを決めて、向きを替えたあとに見せる。
+ * `rectAt(offset)` は本文の位置の字の四角（画面の窓の頭から）、`caret` はカーソルの位置、`count` は本文の長さ
+ */
+export interface KeepMeasure {
+  caret(): number;
+  length(): number;
+  /** 本文の位置 `offset` の前に置いた印の四角。測り終えたら `done` を呼ぶ */
+  open(): { rectAt(offset: number): Rect; done(): void };
+}
+
+export function readKeepAnchor(el: HTMLElement, measure: KeepMeasure): KeepAnchor | undefined {
+  const box = contentBox(el);
+  const orientation = orientationOf(el);
+  const probe = measure.open();
+  try {
+    const caret = measure.caret();
+    if (sideOf(probe.rectAt(caret), box, orientation) === 0) return { offset: caret, place: "caret" };
+    const first = firstShown(measure.length() + 1, (i) => sideOf(probe.rectAt(i), box, orientation));
+    return first === undefined ? undefined : { offset: first, place: "start" };
+  } finally {
+    probe.done();
+  }
+}
+
+export function showKeepAnchor(el: HTMLElement, measure: KeepMeasure, anchor: KeepAnchor | undefined): void {
+  if (!anchor) return;
+  const probe = measure.open();
+  let delta: { dx: number; dy: number };
+  try {
+    delta = keepScrollDelta(probe.rectAt(Math.min(anchor.offset, measure.length())), contentBox(el), orientationOf(el), anchor.place);
+  } finally {
+    probe.done();
+  }
+  if (delta.dx) el.scrollLeft += delta.dx;
+  if (delta.dy) el.scrollTop += delta.dy;
+}
+
+/**
+ * 目じるしを決めてから向きを替え（`flip`）、欄の中を送って目じるしを見せ、そのあとで `after` を呼ぶ。
+ * 右傍線は `after` で描き直す。描き直しはカーソルが見える所へページを送る（`revealCaret`）ので、
+ * 欄の中を送る前に描き直すと、欄の外にあるカーソルに合わせてページが大きく送られてしまう。
+ *
+ * 変換中でもすぐ送る（変換中の字・カーソルには触らない）。向きを替えること自体が、送りより大きな変わり目なので、
+ * 送りだけを後回しにはしない。iOS で変換中の字が保たれるかは Mac のシミュレーターで見る（引継ぎ書 229章）
+ */
+export function switchKeeping(el: HTMLElement, measure: KeepMeasure, flip: () => void, after?: () => void): void {
+  const anchor = readKeepAnchor(el, measure);
+  flip();
+  showKeepAnchor(el, measure, anchor?.place === "caret" ? { offset: measure.caret(), place: "caret" } : anchor);
+  after?.();
+}
+
+/**
+ * textarea の字の位置は読めないので、同じ見た目の写しを置いて測る（`textareaCaret.ts` と同じ考え）。
+ * 写しは送り棒の出方も textarea と同じにする（送り棒の分だけ折り返しが変わるため）
+ */
+export function textareaMeasure(area: HTMLTextAreaElement): KeepMeasure {
+  return {
+    caret: () => (area.selectionDirection === "backward" ? area.selectionStart : area.selectionEnd),
+    length: () => area.value.length,
+    open() {
+      const mirror = document.createElement("div");
+      const style = getComputedStyle(area);
+      for (const name of Array.from(style)) mirror.style.setProperty(name, style.getPropertyValue(name));
+      const r = area.getBoundingClientRect();
+      Object.assign(mirror.style, {
+        position: "fixed",
+        left: `${r.left}px`,
+        top: `${r.top}px`,
+        margin: "0",
+        visibility: "hidden",
+        pointerEvents: "none",
+        whiteSpace: "pre-wrap",
+      });
+      mirror.setAttribute("aria-hidden", "true");
+      document.body.appendChild(mirror);
+      const text = area.value;
+      const marker = document.createElement("span");
+      marker.textContent = "​";
+      return {
+        rectAt(offset) {
+          mirror.replaceChildren(text.slice(0, offset), marker, text.slice(offset));
+          mirror.scrollTop = area.scrollTop;
+          mirror.scrollLeft = area.scrollLeft;
+          return marker.getBoundingClientRect();
+        },
+        done: () => mirror.remove(),
+      };
+    },
+  };
+}
+
+/**
+ * 字をこの画面が描く欄（右傍線）。字は `[data-i]` の span、カーソルは `.caret`。
+ * 本文の位置は span の並び（`data-i` の頭の位置）から探す（サロゲートペア・塊は1つの span）
+ */
+export function paneMeasure(el: HTMLElement): KeepMeasure {
+  // 描いた本文（変換中の字を挟んだ仮の本文）の位置で数える。カーソルは印の次の字、無ければ終わり
+  const length = () => {
+    const spans = el.querySelectorAll<HTMLElement>("[data-i]");
+    const last = spans[spans.length - 1];
+    return last ? Number(last.dataset.i) + Number(last.dataset.n ?? 1) : 0;
+  };
+  const caret = () => {
+    const next = el.querySelector<HTMLElement>(".caret")?.nextElementSibling as HTMLElement | null | undefined;
+    return next?.dataset.i !== undefined ? Number(next.dataset.i) : length();
+  };
+  return {
+    caret,
+    length,
+    open() {
+      const spans = Array.from(el.querySelectorAll<HTMLElement>("[data-i]"));
+      const caretEl = el.querySelector<HTMLElement>(".caret");
+      const at = caret();
+      return {
+        rectAt(offset) {
+          if (caretEl && offset === at) return caretEl.getBoundingClientRect();
+          // offset を含む span（頭の位置が offset 以下で、いちばん後ろのもの）
+          let lo = 0;
+          let hi = spans.length - 1;
+          let found = -1;
+          while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (Number(spans[mid]!.dataset.i) <= offset) {
+              found = mid;
+              lo = mid + 1;
+            } else hi = mid - 1;
+          }
+          const span = spans[found] ?? spans[0];
+          if (!span) return el.getBoundingClientRect();
+          return span.getBoundingClientRect();
+        },
+        done: () => undefined,
+      };
+    },
+  };
+}

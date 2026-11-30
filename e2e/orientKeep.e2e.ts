@@ -1,0 +1,246 @@
+import { expect, test, type Page } from "@playwright/test";
+import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
+
+/**
+ * **縦書き⇔横書きを切り替えても、同じ字の所を見せる**（2026-11-30 作者「モバイル版で縦書きと横書きに切り替える際、
+ * 位置がおかしくなりました。縦書きと横書きで同じ場所にフォーカスしてください」。iPad・右傍線の日）。
+ *
+ * 原稿の欄は、縦書きでは横へ、横書きでは縦へ送る。直す前は、切り替えても送りの量がそのまま残り
+ * （縦書きの横の送りは横書きでは使われず、横書きの縦の送りは縦書きでは使われない）、カーソルの字が見えない所へ行っていた。
+ * 左傍線（textarea）・右傍線（受け口・EditContext）の3つの作りで見る。作品は作り物（`_確認用`）だけ
+ */
+
+const EPISODE = "灯台守_確認用/本文/第1話 手紙.txt";
+/** 欄に入りきらない長さの本文（行ごとに違う字にして、どこを見せているか分かるように） */
+const LONG = Array.from({ length: 80 }, (_, n) => `${String(n).padStart(2, "0")}行目の文。姉から手紙が届いた、灯台の階段をのぼる。`).join("\n") + "\n";
+const MIDDLE = LONG.indexOf("40行目") + 3;
+
+type Kind = "left" | "sink" | "ec";
+
+async function openLong(page: Page, kind: Kind): Promise<void> {
+  if (kind === "sink") {
+    await page.addInitScript(() => {
+      delete (window as unknown as { EditContext?: unknown }).EditContext;
+    });
+  }
+  await openWithWorks(page, kind === "left" ? "#/works" : "#/display", { ...FAKE_WORKS, [EPISODE]: LONG });
+  if (kind !== "left") {
+    await page.locator('[data-line="right"]').click();
+    await page.evaluate(() => (location.hash = "#/works"));
+  }
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  if (kind === "left") await expect(page.locator("#msEditor")).toHaveValue(LONG);
+  else await expect(page.locator("#msEditor [data-i]").first()).toBeVisible();
+  await expect(page.locator("#msEditor")).toHaveClass(/vertical/);
+}
+
+/** 欄の見える所に、カーソル（左傍線は選びの動く側の端）があるか。左傍線は textarea と同じ見た目の写しで測る */
+const caretShown = (page: Page) =>
+  page.locator("#msEditor").evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const left = r.left + el.clientLeft;
+    const top = r.top + el.clientTop;
+    const box = { left, top, right: left + el.clientWidth, bottom: top + el.clientHeight };
+    let q: DOMRect;
+    if (el instanceof HTMLTextAreaElement) {
+      const mirror = document.createElement("div");
+      const style = getComputedStyle(el);
+      for (const name of Array.from(style)) mirror.style.setProperty(name, style.getPropertyValue(name));
+      Object.assign(mirror.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, margin: "0", visibility: "hidden", whiteSpace: "pre-wrap" });
+      const marker = document.createElement("span");
+      marker.textContent = "​";
+      const at = el.selectionDirection === "backward" ? el.selectionStart : el.selectionEnd;
+      mirror.append(el.value.slice(0, at), marker, el.value.slice(at));
+      document.body.appendChild(mirror);
+      mirror.scrollTop = el.scrollTop;
+      mirror.scrollLeft = el.scrollLeft;
+      q = marker.getBoundingClientRect();
+      mirror.remove();
+    } else {
+      q = el.querySelector(".caret")!.getBoundingClientRect();
+    }
+    return q.right >= box.left - 1 && q.left <= box.right + 1 && q.bottom >= box.top - 1 && q.top <= box.bottom + 1;
+  });
+
+/** 右傍線：字 `at` を見える所へ送ってから、その字の前を押す */
+async function pressBefore(page: Page, at: number): Promise<void> {
+  await page.locator("#msEditor").evaluate((el, i) => el.querySelector(`[data-i="${i}"]`)!.scrollIntoView({ block: "center", inline: "center" }), at);
+  const point = await page.locator("#msEditor").evaluate((el, i) => {
+    const r = el.querySelector(`[data-i="${i}"]`)!.getBoundingClientRect();
+    return el.classList.contains("vertical") ? { x: r.x + r.width / 2, y: r.y + r.height * 0.2 } : { x: r.x + r.width * 0.2, y: r.y + r.height / 2 };
+  }, at);
+  await page.mouse.click(point.x, point.y);
+  await expect
+    .poll(() => page.locator("#msEditor").evaluate((el, i) => (el.querySelector(".caret")?.nextElementSibling as HTMLElement | null)?.dataset.i === String(i), at))
+    .toBe(true);
+}
+
+/** カーソルを `at` に置き、見える所にあるのを確かめる */
+async function placeCaret(page: Page, kind: Kind, at: number): Promise<void> {
+  if (kind === "left") {
+    const editor = page.locator("#msEditor");
+    await editor.focus();
+    await editor.evaluate((el: HTMLTextAreaElement, i) => {
+      el.setSelectionRange(i, i);
+      el.blur();
+      el.focus();
+    }, at);
+  } else {
+    await pressBefore(page, at);
+  }
+  await expect.poll(() => caretShown(page)).toBe(true);
+}
+
+const focusInEditor = (page: Page) => page.evaluate(() => document.querySelector("#msEditor")!.contains(document.activeElement) || document.activeElement?.id === "msEditor");
+
+const caretIndex = (page: Page, kind: Kind) =>
+  kind === "left"
+    ? page.locator("#msEditor").evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])
+    : page.locator("#msEditor").evaluate((el) => {
+        const i = Number((el.querySelector(".caret")?.nextElementSibling as HTMLElement | null)?.dataset.i ?? -1);
+        return [i, i];
+      });
+
+const paneText = (page: Page, kind: Kind) =>
+  kind === "left"
+    ? page.locator("#msEditor").inputValue()
+    : page.locator("#msEditor").evaluate((el) => Array.from(el.querySelectorAll("[data-i]"), (span) => span.textContent).join(""));
+
+/** 日本語入力の変換中の字（確定はしない） */
+async function compose(page: Page, reading: string): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  for (let n = 1; n <= reading.length; n++) {
+    const part = reading.slice(0, n);
+    await cdp.send("Input.imeSetComposition", { text: part, selectionStart: part.length, selectionEnd: part.length });
+  }
+  await cdp.detach();
+}
+async function commit(page: Page, text: string): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.insertText", { text });
+  await cdp.detach();
+}
+
+for (const [kind, name] of [
+  ["left", "左傍線"],
+  ["sink", "右傍線（見えない受け口。iOS の作り）"],
+  ["ec", "右傍線（EditContext。Android の作り）"],
+] as const) {
+  test.describe(name, () => {
+    test("縦→横→縦と切り替えても、カーソルの字が見える所にあり、カーソルと焦点はそのまま", async ({ page }) => {
+      await openLong(page, kind);
+      await placeCaret(page, kind, MIDDLE);
+      for (const next of ["horizontal", "vertical"] as const) {
+        await page.locator("#orientToggle").click();
+        await expect(page.locator("#msEditor")).toHaveClass(new RegExp(next));
+        await expect.poll(() => caretShown(page), { message: `${next} にしたあと、カーソルの字が見える所にある` }).toBe(true);
+        expect(await caretIndex(page, kind)).toEqual([MIDDLE, MIDDLE]);
+        expect(await focusInEditor(page)).toBe(true);
+      }
+      // 切り替えたあとも、カーソルの所へ打てる
+      await page.keyboard.insertText("あ");
+      await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "あ" + LONG.slice(MIDDLE));
+    });
+
+    test("変換中に切り替えても、変換中の字は壊れず、確定するとカーソルの所に入る", async ({ page }) => {
+      await openLong(page, kind);
+      await placeCaret(page, kind, MIDDLE);
+      await compose(page, "あい");
+      await page.locator("#orientToggle").click();
+      await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
+      await commit(page, "愛");
+      await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "愛" + LONG.slice(MIDDLE));
+      await expect.poll(() => caretShown(page)).toBe(true);
+    });
+  });
+}
+
+test("左傍線：範囲を選んだまま切り替えても、範囲はそのままで、見える所にある", async ({ page }) => {
+  await openLong(page, "left");
+  await placeCaret(page, "left", MIDDLE);
+  await page.locator("#msEditor").evaluate((el: HTMLTextAreaElement, i) => el.setSelectionRange(i, i + 8), MIDDLE);
+  await expect.poll(() => caretShown(page)).toBe(true);
+  for (const next of ["horizontal", "vertical"] as const) {
+    await page.locator("#orientToggle").click();
+    await expect(page.locator("#msEditor")).toHaveClass(new RegExp(next));
+    await expect.poll(() => caretShown(page)).toBe(true);
+    expect(await caretIndex(page, "left")).toEqual([MIDDLE, MIDDLE + 8]);
+  }
+});
+
+test("左傍線：カーソルが見えない所にあるときは、いま見えている頭の字を、切り替えたあとも頭に見せる", async ({ page }) => {
+  await openLong(page, "left");
+  const editor = page.locator("#msEditor");
+  await editor.evaluate((el: HTMLTextAreaElement) => {
+    el.focus();
+    el.setSelectionRange(0, 0);
+  });
+  // 読むために送った（カーソルは頭のまま）
+  await editor.evaluate((el: HTMLTextAreaElement) => {
+    el.scrollLeft = -el.scrollWidth / 2;
+  });
+  await expect.poll(() => caretShown(page)).toBe(false);
+  const firstShown = () =>
+    editor.evaluate((el: HTMLTextAreaElement) => {
+      // 見える所の頭の字：先頭の行（縦書きは右の列）を数える。写しで1行ずつ測る
+      const r = el.getBoundingClientRect();
+      const left = r.left + el.clientLeft;
+      const top = r.top + el.clientTop;
+      const box = { left, top, right: left + el.clientWidth, bottom: top + el.clientHeight };
+      const vertical = el.classList.contains("vertical");
+      const lines = el.value.split("\n");
+      const mirror = document.createElement("div");
+      const style = getComputedStyle(el);
+      for (const name of Array.from(style)) mirror.style.setProperty(name, style.getPropertyValue(name));
+      Object.assign(mirror.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, margin: "0", visibility: "hidden", whiteSpace: "pre-wrap" });
+      const spans = lines.map((line) => {
+        const span = document.createElement("span");
+        span.textContent = line + "\n";
+        return span;
+      });
+      mirror.append(...spans);
+      document.body.appendChild(mirror);
+      mirror.scrollTop = el.scrollTop;
+      mirror.scrollLeft = el.scrollLeft;
+      const index = spans.findIndex((span) => {
+        const q = span.getBoundingClientRect();
+        return vertical ? q.left <= box.right - 4 : q.bottom >= box.top + 4;
+      });
+      mirror.remove();
+      return index;
+    });
+  const before = await firstShown();
+  expect(before).toBeGreaterThan(10);
+  await page.locator("#orientToggle").click();
+  await expect(editor).toHaveClass(/horizontal/);
+  await expect.poll(firstShown).toBe(before);
+  expect(await editor.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 0]);
+});
+
+/** Shift を押しながら、字の進む向きへ `count` 字のばす（右傍線） */
+async function extend(page: Page, count: number): Promise<void> {
+  const vertical = await page.locator("#msEditor").evaluate((el) => el.classList.contains("vertical"));
+  for (let n = 0; n < count; n++) await page.keyboard.press(vertical ? "Shift+ArrowDown" : "Shift+ArrowRight");
+}
+const selected = (page: Page) => page.locator("#msEditor").evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>(".sel"), (span) => Number(span.dataset.i)));
+
+for (const [kind, name] of [
+  ["sink", "右傍線（見えない受け口）"],
+  ["ec", "右傍線（EditContext）"],
+] as const) {
+  test(`${name}：範囲を選んだまま切り替えても、範囲はそのままで、見える所にある`, async ({ page }) => {
+    await openLong(page, kind);
+    await placeCaret(page, kind, MIDDLE);
+    await extend(page, 8);
+    const range = Array.from({ length: 8 }, (_, n) => MIDDLE + n);
+    await expect.poll(() => selected(page)).toEqual(range);
+    for (const next of ["horizontal", "vertical"] as const) {
+      await page.locator("#orientToggle").click();
+      await expect(page.locator("#msEditor")).toHaveClass(new RegExp(next));
+      await expect.poll(() => caretShown(page)).toBe(true);
+      expect(await selected(page)).toEqual(range);
+      expect(await focusInEditor(page)).toBe(true);
+    }
+  });
+}

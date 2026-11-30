@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
+import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **縦書き⇔横書きを切り替えても、同じ字の所を見せる**（2026-11-30 作者「モバイル版で縦書きと横書きに切り替える際、
@@ -16,7 +16,6 @@ const LONG = Array.from({ length: 80 }, (_, n) => `${String(n).padStart(2, "0")}
 const MIDDLE = LONG.indexOf("40行目") + 3;
 
 type Kind = "left" | "sink" | "ec";
-const COMPOSING_TOAST = "変換中は切り替えません。確定してから押してください";
 
 /** iOS のまね：押し口を押すと、欄から焦点が外れる（指を離したとき。click の前） */
 const blurOnToggle = (page: Page) =>
@@ -186,20 +185,21 @@ for (const [kind, name] of [
       await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "あ" + LONG.slice(MIDDLE));
     });
 
-    test("変換中は切り替えず、そう知らせる（iOS は変換中に書く向きを替えると、変換中の字を確定してしまう）。確定してから押せば切り替わる", async ({ page }) => {
+    test("変換中に押すと、変換中の字をその場で確定してから切り替える。字はカーソルの所に入り、カーソルはそのうしろ（2026-11-30 作者の答え「その場で確定して切り替える」）", async ({ page }) => {
       await openLong(page, kind);
       await placeCaret(page, kind, MIDDLE);
       await compose(page, "あい");
       await page.locator("#orientToggle").click();
-      await expect(page.locator("#toast")).toHaveText(COMPOSING_TOAST);
-      await expect(page.locator("#msEditor")).toHaveClass(/vertical/);
-      await expect(page.locator("#orientToggle")).toHaveText("横で書く");
-      await commit(page, "愛");
-      await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "愛" + LONG.slice(MIDDLE));
-      await page.locator("#orientToggle").click();
       await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
+      await expect(page.locator("#orientToggle")).toHaveText("縦で書く");
+      await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "あい" + LONG.slice(MIDDLE));
+      await expect.poll(() => caretIndex(page, kind)).toEqual([MIDDLE + 2, MIDDLE + 2]);
+      await expect.poll(() => readFakeFile(page, EPISODE), { timeout: 10_000 }).toBe(LONG.slice(0, MIDDLE) + "あい" + LONG.slice(MIDDLE));
+      expect(await focusInEditor(page)).toBe(true);
       await expect.poll(() => caretShown(page)).toBe(true);
-      expect(await caretIndex(page, kind)).toEqual([MIDDLE + 1, MIDDLE + 1]);
+      // 確定したあとも、そのまま続けて打てる（変換中の字は残っていない）
+      await page.keyboard.insertText("う");
+      await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "あいう" + LONG.slice(MIDDLE));
     });
 
     test("押し口を押したときに欄から焦点が外れても（iOS）、切り替えたあと欄に焦点を戻し、カーソルもそのまま", async ({ page }) => {

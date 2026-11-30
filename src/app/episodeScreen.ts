@@ -111,9 +111,6 @@ function writeOrientation(value: WritingOrientation): void {
 }
 
 /** 上のバーの向きの押し口の字（押すと移る先） */
-/** 変換中に［横で書く］［縦で書く］を押したときの知らせ */
-export const ORIENT_COMPOSING_TOAST = "変換中は切り替えません。確定してから押してください";
-
 export function orientationButtonLabel(current: WritingOrientation): string {
   return current === "vertical" ? "横で書く" : "縦で書く";
 }
@@ -149,8 +146,13 @@ interface WritingPane {
   /** 道具帯・取り消しで本文を替える（打ったのと同じく onChange へ渡す） */
   apply(edit: TextEdit): void;
   setOrientation(orientation: WritingOrientation): void;
-  /** 変換中か（変換中は向きを替えない。iOS は書く向きを替えると変換中の字を確定してしまう。2026-11-30 Mac） */
+  /** 変換中か（変換中に向きを替えるときは、先に確定する） */
   composing?(): boolean;
+  /**
+   * 変換中の字をその場で確定する（欄から焦点を外すと、端末の日本語入力が確定する）。確定した字はカーソルの所に入り、
+   * カーソルはそのうしろ。焦点は `refocus` で戻す（2026-11-30 作者の答え「その場で確定して切り替える」）
+   */
+  finishComposition?(): void;
   /**
    * 欄に焦点を当て直し、カーソル・範囲をそのままにする（向きを替えたあと。iOS は押し口を押すとキーボードが閉じた。
    * 押した操作のうちに同期で呼ぶ。iOS は人の操作のうちでないとキーボードを出さない）
@@ -221,6 +223,9 @@ function mountWritingPane(
   area.addEventListener("compositionend", onCompositionEnd);
   return {
     composing: () => composing,
+    finishComposition() {
+      if (document.activeElement === area) area.blur();
+    },
     refocus() {
       const { selectionStart, selectionEnd, selectionDirection } = area;
       // 焦点が残っていても、iOS はキーボードを閉じていることがあるので、いったん外して当て直す
@@ -551,6 +556,9 @@ function mountRightLinePane(
   });
   return {
     composing: () => pane.isComposing(),
+    finishComposition() {
+      if (element.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    },
     refocus() {
       // 焦点が残っていても、iOS はキーボードを閉じていることがあるので、いったん外して当て直す（カーソル・範囲は欄が持つ）
       if (element.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
@@ -1423,13 +1431,11 @@ export function mountEpisodeScreen(
   };
 
   toggle.addEventListener("click", () => {
-    // 変換中は替えない（iOS は書く向きを替えると変換中の字を確定してしまう。2026-11-30 Mac の iPad mini シミュレーター）
-    if (pane?.composing?.()) {
-      options.toast(ORIENT_COMPOSING_TOAST);
-      return;
-    }
     const editor = document.getElementById("msEditor");
     const refocus = editorFocusedAtPress || (editor?.contains(document.activeElement) ?? false);
+    // 変換中なら、その場で確定してから替える（2026-11-30 作者の答え「その場で確定して切り替える」）。
+    // 確定しないまま書く向きを替えると、iOS が変換中の字を勝手に確定し、⌫ で一部しか消えなかった（Mac の iPad mini シミュレーター）
+    if (pane?.composing?.()) pane.finishComposition?.();
     editorFocusedAtPress = false;
     toggle.classList.remove("orient-hint");
     orientation = orientation === "vertical" ? "horizontal" : "vertical";

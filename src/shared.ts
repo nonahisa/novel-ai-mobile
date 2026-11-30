@@ -29,6 +29,8 @@ export {
 */
 export { fetchJson, type JsonRequest } from "novel-ai-assistant/src/ai/httpClient";
 export { AIError } from "novel-ai-assistant/src/ai/types";
+/** 縦中横にする半角の1〜2字（本体の規則をそのまま使う。右傍線の縦書き。引継ぎ書 237章） */
+export { tcyRuns, type TcyRun } from "novel-ai-assistant/src/core/tateChuYoko";
 
 /** 取り込んでいる本体の版（`vite.config.ts` が本体の package.json から埋める） */
 export const SHARED_VERSION: string = __SHARED_VERSION__;

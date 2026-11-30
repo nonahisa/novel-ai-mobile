@@ -669,6 +669,10 @@ a.menu-item {
   border-left: 2px solid var(--accent);
   vertical-align: text-bottom;
 }
+/* 縦中横（右傍線の縦書き。半角の1〜2字を1字の幅に立てる。本体の `body.vertical .tcy` と同じ。引継ぎ書 237章） */
+.ec-pane.vertical .tcy {
+  text-combine-upright: all;
+}
 .ec-pane:not(:focus) .caret {
   visibility: hidden;
 }

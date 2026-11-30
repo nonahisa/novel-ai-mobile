@@ -1,5 +1,6 @@
 import { revealCaret, watchVisibleBand } from "./caretVisible";
 import { termsKeeper } from "./composingTerms";
+import { tcyRuns } from "../shared";
 import { caretFromPoint, readCharBoxes } from "./tapCaret";
 import type { TermSpan } from "./termHighlight";
 import {
@@ -8,6 +9,7 @@ import {
   editAtCaret,
   rangeOf,
   selectRange,
+  snapOutOfRuns,
   initialPaneState,
   renderPaneHtml,
   type CompositionFormat,
@@ -83,6 +85,8 @@ export function mountEditContextPane(
     return findTerms(text);
   };
   const keeper = termsKeeper(() => countScan);
+  /** 縦中横にする字の並び（縦書きのときだけ。本体の `tcyRuns`。引継ぎ書 237章） */
+  const tcyOf = (text: string) => (element.classList.contains("vertical") ? tcyRuns(text) : []);
   const ec = new Ctor({ text, selectionStart: state.selection, selectionEnd: state.selection });
   /** 選んでいる範囲を EditContext へ伝える（IME は範囲と置き換えて打つ） */
   const tellSelection = () => {
@@ -109,7 +113,7 @@ export function mountEditContextPane(
   const render = () => {
     // 変換中の字も含めた今の本文で探す（確定する前から色が付く。位置がずれない）
     // 変換中は用語を探し直さず、前に探した位置をずらすだけ（`composingTerms.ts`）
-    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, state.composing));
+    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, state.composing), tcyOf(state.text));
     reportBounds();
     // 変換中はページを送らない（見えない受け口と同じ。確定の描き直しで送る）
     if (document.activeElement === element && !state.composing) revealCaret(element.querySelector(".caret"), element);
@@ -172,12 +176,14 @@ export function mountEditContextPane(
     changed();
   };
   const moveCaret = (to: number) => {
-    state = collapseTo(state, to);
+    state = collapseTo(state, snapOutOfRuns(tcyOf(state.text), to, to - state.selection));
     tellSelection();
     render();
   };
+  /** 範囲を選ぶ。縦中横の字の中では止まらない */
   const setRange = (anchor: number, focus: number) => {
-    state = selectRange(state, anchor, focus);
+    const runs = tcyOf(state.text);
+    state = selectRange(state, snapOutOfRuns(runs, anchor, 0), snapOutOfRuns(runs, focus, focus - state.selection));
     tellSelection();
     render();
   };

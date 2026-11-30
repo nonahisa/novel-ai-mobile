@@ -19,8 +19,6 @@ import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
 async function openRightSink(page: Page): Promise<void> {
   await page.addInitScript(() => {
     delete (window as unknown as { EditContext?: unknown }).EditContext;
-    // 0.2.42 から既定は「動きを写す」形（`e2e/sinkDrag.e2e.ts`）。ここでは前の「戻すだけ」の形を、隠しの仕切りで見る
-    window.localStorage.setItem("novelai.debug.sinkTrial", "hold");
   });
   await openWithWorks(page, "#/display", FAKE_WORKS);
   await page.locator('[data-line="right"]').click();
@@ -73,3 +71,10 @@ for (const [name, start, end] of [
     await expect.poll(() => paneText(page)).toBe(before.slice(0, 5) + "あ" + before.slice(5));
   });
 }
+
+test("原稿の画面の既定は「戻すだけ」の形（受け口は見えない字2つ・1px の箱。0.2.42 の形は iPad で前へ16字跳んだ。引継ぎ書 240章）", async ({ page }) => {
+  await openRightSink(page);
+  await caretBefore(page, 5);
+  const sink = await page.locator(".ime-sink").evaluate((el: HTMLTextAreaElement) => ({ length: el.value.length, start: el.selectionStart, size: Math.max(el.getBoundingClientRect().width, el.getBoundingClientRect().height) }));
+  expect(sink).toEqual({ length: 2, start: 1, size: 1 });
+});

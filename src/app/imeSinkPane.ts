@@ -39,7 +39,8 @@ import {
  *   （iOS は受け口が空だと ⌫ の知らせを出さないため）。改行と前へ消すは `beforeinput` で受ける
  */
 /**
- * 受け口の形（`mountImeSinkPane` の `trial`）。既定は "map"（2026-12-01 作者の答え「作り直す」。引継ぎ書 238・239章）。
+ * 受け口の形（`mountImeSinkPane` の `trial`）。既定は "hold"（0.2.31 の「戻すだけ」）。
+ * 0.2.42 で既定にした "map" は、iPad で離すたびに前へ16字跳んだので既定から外した（2026-12-01 Mac。引継ぎ書 240章）。
  * ほかは試しの画面と、隠しの仕切り `novelai.debug.sinkTrial` で選ぶ（比べるため）
  */
 export type SinkTrial = "map" | "hold" | "pad" | "padbox";
@@ -48,9 +49,9 @@ export const SINK_TRIAL_KEY = "novelai.debug.sinkTrial";
 export function readSinkTrial(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): SinkTrial {
   try {
     const value = storage?.getItem(SINK_TRIAL_KEY);
-    return value === "hold" || value === "pad" || value === "padbox" ? value : "map";
+    return value === "map" || value === "pad" || value === "padbox" ? value : "hold";
   } catch {
-    return "map";
+    return "hold";
   }
 }
 /** 試しで真ん中の左右に置く、幅のある見えない字の数 */
@@ -64,12 +65,13 @@ export function mountImeSinkPane(
   log: (line: string) => void = () => undefined,
   /**
    * 受け口の形（2026-12-01 作者の答え「作り直す」。引継ぎ書 238・239章）：
-   * - "map"（既定）：幅のある見えない字を並べ、箱を字の大きさにし、中の選びの動きを原稿のカーソル・範囲へ写す
-   * - "hold"：0.2.41 まで（見えない字2つ・1px の箱。中で動いたら元へ戻すだけ）
+   * - "hold"（既定）：見えない字2つ・1px の箱。中で動いたら元へ戻すだけ（0.2.31〜0.2.41・0.2.43〜）
+   * - "map"：幅のある見えない字を並べ、箱を字の大きさにし、中の選びの動きを原稿のカーソル・範囲へ写す。
+   *   0.2.42 で既定にしたが、iPad で離すたびに前へ16字跳んだ（引継ぎ書 240章）。直すまで隠しの仕切りでだけ
    * - "pad"：幅のある見えない字を並べ、中で動いても戻さず、動きを記録に書くだけ（測る試し）
    * - "padbox"："pad" に加えて、受け口の箱を字の大きさにする（測る試し）
    */
-  trial: SinkTrial = "map"
+  trial: SinkTrial = "hold"
 ): EditContextPane & { setShowSink(show: boolean): void } {
   let state: SinkState = initialSinkState(text);
   /** 受け口の何も打っていないときの中身と、そのときのカーソル */

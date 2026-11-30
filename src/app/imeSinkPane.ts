@@ -52,9 +52,13 @@ export function mountImeSinkPane(
   };
   setOrientation(orientation);
 
-  /** 受け口をカーソルの位置へ（変換中は動かさない。動かすと IME の窓や帯が跳ぶ） */
-  const placeSink = () => {
-    if (state.composing) return;
+  /**
+   * 受け口をカーソルの位置へ（変換中は動かさない。動かすと IME の窓や帯が跳ぶ）。
+   * `force` は向きを替えたとき：変換中でも置き直す。前の向きの位置に残すと、iOS がその受け口を見せようとして、
+   * 打つたびに欄を頭へ送り、横→縦では字の無い所へ送って真っ白にした（2026-11-30 Mac の iPad mini シミュレーター 0.2.34）
+   */
+  const placeSink = (force = false) => {
+    if (state.composing && !force) return;
     const caret = view.querySelector(".caret");
     if (!caret) return;
     const c = caret.getBoundingClientRect();
@@ -261,8 +265,10 @@ export function mountImeSinkPane(
   };
   element.addEventListener("pointerdown", onPointerDown);
   element.addEventListener("click", onClick);
-  element.addEventListener("scroll", placeSink);
-  window.addEventListener("resize", placeSink);
+  // 知らせの引数を force に渡さない（変換中は動かさない）
+  const placeSinkSoft = () => placeSink();
+  element.addEventListener("scroll", placeSinkSoft);
+  window.addEventListener("resize", placeSinkSoft);
   resetSink();
   render();
 
@@ -284,6 +290,7 @@ export function mountImeSinkPane(
     setOrientation(next) {
       setOrientation(next);
       render();
+      placeSink(true);
     },
     setTerms(find) {
       findTerms = find;
@@ -298,8 +305,8 @@ export function mountImeSinkPane(
       element.removeEventListener("pointerdown", onPointerDown);
       stopWatching();
       document.removeEventListener("selectionchange", onSinkSelection);
-      element.removeEventListener("scroll", placeSink);
-      window.removeEventListener("resize", placeSink);
+      element.removeEventListener("scroll", placeSinkSoft);
+      window.removeEventListener("resize", placeSinkSoft);
       element.classList.remove("sink-pane", "has-focus");
       element.innerHTML = "";
     },

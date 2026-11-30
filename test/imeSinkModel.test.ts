@@ -1,7 +1,11 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
+  SINK_CARET,
   SINK_IDLE,
+  SINK_PAD,
   SINK_SENTINEL,
+  sinkCaret,
+  sinkIdle,
   SINK_TAIL,
   sinkMoveFor,
   commitSinkValue,
@@ -120,5 +124,37 @@ describe("受け口の中のカーソルの動き", () => {
     expect(sinkMoveFor(SINK_IDLE, 1, 1)).toBeUndefined();
     expect(sinkMoveFor(`${SINK_SENTINEL}今${SINK_TAIL}`, 0, 0)).toBeUndefined();
     expect(sinkMoveFor(SINK_IDLE, 0, 2)).toBeUndefined();
+  });
+});
+
+describe("幅のある見えない字を並べた受け口（試し。引継ぎ書 238章）", () => {
+  it("中身は頭の字・幅のある字（左右に同じ数）・おしりの字。カーソルは真ん中", () => {
+    expect(sinkIdle(0)).toBe(SINK_IDLE);
+    expect(sinkCaret(0)).toBe(SINK_CARET);
+    expect(sinkIdle(2)).toBe(SINK_SENTINEL + SINK_PAD.repeat(4) + SINK_TAIL);
+    expect(sinkCaret(2)).toBe(3);
+  });
+  it("打った字は、幅のある字のどこに入っても、確定した字として読む（幅のある字は本文に入れない）", () => {
+    const idle = sinkIdle(2);
+    expect(readSinkValue(idle.slice(0, 1) + "あ" + idle.slice(1))).toEqual({ backspaces: 0, forwards: 0, inserted: "あ" });
+    expect(readSinkValue(idle.slice(0, 3) + "あ" + idle.slice(3))).toEqual({ backspaces: 0, forwards: 0, inserted: "あ" });
+  });
+  it("頭の字が消えれば後ろへ消す、おしりの字が消えれば前へ消す（幅のある字の数によらない）", () => {
+    const idle = sinkIdle(2);
+    expect(readSinkValue(idle.slice(1))).toEqual({ backspaces: 1, forwards: 0, inserted: "" });
+    expect(readSinkValue(idle.slice(0, -1))).toEqual({ backspaces: 0, forwards: 1, inserted: "" });
+  });
+});
+
+describe("幅のある字の受け口の「後ろへ消す」（試し）", () => {
+  it("幅のある字があるときは、⌫ の beforeinput をページが受け持つ（消えるのは幅のある字で、頭の字は残るため）", () => {
+    expect(pageEditFor("deleteContentBackward", sinkIdle(2), false, true)).toBe("backspace");
+  });
+  it("いままでの形では受け持たない（頭の字が消えたことで読む）", () => {
+    expect(pageEditFor("deleteContentBackward", SINK_IDLE, false)).toBeUndefined();
+  });
+  it("変換中・打った字が残っているときは受け持たない", () => {
+    expect(pageEditFor("deleteContentBackward", sinkIdle(2), true, true)).toBeUndefined();
+    expect(pageEditFor("deleteContentBackward", SINK_SENTINEL + "あ" + SINK_PAD + SINK_TAIL, false, true)).toBeUndefined();
   });
 });

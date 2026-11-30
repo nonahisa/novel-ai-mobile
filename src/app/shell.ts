@@ -11,7 +11,7 @@ import type { TextFileContent } from "../platform/textFile";
 import { mountCheckPage } from "./checkPage";
 import { editContextSupport, type Orientation } from "./editContextModel";
 import { mountEditContextPane, type EditContextPane } from "./editContextPane";
-import { mountImeSinkPane } from "./imeSinkPane";
+import { mountImeSinkPane, type SinkTrial } from "./imeSinkPane";
 import { mountEditablePane } from "./editablePane";
 import { mountComposedPane, type ComposedPane } from "./composedPane";
 import {
@@ -290,6 +290,25 @@ function aiBlocksNow(actions: readonly AiAction[]): Promise<Map<AiAction, AiBloc
   return readAiBlocks(actions, { settings: DeviceSettings.load(capacitorPreferencesBackend).then(({ settings }) => settings), vault: secretVault() }).catch(
     () => new Map<AiAction, AiBlock>()
   );
+}
+
+/** 受け口の試し（試しの画面だけ。端末に覚える。引継ぎ書 238章） */
+const SINK_TRIAL_KEY = "novelai.debug.sinkTrial";
+function readSinkTrial(): SinkTrial {
+  try {
+    const value = window.localStorage.getItem(SINK_TRIAL_KEY);
+    return value === "pad" || value === "padbox" ? value : "hold";
+  } catch {
+    return "hold";
+  }
+}
+function writeSinkTrial(value: SinkTrial): void {
+  try {
+    if (value === "hold") window.localStorage.removeItem(SINK_TRIAL_KEY);
+    else window.localStorage.setItem(SINK_TRIAL_KEY, value);
+  } catch {
+    /* 覚えられなくても、いまの試しは替わる */
+  }
 }
 
 function secretVault(): SecretVault {
@@ -1999,6 +2018,11 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
       <button data-sink="ec" aria-pressed="true"${support.ok ? "" : " disabled"}>EditContext</button>
       <button data-sink="sink" aria-pressed="false">見えない受け口</button>
     </div>
+    <div class="seg" role="group" aria-label="受け口の試し" id="sinkTrialSeg" hidden>
+      <button data-sink-trial="hold" aria-pressed="true">既定</button>
+      <button data-sink-trial="pad" aria-pressed="false">幅のある字</button>
+      <button data-sink-trial="padbox" aria-pressed="false">幅のある字と広い箱</button>
+    </div>
     ${support.ok ? "" : `<p class="menu-how" id="sinkWhy" hidden>${escapeHtml(support.reason)}</p>`}
     <p class="menu-lead" id="modeNote"></p>
     <div class="seg" role="group" aria-label="道具" id="composedTools" hidden>
@@ -2071,6 +2095,12 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
   /** B の受け口。EditContext が無ければ（iOS など）見えない受け口だけ */
   let sinkKind: "ec" | "sink" = prefs.sinkKind;
   const sinkSeg = screen.querySelector<HTMLElement>("#sinkSeg")!;
+  /**
+   * 受け口の試し（右傍線の空白キーの長押しの作り直し。2026-12-01 作者の答え「作り直す」。引継ぎ書 238章）。
+   * 試しの画面だけで切り替え、端末に覚える。原稿の画面はいつも既定
+   */
+  const sinkTrialSeg = screen.querySelector<HTMLElement>("#sinkTrialSeg")!;
+  let sinkTrial: SinkTrial = readSinkTrial();
   const sinkWhy = screen.querySelector<HTMLElement>("#sinkWhy");
   const showSink = screen.querySelector<HTMLInputElement>("#showSink")!;
 
@@ -2128,6 +2158,10 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
     composedNote.hidden = mode !== "C";
     noteEl.textContent = modeNote();
     sinkSeg.hidden = mode !== "B";
+    sinkTrialSeg.hidden = mode !== "B" || sinkKind !== "sink";
+    screen
+      .querySelectorAll<HTMLButtonElement>("[data-sink-trial]")
+      .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sinkTrial === sinkTrial)));
     if (sinkWhy) sinkWhy.hidden = mode !== "B";
     screen
       .querySelectorAll<HTMLButtonElement>("[data-sink]")
@@ -2201,6 +2235,19 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
       showText();
     })
   );
+  screen.querySelectorAll<HTMLButtonElement>("[data-sink-trial]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const next = button.dataset.sinkTrial as SinkTrial;
+      if (next === sinkTrial) return;
+      sinkTrial = next;
+      writeSinkTrial(next);
+      pane?.destroy();
+      pane = undefined;
+      mountPane();
+      applyLayout();
+      showText();
+    })
+  );
   showSink.addEventListener("change", () => pane?.setShowSink?.(showSink.checked));
   const nativeEnterBox = screen.querySelector<HTMLInputElement>("#nativeEnter")!;
   nativeEnterBox.addEventListener("change", () => editable.setNativeEnter(nativeEnterBox.checked));
@@ -2245,7 +2292,7 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
     pane =
       sinkKind === "ec"
         ? mountEditContextPane(paneEl, text, orientation, onPaneChange, log)
-        : mountImeSinkPane(paneEl, text, orientation, onPaneChange, log);
+        : mountImeSinkPane(paneEl, text, orientation, onPaneChange, log, sinkTrial);
     pane.setShowSink?.(showSink.checked);
     pane.setTerms(findTerms);
   }

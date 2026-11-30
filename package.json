@@ -1,7 +1,7 @@
 {
   "name": "novel-ai-mobile",
   "private": true,
-  "version": "0.2.40",
+  "version": "0.2.41",
   "description": "統合小説執筆環境の Android 版（移植作業中）",
   "license": "MIT",
   "packageManager": "pnpm@10.34.9",
@@ -17,7 +17,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test screens fieldCheck composed episode hardwareBack writeTab syncState seeingEditor localAi githubSignin widthTiers importWork fontDownload aiKeys paidConfirm aiAssignment compositionLine verticalGlyphs leftLine termTag compact lookChoice typoCheck rightRange orphanDrafts synopsis proposalBoard longPress bodyFont workLongPress proposalBadge episodeMore leftLongPress verticalInputCheck landscapeKeyboard writingStats appUpdate caretFlicker csp looks navInset noteBoard materials community issueReport aloudSettings unposted sinkTrackpad orientKeep verticalRepaint aiGray composingTerms rightTcy",
+    "e2e": "playwright test screens fieldCheck composed episode hardwareBack writeTab syncState seeingEditor localAi githubSignin widthTiers importWork fontDownload aiKeys paidConfirm aiAssignment compositionLine verticalGlyphs leftLine termTag compact lookChoice typoCheck rightRange orphanDrafts synopsis proposalBoard longPress bodyFont workLongPress proposalBadge episodeMore leftLongPress verticalInputCheck landscapeKeyboard writingStats appUpdate caretFlicker csp looks navInset noteBoard materials community issueReport aloudSettings unposted sinkTrackpad orientKeep verticalRepaint aiGray composingTerms rightTcy sinkTrial",
     "shots": "playwright test shots",
     "sync": "pnpm run build && cap sync android",
     "apk": "pnpm run sync && cd android && .\\gradlew.bat assembleDebug",

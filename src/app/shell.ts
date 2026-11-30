@@ -11,7 +11,7 @@ import type { TextFileContent } from "../platform/textFile";
 import { mountCheckPage } from "./checkPage";
 import { editContextSupport, type Orientation } from "./editContextModel";
 import { mountEditContextPane, type EditContextPane } from "./editContextPane";
-import { mountImeSinkPane, type SinkTrial } from "./imeSinkPane";
+import { SINK_TRIAL_KEY, mountImeSinkPane, readSinkTrial, type SinkTrial } from "./imeSinkPane";
 import { mountEditablePane } from "./editablePane";
 import { mountComposedPane, type ComposedPane } from "./composedPane";
 import {
@@ -292,19 +292,10 @@ function aiBlocksNow(actions: readonly AiAction[]): Promise<Map<AiAction, AiBloc
   );
 }
 
-/** 受け口の試し（試しの画面だけ。端末に覚える。引継ぎ書 238章） */
-const SINK_TRIAL_KEY = "novelai.debug.sinkTrial";
-function readSinkTrial(): SinkTrial {
-  try {
-    const value = window.localStorage.getItem(SINK_TRIAL_KEY);
-    return value === "pad" || value === "padbox" ? value : "hold";
-  } catch {
-    return "hold";
-  }
-}
+/** 受け口の形（試しの画面の切り替え。端末に覚える。原稿の画面も同じ鍵を読む。引継ぎ書 238・239章） */
 function writeSinkTrial(value: SinkTrial): void {
   try {
-    if (value === "hold") window.localStorage.removeItem(SINK_TRIAL_KEY);
+    if (value === "map") window.localStorage.removeItem(SINK_TRIAL_KEY);
     else window.localStorage.setItem(SINK_TRIAL_KEY, value);
   } catch {
     /* 覚えられなくても、いまの試しは替わる */
@@ -2019,7 +2010,8 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
       <button data-sink="sink" aria-pressed="false">見えない受け口</button>
     </div>
     <div class="seg" role="group" aria-label="受け口の試し" id="sinkTrialSeg" hidden>
-      <button data-sink-trial="hold" aria-pressed="true">既定</button>
+      <button data-sink-trial="map" aria-pressed="true">既定</button>
+      <button data-sink-trial="hold" aria-pressed="false">元へ戻す形</button>
       <button data-sink-trial="pad" aria-pressed="false">幅のある字</button>
       <button data-sink-trial="padbox" aria-pressed="false">幅のある字と広い箱</button>
     </div>
@@ -2096,8 +2088,8 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
   let sinkKind: "ec" | "sink" = prefs.sinkKind;
   const sinkSeg = screen.querySelector<HTMLElement>("#sinkSeg")!;
   /**
-   * 受け口の試し（右傍線の空白キーの長押しの作り直し。2026-12-01 作者の答え「作り直す」。引継ぎ書 238章）。
-   * 試しの画面だけで切り替え、端末に覚える。原稿の画面はいつも既定
+   * 受け口の形（右傍線の空白キーの長押しの作り直し。2026-12-01 作者の答え「作り直す」。引継ぎ書 238・239章）。
+   * 試しの画面で切り替え、端末に覚える。原稿の画面も同じ鍵を読む（比べるため。既定は「動きを写す」）
    */
   const sinkTrialSeg = screen.querySelector<HTMLElement>("#sinkTrialSeg")!;
   let sinkTrial: SinkTrial = readSinkTrial();

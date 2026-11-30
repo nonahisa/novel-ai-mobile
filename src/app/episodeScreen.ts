@@ -24,7 +24,7 @@ import { UndoHistory } from "./undoHistory";
 import { Capacitor } from "@capacitor/core";
 import { editContextSupport } from "./editContextModel";
 import { mountEditContextPane } from "./editContextPane";
-import { mountImeSinkPane } from "./imeSinkPane";
+import { mountImeSinkPane, readSinkTrial } from "./imeSinkPane";
 import { chooseMergeRegions, finishMerge, planExternalMerge, regionChoices } from "./externalMerge";
 import { readTextFile, writeTextFilePreservingFormat } from "../platform/textFile";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
@@ -560,7 +560,7 @@ function mountRightLinePane(
   const support = editContextSupport(window, Capacitor.getPlatform());
   const pane = support.ok
     ? mountEditContextPane(element, "", orientation, (text) => onChange(text, "type"))
-    : mountImeSinkPane(element, "", orientation, (text) => onChange(text, "type"));
+    : mountImeSinkPane(element, "", orientation, (text) => onChange(text, "type"), undefined, readSinkTrial());
   /** 押し始めの指の下の字（キーボードが出始めると欄が動くので、押し始めで読む。`imeSinkPane.ts` と同じ考え） */
   let pressed: number | null = null;
   const onPressStart = (e: PointerEvent) => {

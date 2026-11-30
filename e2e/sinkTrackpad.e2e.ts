@@ -19,6 +19,8 @@ import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
 async function openRightSink(page: Page): Promise<void> {
   await page.addInitScript(() => {
     delete (window as unknown as { EditContext?: unknown }).EditContext;
+    // 0.2.42 から既定は「動きを写す」形（`e2e/sinkDrag.e2e.ts`）。ここでは前の「戻すだけ」の形を、隠しの仕切りで見る
+    window.localStorage.setItem("novelai.debug.sinkTrial", "hold");
   });
   await openWithWorks(page, "#/display", FAKE_WORKS);
   await page.locator('[data-line="right"]').click();

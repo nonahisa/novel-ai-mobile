@@ -737,10 +737,18 @@ a.menu-item {
   inline-size: 1px;
   block-size: 1px;
 }
-/* 受け口の試し「幅のある字・広い箱」（試しの画面だけ。引継ぎ書 238章） */
+/*
+  受け口の広い箱（既定の「動きを写す」と、試しの「幅のある字と広い箱」。引継ぎ書 238・239章）。
+  幅のある見えない字を並べ、箱を字の大きさにすると、iPad のトラックパッドが指の距離で受け口の中を動かす。
+  箱は字の上に重なるので、押しは素通しにする（押した字が受け口に取られた。2026-12-01 Mac の記録）。
+  変換中の字と右の線は見えた（同じ記録）
+*/
 .ime-sink.wide:not(.show) {
   inline-size: 16em;
   block-size: 1.9em;
+}
+.ime-sink.wide {
+  pointer-events: none;
 }
 .ime-sink.show {
   opacity: 0.45;

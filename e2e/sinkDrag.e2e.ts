@@ -1,0 +1,118 @@
+import { expect, test, type Page } from "@playwright/test";
+import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
+
+/**
+ * **右傍線の空白キーの長押し（iPad のキーボードのトラックパッド）で、原稿のカーソルを動かす**（2026-12-01 作者の答え「作り直す」。
+ * 引継ぎ書 239章）。受け口に幅のある見えない字を並べて箱を字の大きさにし、受け口の中の選びの動きを、動き始めからの差で
+ * 原稿のカーソル・範囲へ写す。材料は Mac の iPad mini シミュレーターの記録（真ん中 9・中身 18字。238章）。
+ *
+ * パソコンの Chromium では、受け口の選びを直に動かしてまねる（トラックパッドの指そのものはまねられない）。作品は作り物だけ
+ */
+
+const EPISODE = "灯台守_確認用/本文/第1話 手紙.txt";
+const BODY = "姉から手紙が届いた。灯台の階段をのぼる。\n";
+
+async function openRightSink(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    delete (window as unknown as { EditContext?: unknown }).EditContext;
+  });
+  await openWithWorks(page, "#/display", { ...FAKE_WORKS, [EPISODE]: BODY });
+  await page.locator('[data-line="right"]').click();
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("#msEditor [data-i]").first()).toBeVisible();
+}
+
+const paneText = (page: Page) =>
+  page.locator("#msEditor").evaluate((el) => Array.from(el.querySelectorAll(".sink-view [data-i]"), (span) => span.textContent).join(""));
+const caretIndex = (page: Page) =>
+  page.locator("#msEditor").evaluate((el) => {
+    const next = el.querySelector(".caret")?.nextElementSibling as HTMLElement | null;
+    return next?.dataset.i !== undefined ? Number(next.dataset.i) : -1;
+  });
+const sinkState = (page: Page) =>
+  page.locator(".ime-sink").evaluate((sink: HTMLTextAreaElement) => ({ length: sink.value.length, start: sink.selectionStart, end: sink.selectionEnd }));
+/** トラックパッドのまね：受け口の中の選びを動かす（iOS がするのと同じに、受け口の選びだけを替える） */
+const moveSink = (page: Page, start: number, end = start, direction: "forward" | "backward" | "none" = "none") =>
+  page.locator(".ime-sink").evaluate((sink: HTMLTextAreaElement, [s, e, d]) => sink.setSelectionRange(s as number, e as number, d as "none"), [start, end, direction] as const);
+
+async function pressBefore(page: Page, at: number): Promise<void> {
+  const point = await page.locator("#msEditor").evaluate((el, i) => {
+    const r = el.querySelector(`[data-i="${i}"]`)!.getBoundingClientRect();
+    return el.classList.contains("vertical") ? { x: r.x + r.width / 2, y: r.y + r.height * 0.2 } : { x: r.x + r.width * 0.2, y: r.y + r.height / 2 };
+  }, at);
+  await page.mouse.click(point.x, point.y);
+  await expect.poll(() => caretIndex(page)).toBe(at);
+}
+
+test("受け口は幅のある字を並べた広い箱。押した字は受け口ではなく原稿へ届く", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  await expect.poll(() => sinkState(page)).toEqual({ length: 18, start: 9, end: 9 });
+  const size = await page.locator(".ime-sink").evaluate((sink) => Math.max(sink.getBoundingClientRect().width, sink.getBoundingClientRect().height));
+  expect(size).toBeGreaterThan(100);
+  // 受け口の箱は字の上に重なるが、押しは受け口に取られない（Mac：広い箱では、本文を押すと受け口の中に置かれた）
+  await pressBefore(page, 3);
+  await pressBefore(page, 8);
+});
+
+test("記録の並び（右 11・13・14、戻る 12・10・9）を、動き始めからの差で写す。足し上げない", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  for (const [at, caret] of [
+    [11, 7],
+    [13, 9],
+    [14, 10],
+    [12, 8],
+    [10, 6],
+    [9, 5],
+  ] as const) {
+    await moveSink(page, at);
+    await expect.poll(() => caretIndex(page), { message: `受け口 ${at} → 原稿 ${caret}` }).toBe(caret);
+  }
+  expect(await paneText(page)).toBe(BODY);
+});
+
+test("止まって少しすると受け口を真ん中へ戻し、次の動きはそこから。原稿のカーソルは戻さない", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  await moveSink(page, 13);
+  await expect.poll(() => caretIndex(page)).toBe(9);
+  await expect.poll(() => sinkState(page), { timeout: 3000 }).toEqual({ length: 18, start: 9, end: 9 });
+  expect(await caretIndex(page)).toBe(9);
+  await moveSink(page, 11);
+  await expect.poll(() => caretIndex(page)).toBe(11);
+});
+
+test("指2本（シフト）の範囲は、原稿の範囲へ写す", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  await moveSink(page, 9, 11, "forward");
+  // 押した所は「が」の前（5）。受け口 9→11 は +2 字なので、「が届」
+  await expect(page.locator("#msEditor .sel")).toHaveText(["が", "届"]);
+});
+
+test("おしりの字まで掛かった選び（17-18）は縮める。そのまま打っても原稿の字は消えない（Mac で「た」が消えた道）", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  await moveSink(page, 17, 18, "forward");
+  await expect.poll(() => sinkState(page)).toMatchObject({ length: 18, end: 17 });
+  await page.keyboard.insertText("あ");
+  await expect.poll(() => paneText(page)).toHaveLength(BODY.length + 1);
+  const text = await paneText(page);
+  expect(text.replace("あ", "")).toBe(BODY);
+  await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 6000 });
+  expect((await readFakeFile(page, EPISODE))!.replace("あ", "")).toBe(BODY);
+});
+
+test("変換中に受け口の選びが動いても、原稿のカーソルは写さない。確定すれば押した所に入る", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "あい", selectionStart: 2, selectionEnd: 2 });
+  await moveSink(page, 4);
+  await cdp.send("Input.insertText", { text: "愛" });
+  await cdp.detach();
+  await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "愛" + BODY.slice(5));
+});

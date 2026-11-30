@@ -39,9 +39,9 @@ import {
  *   （iOS は受け口が空だと ⌫ の知らせを出さないため）。改行と前へ消すは `beforeinput` で受ける
  */
 /**
- * 受け口の形（`mountImeSinkPane` の `trial`）。既定は "hold"（0.2.31 の「戻すだけ」）。
- * 0.2.42 で既定にした "map" は、iPad で離すたびに前へ16字跳んだので既定から外した（2026-12-01 Mac。引継ぎ書 240章）。
- * ほかは試しの画面と、隠しの仕切り `novelai.debug.sinkTrial` で選ぶ（比べるため）
+ * 受け口の形（`mountImeSinkPane` の `trial`）。既定は "maptouch"（動きを写す・押しは受け口。0.2.45〜。引継ぎ書 242章）。
+ * 0.2.42 で既定にした "map"（押しを素通し）は、iPad で長押しが始まるたびに受け口の頭へ置かれ、前へ8字ずつ跳んだ（240〜242章）。
+ * ほかは試しの画面と、隠しの仕切り `novelai.debug.sinkTrial` で選ぶ（比べるため。"hold" は 0.2.31〜0.2.44 の「戻すだけ」）
  */
 export type SinkTrial = "map" | "maptouch" | "hold" | "pad" | "padbox";
 /** 受け口の形の隠しの仕切り（試しの画面の切り替えと同じ鍵。原稿の画面もこれを読む） */
@@ -49,9 +49,9 @@ export const SINK_TRIAL_KEY = "novelai.debug.sinkTrial";
 export function readSinkTrial(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): SinkTrial {
   try {
     const value = storage?.getItem(SINK_TRIAL_KEY);
-    return value === "map" || value === "maptouch" || value === "pad" || value === "padbox" ? value : "hold";
+    return value === "map" || value === "hold" || value === "pad" || value === "padbox" ? value : "maptouch";
   } catch {
-    return "hold";
+    return "maptouch";
   }
 }
 /** 試しで真ん中の左右に置く、幅のある見えない字の数 */
@@ -65,16 +65,15 @@ export function mountImeSinkPane(
   log: (line: string) => void = () => undefined,
   /**
    * 受け口の形（2026-12-01 作者の答え「作り直す」。引継ぎ書 238・239章）：
-   * - "hold"（既定）：見えない字2つ・1px の箱。中で動いたら元へ戻すだけ（0.2.31〜0.2.41・0.2.43〜）
+   * - "hold"：見えない字2つ・1px の箱。中で動いたら元へ戻すだけ（0.2.31〜0.2.41・0.2.43〜0.2.44 の既定）
    * - "map"：幅のある見えない字を並べ、箱を字の大きさにし、中の選びの動きを原稿のカーソル・範囲へ写す。
    *   0.2.42 で既定にしたが、iPad で離すたびに前へ16字跳んだ（引継ぎ書 240章）。直すまで隠しの仕切りでだけ
-   * - "maptouch"："map" と同じだが、押しを受け口で受ける（素通しにしない）。押した点から原稿の字を読んで置く。
-   *   測る版の「幅のある字と広い箱」は素通しでなく、指の距離で動いた。素通しにすると iPad が受け口の中の位置を取れず、
-   *   頭（0）へ置く見込み（241章。確かめる候補）
+   * - "maptouch"（既定）："map" と同じだが、押しを受け口で受ける（素通しにしない）。押した点から原稿の字を読んで置く。
+   *   素通しにすると iPad が受け口の中の位置を取れず、長押しが始まるたびに頭（0）へ置いた（2026-12-01 Mac の記録。242章）
    * - "pad"：幅のある見えない字を並べ、中で動いても戻さず、動きを記録に書くだけ（測る試し）
    * - "padbox"："pad" に加えて、受け口の箱を字の大きさにする（測る試し）
    */
-  trial: SinkTrial = "hold"
+  trial: SinkTrial = "maptouch"
 ): EditContextPane & { setShowSink(show: boolean): void } {
   let state: SinkState = initialSinkState(text);
   /** 受け口の何も打っていないときの中身と、そのときのカーソル */

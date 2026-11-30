@@ -12,12 +12,12 @@ import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
 const EPISODE = "灯台守_確認用/本文/第1話 手紙.txt";
 const BODY = "姉から手紙が届いた。灯台の階段をのぼる。\n";
 
-async function openRightSink(page: Page, trial: "map" | "maptouch" = "map"): Promise<void> {
+/** `trial` を渡さなければ既定（0.2.45〜 "maptouch"：動きを写す・押しは受け口。引継ぎ書 242章） */
+async function openRightSink(page: Page, trial?: "map" | "maptouch"): Promise<void> {
   await page.addInitScript((value) => {
     delete (window as unknown as { EditContext?: unknown }).EditContext;
-    // 0.2.43 から既定は「戻すだけ」に戻した（iPad で前へ16字跳んだ。引継ぎ書 240章）。この形は隠しの仕切りで見る
-    window.localStorage.setItem("novelai.debug.sinkTrial", value);
-  }, trial);
+    if (value) window.localStorage.setItem("novelai.debug.sinkTrial", value);
+  }, trial ?? "");
   await openWithWorks(page, "#/display", { ...FAKE_WORKS, [EPISODE]: BODY });
   await page.locator('[data-line="right"]').click();
   await page.evaluate(() => (location.hash = "#/works"));
@@ -48,15 +48,24 @@ async function pressBefore(page: Page, at: number): Promise<void> {
   await expect.poll(() => caretIndex(page)).toBe(at);
 }
 
-test("受け口は幅のある字を並べた広い箱。押した字は受け口ではなく原稿へ届く", async ({ page }) => {
+test("原稿の画面の既定は「動きを写す・押しは受け口」：受け口は幅のある字を並べた広い箱で、押しを受け口で受ける。押した字の所へ置く", async ({ page }) => {
   await openRightSink(page);
   await pressBefore(page, 5);
   await expect.poll(() => sinkState(page)).toEqual({ length: 18, start: 9, end: 9 });
+  expect(await page.locator(".ime-sink").evaluate((sink) => getComputedStyle(sink).pointerEvents)).toBe("auto");
   const size = await page.locator(".ime-sink").evaluate((sink) => Math.max(sink.getBoundingClientRect().width, sink.getBoundingClientRect().height));
   expect(size).toBeGreaterThan(100);
-  // 受け口の箱は字の上に重なるが、押しは受け口に取られない（Mac：広い箱では、本文を押すと受け口の中に置かれた）
+  // 受け口の箱は字の上に重なる。受け口の上を押しても、押した字の所へ置き、受け口の中の位置は写さない
   await pressBefore(page, 3);
   await pressBefore(page, 8);
+  await page.waitForTimeout(700);
+  expect(await caretIndex(page)).toBe(8);
+});
+
+test("前の形「押しを素通しにする」（map）は、隠しの仕切りでだけ選べる（iPad で長押しのたびに前へ8字跳んだ。引継ぎ書 242章）", async ({ page }) => {
+  await openRightSink(page, "map");
+  await pressBefore(page, 5);
+  expect(await page.locator(".ime-sink").evaluate((sink) => getComputedStyle(sink).pointerEvents)).toBe("none");
 });
 
 test("記録の並び（右 11・13・14、戻る 12・10・9）を、動き始めからの差で写す。足し上げない", async ({ page }) => {
@@ -117,38 +126,4 @@ test("変換中に受け口の選びが動いても、原稿のカーソルは�
   await cdp.send("Input.insertText", { text: "愛" });
   await cdp.detach();
   await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "愛" + BODY.slice(5));
-});
-
-/**
- * 候補「動きを写す形（押しは受け口）」（"maptouch"。引継ぎ書 241章）：押しを受け口で受ける（素通しにしない）。
- * 受け口の上を押しても、押した点の原稿の字へ置き、受け口の中で iOS が置いた位置は写さない
- */
-test.describe("候補：押しは受け口（maptouch）", () => {
-  test("受け口は押しを受ける。受け口の上の字を押しても、押した字の所に置き、写して跳ばない", async ({ page }) => {
-    await openRightSink(page, "maptouch");
-    await pressBefore(page, 5);
-    expect(await page.locator(".ime-sink").evaluate((sink) => getComputedStyle(sink).pointerEvents)).toBe("auto");
-    // 受け口の箱はカーソルの所から字の向きに伸びている。その上の字（5 のうしろ）を押す
-    await pressBefore(page, 8);
-    await page.waitForTimeout(700);
-    expect(await caretIndex(page)).toBe(8);
-    await pressBefore(page, 6);
-    await page.waitForTimeout(700);
-    expect(await caretIndex(page)).toBe(6);
-    expect(await paneText(page)).toBe(BODY);
-  });
-
-  test("記録の並び（右 11・13・14、戻る 12・10・9）を、差で写す", async ({ page }) => {
-    await openRightSink(page, "maptouch");
-    await pressBefore(page, 5);
-    for (const [at, caret] of [
-      [11, 7],
-      [13, 9],
-      [14, 10],
-      [9, 5],
-    ] as const) {
-      await moveSink(page, at);
-      await expect.poll(() => caretIndex(page)).toBe(caret);
-    }
-  });
 });

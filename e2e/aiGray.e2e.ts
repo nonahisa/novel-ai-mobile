@@ -6,15 +6,16 @@ import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
  * 作者さんの問い「AI接続がない時、AIが必要なメニューをグレーアウトできますか？」）。
  *
  * - 使えないと決めるのは、その機能に使える AI が無い（鍵もローカルLLM も無い）ときと、端末が圏外のとき。通信はしない
- * - 釦は灰色で残し、押すと窓で理由を出す。AI が無いときは窓に［AI の設定］を置く
+ * - 釦は灰色で残し、押すとその場でもう一度確かめ、使えればそのまま始める。使えなければ窓で訳を出す
+ *   （言い方と押し口は統合にそろえる。AI が無い →［AIの設定］、圏外 →［再試行］）を置く
  * - 灰色にする所：話の画面の［…］、話の一覧の長押し、［提案］の頭、設定資料の［本文から読み直し］
  *
  * Anthropic は偽物（どこにも送らない）。鍵は作り物。作品は作り物（`_確認用`）だけ
  */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
-const NONE_TYPO = "誤字脱字に使う AI がありません。［ほか］→［AI］で、APIキーを登録するか、ローカルLLM を登録してください";
-const OFFLINE_TYPO = "圏外なので、誤字脱字に使う AI に届きません。電波の届く所でもう一度押してください";
+const NONE_TYPO = "誤字脱字の検知に使う AI がありません。";
+const OFFLINE_TYPO = "圏外なので、誤字脱字の検知に使う AI（Claude）に届きません。";
 
 async function setUpClaude(page: Page): Promise<void> {
   await page.route("https://api.anthropic.com/v1/models**", (route) =>
@@ -44,7 +45,7 @@ const choice = (page: Page, label: string) => page.locator(".dialog-choices .dia
 const OFF = { force: true } as const;
 
 test.describe("AI が無いとき", () => {
-  test("話の画面の［…］：AI の3つは灰色。押すと理由と［AI の設定］。［AI の設定］で AI の画面へ", async ({ page }) => {
+  test("話の画面の［…］：AI の3つは灰色。押すと訳と［AIの設定］。［AIの設定］で AI の画面へ", async ({ page }) => {
     await openWithWorks(page, "#/works", FAKE_WORKS);
     await openEpisodeMore(page);
     for (const label of ["誤字脱字", "推敲", "あらすじ"]) {
@@ -55,7 +56,7 @@ test.describe("AI が無いとき", () => {
     await expect(choice(page, "読み上げ")).not.toHaveClass(/\boff\b/);
     await choice(page, "誤字脱字").click(OFF);
     await expect(page.locator(".dialog")).toContainText(NONE_TYPO);
-    await page.locator('.dialog [data-answer="yes"]', { hasText: "AI の設定" }).click();
+    await page.locator('.dialog [data-answer="yes"]', { hasText: "AIの設定" }).click();
     await expect(page).toHaveURL(/#\/ai$/);
   });
 
@@ -69,7 +70,7 @@ test.describe("AI が無いとき", () => {
     await page.mouse.up();
     await expect(choice(page, "推敲")).toHaveClass(/\boff\b/);
     await choice(page, "推敲").click(OFF);
-    await expect(page.locator(".dialog")).toContainText("推敲に使う AI がありません");
+    await expect(page.locator(".dialog")).toContainText("推敲に使う AI がありません。");
     await page.locator('.dialog [data-answer="no"]').click();
     await expect(page.locator(".dialog")).toHaveCount(0);
     await expect(page).not.toHaveURL(/#\/(typo|proofread|synopsis)/);
@@ -101,7 +102,7 @@ test.describe("AI が無いとき", () => {
     await page.locator(".materials-row", { hasText: "姉" }).first().click();
     await expect(page.locator("#materialEnrich")).toHaveClass(/\boff\b/);
     await page.locator("#materialEnrich").click(OFF);
-    await expect(page.locator(".dialog")).toContainText("読み直しに使う AI がありません");
+    await expect(page.locator(".dialog")).toContainText("本文から読み直しに使う AI がありません。");
     await page.locator('.dialog [data-answer="no"]').click();
     await expect(page).not.toHaveURL(/\/enrich$/);
   });
@@ -116,14 +117,29 @@ test.describe("AI があるとき", () => {
     await expect(page).toHaveURL(/#\/typo\//);
   });
 
-  test("圏外なら灰色。押すと圏外の理由（［AI の設定］は出さない）", async ({ page, context }) => {
+  test("圏外なら灰色。押すと圏外の訳と［再試行］。つながってから［再試行］を押せば、そのまま見積もりへ", async ({ page, context }) => {
     await setUpClaude(page);
     await context.setOffline(true);
     await openEpisodeMore(page);
     await expect(choice(page, "誤字脱字")).toHaveClass(/\boff\b/);
     await choice(page, "誤字脱字").click(OFF);
     await expect(page.locator(".dialog")).toContainText(OFFLINE_TYPO);
-    await expect(page.locator('.dialog button', { hasText: "AI の設定" })).toHaveCount(0);
+    await expect(page.locator(".dialog button", { hasText: "AIの設定" })).toHaveCount(0);
+    // まだ圏外：もう一度訳を出す
+    await page.locator('.dialog [data-answer="yes"]', { hasText: "再試行" }).click();
+    await expect(page.locator(".dialog")).toContainText(OFFLINE_TYPO);
     await context.setOffline(false);
+    await page.locator('.dialog [data-answer="yes"]', { hasText: "再試行" }).click();
+    await expect(page).toHaveURL(/#\/typo\//);
+  });
+
+  test("開いたときは灰色でも、押したときに使えれば、そのまま始める（押したときにもう一度確かめる）", async ({ page, context }) => {
+    await setUpClaude(page);
+    await context.setOffline(true);
+    await openEpisodeMore(page);
+    await expect(choice(page, "推敲")).toHaveClass(/\boff\b/);
+    await context.setOffline(false);
+    await choice(page, "推敲").click(OFF);
+    await expect(page).toHaveURL(/#\/proofread\//);
   });
 });

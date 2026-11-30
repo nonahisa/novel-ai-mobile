@@ -79,7 +79,7 @@ import { keyPrompt, LOCAL_ADDRESS_PROMPT, removeQuestion, renderAiScreen, render
 import { checkLocalAi, LOCAL_AI_KIND_LABELS, LOCAL_MACHINES_KEY, localAiCheckText, localAiLabel, parseLocalAddress, readLocalMachines, replacedBy, withLocalMachine, withoutLocalMachine, type LocalAiKind } from "../platform/localAi";
 import { PAID_ASSIGN_NOTICE, describeChoice, featureRows, readAiChoices, saveDefaultChoice, saveFeatureChoice } from "../platform/aiAssignment";
 import { DeviceSettings, capacitorPreferencesBackend } from "../platform/deviceSettings";
-import { explainAiBlocked, markAiOff, readAiBlocks, type AiAction, type AiBlock } from "./aiReach";
+import { markAiOff, pressAiOff, readAiBlocks, type AiAction, type AiBlock } from "./aiReach";
 import type { AssignableFeature } from "../shared";
 import { MINCHO_FONT, downloadFont, readVerifiedFont, useFont } from "../platform/fontDownload";
 import { FONT_FAILURE, renderDisplayScreen, renderFontRow, renderLicenses, renderLineSection, type FontView } from "./displayScreen";
@@ -416,11 +416,13 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       { id: "proofread", label: "推敲", off: blocks.has("proofread") },
       { id: "synopsis", label: "あらすじ", off: blocks.has("synopsis") },
     ]).then((picked) => {
-      const block = picked === "typo" || picked === "proofread" || picked === "synopsis" ? blocks.get(picked) : undefined;
-      if (block) return void explainAiBlocked(picked as AiAction, block);
-      if (picked === "synopsis") location.hash = synopsisHash(workRoot, episode);
-      if (picked === "typo") location.hash = typoHash(workRoot, episode);
-      if (picked === "proofread") location.hash = proofreadHash(workRoot, episode);
+      if (picked !== "typo" && picked !== "proofread" && picked !== "synopsis") return;
+      const go = () => {
+        location.hash = picked === "synopsis" ? synopsisHash(workRoot, episode) : picked === "typo" ? typoHash(workRoot, episode) : proofreadHash(workRoot, episode);
+      };
+      // 灰色なら、その場でもう一度確かめ、使えればそのまま始める
+      if (blocks.has(picked)) return void pressAiOff(picked, async () => (await aiBlocksNow([picked])).get(picked), go);
+      go();
     });
   });
 
@@ -1874,9 +1876,17 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
   host.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     const entry = target.closest<HTMLElement>("[data-typo-path]");
-    const ai = entry ? "typo" : target.closest("[data-proofread-path]") ? "proofread" : undefined;
-    const block = ai ? blocks.get(ai) : undefined;
-    if (ai && block) return void explainAiBlocked(ai, block);
+    const proofreadEntry = target.closest<HTMLElement>("[data-proofread-path]");
+    const ai = entry ? "typo" : proofreadEntry ? "proofread" : undefined;
+    // 灰色なら、その場でもう一度確かめ、使えればそのまま始める
+    if (ai && blocks.has(ai)) {
+      const go = () => {
+        if (entry?.dataset.typoPath && entry.dataset.typoRoot) location.hash = typoHash(entry.dataset.typoRoot, entry.dataset.typoPath);
+        else if (proofreadEntry?.dataset.proofreadPath && proofreadEntry.dataset.proofreadRoot)
+          location.hash = proofreadHash(proofreadEntry.dataset.proofreadRoot, proofreadEntry.dataset.proofreadPath);
+      };
+      return void pressAiOff(ai, async () => (await aiBlocksNow([ai])).get(ai), go);
+    }
     if (entry?.dataset.typoPath && entry.dataset.typoRoot) {
       location.hash = typoHash(entry.dataset.typoRoot, entry.dataset.typoPath);
       return;

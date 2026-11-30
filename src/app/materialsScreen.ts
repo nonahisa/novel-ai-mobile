@@ -3,7 +3,7 @@ import { readMaterialRelations, type MaterialRelations } from "../platform/mater
 import { findMaterial, readWorkMaterials, type MaterialItem, type WorkMaterials } from "../platform/workMaterials";
 import { findWorkRoots, readWorkLayout } from "../platform/workScan";
 import { escapeHtml, renderAppBar } from "./menuScreen";
-import { explainAiBlocked, markAiOff, type AiAction, type AiBlock } from "./aiReach";
+import { markAiOff, pressAiOff, type AiAction, type AiBlock } from "./aiReach";
 
 /**
  * **設定資料（E）を見る**（設計書 4章の画面 E。2026-11-21。読むだけ）。
@@ -178,9 +178,12 @@ export function mountMaterialsScreen(
     const block = (await aiBlocks(["enrich"]).catch(() => new Map<AiAction, AiBlock>())).get("enrich");
     if (!block || !stillHere()) return;
     markAiOff(enrich, true);
+    // 灰色なら、その場でもう一度確かめ、使えればそのまま読み直しの画面へ
     enrich.addEventListener("click", (event) => {
+      if (!enrich.classList.contains("off")) return;
       event.preventDefault();
-      void explainAiBlocked("enrich", block);
+      const href = enrich.getAttribute("href") ?? "";
+      void pressAiOff("enrich", async () => (await aiBlocks(["enrich"])).get("enrich"), () => (location.hash = href));
     });
   })();
 }

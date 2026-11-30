@@ -47,7 +47,7 @@ import { traceTouch, wantsIosTextareaFixes, watchTextareaLongPress } from "./tex
 import { watchOwnCaret } from "./textareaCaret";
 import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from "./verticalInputCheck";
 import { paneMeasure, switchKeeping, textareaMeasure } from "./orientKeep";
-import { explainAiBlocked, type AiAction, type AiBlock } from "./aiReach";
+import { pressAiOff, type AiAction, type AiBlock } from "./aiReach";
 
 /**
  * **原稿エディター（C）の土台**：話の一覧から押した話を開いて書く画面（設計書 5.1〜5.4）。
@@ -820,9 +820,11 @@ export function mountEpisodeScreen(
         if (picked === "posted") void markPostedFlow();
         if (picked === "aloud") void startAloud();
         if (picked === "typo" || picked === "proofread" || picked === "synopsis") {
-          const block = blocks.get(picked);
-          if (block) void explainAiBlocked(picked, block);
-          else runAi?.(picked);
+          // 灰色なら、その場でもう一度確かめ、使えればそのまま始める（`aiReach.ts`）
+          if (blocks.has(picked) && options.aiBlocks) {
+            const check = options.aiBlocks;
+            void pressAiOff(picked, async () => (await check([picked])).get(picked), () => runAi?.(picked));
+          } else runAi?.(picked);
         }
       });
     });

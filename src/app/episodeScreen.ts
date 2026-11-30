@@ -46,6 +46,7 @@ import type { TermFinder } from "./editContextPane";
 import { traceTouch, wantsIosTextareaFixes, watchTextareaLongPress } from "./textareaLongPress";
 import { watchOwnCaret } from "./textareaCaret";
 import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from "./verticalInputCheck";
+import { paneMeasure, switchKeeping, textareaMeasure } from "./orientKeep";
 
 /**
  * **原稿エディター（C）の土台**：話の一覧から押した話を開いて書く画面（設計書 5.1〜5.4）。
@@ -217,10 +218,13 @@ function mountWritingPane(
       backdrop?.refresh();
       onChange(edit.text, "other");
     },
+    // 切り替えても、カーソル（見えていなければ見えている頭の字）の所を見せる（`orientKeep.ts`）
     setOrientation(next) {
-      area.classList.toggle("vertical", next === "vertical");
-      area.classList.toggle("horizontal", next === "horizontal");
-      backdrop?.setOrientation(next);
+      switchKeeping(area, textareaMeasure(area), () => {
+        area.classList.toggle("vertical", next === "vertical");
+        area.classList.toggle("horizontal", next === "horizontal");
+        backdrop?.setOrientation(next);
+      });
     },
     ...(backdrop ? { setTerms: (find: TermFinder) => backdrop.setTerms(find) } : {}),
     placeCaret(offset) {
@@ -533,10 +537,18 @@ function mountRightLinePane(
       pane.setTextAt(pane.getText(), offset);
       pane.focus();
     },
+    // 切り替えても、カーソル（見えていなければ見えている頭の字）の所を見せる（`orientKeep.ts`）
     setOrientation(next) {
-      element.classList.toggle("vertical", next === "vertical");
-      element.classList.toggle("horizontal", next === "horizontal");
-      pane.setOrientation(next);
+      // 描き直し（pane.setOrientation）は、欄の中を送ってから（先に描き直すと、ページが欄の外のカーソルへ送られる）
+      switchKeeping(
+        element,
+        paneMeasure(element),
+        () => {
+          element.classList.toggle("vertical", next === "vertical");
+          element.classList.toggle("horizontal", next === "horizontal");
+        },
+        () => pane.setOrientation(next)
+      );
     },
     setTerms: (find) => pane.setTerms(find),
     destroy() {

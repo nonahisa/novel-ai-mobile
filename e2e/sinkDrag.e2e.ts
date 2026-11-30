@@ -15,6 +15,8 @@ const BODY = "姉から手紙が届いた。灯台の階段をのぼる。\n";
 async function openRightSink(page: Page): Promise<void> {
   await page.addInitScript(() => {
     delete (window as unknown as { EditContext?: unknown }).EditContext;
+    // 0.2.43 から既定は「戻すだけ」に戻した（iPad で前へ16字跳んだ。引継ぎ書 240章）。この形は隠しの仕切りで見る
+    window.localStorage.setItem("novelai.debug.sinkTrial", "map");
   });
   await openWithWorks(page, "#/display", { ...FAKE_WORKS, [EPISODE]: BODY });
   await page.locator('[data-line="right"]').click();

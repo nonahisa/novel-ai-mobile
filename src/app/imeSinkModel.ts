@@ -143,6 +143,44 @@ export function sinkDragTarget(
   return { anchor: step(base, anchorAt - home), focus: step(base, focusAt - home) };
 }
 
+/** 写している動き（`sinkDragStep`）：真ん中・中身の字数・動き始めの原稿のカーソルと範囲の動かない端・受け口の直前の選びの位置 */
+export interface SinkDrag {
+  home: number;
+  length: number;
+  base: number;
+  anchor: number;
+  last: number;
+}
+
+/**
+ * **受け口の選び1回分を、写すか・写さないかを決める**（0.2.46〜。2026-12-01 Mac の 0.2.45 の結果。引継ぎ書 243章）。
+ *
+ * - **行をまたぐ向き**：受け口は1行なので、iPad は選びを受け口の端（0 か 中身の字数）へいきなり置く（縦の右・横の下で前へ8字跳んだ）。
+ *   真ん中から端へいきなり飛んだ選びは写さない。端の近く（3字以内）から着いたときだけ、端の字（頭とおしりの見えない字の内側）まで写す。
+ *   速く動かして一度で端へ着いたときも写さない（区別できないため。跳ぶよりよい）
+ * - **指2本（シフト）**：シフトを押した瞬間に、iPad は受け口の真ん中の前後1字を選ぶ（記録 8-9・9-10）。それは範囲にしない。
+ *   範囲の動かない端は、指を置いた時の原稿のカーソル（または選んでいた範囲の動かない端）。受け口の中の動かない端は使わない
+ *   （使うと、押した所の1字前から選ばれた）。動く端は、真ん中から遠いほうの端
+ */
+export function sinkDragStep(
+  drag: SinkDrag,
+  start: number,
+  end: number,
+  direction: string,
+  step: (from: number, count: number) => number = (from, count) => from + count
+): { kind: "ignore" } | { kind: "move"; anchor: number; focus: number } {
+  const { home, length, base, last } = drag;
+  const moving = start === end ? end : direction === "backward" ? start : end - home >= home - start ? end : start;
+  const edge = moving <= 0 ? 0 : moving >= length ? length : undefined;
+  if (edge !== undefined && Math.abs(last - edge) > 3) return { kind: "ignore" };
+  const inside = Math.min(Math.max(moving, 1), Math.max(1, length - 1));
+  const focus = step(base, inside - home);
+  if (start === end) return { kind: "move", anchor: focus, focus };
+  // シフトを押した瞬間の、真ん中の前後1字は範囲にしない
+  if (end - start <= 1 && start >= home - 1 && end <= home + 1) return { kind: "move", anchor: drag.anchor, focus: base };
+  return { kind: "move", anchor: drag.anchor, focus };
+}
+
 /**
  * **頭の字・おしりの字を、受け口の選びに入れない**。入れたまま打つと、頭やおしりの字が打った字に置き換わり、
  * 「後ろへ消す」「前へ消す」と読まれて原稿の字が消える（2026-12-01 Mac：指2本のあと選び 17-18 のまま「あい」を打つと、

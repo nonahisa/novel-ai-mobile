@@ -1,4 +1,5 @@
 import { revealCaret, watchVisibleBand } from "./caretVisible";
+import { termsKeeper } from "./composingTerms";
 import { caretFromPoint, readCharBoxes } from "./tapCaret";
 import type { TermSpan } from "./termHighlight";
 import {
@@ -76,6 +77,12 @@ export function mountEditContextPane(
   const Ctor = (window as unknown as { EditContext: EditContextCtor }).EditContext;
   let state: PaneState = initialPaneState(text);
   let findTerms: TermFinder = () => [];
+  /** 用語を本文の全部から探した回数（試しと e2e で見る） */
+  const countScan: TermFinder = (text) => {
+    element.dataset.termScans = String(Number(element.dataset.termScans ?? 0) + 1);
+    return findTerms(text);
+  };
+  const keeper = termsKeeper(() => countScan);
   const ec = new Ctor({ text, selectionStart: state.selection, selectionEnd: state.selection });
   /** 選んでいる範囲を EditContext へ伝える（IME は範囲と置き換えて打つ） */
   const tellSelection = () => {
@@ -101,7 +108,8 @@ export function mountEditContextPane(
   };
   const render = () => {
     // 変換中の字も含めた今の本文で探す（確定する前から色が付く。位置がずれない）
-    element.innerHTML = renderPaneHtml(state, findTerms(state.text));
+    // 変換中は用語を探し直さず、前に探した位置をずらすだけ（`composingTerms.ts`）
+    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, state.composing));
     reportBounds();
     // 変換中はページを送らない（見えない受け口と同じ。確定の描き直しで送る）
     if (document.activeElement === element && !state.composing) revealCaret(element.querySelector(".caret"), element);
@@ -223,6 +231,7 @@ export function mountEditContextPane(
     },
     setTerms(find) {
       findTerms = find;
+      keeper.reset();
       render();
     },
     focus: () => element.focus(),

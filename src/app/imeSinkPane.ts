@@ -2,6 +2,7 @@ import { revealCaret, watchVisibleBand } from "./caretVisible";
 import { caretFromPoint, readCharBoxes } from "./tapCaret";
 import { collapseTo, editAtCaret, rangeOf, selectRange, type Orientation } from "./editContextModel";
 import type { EditContextPane, TermFinder } from "./editContextPane";
+import { termsKeeper } from "./composingTerms";
 import {
   SINK_CARET,
   SINK_IDLE,
@@ -41,6 +42,12 @@ export function mountImeSinkPane(
 ): EditContextPane & { setShowSink(show: boolean): void } {
   let state: SinkState = initialSinkState(text);
   let findTerms: TermFinder = () => [];
+  /** 用語を本文の全部から探した回数（試しと e2e で見る） */
+  const countScan: TermFinder = (text) => {
+    element.dataset.termScans = String(Number(element.dataset.termScans ?? 0) + 1);
+    return findTerms(text);
+  };
+  const keeper = termsKeeper(() => countScan);
   element.classList.add("ec-pane", "sink-pane");
   element.innerHTML = `<div class="sink-view"></div><textarea class="ime-sink" lang="ja" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="原稿の入力"></textarea>`;
   const view = element.querySelector<HTMLElement>(".sink-view")!;
@@ -89,7 +96,8 @@ export function mountImeSinkPane(
   };
   const render = () => {
     // 描くのは変換中の字を挟んだ仮の本文なので、用語もその本文で探す
-    view.innerHTML = renderSinkHtml(state, findTerms(sinkDisplayState(state).text));
+    // 変換中は用語を探し直さず、前に探した位置をずらすだけ（`composingTerms.ts`）
+    view.innerHTML = renderSinkHtml(state, keeper.terms(sinkDisplayState(state).text, state.composing));
     placeSink();
     revealWhenSafe();
   };
@@ -294,6 +302,7 @@ export function mountImeSinkPane(
     },
     setTerms(find) {
       findTerms = find;
+      keeper.reset();
       render();
     },
     setShowSink(show: boolean) {

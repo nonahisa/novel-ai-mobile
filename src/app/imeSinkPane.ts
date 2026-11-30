@@ -43,13 +43,13 @@ import {
  * 0.2.42 で既定にした "map" は、iPad で離すたびに前へ16字跳んだので既定から外した（2026-12-01 Mac。引継ぎ書 240章）。
  * ほかは試しの画面と、隠しの仕切り `novelai.debug.sinkTrial` で選ぶ（比べるため）
  */
-export type SinkTrial = "map" | "hold" | "pad" | "padbox";
+export type SinkTrial = "map" | "maptouch" | "hold" | "pad" | "padbox";
 /** 受け口の形の隠しの仕切り（試しの画面の切り替えと同じ鍵。原稿の画面もこれを読む） */
 export const SINK_TRIAL_KEY = "novelai.debug.sinkTrial";
 export function readSinkTrial(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): SinkTrial {
   try {
     const value = storage?.getItem(SINK_TRIAL_KEY);
-    return value === "map" || value === "pad" || value === "padbox" ? value : "hold";
+    return value === "map" || value === "maptouch" || value === "pad" || value === "padbox" ? value : "hold";
   } catch {
     return "hold";
   }
@@ -68,6 +68,9 @@ export function mountImeSinkPane(
    * - "hold"（既定）：見えない字2つ・1px の箱。中で動いたら元へ戻すだけ（0.2.31〜0.2.41・0.2.43〜）
    * - "map"：幅のある見えない字を並べ、箱を字の大きさにし、中の選びの動きを原稿のカーソル・範囲へ写す。
    *   0.2.42 で既定にしたが、iPad で離すたびに前へ16字跳んだ（引継ぎ書 240章）。直すまで隠しの仕切りでだけ
+   * - "maptouch"："map" と同じだが、押しを受け口で受ける（素通しにしない）。押した点から原稿の字を読んで置く。
+   *   測る版の「幅のある字と広い箱」は素通しでなく、指の距離で動いた。素通しにすると iPad が受け口の中の位置を取れず、
+   *   頭（0）へ置く見込み（241章。確かめる候補）
    * - "pad"：幅のある見えない字を並べ、中で動いても戻さず、動きを記録に書くだけ（測る試し）
    * - "padbox"："pad" に加えて、受け口の箱を字の大きさにする（測る試し）
    */
@@ -78,7 +81,11 @@ export function mountImeSinkPane(
   const pad = trial === "hold" ? 0 : SINK_TRIAL_PAD;
   const idle = sinkIdle(pad);
   const sinkHome = sinkCaret(pad);
-  if (trial !== "hold") log(`受け口の形：${trial === "map" ? "動きを写す" : trial === "pad" ? "幅のある字" : "幅のある字・広い箱"}（左右に ${pad}字ずつ）`);
+  const mapping = trial === "map" || trial === "maptouch";
+  if (trial !== "hold")
+    log(`受け口の形：${trial === "map" ? "動きを写す" : trial === "maptouch" ? "動きを写す・押しを受け口で受ける" : trial === "pad" ? "幅のある字" : "幅のある字・広い箱"}（左右に ${pad}字ずつ）`);
+  /** 受け口の上の押し（"maptouch"）。押しているあいだは、受け口の選びの動きを写さない（iOS が押した所へ置くため） */
+  let tapping = false;
   /** いま写している動き（動き始めの原稿のカーソル）。止まって少しすると終える（`settleDrag`） */
   let drag: { base: number } | undefined;
   let settleTimer = 0;
@@ -95,7 +102,8 @@ export function mountImeSinkPane(
   element.innerHTML = `<div class="sink-view"></div><textarea class="ime-sink" lang="ja" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="原稿の入力"></textarea>`;
   const view = element.querySelector<HTMLElement>(".sink-view")!;
   const sink = element.querySelector<HTMLTextAreaElement>(".ime-sink")!;
-  sink.classList.toggle("wide", trial === "padbox" || trial === "map");
+  sink.classList.toggle("wide", trial === "padbox" || mapping);
+  sink.classList.toggle("touch", trial === "maptouch" || trial === "padbox");
 
   const setOrientation = (next: Orientation) => {
     element.classList.toggle("vertical", next === "vertical");
@@ -119,6 +127,7 @@ export function mountImeSinkPane(
     const lineHeight = parseFloat(getComputedStyle(element).lineHeight) || 34;
     const x0 = box.left + element.clientLeft - element.scrollLeft;
     const y0 = box.top + element.clientTop - element.scrollTop;
+    const before = `${sink.style.left},${sink.style.top}`;
     if (element.classList.contains("vertical")) {
       // 縦書きの受け口の1列目（右端の列）を、カーソルの列に重ねる
       const width = sink.offsetWidth || lineHeight;
@@ -128,6 +137,8 @@ export function mountImeSinkPane(
       sink.style.left = `${c.left - x0}px`;
       sink.style.top = `${c.top + c.height / 2 - lineHeight / 2 - y0}px`;
     }
+    const after = `${sink.style.left},${sink.style.top}`;
+    if (mapping && before !== after) log(`受け口の箱を置く ${after}${force ? "（向き）" : ""}`);
   };
   /**
    * **変換しているあいだは、ページを送らない**（確定してから送る）。
@@ -162,6 +173,8 @@ export function mountImeSinkPane(
   /** 受け口を何も打っていない形（`idle`）に戻し、カーソルを真ん中（`sinkHome`）へ。試しでなければ見えない字2つとそのあいだ */
   const resetSink = () => {
     // 受け口を戻すときは、写している動きも終える（打った・押した・止まった）
+    if (mapping && (sink.value !== idle || sink.selectionStart !== sinkHome || sink.selectionEnd !== sinkHome))
+      log(`受け口を戻す（中身 ${sink.value.length}字・選び ${sink.selectionStart}-${sink.selectionEnd} → ${sinkHome}）`);
     drag = undefined;
     window.clearTimeout(settleTimer);
     // 同じなら書かない（焦点が入った直後に中身や選択を書き換えると、キーボードがつなぎ直し、
@@ -263,7 +276,7 @@ export function mountImeSinkPane(
    */
   const onSinkSelection = () => {
     if (document.activeElement !== sink) return;
-    if (trial === "map") return mapSinkSelection();
+    if (mapping) return mapSinkSelection();
     // 試し：動きをすべて記録に書くだけ（戻さない。iPad で、指の距離で位置が変わるかを測る）
     if (trial !== "hold") {
       const time = Math.round(performance.now());
@@ -283,12 +296,13 @@ export function mountImeSinkPane(
    * - 止まって 0.5 秒たったら、受け口を真ん中へ戻して終える。次の動きはそこから
    */
   const mapSinkSelection = () => {
-    if (state.composing) return;
     const start = sink.selectionStart;
     const end = sink.selectionEnd;
-    log(`受け口の選び ${start}-${end}（真ん中 ${sinkHome}・${Math.round(performance.now())}ms）`);
+    log(`受け口の選び ${start}-${end} ${sink.selectionDirection}（真ん中 ${sinkHome}・中身 ${sink.value.length}字${state.composing ? "・変換中" : ""}${tapping ? "・押している" : ""}・${Math.round(performance.now())}ms）`);
+    if (state.composing || tapping) return;
     const fixed = clampSinkSelection(start, end, sink.value.length);
     if (fixed) {
+      log(`受け口の選びを縮める ${start}-${end} → ${fixed.start}-${fixed.end}`);
       sink.setSelectionRange(fixed.start, fixed.end, sink.selectionDirection);
       return;
     }
@@ -296,9 +310,11 @@ export function mountImeSinkPane(
     if (!drag) {
       if (start === sinkHome && end === sinkHome) return;
       drag = { base: state.selection };
+      log(`動き始め（原稿 ${state.selection}）`);
     }
     const runs = tcyOf(state.text);
     const target = sinkDragTarget(sinkHome, start, end, sink.selectionDirection, drag.base, (from, count) => stepUnits(state.text, from, count, runs));
+    log(`写す：受け口 ${start}-${end} → 原稿 ${target.anchor}-${target.focus}`);
     if (target.anchor === target.focus) moveCaret(target.focus);
     else setRange(target.anchor, target.focus);
     window.clearTimeout(settleTimer);
@@ -340,10 +356,17 @@ export function mountImeSinkPane(
    */
   let pendingCaret: number | undefined;
   const onPointerDown = (e: PointerEvent) => {
-    pendingCaret = e.target === sink || state.composing ? undefined : caretAt(e);
+    // "maptouch"：受け口の上の押しも、押した点の原稿の字へ置く（受け口の中の位置は写さない）
+    const onSinkTouch = e.target === sink && trial === "maptouch";
+    if (onSinkTouch) {
+      tapping = true;
+      log("受け口の上を押した");
+    }
+    pendingCaret = (e.target === sink && !onSinkTouch) || state.composing ? undefined : caretAt(e);
   };
   const onClick = (e: MouseEvent) => {
-    if (e.target === sink) return;
+    if (e.target === sink && trial !== "maptouch") return;
+    tapping = false;
     const to = pendingCaret;
     pendingCaret = undefined;
     if (document.activeElement !== sink) {

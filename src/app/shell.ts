@@ -2012,6 +2012,7 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
     <div class="seg" role="group" aria-label="受け口の試し" id="sinkTrialSeg" hidden>
       <button data-sink-trial="hold" aria-pressed="true">既定</button>
       <button data-sink-trial="map" aria-pressed="false">動きを写す形</button>
+      <button data-sink-trial="maptouch" aria-pressed="false">動きを写す形（押しは受け口）</button>
       <button data-sink-trial="pad" aria-pressed="false">幅のある字</button>
       <button data-sink-trial="padbox" aria-pressed="false">幅のある字と広い箱</button>
     </div>

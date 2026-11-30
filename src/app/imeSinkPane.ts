@@ -6,7 +6,8 @@ import { termsKeeper } from "./composingTerms";
 import { tcyRuns } from "../shared";
 import {
   SINK_CARET,
-  SINK_IDLE,
+  sinkCaret,
+  sinkIdle,
   sinkMoveFor,
   commitSinkValue,
   dropRangeForComposition,
@@ -34,14 +35,31 @@ import {
  *   頭が消えたことで「後ろへ消す」を読み、受け口の中でカーソルが動いたら原稿のカーソルを動かす（iPad のトラックパッド）
  *   （iOS は受け口が空だと ⌫ の知らせを出さないため）。改行と前へ消すは `beforeinput` で受ける
  */
+/** 受け口の試し（`mountImeSinkPane` の `trial`） */
+export type SinkTrial = "hold" | "pad" | "padbox";
+/** 試しで真ん中の左右に置く、幅のある見えない字の数 */
+export const SINK_TRIAL_PAD = 8;
+
 export function mountImeSinkPane(
   element: HTMLElement,
   text: string,
   orientation: Orientation,
   onChange: (text: string) => void,
-  log: (line: string) => void = () => undefined
+  log: (line: string) => void = () => undefined,
+  /**
+   * 受け口の試し（試しの画面 `#/tategaki` だけが渡す。原稿の画面はいつも "hold"。2026-12-01 作者の答え「作り直す」。引継ぎ書 238章）：
+   * - "hold"：いままで（見えない字2つ。中で動いたら元へ戻すだけ）
+   * - "pad"：幅のある見えない字を真ん中の左右に並べ、中で動いても戻さず、動きを記録に書くだけ
+   * - "padbox"："pad" に加えて、受け口の箱を字の大きさにする（ふだんは 1px）
+   */
+  trial: SinkTrial = "hold"
 ): EditContextPane & { setShowSink(show: boolean): void } {
   let state: SinkState = initialSinkState(text);
+  /** 受け口の何も打っていないときの中身と、そのときのカーソル */
+  const pad = trial === "hold" ? 0 : SINK_TRIAL_PAD;
+  const idle = sinkIdle(pad);
+  const sinkHome = sinkCaret(pad);
+  if (trial !== "hold") log(`受け口の試し：${trial === "pad" ? "幅のある字" : "幅のある字・広い箱"}（左右に ${pad}字ずつ）`);
   let findTerms: TermFinder = () => [];
   /** 用語を本文の全部から探した回数（試しと e2e で見る） */
   const countScan: TermFinder = (text) => {
@@ -55,6 +73,7 @@ export function mountImeSinkPane(
   element.innerHTML = `<div class="sink-view"></div><textarea class="ime-sink" lang="ja" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="原稿の入力"></textarea>`;
   const view = element.querySelector<HTMLElement>(".sink-view")!;
   const sink = element.querySelector<HTMLTextAreaElement>(".ime-sink")!;
+  sink.classList.toggle("wide", trial === "padbox");
 
   const setOrientation = (next: Orientation) => {
     element.classList.toggle("vertical", next === "vertical");
@@ -116,13 +135,13 @@ export function mountImeSinkPane(
    * 空にするのが次の字の変換の途中に当たり、「ｋｙ」が全角の英字で確定し、そのあと変換中の字が残った）
    */
   let consumed = 0;
-  /** 受け口を「見えない字が2つ」の状態に戻し、カーソルをそのあいだへ（`SINK_IDLE`・`SINK_CARET`） */
+  /** 受け口を何も打っていない形（`idle`）に戻し、カーソルを真ん中（`sinkHome`）へ。試しでなければ見えない字2つとそのあいだ */
   const resetSink = () => {
     // 同じなら書かない（焦点が入った直後に中身や選択を書き換えると、キーボードがつなぎ直し、
     // その間に打った字が変換に入らない。2026-11-07 エミュレーター：押してすぐ打つと「k」だけ英字で入った）
-    if (sink.value !== SINK_IDLE) sink.value = SINK_IDLE;
+    if (sink.value !== idle) sink.value = idle;
     consumed = 0;
-    if (sink.selectionStart !== SINK_CARET || sink.selectionEnd !== SINK_CARET) sink.setSelectionRange(SINK_CARET, SINK_CARET);
+    if (sink.selectionStart !== sinkHome || sink.selectionEnd !== sinkHome) sink.setSelectionRange(sinkHome, sinkHome);
   };
   /** 受け口の中身を読んで、まだ当てていないことを本文に当て、受け口を空にする（変換していないときだけ） */
   const commit = () => {
@@ -155,6 +174,7 @@ export function mountImeSinkPane(
     }
   });
   sink.addEventListener("compositionupdate", (e) => {
+    if (trial !== "hold") log(`変換中の字「${e.data ?? ""}」（受け口の中身 ${sink.value.length}字・選び ${sink.selectionStart}-${sink.selectionEnd}）`);
     state = { ...state, compText: e.data ?? "" };
     render();
   });
@@ -173,7 +193,8 @@ export function mountImeSinkPane(
     if (!state.composing && !(e as InputEvent).isComposing) commit();
   });
   sink.addEventListener("beforeinput", (e) => {
-    const kind = pageEditFor(e.inputType, sink.value, state.composing || e.isComposing);
+    if (trial !== "hold") log(`入力の前 ${e.inputType}「${e.data ?? ""}」${e.isComposing ? "（変換中）" : ""}（選び ${sink.selectionStart}-${sink.selectionEnd}）`);
+    const kind = pageEditFor(e.inputType, sink.value, state.composing || e.isComposing, pad > 0);
     if (!kind) return;
     e.preventDefault();
     resetSink();
@@ -193,7 +214,8 @@ export function mountImeSinkPane(
     render();
   };
   sink.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229 || sink.value !== SINK_IDLE) return;
+    if (trial !== "hold") log(`キー ${e.key}${e.shiftKey ? "（Shift）" : ""}${e.isComposing ? "（変換中）" : ""}`);
+    if (e.isComposing || e.keyCode === 229 || sink.value !== idle) return;
     const vertical = element.classList.contains("vertical");
     const step = e.key === (vertical ? "ArrowUp" : "ArrowLeft") ? -1 : e.key === (vertical ? "ArrowDown" : "ArrowRight") ? 1 : 0;
     if (step === 0) return;
@@ -213,7 +235,14 @@ export function mountImeSinkPane(
    * 写すには受け口の作り直しが要る（引継ぎ書 228章）。それまでは戻すだけ
    */
   const onSinkSelection = () => {
-    if (document.activeElement !== sink || state.composing) return;
+    if (document.activeElement !== sink) return;
+    // 試し：動きをすべて記録に書くだけ（戻さない。iPad で、指の距離で位置が変わるかを測る）
+    if (trial !== "hold") {
+      const time = Math.round(performance.now());
+      log(`受け口の選び ${sink.selectionStart}-${sink.selectionEnd}（真ん中 ${sinkHome}・中身 ${sink.value.length}字・${state.composing ? "変換中" : "打っていない"}・${time}ms）`);
+      return;
+    }
+    if (state.composing) return;
     if (!sinkMoveFor(sink.value, sink.selectionStart, sink.selectionEnd)) return;
     sink.setSelectionRange(SINK_CARET, SINK_CARET);
     log("受け口のカーソルを元へ戻す（原稿のカーソルは動かさない）");

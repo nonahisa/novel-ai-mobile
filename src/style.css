@@ -737,6 +737,11 @@ a.menu-item {
   inline-size: 1px;
   block-size: 1px;
 }
+/* 受け口の試し「幅のある字・広い箱」（試しの画面だけ。引継ぎ書 238章） */
+.ime-sink.wide:not(.show) {
+  inline-size: 16em;
+  block-size: 1.9em;
+}
 .ime-sink.show {
   opacity: 0.45;
   color: #c33;

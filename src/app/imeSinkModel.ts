@@ -94,6 +94,22 @@ export const SINK_IDLE = SINK_SENTINEL + SINK_TAIL;
 export const SINK_CARET = 1;
 
 /**
+ * **幅のある見えない字**（点字の空白 U+2800。試し。2026-12-01 作者の答え「作り直す」。引継ぎ書 238章）。
+ * 頭とおしりの見えない字には幅が無く、受け口の中のどの位置も同じ点に重なる。そのため iPad のトラックパッドは
+ * 指の距離ではなく動かした回数で位置を変えた（228章）。幅のある字を並べたとき、指の距離で動くかを試しの画面で測る。
+ * 打って入ることはない字なので、本文へは入れない（`stripSink` で除く）
+ */
+export const SINK_PAD = "\u2800";
+/** 何も打っていないときの受け口の中身（`pad` は真ん中の左右に置く幅のある字の数。0 ならいままでの形） */
+export function sinkIdle(pad: number): string {
+  return SINK_SENTINEL + SINK_PAD.repeat(pad * 2) + SINK_TAIL;
+}
+/** そのときの受け口のカーソル（真ん中） */
+export function sinkCaret(pad: number): number {
+  return 1 + pad;
+}
+
+/**
  * \u53D7\u3051\u53E3\u306E\u4E2D\u306E\u30AB\u30FC\u30BD\u30EB\u30FB\u9078\u629E\u304C\u3001\u5143\u306E\u4F4D\u7F6E\uFF08\u898B\u3048\u306A\u3044\u5B57\u306E\u3042\u3044\u3060\uFF09\u304B\u3089\u52D5\u3044\u305F\u306E\u3092\u3001\u539F\u7A3F\u306E\u30AB\u30FC\u30BD\u30EB\u306E\u52D5\u304D\u306B\u8AAD\u307F\u66FF\u3048\u308B\u3002
  * \u4E2D\u8EAB\u304C\u5143\u306E\u5F62\u3067\u306A\u3044\uFF08\u6253\u3063\u3066\u3044\u308B\u9014\u4E2D\uFF09\u30FB\u5143\u306E\u4F4D\u7F6E\u306E\u307E\u307E\u30FB\u4E21\u65B9\u306E\u898B\u3048\u306A\u3044\u5B57\u306B\u307E\u305F\u304C\u308B\u3068\u304D\u306F\u8AAD\u307E\u306A\u3044
  */
@@ -128,7 +144,7 @@ export function readSinkValue(value: string, consumed = 0): { backspaces: number
 
 /** 受け口の中身から見えない字（頭とおしり）を除く */
 function stripSink(value: string): string {
-  return value.split(SINK_SENTINEL).join("").split(SINK_TAIL).join("");
+  return value.split(SINK_SENTINEL).join("").split(SINK_TAIL).join("").split(SINK_PAD).join("");
 }
 
 /**
@@ -136,9 +152,16 @@ function stripSink(value: string): string {
  * 改行と、受け口に見えない字しか無いときの「前へ消す」。
  * 「後ろへ消す」はここで扱わない（iOS では来ないので、見えない字が消えたことで読む。`readSinkValue`）
  */
-export function pageEditFor(inputType: string, sinkValue: string, composing: boolean): "delete" | "newline" | undefined {
+export function pageEditFor(
+  inputType: string,
+  sinkValue: string,
+  composing: boolean,
+  /** 幅のある字を並べた受け口（試し）。⌫ で消えるのは幅のある字で頭の字は残るので、「後ろへ消す」もここで受け持つ */
+  padded = false
+): "backspace" | "delete" | "newline" | undefined {
   if (composing) return undefined;
   if (inputType === "insertLineBreak" || inputType === "insertParagraph") return "newline";
   if (inputType === "deleteContentForward" && stripSink(sinkValue) === "") return "delete";
+  if (padded && inputType === "deleteContentBackward" && stripSink(sinkValue) === "") return "backspace";
   return undefined;
 }

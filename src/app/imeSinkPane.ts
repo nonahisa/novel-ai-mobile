@@ -188,19 +188,18 @@ export function mountImeSinkPane(
   });
   /**
    * **受け口の中のカーソル・選択が動いた**（iPad のキーボードのトラックパッド：空白の長押し・指2本。矢印のキーの知らせは来ない）。
-   * 原稿のカーソルを1字動かす・範囲を1字のばし、受け口を元の位置へ戻す（戻すと、続けて動かせる）。
-   * 直す前は読んでおらず、原稿のカーソルが動かないうえ、見えない字の前へ出たあとに打つと原稿の字が1字消えた
-   * （2026-11-30 作者「シフト長押しカーソル移動すると挙動がおかしいです。範囲選択になりました」「なお右傍線モードです」）
+   * 受け口を元の位置（見えない字のあいだ）へ戻すだけにし、原稿のカーソルは動かさない。
+   * 0.2.29 までは読んでおらず、見えない字の前へ出たあとに打つと原稿の字が1字消えた
+   * （2026-11-30 作者「シフト長押しカーソル移動すると挙動がおかしいです。範囲選択になりました」「なお右傍線モードです」）。
+   * 0.2.30 では原稿のカーソル・範囲へ写したが、Mac の iPad mini シミュレーターで、進む字数が指の距離ではなく動かした回数で決まり、
+   * 向きも揃わなかった（下へ動かしても前へ戻る）。受け口は 1px の箱で、見えない字には幅が無く、どの位置も同じ点に重なるため。
+   * 写すには受け口の作り直しが要る（引継ぎ書 228章）。それまでは戻すだけ
    */
   const onSinkSelection = () => {
     if (document.activeElement !== sink || state.composing) return;
-    const move = sinkMoveFor(sink.value, sink.selectionStart, sink.selectionEnd);
-    if (!move) return;
+    if (!sinkMoveFor(sink.value, sink.selectionStart, sink.selectionEnd)) return;
     sink.setSelectionRange(SINK_CARET, SINK_CARET);
-    if (move.extend) setRange(state.anchor, state.selection + move.step);
-    else if (state.anchor !== state.selection) moveCaret(move.step < 0 ? rangeOf(state).start : rangeOf(state).end);
-    else moveCaret(state.selection + move.step);
-    log(move.extend ? "範囲をのばす（受け口の中の選択）" : "カーソルを動かす（受け口の中のカーソル）");
+    log("受け口のカーソルを元へ戻す（原稿のカーソルは動かさない）");
   };
   document.addEventListener("selectionchange", onSinkSelection);
   /** 字を押して焦点を移している最中（焦点の知らせの中では、カーソルを送らない） */

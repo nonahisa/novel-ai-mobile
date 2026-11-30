@@ -122,6 +122,17 @@ function iosOrientSwitch(): boolean {
   }
 }
 
+/** 縦書きの描き直しの候補（隠しの仕切り。会員に見える設定は置かない。引継ぎ書 233章） */
+const VERTICAL_REPAINT_KEY = "novelai.debug.verticalRepaint";
+function readVerticalRepaint(): "value" | "style" | undefined {
+  try {
+    const value = window.localStorage.getItem(VERTICAL_REPAINT_KEY);
+    return value === "value" || value === "style" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function orientationButtonLabel(current: WritingOrientation): string {
   return current === "vertical" ? "横で書く" : "縦で書く";
 }
@@ -207,6 +218,31 @@ function mountWritingPane(
     const type = (event as InputEvent).inputType ?? "";
     const kind = /^(insertText|insertCompositionText|deleteContentBackward|deleteContentForward)$/.test(type) ? "type" : "other";
     onChange(area.value, kind);
+    if (type.startsWith("delete") && !(event as InputEvent).isComposing) repaintVertical();
+  };
+  /**
+   * **縦書きで ⌫ で消したとき、iOS が画面だけ描き直さない件の、直しの候補**（2026-11-30 Mac の iPad mini シミュレーター。
+   * 0.2.31 から前から。ファイルは元に戻るのに、消した字が画面に残る。横書きでは起きない）。
+   * どれが効くか分からないので、隠しの仕切り `novelai.debug.verticalRepaint` の裏に置き、既定は切る（引継ぎ書 233章）：
+   * - "value"：欄の中身を書き直す（カーソル・範囲・送りは戻す）
+   * - "style"：字の間をごく少し替えて、次の描きで戻す
+   * 変換中は何もしない（中身や選択を書き換えると、iOS は変換中の字を確定してしまう。`imeSinkPane.ts`）
+   */
+  const repaintMode = readVerticalRepaint();
+  const repaintVertical = () => {
+    if (!repaintMode || !area.classList.contains("vertical") || composing) return;
+    area.dataset.repaints = String(Number(area.dataset.repaints ?? 0) + 1);
+    if (repaintMode === "value") {
+      const { selectionStart, selectionEnd, selectionDirection, scrollLeft, scrollTop, value } = area;
+      area.value = "";
+      area.value = value;
+      area.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+      area.scrollLeft = scrollLeft;
+      area.scrollTop = scrollTop;
+      return;
+    }
+    area.style.letterSpacing = "0.01px";
+    requestAnimationFrame(() => (area.style.letterSpacing = ""));
   };
   // ブラウザの取り消しは使わない（アプリの手と食い違う。設計書 5.5）
   const onBeforeInput = (event: Event) => {
@@ -229,7 +265,11 @@ function mountWritingPane(
   const marks = mountAloudMarks(area);
   let composing = false;
   const onCompositionStart = () => (composing = true);
-  const onCompositionEnd = () => (composing = false);
+  const onCompositionEnd = (event: CompositionEvent) => {
+    composing = false;
+    // 変換中の字を ⌫ で消しきって変換が終わったとき
+    if ((event.data ?? "") === "") repaintVertical();
+  };
   area.addEventListener("compositionstart", onCompositionStart);
   area.addEventListener("compositionend", onCompositionEnd);
   return {

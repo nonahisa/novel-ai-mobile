@@ -750,6 +750,10 @@ a.menu-item {
 .ime-sink.wide {
   pointer-events: none;
 }
+/* 押しを受け口で受ける形（測る版の「幅のある字と広い箱」と、候補の「動きを写す・押しを受け口で受ける」。引継ぎ書 241章） */
+.ime-sink.wide.touch {
+  pointer-events: auto;
+}
 .ime-sink.show {
   opacity: 0.45;
   color: #c33;

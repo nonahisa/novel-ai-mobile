@@ -185,11 +185,39 @@ export function mountImeSinkPane(
     consumed = 0;
     if (sink.selectionStart !== sinkHome || sink.selectionEnd !== sinkHome) sink.setSelectionRange(sinkHome, sinkHome);
   };
+  /**
+   * **打った空白1字は、少しだけ待ってから本文へ入れる**（動きを写す形のときだけ。2026-12-01 Mac の 0.2.46 の結果。引継ぎ書 244章）。
+   * 横書きで本文を押した直後に指2本（シフト＋空白キー）を使うと、iPad は空白キーの押しを全角の空白1字として打ってから
+   * トラックパッドに替わり、原稿に空白が1字余計に入った。0.45 秒のうちに空白キーでの動きが始まったら、その空白は入れない。
+   * ほかの字を打つ・消す・押す・キーを押すなどがあれば、その前に入れる（打った順を守る）
+   */
+  let pendingSpace: { text: string; timer: number } | undefined;
+  const flushSpace = () => {
+    if (!pendingSpace) return;
+    window.clearTimeout(pendingSpace.timer);
+    const space = pendingSpace.text;
+    pendingSpace = undefined;
+    state = commitSinkValue(state, space);
+    log(`確定「${space}」（待っていた空白）`);
+    changed();
+  };
+  const dropSpace = () => {
+    if (!pendingSpace) return;
+    window.clearTimeout(pendingSpace.timer);
+    pendingSpace = undefined;
+    log("空白キーでの動きが始まったので、直前の空白1字は入れない");
+  };
   /** 受け口の中身を読んで、まだ当てていないことを本文に当て、受け口を空にする（変換していないときだけ） */
   const commit = () => {
     if (state.composing) return;
     const { backspaces, forwards, inserted } = readSinkValue(sink.value, consumed);
     resetSink();
+    flushSpace();
+    if (mapping && backspaces === 0 && forwards === 0 && (inserted === " " || inserted === "　")) {
+      pendingSpace = { text: inserted, timer: window.setTimeout(flushSpace, 450) };
+      log(`空白「${inserted}」を少し待つ（空白キーでの動きが始まったら入れない）`);
+      return;
+    }
     for (let n = 0; n < backspaces; n++) {
       const done = editAtCaret({ text: state.text, selection: state.selection, anchor: state.anchor, composing: false, formats: [] }, "backspace");
       if (done) state = { ...state, text: done.state.text, selection: done.state.selection, anchor: done.state.anchor };
@@ -206,6 +234,7 @@ export function mountImeSinkPane(
   };
 
   sink.addEventListener("compositionstart", () => {
+    flushSpace();
     // 範囲を選んでいれば、変換中の字は範囲と置き換わる（範囲を本文から外す。受け口には触らない）
     const before = state.text;
     state = { ...dropRangeForComposition(state), composing: true, compText: "" };
@@ -235,6 +264,7 @@ export function mountImeSinkPane(
     if (!state.composing && !(e as InputEvent).isComposing) commit();
   });
   sink.addEventListener("beforeinput", (e) => {
+    flushSpace();
     if (trial !== "hold") log(`入力の前 ${e.inputType}「${e.data ?? ""}」${e.isComposing ? "（変換中）" : ""}（選び ${sink.selectionStart}-${sink.selectionEnd}）`);
     const kind = pageEditFor(e.inputType, sink.value, state.composing || e.isComposing, pad > 0);
     if (!kind) return;
@@ -256,6 +286,8 @@ export function mountImeSinkPane(
     render();
   };
   sink.addEventListener("keydown", (e) => {
+    // シフトは指2本の始めにも押されるので、待っている空白を入れない（ほかのキーなら入れてから）
+    if (e.key !== "Shift") flushSpace();
     if (trial !== "hold") log(`キー ${e.key}${e.shiftKey ? "（Shift）" : ""}${e.isComposing ? "（変換中）" : ""}`);
     if (e.isComposing || e.keyCode === 229 || sink.value !== idle) return;
     const vertical = element.classList.contains("vertical");
@@ -316,6 +348,8 @@ export function mountImeSinkPane(
     if (sink.value !== idle) return;
     if (!drag) {
       if (start === sinkHome && end === sinkHome) return;
+      // 空白キーでの動きが始まった：直前の空白1字は、空白キーの押しが打ったもの（244章）
+      dropSpace();
       drag = { home: sinkHome, length: sink.value.length, base: state.selection, anchor: state.anchor, last: sinkHome };
       log(`動き始め（原稿 ${state.anchor}-${state.selection}）`);
     }
@@ -369,6 +403,8 @@ export function mountImeSinkPane(
    */
   let pendingCaret: number | undefined;
   const onPointerDown = (e: PointerEvent) => {
+    // 押してカーソルを動かす前に、待っている空白を打った所へ入れる
+    flushSpace();
     // "maptouch"：受け口の上の押しも、押した点の原稿の字へ置く（受け口の中の位置は写さない）
     const onSinkTouch = e.target === sink && trial === "maptouch";
     if (onSinkTouch) {
@@ -444,6 +480,7 @@ export function mountImeSinkPane(
     },
     focus: () => sink.focus({ preventScroll: true }),
     destroy() {
+      flushSpace();
       element.removeEventListener("click", onClick);
       element.removeEventListener("pointerdown", onPointerDown);
       stopWatching();

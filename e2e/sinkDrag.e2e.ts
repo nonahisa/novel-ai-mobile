@@ -162,3 +162,38 @@ test("指2本：シフトを押した瞬間の真ん中の前後1字は範囲に
   await page.keyboard.insertText("あい");
   await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "あい" + BODY.slice(9));
 });
+
+/**
+ * 0.2.46 の Mac の結果から（引継ぎ書 244章）：横書きで、本文を押した直後に指2本（シフト＋空白キー）を使うと、
+ * 始めに全角の空白が1字入った。iPad が空白キーの押しを1字の空白として打ってから、トラックパッドに替わるため。
+ * 空白1字は 0.45 秒だけ待ち、そのあいだに空白キーでの動きが始まったら入れない
+ */
+test("空白1字を打った直後に空白キーでの動きが始まったら、その空白は入れない（指2本の始めに全角の空白が入った）", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  await page.keyboard.insertText("　");
+  await moveSink(page, 11);
+  await expect.poll(() => caretIndex(page)).toBe(7);
+  await page.waitForTimeout(700);
+  expect(await paneText(page)).toBe(BODY);
+});
+
+test("空白1字は、少し待てばそのまま入る。続けて字を打てば、空白・字の順に入る", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  await page.keyboard.insertText("　");
+  await expect.poll(() => paneText(page), { timeout: 2000 }).toBe(BODY.slice(0, 5) + "　" + BODY.slice(5));
+  await page.keyboard.insertText(" ");
+  await page.keyboard.insertText("あ");
+  await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "　 あ" + BODY.slice(5));
+  await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 6000 });
+  expect(await readFakeFile(page, EPISODE)).toBe(BODY.slice(0, 5) + "　 あ" + BODY.slice(5));
+});
+
+test("空白1字を打った直後に、本文の別の所を押しても、空白は打った所に入る", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  await page.keyboard.insertText("　");
+  await pressBefore(page, 10);
+  await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "　" + BODY.slice(5));
+});

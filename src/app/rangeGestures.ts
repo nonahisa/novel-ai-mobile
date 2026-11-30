@@ -164,7 +164,8 @@ export function mountRangeGestures(target: RangeTarget): () => void {
     }
     // 帯は末のつまみの先（縦書きは末の字の下、横書きは行の下）。欄の中に収める
     const tail = points.end;
-    band.hidden = !tail || (target.band ?? []).length === 0;
+    // 末の字が欄の見える所の外なら帯も隠す（欄の端に収めて出していたので、送ると字から離れて浮いて見えた。2026-11-30 Mac）
+    band.hidden = !tail || handles.end.hidden || (target.band ?? []).length === 0;
     if (tail && !band.hidden) {
       const width = band.offsetWidth || 180;
       const left = Math.min(Math.max(tail.x - box.left - width / 2, 4), Math.max(4, box.width - width - 4));

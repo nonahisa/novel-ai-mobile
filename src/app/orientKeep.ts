@@ -75,6 +75,22 @@ export function contentBox(el: HTMLElement): Rect {
   return { left, top, right: left + el.clientWidth, bottom: top + el.clientHeight };
 }
 
+/**
+ * 欄の見える所を、見えている範囲（`visualViewport`。iPad はキーボードの分だけ縮み、欄は縮まない）で切る。
+ * 切ると低くなりすぎるとき（48px 未満）は切らない（2026-11-30 Mac：カーソルの行がキーボードの裏に隠れた）
+ */
+export function clipToBand(box: Rect, band: { top: number; height: number } | undefined): Rect {
+  if (!band) return box;
+  const top = Math.max(box.top, band.top);
+  const bottom = Math.min(box.bottom, band.top + band.height);
+  return bottom - top < 48 ? box : { ...box, top, bottom };
+}
+
+function visibleBox(el: HTMLElement): Rect {
+  const vv = window.visualViewport;
+  return clipToBand(contentBox(el), vv ? { top: vv.offsetTop, height: vv.height } : undefined);
+}
+
 const orientationOf = (el: HTMLElement): Orientation => (el.classList.contains("vertical") ? "vertical" : "horizontal");
 
 /**
@@ -89,7 +105,7 @@ export interface KeepMeasure {
 }
 
 export function readKeepAnchor(el: HTMLElement, measure: KeepMeasure): KeepAnchor | undefined {
-  const box = contentBox(el);
+  const box = visibleBox(el);
   const orientation = orientationOf(el);
   const probe = measure.open();
   try {
@@ -107,7 +123,7 @@ export function showKeepAnchor(el: HTMLElement, measure: KeepMeasure, anchor: Ke
   const probe = measure.open();
   let delta: { dx: number; dy: number };
   try {
-    delta = keepScrollDelta(probe.rectAt(Math.min(anchor.offset, measure.length())), contentBox(el), orientationOf(el), anchor.place);
+    delta = keepScrollDelta(probe.rectAt(Math.min(anchor.offset, measure.length())), visibleBox(el), orientationOf(el), anchor.place);
   } finally {
     probe.done();
   }

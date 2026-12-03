@@ -114,14 +114,16 @@ describe("話の一覧の印：校閲中の鍵・話数の重複や欠番（設�
  * 見出しを［たたむ］でたためる）。書庫は1つのリポジトリに作品を並べたもの（作品の場所が「書庫/作品」）。作品は作り物（`_確認用`）だけ
  */
 describe("書庫ごとにまとめた作品一覧", () => {
-  const scanned = async (root: string, title: string) => {
+  /** 作品を1つ読む。`at` は話のファイルの時刻（ミリ秒。省けば時刻なし） */
+  const scanned = async (root: string, title: string, at?: number) => {
     const store = new MemoryFileStore();
     store.putExternally(`${root}/.aiwriter/config.json`, enc(JSON.stringify({ workTitle: title })));
     store.putExternally(`${root}/本文/第1話.txt`, enc("海"));
+    if (at !== undefined) store.setModifiedAt(`${root}/本文/第1話.txt`, at);
     return { ok: true as const, work: await scanWorkFolder(store, root) };
   };
 
-  test("書庫の中の作品は書庫の見出しの下へ。書庫は名前の順に先、1作品だけの作品は後ろ", async () => {
+  test("書庫の中の作品は書庫の見出しの下へ。時刻が無ければ名前の順", async () => {
     const html = renderWorkList(
       [await scanned("灯台_確認用", "灯台_確認用"), await scanned("書庫_確認用/港_確認用", "港_確認用"), await scanned("書庫_確認用/岬_確認用", "岬_確認用")],
       new Date()
@@ -131,6 +133,22 @@ describe("書庫ごとにまとめた作品一覧", () => {
     // 書庫の札は描いたあとで見出しへ足す（作品の札と同じ）
     expect(html).toContain(`class="library-head"`);
     expect(html.indexOf("灯台_確認用")).toBeGreaterThan(html.indexOf("</section>"));
+  });
+
+  // 2026-12-04 作者「更新したものを上に並べてください」（母艦経由）。「更新」は話のファイルの時刻のいちばん新しいもの（引継ぎ書 254章）
+  test("更新した作品を上に：書庫の中は新しい順。書庫（中のいちばん新しい作品）と1作品の作品も混ぜて新しい順。時刻の無いものは後ろに名前の順", async () => {
+    const html = renderWorkList(
+      [
+        await scanned("灯台_確認用", "灯台_確認用", 3000),
+        await scanned("雨_確認用", "雨_確認用"),
+        await scanned("書庫_確認用/港_確認用", "港_確認用", 1000),
+        await scanned("書庫_確認用/岬_確認用", "岬_確認用", 2000),
+        await scanned("書庫_確認用/崎_確認用", "崎_確認用"),
+        await scanned("別庫_確認用/浜_確認用", "浜_確認用", 5000),
+      ],
+      new Date()
+    );
+    expect(visibleText(html)).toMatch(/^別庫_確認用1作品たたむ浜_確認用.*灯台_確認用.*書庫_確認用3作品たたむ岬_確認用.*港_確認用.*崎_確認用.*雨_確認用/);
   });
 
   test("たたんだ書庫は見出しだけ。釦は［広げる］", async () => {

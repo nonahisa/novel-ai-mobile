@@ -36,8 +36,11 @@ export interface FileStore {
   listEntries(path: string): Promise<StoreEntry[]>;
 }
 
-/** フォルダーの中の1つ（名前と種類） */
-export type StoreEntry = readonly [name: string, kind: "file" | "directory"];
+/**
+ * フォルダーの中の1つ（名前と種類と、分かればファイルの時刻〈ミリ秒〉）。時刻は並べるついでに返るもの
+ * （端末の readdir）だけを使い、1つずつ聞きには行かない（［作品］の更新の順。引継ぎ書 254章）
+ */
+export type StoreEntry = readonly [name: string, kind: "file" | "directory", mtimeMs?: number];
 
 export type WriteMode = "create" | "overwrite";
 

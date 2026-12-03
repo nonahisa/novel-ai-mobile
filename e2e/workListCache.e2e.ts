@@ -25,6 +25,23 @@ test("話を書いて［作品］へ戻ると、書いた作品の字数は新�
   await expect(rain.locator(".work-meta span").nth(1)).toHaveText("5字");
 });
 
+// 2026-12-04 作者「更新したものを上に並べてください」（母艦経由。引継ぎ書 254章）
+test("話を書いて［作品］へ戻ると、書いた作品がいちばん上に来る（覚えた一覧のままでも並びは新しくなる）", async ({ page }) => {
+  await openWithWorks(page, "#/works");
+  const titles = page.locator(".work-card .work-title");
+  // 置いた順（灯台守が先・雨の駅が後）で、あとに置いた雨の駅が上
+  await expect(titles.first()).toContainText("雨の駅");
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep", { hasText: "霧笛" }).click();
+  const editor = page.locator("#msEditor");
+  await expect(editor).toHaveValue("霧が出た。");
+  await editor.press("End");
+  await editor.pressSequentially("あ");
+  await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 10_000 });
+  await page.evaluate(() => (location.hash = "#/works"));
+  await expect(titles.first()).toHaveText("灯台守の手紙_確認用");
+});
+
 test("［作品］タブの時間を記録に書く（作品の数・読み直した数。作品の中身は書かない）", async ({ page }) => {
   await openWithWorks(page, "#/works");
   await expect(page.locator(".work-card").first()).toBeVisible();

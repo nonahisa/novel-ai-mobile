@@ -132,7 +132,13 @@ export class CapacitorFileStore implements FileStore {
   async listEntries(path: string): Promise<StoreEntry[]> {
     try {
       const { files } = await Filesystem.readdir({ path: this.full(path), directory: this.directory });
-      return files.map((file) => [file.name, file.type === "directory" ? "directory" : "file"] as const);
+      return files.map((file): StoreEntry =>
+        file.type === "directory"
+          ? [file.name, "directory"]
+          : Number.isFinite(file.mtime)
+            ? [file.name, "file", Number(file.mtime)]
+            : [file.name, "file"]
+      );
     } catch (error) {
       if (await this.missing(path)) throw new FileNotFoundError(path);
       throw error;

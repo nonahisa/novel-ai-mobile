@@ -17,6 +17,13 @@ import {
 export class MemoryFileStore implements FileStore {
   private readonly files = new Map<string, Uint8Array>();
   private readonly directories = new Set<string>([""]);
+  /** ファイルの時刻（試験で決めたものだけ。決めていないファイルは時刻なし） */
+  private readonly modified = new Map<string, number>();
+
+  /** 試験で、ファイルの時刻を決める（［作品］の更新の順。引継ぎ書 254章） */
+  setModifiedAt(path: string, mtimeMs: number): void {
+    this.modified.set(normalizeStorePath(path), mtimeMs);
+  }
 
   /** テストで、外の道具（パソコンの同期など）が書き換えたことにする */
   putExternally(path: string, bytes: Uint8Array): void {
@@ -68,7 +75,10 @@ export class MemoryFileStore implements FileStore {
 
   async listEntries(path: string): Promise<StoreEntry[]> {
     const key = normalizeStorePath(path);
-    const files = (await this.listFiles(path)).map((name) => [name, "file"] as const);
+    const files = (await this.listFiles(path)).map((name): StoreEntry => {
+      const at = this.modified.get(key === "" ? name : `${key}/${name}`);
+      return at === undefined ? [name, "file"] : [name, "file", at];
+    });
     const prefix = key === "" ? "" : `${key}/`;
     const folders = [...this.directories]
       .filter((dir) => dir !== key && dir.startsWith(prefix) && !dir.slice(prefix.length).includes("/"))

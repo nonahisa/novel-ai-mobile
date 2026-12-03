@@ -24,6 +24,7 @@ import { UndoHistory } from "./undoHistory";
 import { Capacitor } from "@capacitor/core";
 import { editContextSupport } from "./editContextModel";
 import { mountEditContextPane } from "./editContextPane";
+import { redactSinkLog } from "./sinkLogRedact";
 import { mountImeSinkPane, readSinkTrial } from "./imeSinkPane";
 import { chooseMergeRegions, finishMerge, planExternalMerge, regionChoices } from "./externalMerge";
 import { readTextFile, writeTextFilePreservingFormat } from "../platform/textFile";
@@ -558,9 +559,6 @@ function mountRightLinePane(
   element.dataset.line = "right";
   host.appendChild(element);
   const support = editContextSupport(window, Capacitor.getPlatform());
-  const pane = support.ok
-    ? mountEditContextPane(element, "", orientation, (text) => onChange(text, "type"))
-    : mountImeSinkPane(element, "", orientation, (text) => onChange(text, "type"), undefined, readSinkTrial());
   /** 押し始めの指の下の字（キーボードが出始めると欄が動くので、押し始めで読む。`imeSinkPane.ts` と同じ考え） */
   let pressed: number | null = null;
   const onPressStart = (e: PointerEvent) => {
@@ -586,6 +584,11 @@ function mountRightLinePane(
   });
   const log = (line: string) => logFile.add(`${new Date().toLocaleTimeString("ja-JP", { hour12: false })} ${line}`);
   log(`原稿エディター 右の線（${support.ok ? "EditContext" : "受け口"}の作り）`);
+  // 受け口の行（キー・変換・選び）も同じ記録へ書く。打った字は伏せる（2026-12-04。0.2.49 の Mac の記録で、
+  // 原稿の画面の行が「範囲」しか出ず、字が消えた順を追えなかった。引継ぎ書 248章。`sinkLogRedact.ts`）
+  const pane = support.ok
+    ? mountEditContextPane(element, "", orientation, (text) => onChange(text, "type"))
+    : mountImeSinkPane(element, "", orientation, (text) => onChange(text, "type"), (line) => log(redactSinkLog(line)), readSinkTrial());
   const stopGestures = mountRangeGestures({
     element,
     host,

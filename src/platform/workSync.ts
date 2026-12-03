@@ -47,6 +47,12 @@ export function workRepo(root: string, base = ""): { dir: string; prefix: string
 
 const isStory = (path: string) => /\.txt$/i.test(path);
 
+/**
+ * 画面に出す同期の状態。undefined は git で持っていない（札を出さない）。"unreadable" は git で持っているのに
+ * 数えられなかった（札を「状態を読めません」で出し、同期の画面へ入れる。2026-12-04 作者の iPad。引継ぎ書 250章）
+ */
+export type WorkSyncView = WorkSyncState | "unreadable" | undefined;
+
 export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<WorkSyncState | undefined> {
   const { dir, prefix } = workRepo(root, base);
   try {

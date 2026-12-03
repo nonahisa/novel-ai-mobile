@@ -59,7 +59,7 @@ import { renderWritingStats, todayLineHtml, type WorkWriting } from "./writingSt
 import { lastCommitTime } from "../platform/git";
 import { dayLabel, libraryWorkUnsent, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary } from "./workListView";
 import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
-import { latestUnsentTime, readWorkSync, workRepo, type WorkSyncState } from "../platform/workSync";
+import { latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
 import { mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
@@ -993,7 +993,10 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store }).then(afterIntegrated(store, root)),
           sendOne: (root, token) => sendRepo(root, token),
           // 消した話は、同期の画面で「消した」の印を見てから送る
-          deletedCount: async (root) => ((await syncStateOf(store, root))?.unsent ?? []).filter((file) => file.deleted).length,
+          deletedCount: async (root) => {
+            const state = await syncStateOf(store, root);
+            return state === "unreadable" ? "unknown" : (state?.unsent ?? []).filter((file) => file.deleted).length;
+          },
           canRun: () => !leaveGuard && onWorkList(),
           onError: (root, step, error) => noteFailure(step === "receive" ? "全体同期（受け取る）" : "全体同期（送る）", error, { 作品: root }),
         })
@@ -1117,16 +1120,22 @@ function updateDeps(toast: (text: string) => void): UpdateDeps {
  * 作品の同期の状態（送っていない話。設計書 6章）。端末の置き場のときだけ（git の置き場も同じ `works` を指す）。
  * 読めなければ出さない（同期の状態が分からないだけで、一覧は出す）
  */
-async function syncStateOf(store: FileStore, root: string): Promise<WorkSyncState | undefined> {
+async function syncStateOf(store: FileStore, root: string): Promise<WorkSyncView> {
   if (!(store instanceof CapacitorFileStore)) return undefined;
   try {
     // 1回の読み取りのあいだだけ見たものを覚える置き場（読み終えたら捨てる。`createGitFs` の `snapshot`）
-    return await readWorkSync(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), root);
+    const state = await readWorkSync(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), root);
+    if (state) return state;
+    // 版を読めなかった。git で持っていなければ札を出さない。`.git` が在るのに読めなければ「状態を読めません」
+    const repo = workRepo(root).dir;
+    if (!(await new CapacitorGitFsBackend().stat(`${repo}/.git`).catch(() => undefined))) return undefined;
+    noteFailure("同期の状態を数える", "版（HEAD）を読めません", { 作品: root });
+    return "unreadable";
   } catch (error) {
     // 数えられないと札が出ず、同期の画面へも入れない。黙らずに障害報告用の記録へ残す（2026-12-04 作者の iPad で、
     // 送っていない話があるのに札が出ていない疑い。引継ぎ書 250章）
     noteFailure("同期の状態を数える", error, { 作品: root });
-    return undefined;
+    return "unreadable";
   }
 }
 
@@ -1134,7 +1143,7 @@ async function syncStateOf(store: FileStore, root: string): Promise<WorkSyncStat
  * 同期の札。押すと同期の画面（G）。作品一覧の作品の行・書庫の見出し・話の一覧の頭に置く。
  * 「同期」の字を添えた大きいボタンにする（2026-12-03 作者「各作品の札を大きくして同期の字を添えてください」。引継ぎ書 247章）
  */
-function flagButtonHtml(state: WorkSyncState | undefined, root: string, undecided = 0, inCard = false): string {
+function flagButtonHtml(state: WorkSyncView, root: string, undecided = 0, inCard = false): string {
   const flag = syncFlag(state, undecided);
   if (!flag) return "";
   const inner = `<span class="sync-open-word">同期</span><span class="sync-open-state" data-sync-flag>${escapeHtml(flag.text)}</span>`;
@@ -1291,7 +1300,7 @@ async function sendRepo(root: string, token: string, state?: WorkSyncState, fs =
 function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, stillHere: () => boolean): void {
   screen.innerHTML = `${renderAppBar("同期", { back: true, sub: root })}<div id="syncSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#syncSlot")!;
-  let state: WorkSyncState | undefined;
+  let state: WorkSyncView;
   let running = false;
   const paint = async (result?: string) => {
     const [next, access, conflicts, library] = await Promise.all([
@@ -1328,7 +1337,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     // 1回の［取ってくる］［送る］ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     const fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true });
     if (kind === "fetch") return told(kind, await fetchWork({ fs, root, token, store }).then(afterIntegrated(store, root)));
-    return told(kind, await sendRepo(root, token, state, fs));
+    return told(kind, await sendRepo(root, token, state === "unreadable" ? undefined : state, fs));
   };
   slot.addEventListener("click", (event) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-sync-run]");
@@ -1371,14 +1380,15 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
     const counting = performance.now();
     const [state, undecided] = await Promise.all([syncStateOf(store, library), undecidedCountOf(store, library)]);
     worksTiming(
-      `作品一覧：書庫の札を数える ${Math.round(performance.now() - counting)}ms（${state ? `送っていない話 ${state.unsent.length}・ほかの変更 ${state.otherCount}` : "数えられない"}・競合 ${undecided}）`
+      `作品一覧：書庫の札を数える ${Math.round(performance.now() - counting)}ms（${state === "unreadable" ? "数えられない" : state ? `送っていない話 ${state.unsent.length}・ほかの変更 ${state.otherCount}` : "git で持っていない"}・競合 ${undecided}）`
     );
     if (!stillHere()) return;
     const head = section.querySelector<HTMLElement>(".library-head")!;
     head.querySelector(".library-fold")?.insertAdjacentHTML("beforebegin", flagButtonHtml(state, library, undecided));
-    setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(state));
+    const counted = state === "unreadable" ? undefined : state;
+    setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(counted));
     for (const card of [...section.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
-      const mine = libraryWorkUnsent(state, card.dataset.work!);
+      const mine = libraryWorkUnsent(counted, card.dataset.work!);
       if (mine.count > 0) card.insertAdjacentHTML("beforeend", `<span class="flag warn" data-work-unsent>${escapeHtml(`送っていない話：${mine.count}`)}</span>`);
       setLastWritten(card.querySelector<HTMLElement>(".work-meta"), mine.latest);
     }
@@ -1388,7 +1398,7 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
     const [state, undecided] = await Promise.all([syncStateOf(store, card.dataset.work!), undecidedCountOf(store, card.dataset.work!)]);
     if (!stillHere()) return;
     card.insertAdjacentHTML("beforeend", flagButtonHtml(state, card.dataset.work!, undecided, true));
-    setLastWritten(card.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(state));
+    setLastWritten(card.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(state === "unreadable" ? undefined : state));
   }
 }
 

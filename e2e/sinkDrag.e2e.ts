@@ -190,10 +190,46 @@ test("空白1字は、少し待てばそのまま入る。続けて字を打て�
   expect(await readFakeFile(page, EPISODE)).toBe(BODY.slice(0, 5) + "　 あ" + BODY.slice(5));
 });
 
-test("空白1字を打った直後に、本文の別の所を押しても、空白は打った所に入る", async ({ page }) => {
+/** 0.2.47 の Mac の結果：縦書きでは、別の所の押しが2回とも効かず、「あ」が空白のうしろに入った（横書きは正しかった。引継ぎ書 246章） */
+for (const orientation of ["vertical", "horizontal"] as const) {
+  test(`空白1字を打った直後に、本文の別の所を押しても、空白は打った所に入り、続けて打った字は押した所に入る（${orientation === "vertical" ? "縦書き" : "横書き"}）`, async ({ page }) => {
+    await openRightSink(page);
+    if (orientation === "horizontal") {
+      await page.locator("#orientToggle").click();
+      await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
+    }
+    await pressBefore(page, 5);
+    await page.keyboard.insertText("　");
+    // 押す点は空白が入る前に読む（人が見ている字の所）。空白が入ると、押した字は1字うしろ（11）になる
+    const point = await page.locator("#msEditor").evaluate((el) => {
+      const r = el.querySelector('[data-i="10"]')!.getBoundingClientRect();
+      return el.classList.contains("vertical") ? { x: r.x + r.width / 2, y: r.y + r.height * 0.2 } : { x: r.x + r.width * 0.2, y: r.y + r.height / 2 };
+    });
+    await page.mouse.click(point.x, point.y);
+    await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "　" + BODY.slice(5));
+    await page.keyboard.insertText("あ");
+    await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "　" + BODY.slice(5, 10) + "あ" + BODY.slice(10));
+  });
+}
+
+/**
+ * 0.2.48 の Mac の記録から（引継ぎ書 246章）：動かしている途中で端へいきなり飛び（写さない・頭の見えない字の内側 1 へ縮める）、
+ * そのまま打って変換中の字を ⌫ で消すと、残っていた動きが受け口の 1 を写し、原稿のカーソルが8字前へ跳んだ（44 → 36）
+ */
+test("端へ飛んで縮めたあとに打ち始め、変換中の字を消しても、原稿のカーソルは跳ばない", async ({ page }) => {
   await openRightSink(page);
-  await pressBefore(page, 5);
-  await page.keyboard.insertText("　");
-  await pressBefore(page, 10);
-  await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "　" + BODY.slice(5));
+  await pressBefore(page, 12);
+  await moveSink(page, 11);
+  await expect.poll(() => caretIndex(page)).toBe(14);
+  await moveSink(page, 0);
+  await expect.poll(() => sinkState(page)).toMatchObject({ start: 1, end: 1 });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "あ", selectionStart: 1, selectionEnd: 1 });
+  await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
+  await cdp.detach();
+  await page.waitForTimeout(800);
+  expect(await caretIndex(page)).toBe(14);
+  expect(await paneText(page)).toBe(BODY);
+  await page.keyboard.insertText("い");
+  await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 14) + "い" + BODY.slice(14));
 });

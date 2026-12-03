@@ -206,6 +206,45 @@ export function sinkDragStep(
   return { kind: "move", anchor: drag.anchor, focus };
 }
 
+/** 3行の受け口で写している動き：`origin` は `base`（原稿の位置）に当たる受け口の位置（動き始めは真ん中。端へ飛んだら取り直す） */
+export interface SinkLinesDrag extends SinkDrag {
+  origin: number;
+}
+
+/**
+ * **3行の受け口の選び1回分を、原稿のカーソル・範囲へ写す**（候補 "linesmap"。2026-12-03 Mac の 0.2.48 の記録。引継ぎ書 246章）。
+ *
+ * iPad のトラックパッドは、受け口の中で指の動いた先にいちばん近い位置を選ぶ（行の中は 2〜3字ずつ。行の末・頭では止まる。
+ * 行をまたぐ向きでは、隣の行のほぼ同じ字）。そこで：
+ * - 動いた先の「何行目の何字目」と `origin` の行・字の差を読み、行の差は原稿の隣の行へ（`lineStep`）、字の差は字で（`step`）写す
+ * - 速い動きは行の末（34）・頭（18）で止まるので、前へも後ろへも 8字まで写る（1行の受け口では前へは動かなかった）
+ * - 受け口の端（0・中身の字数）は写さず、縮めた所（1・字数−1）を基準に取り直す（`rebase`。原稿の位置は呼ぶ側で、写していた所にする）
+ * - 直前の位置から隣でない行へ飛んだ選び（縦の記録 42 → 8）は写さない
+ * - 指2本：シフトの瞬間の真ん中の前後1字は範囲にしない。範囲の動かない端は動き始めの原稿の端（`sinkDragStep` と同じ）
+ */
+export function sinkLinesStep(
+  drag: SinkLinesDrag,
+  value: string,
+  start: number,
+  end: number,
+  direction: string,
+  step: (from: number, count: number) => number = (from, count) => from + count,
+  lineStep: (from: number, lines: number) => number = (from) => from
+): { kind: "ignore"; rebase?: number } | { kind: "move"; anchor: number; focus: number; moved: number } {
+  const { home, length, base, origin, last } = drag;
+  const moved = start === end ? end : direction === "backward" ? start : end - home >= home - start ? end : start;
+  if (moved <= 0) return { kind: "ignore", rebase: 1 };
+  if (moved >= length) return { kind: "ignore", rebase: Math.max(1, length - 1) };
+  const at = sinkLinePlace(value, moved);
+  if (Math.abs(at.line - sinkLinePlace(value, last).line) > 1) return { kind: "ignore" };
+  const from = sinkLinePlace(value, origin);
+  const lines = at.line - from.line;
+  const focus = step(lines === 0 ? base : lineStep(base, lines), at.column - from.column);
+  if (start === end) return { kind: "move", anchor: focus, focus, moved };
+  if (end - start <= 1 && start >= home - 1 && end <= home + 1) return { kind: "move", anchor: drag.anchor, focus: base, moved };
+  return { kind: "move", anchor: drag.anchor, focus, moved };
+}
+
 /**
  * **頭の字・おしりの字を、受け口の選びに入れない**。入れたまま打つと、頭やおしりの字が打った字に置き換わり、
  * 「後ろへ消す」「前へ消す」と読まれて原稿の字が消える（2026-12-01 Mac：指2本のあと選び 17-18 のまま「あい」を打つと、

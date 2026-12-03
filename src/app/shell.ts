@@ -2013,6 +2013,7 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
       <button data-sink-trial="maptouch" aria-pressed="true">既定</button>
       <button data-sink-trial="hold" aria-pressed="false">元へ戻す形</button>
       <button data-sink-trial="map" aria-pressed="false">押しを素通しにする形</button>
+      <button data-sink-trial="linesmap" aria-pressed="false">3行で写す形</button>
       <button data-sink-trial="lines" aria-pressed="false">3行の受け口</button>
       <button data-sink-trial="pad" aria-pressed="false">幅のある字</button>
       <button data-sink-trial="padbox" aria-pressed="false">幅のある字と広い箱</button>

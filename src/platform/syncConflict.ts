@@ -242,10 +242,17 @@ export interface StoreSide {
   storeDir: string;
   /** 開いている話。取り込む前に保存を済ませる（2026-11-16 作者の答え A） */
   openStories?: readonly OpenStory[];
+  /**
+   * 取り込んでよいか（自動の取得。`workSyncRun.ts` の `autoFetchAllows`）。分けたのと同じ plan で決めるので、
+   * 決めてから取り込むまでのあいだに書かれても、決めたときと違う plan では取り込まない。false なら何も動かさずに `held`
+   */
+  accept?: (plan: IncomingPlan) => Promise<boolean>;
 }
 
 export type IntegrateResult =
   | { kind: "up_to_date" }
+  /** `accept` が取り込まないと決めた。何も動かしていない */
+  | { kind: "held" }
   /** 選んでいない競合がある。何も動かしていない */
   | { kind: "conflicts"; plan: IncomingPlan }
   /** 開いている話の保存が済まなかった（外で変わった・書けない字など）。何も動かしていない */
@@ -281,6 +288,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   const plan = await planIncoming(input);
   if (plan.theirs === plan.base) return { kind: "up_to_date" };
   if (plan.undecided.length > 0) return { kind: "conflicts", plan };
+  if (input.accept && !(await input.accept(plan))) return { kind: "held" };
 
   // 投稿の台帳を合わせる（HEAD を進める直前。書く直前にもう一度読み、こちらで書き換わっていたら何も進めない）
   for (const entry of plan.conflicts) {

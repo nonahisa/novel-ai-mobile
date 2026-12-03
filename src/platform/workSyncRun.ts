@@ -13,6 +13,7 @@ import {
   type ApplyChoiceResult,
   type ConflictChoice,
   type ConflictMaterial,
+  type IncomingPlan,
   type IntegrateResult,
 } from "./syncConflict";
 import { isBaselineOnlyChange, workRepo } from "./workSync";
@@ -133,7 +134,8 @@ export async function fetchWork(
     fetchHead?: (target: RepoTarget) => Promise<string>;
     /**
      * 自動の取得（設計書 6章「早送りできるときだけ取り込む」）。こちらに送っていない変更（原稿でも設定でも）が
-     * 1つでもあれば取り込まず `held`（取ってきた版は refs/remotes に入るので、［取ってくる］・競合の画面で使える）
+     * ある作品には触れない。触れずに取り込めなければ `held`（取ってきた版は refs/remotes に入るので、
+     * ［取ってくる］・競合の画面で使える）。決め方は `autoFetchAllows`
      */
     fastForwardOnly?: boolean;
   }
@@ -154,19 +156,69 @@ export async function fetchWork(
   if (deps.fastForwardOnly) {
     const plan = await planIncoming({ fs: deps.fs, dir, theirs, touched });
     if (plan.theirs === plan.base) return { kind: "up_to_date" };
-    if (plan.entries.some((entry) => entry.kind === "conflict")) return { kind: "held" };
-    // こちらの変更があれば取り込まない。ただし字数の記録の基準を置き直しただけの変更は止めない（`workSync.ts`）
-    for (const entry of plan.entries) {
-      if (entry.kind === "ours_only" && !(await isBaselineOnlyChange(deps.fs, dir, entry.path))) return { kind: "held" };
+    if (!(await autoFetchAllows(deps.fs, dir, plan))) return { kind: "held" };
+  }
+  const accept = deps.fastForwardOnly ? (plan: IncomingPlan) => autoFetchAllows(deps.fs, dir, plan) : undefined;
+  return integrateOutcome(await integrateIncoming({ fs: deps.fs, dir, theirs, store: deps.store, storeDir, touched, accept }));
+}
+
+/**
+ * 自動の取得で取り込んでよいか（設計書 6章。2026-12-04 作者の答え A「送っていない分がある作品だけ止め、ほかの作品は取り込む」。
+ * 引継ぎ書 251章）。
+ *
+ * - 競合が1つでもあれば取り込まない（選ぶのは同期の画面）
+ * - こちらに送っていない変更（原稿でも設定でも）がある作品は、その作品の中にあちらの変更が無ければ、そのまま残して取り込む
+ *   （こちらの文は「送っていない話」のまま残る。数え方は HEAD と作業の木の差なので、取り込んだあとも同じに数える）。
+ *   字数の記録の基準を置き直しただけの変更は、送っていない変更に数えない（`workSync.ts`）
+ * - **送っていない変更がある作品に、あちらの変更も来ていたら、リポジトリごと取り込まない。** HEAD はリポジトリに1つなので、
+ *   その作品だけを古いまま残して進めると、送るときにあちらの変更を消してしまう
+ * - 作品のリポジトリ（書庫でない）は、まるごと1つの作品。書庫は `findWorkRoots`（`workScan.ts`）と同じ決まりで、
+ *   直下の `.aiwriter` を持つフォルダーを作品にする。書庫の直下のファイルや作品でないフォルダーは、まとめて1つの組
+ */
+async function autoFetchAllows(fs: GitFs, dir: string, plan: IncomingPlan): Promise<boolean> {
+  if (plan.entries.some((entry) => entry.kind === "conflict")) return false;
+  const unsent: string[] = [];
+  for (const entry of plan.entries) {
+    if (entry.kind === "ours_only" && !(await isBaselineOnlyChange(fs, dir, entry.path))) unsent.push(entry.path);
+  }
+  if (unsent.length === 0) return true;
+  const works = await libraryWorks(fs, dir);
+  if (works.size === 0) return false;
+  const groupOf = (path: string) => {
+    const slash = path.indexOf("/");
+    const head = slash < 0 ? "" : path.slice(0, slash);
+    return works.has(head) ? head : "";
+  };
+  const held = new Set(unsent.map(groupOf));
+  return !plan.entries.some((entry) => entry.kind === "theirs_only" && held.has(groupOf(entry.path)));
+}
+
+/** 書庫の作品（直下の、`.aiwriter` を持つフォルダーの名前）。書庫でなければ空 */
+async function libraryWorks(fs: GitFs, dir: string): Promise<Set<string>> {
+  const works = new Set<string>();
+  let names: string[];
+  try {
+    names = (await fs.promises.readdir(dir)) as string[];
+  } catch {
+    return works;
+  }
+  for (const name of names) {
+    if (name.startsWith(".")) continue;
+    try {
+      if ((await fs.promises.stat(`${dir}/${name}/.aiwriter`)).isDirectory()) works.add(name);
+    } catch {
+      // 作品でないフォルダー・ファイル
     }
   }
-  return integrateOutcome(await integrateIncoming({ fs: deps.fs, dir, theirs, store: deps.store, storeDir, touched }));
+  return works;
 }
 
 function integrateOutcome(result: IntegrateResult): SyncOutcome {
   switch (result.kind) {
     case "up_to_date":
       return { kind: "up_to_date" };
+    case "held":
+      return { kind: "held" };
     case "conflicts":
       return { kind: "conflicts", paths: result.plan.undecided.map((entry) => entry.path) };
     case "changed_meanwhile":

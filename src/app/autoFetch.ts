@@ -28,35 +28,44 @@ export interface AutoFetch {
   run(): Promise<{ fetched: string[] } | undefined>;
   /** いま走っているか（引き下げての最新化と重ねない） */
   isRunning(): boolean;
+  /** 走っている分が済むのを待つ（走っていなければすぐ。全体同期は断らずに待ってから始める） */
+  whenIdle(): Promise<void>;
 }
 
 export function createAutoFetch(deps: AutoFetchDeps, minIntervalMs = AUTO_FETCH_INTERVAL_MS): AutoFetch {
   const now = deps.now ?? (() => Date.now());
   let last = Number.NEGATIVE_INFINITY;
   let running = false;
+  /** いちばん新しい1回（`whenIdle` で待つ） */
+  let current: Promise<{ fetched: string[] } | undefined> = Promise.resolve(undefined);
+  const runOnce = async (): Promise<{ fetched: string[] } | undefined> => {
+    try {
+      const token = await deps.token();
+      if (!token) return undefined;
+      last = now();
+      const fetched: string[] = [];
+      for (const root of await deps.listRepos()) {
+        if (!deps.canRun()) break;
+        try {
+          const outcome = await deps.fetchOne(root, token);
+          if (outcome.kind === "fetched") fetched.push(root);
+        } catch {
+          // 黙って次の作品へ
+        }
+      }
+      return { fetched };
+    } finally {
+      running = false;
+    }
+  };
   return {
     isRunning: () => running,
-    async run() {
-      if (running || !deps.canRun() || now() - last < minIntervalMs) return undefined;
+    whenIdle: () => current.then(() => undefined, () => undefined),
+    run() {
+      if (running || !deps.canRun() || now() - last < minIntervalMs) return Promise.resolve(undefined);
       running = true;
-      try {
-        const token = await deps.token();
-        if (!token) return undefined;
-        last = now();
-        const fetched: string[] = [];
-        for (const root of await deps.listRepos()) {
-          if (!deps.canRun()) break;
-          try {
-            const outcome = await deps.fetchOne(root, token);
-            if (outcome.kind === "fetched") fetched.push(root);
-          } catch {
-            // 黙って次の作品へ
-          }
-        }
-        return { fetched };
-      } finally {
-        running = false;
-      }
+      current = runOnce();
+      return current;
     },
   };
 }

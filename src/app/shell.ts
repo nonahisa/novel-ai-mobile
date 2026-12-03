@@ -68,6 +68,7 @@ import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser
 import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
 import { refreshWorks, watchPullDown } from "./pullRefresh";
+import { syncAllWorks } from "./syncAll";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
@@ -583,6 +584,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       toast(`章を立てられませんでした（${error instanceof Error ? error.message : String(error)}）`);
     }
   };
+  /** 全体同期が走っているか（描き直してもボタンを押せないままにする。引き下げ・自動の取得と重ねない） */
+  let syncingAll = false;
   const render = () => {
     if (leaveGuard?.beforeLeave && !leaveConfirmed) {
       // 原稿エディター：URL を戻して保存を済ませ、済んだら（済まなければ訊いて）移る
@@ -653,6 +656,13 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         if (route.tab.id === "proposals") wireProposals(screen, store, toast);
         if (route.tab.id === "works") {
           mountWorkList(screen.querySelector<HTMLElement>("#workListSlot")!, store, scanOptions, stillHere);
+          // 上のバーの［全体同期］（2026-12-03 作者「上のバーに全体同期のボタン」。引継ぎ書 247章。`syncAll.ts`）
+          const syncAll = document.createElement("button");
+          syncAll.className = "appbar-action";
+          syncAll.id = "syncAll";
+          syncAll.textContent = "全体同期";
+          syncAll.disabled = syncingAll;
+          screen.querySelector<HTMLElement>(".appbar")!.appendChild(syncAll);
           // 右下の［＋］：取り寄せる／新しく作る（設計書 4.4.3）
           const add = document.createElement("button");
           add.className = "fab";
@@ -958,6 +968,57 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         });
     },
   });
+  // 全体同期（`syncAll.ts`）：GitHub とつないだ作品を1つずつ、受信してから送信する。済むまでボタンを押せなくする
+  screen.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("#syncAll");
+    if (!button || syncingAll) return;
+    if (pulling) {
+      toast("いま GitHub から受信しています。済んでからもう一度押してください");
+      return;
+    }
+    syncingAll = true;
+    pulling = true;
+    button.disabled = true;
+    pullHint("同期しています…");
+    // 開いた直後は自動の取得が走っていることが多い。断らずに、済むのを待ってから始める
+    void autoFetch
+      .whenIdle()
+      .then(() =>
+        syncAllWorks({
+          listRepos: gitRepos,
+          token: githubToken,
+          fetchOne: (root, token) =>
+            fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store }).then(afterIntegrated(store, root)),
+          sendOne: (root, token) => sendRepo(root, token),
+          // 消した話は、同期の画面で「消した」の印を見てから送る
+          deletedCount: async (root) => ((await syncStateOf(store, root))?.unsent ?? []).filter((file) => file.deleted).length,
+          canRun: () => !leaveGuard && onWorkList(),
+          onError: (root, step, error) => noteFailure(step === "receive" ? "全体同期（受け取る）" : "全体同期（送る）", error, { 作品: root }),
+        })
+      )
+      .then((result) => {
+        for (const failure of result.failures) {
+          noteFailure(failure.step === "receive" ? "全体同期（受け取る）" : "全体同期（送る）", failure.text, { 種別: failure.kind, 作品: failure.root });
+        }
+        if (result.signIn) {
+          location.hash = "#/github";
+          return;
+        }
+        if (result.message) toast(result.message);
+      })
+      .catch((error: unknown) => {
+        noteFailure("全体同期", error);
+        toast(outcomeText({ kind: "failed", reason: "unknown" }));
+      })
+      .finally(() => {
+        syncingAll = false;
+        pulling = false;
+        pullHint(undefined);
+        // 札（送り済み・競合・未投稿）と字数を出し直す。ボタンも押せるように戻る
+        if (onWorkList() && !leaveGuard) render();
+        else screen.querySelector<HTMLButtonElement>("#syncAll")?.removeAttribute("disabled");
+      });
+  });
   const autoFetchNow = () =>
     void autoFetch.run().then((result) => {
       // 取り込んだら、一覧の画面だけ描き直す（印と最後に書いた日を新しくする）
@@ -1063,17 +1124,18 @@ async function syncStateOf(store: FileStore, root: string): Promise<WorkSyncStat
   }
 }
 
-function flagHtml(state: WorkSyncState | undefined, extraClass = "", undecided = 0): string {
+/**
+ * 同期の札。押すと同期の画面（G）。作品一覧の作品の行・書庫の見出し・話の一覧の頭に置く。
+ * 「同期」の字を添えた大きいボタンにする（2026-12-03 作者「各作品の札を大きくして同期の字を添えてください」。引継ぎ書 247章）
+ */
+function flagButtonHtml(state: WorkSyncState | undefined, root: string, undecided = 0, inCard = false): string {
   const flag = syncFlag(state, undecided);
-  return flag ? `<span class="flag ${flag.tone}${extraClass}" data-sync-flag>${escapeHtml(flag.text)}</span>` : "";
-}
-
-/** 話の一覧の頭の印。押すと同期の画面（G） */
-function flagButtonHtml(state: WorkSyncState | undefined, root: string, undecided = 0): string {
-  const flag = syncFlag(state, undecided);
-  return flag
-    ? `<button class="flag ${flag.tone} work-warn sync-open" data-sync-flag data-sync="${escapeHtml(root)}">${escapeHtml(flag.text)}</button>`
-    : "";
+  if (!flag) return "";
+  const inner = `<span class="sync-open-word">同期</span><span class="sync-open-state" data-sync-flag>${escapeHtml(flag.text)}</span>`;
+  // 作品一覧の行はそれ自体がボタンなので、中にボタンを入れ子にしない（押しは画面の `[data-sync]` の受け口が拾う。行より先に当たる）
+  return inCard
+    ? `<span class="flag ${flag.tone} work-warn sync-open" data-sync="${escapeHtml(root)}">${inner}</span>`
+    : `<button class="flag ${flag.tone} work-warn sync-open" data-sync="${escapeHtml(root)}">${inner}</button>`;
 }
 
 /** アプリが書いた話を控える係（端末の置き場のときだけ。1つを使い回して、控えの書き込みを並べる） */
@@ -1198,6 +1260,22 @@ async function syncAccessOf(store: FileStore, root: string): Promise<SyncAccess>
 }
 
 /**
+ * 作品（`作品` か `書庫` か `書庫/作品`）を GitHub へ送る。同期の画面の［GitHub へ送信］と全体同期で同じ送り方。
+ * 版の見出しは送っていない話の名前（`state` が無ければ数え直す）
+ */
+async function sendRepo(root: string, token: string, state?: WorkSyncState, fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true })): Promise<SyncOutcome> {
+  let user = readGithubUser(globalThis.localStorage);
+  if (!user) {
+    user = await fetchGithubLogin(token);
+    writeGithubUser(globalThis.localStorage, user);
+  }
+  if (!user) return { kind: "failed", reason: "offline" };
+  const unsent = (state ?? (await readWorkSync(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), root).catch(() => undefined)))?.unsent ?? [];
+  const message = pushMessage(unsent.map((file) => file.path));
+  return sendWork({ fs, root, token, author: githubIdentity(user.login, user.id), message });
+}
+
+/**
  * 同期の画面（G）。数え終えるまでは空の枠。［取ってくる］［送る］を押すと、済むまで両方を押せなくし、
  * 結果を1行出して、送っていない話を数え直す（引継ぎ書 59章）
  */
@@ -1241,14 +1319,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     // 1回の［取ってくる］［送る］ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     const fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true });
     if (kind === "fetch") return told(kind, await fetchWork({ fs, root, token, store }).then(afterIntegrated(store, root)));
-    let user = readGithubUser(globalThis.localStorage);
-    if (!user) {
-      user = await fetchGithubLogin(token);
-      writeGithubUser(globalThis.localStorage, user);
-    }
-    if (!user) return told(kind, { kind: "failed", reason: "offline" });
-    const message = pushMessage((state?.unsent ?? []).map((file) => file.path));
-    return told(kind, await sendWork({ fs, root, token, author: githubIdentity(user.login, user.id), message }));
+    return told(kind, await sendRepo(root, token, state, fs));
   };
   slot.addEventListener("click", (event) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-sync-run]");
@@ -1303,7 +1374,7 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
     if (libraryOf(card.dataset.work!) !== undefined) continue;
     const [state, undecided] = await Promise.all([syncStateOf(store, card.dataset.work!), undecidedCountOf(store, card.dataset.work!)]);
     if (!stillHere()) return;
-    card.insertAdjacentHTML("beforeend", flagHtml(state, "", undecided));
+    card.insertAdjacentHTML("beforeend", flagButtonHtml(state, card.dataset.work!, undecided, true));
     setLastWritten(card.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(state));
   }
 }

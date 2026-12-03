@@ -233,3 +233,38 @@ test("端へ飛んで縮めたあとに打ち始め、変換中の字を消し�
   await page.keyboard.insertText("い");
   await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 14) + "い" + BODY.slice(14));
 });
+
+/** 原稿の画面の記録のファイル（端末の置き場の `trial-log/`。ブラウザでは IndexedDB の `/DATA/trial-log/`） */
+const editorLog = (page: Page) =>
+  page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("Disc", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const rows = await new Promise<{ path: string; content?: string }[]>((resolve, reject) => {
+      const all = db.transaction(["FileStorage"], "readonly").objectStore("FileStorage").getAll();
+      all.onsuccess = () => resolve(all.result as { path: string; content?: string }[]);
+      all.onerror = () => reject(all.error);
+    });
+    db.close();
+    return rows
+      .filter((row) => row.path.startsWith("/DATA/trial-log/") && row.content)
+      .map((row) => row.content!)
+      .join("\n");
+  });
+
+// 2026-12-04：0.2.49 の Mac の記録で、原稿の画面の行が「範囲」しか出ず、字が消えた順を追えなかった（引継ぎ書 248章）
+test("原稿の画面の記録に、受け口の行（キー・確定・選び）を書く。打った字は伏せる", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 3);
+  await page.keyboard.insertText("灯");
+  await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 3) + "灯" + BODY.slice(3));
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => paneText(page)).toBe(BODY);
+  await expect.poll(() => editorLog(page), { timeout: 8000 }).toContain("確定「＊1字」（受け口）");
+  const log = await editorLog(page);
+  expect(log).toContain("受け口の形：");
+  expect(log).toContain("キー Backspace");
+  expect(log).not.toContain("灯");
+});

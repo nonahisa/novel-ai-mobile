@@ -69,4 +69,22 @@ describe("自動の取得", () => {
     });
     expect(await createAutoFetch(failing.d).run()).toEqual({ fetched: ["雨の駅_確認用"] });
   });
+
+  test("走っている分が済むのを待てる（全体同期は断らずに待つ）。走っていなければすぐ", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { d } = deps({ fetchOne: async () => (await gate, { kind: "up_to_date" }) });
+    const auto = createAutoFetch(d);
+    await auto.whenIdle();
+    const running = auto.run();
+    let idle = false;
+    const waited = auto.whenIdle().then(() => (idle = true));
+    await Promise.resolve();
+    expect(auto.isRunning()).toBe(true);
+    expect(idle).toBe(false);
+    release();
+    await waited;
+    expect(auto.isRunning()).toBe(false);
+    expect(await running).toEqual({ fetched: [] });
+  });
 });

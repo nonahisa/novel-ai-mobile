@@ -1,0 +1,168 @@
+import { nextAction } from "../platform/githubCommitApi";
+import {
+  fetchFailure,
+  outcomeText,
+  type SyncOutcome,
+} from "../platform/workSyncRun";
+
+/**
+ * **全体同期**（2026-12-03 作者「上のバーに全体同期のボタン」。引継ぎ書 247章）。
+ *
+ * ［作品］タブの上のバーの［全体同期］で、GitHub とつないだ作品（リポジトリ。書庫も1つ）を1つずつ、
+ * 同期の画面の［GitHub から受信］と同じ取り方で受け取ってから、［GitHub へ送信］と同じ送り方で送る。
+ * 引き下げ（`pullRefresh.ts`）は受け取るだけ。こちらは「同期」なので送るところまでする。
+ *
+ * 止まり方：
+ * - サインインしていなければ何もしない（画面はサインインの画面へ回す）
+ * - 受信で競合が出た作品（両方で書き換えた話・まだ選んでいない話）は送らない。札を押して選ぶまでそのまま
+ * - 消した話がある作品は送らない。消したことを同期の画面（「消した」の印）で見てから送る（見ないまま GitHub から消さない）
+ * - 受信できなかった作品（通信・権限・置き場が分からない・取り込む途中で書き換わった）は送らない
+ * - 送信で向こうが先だった作品は送らず、失敗に数える（受信のすぐあとなので、ふつうは起きない）
+ * - 1つの作品で止まっても、ほかの作品は続ける。途中で原稿などを開いたら（`canRun`）、次の作品へは進まない
+ */
+
+export interface SyncAllDeps {
+  /** GitHub とつないだ作品（リポジトリの名前） */
+  listRepos(): Promise<string[]>;
+  token(): Promise<string | undefined>;
+  fetchOne(root: string, token: string): Promise<SyncOutcome>;
+  sendOne(root: string, token: string): Promise<SyncOutcome>;
+  /** 送っていない話のうち、消した話の数（受信のあとに数える） */
+  deletedCount(root: string): Promise<number>;
+  canRun(): boolean;
+  /** 受信・送信で投げられた誤り（障害報告用の記録へ。結果の1行は種類で分ける） */
+  onError?(root: string, step: "receive" | "send", error: unknown): void;
+}
+
+export interface SyncAllFailure {
+  root: string;
+  text: string;
+  kind: string;
+  /** 受信と送信のどちらで止まったか */
+  step: "receive" | "send";
+}
+
+export interface SyncAllResult {
+  /** サインインしていない（画面はサインインの画面へ） */
+  signIn: boolean;
+  /** 作者に出す1行 */
+  message: string | undefined;
+  failures: SyncAllFailure[];
+}
+
+const failureKind = (outcome: SyncOutcome): string =>
+  outcome.kind === "failed" ? outcome.reason : outcome.kind;
+
+export async function syncAllWorks(deps: SyncAllDeps): Promise<SyncAllResult> {
+  const token = await deps.token();
+  if (!token) return { signIn: true, message: undefined, failures: [] };
+  const repos = await deps.listRepos();
+  if (repos.length === 0)
+    return {
+      signIn: false,
+      message: "GitHub とつないだ作品はありません",
+      failures: [],
+    };
+  let received = 0;
+  let sent = 0;
+  let conflicts = 0;
+  let withDeleted = 0;
+  let offline = 0;
+  let stopped = false;
+  const failures: SyncAllFailure[] = [];
+  const fail = (
+    root: string,
+    outcome: SyncOutcome,
+    step: SyncAllFailure["step"],
+  ) => {
+    if (outcome.kind === "failed" && outcome.reason === "offline") offline += 1;
+    failures.push({
+      root,
+      text:
+        outcome.kind === "failed"
+          ? nextAction(outcome.reason)
+          : outcomeText(outcome),
+      kind: failureKind(outcome),
+      step,
+    });
+  };
+  const attempt = async (
+    root: string,
+    step: SyncAllFailure["step"],
+    run: () => Promise<SyncOutcome>,
+  ): Promise<SyncOutcome> => {
+    try {
+      return await run();
+    } catch (error) {
+      deps.onError?.(root, step, error);
+      return { kind: "failed", reason: fetchFailure(error) };
+    }
+  };
+  for (const root of repos) {
+    if (!deps.canRun()) {
+      stopped = true;
+      break;
+    }
+    const incoming = await attempt(root, "receive", () =>
+      deps.fetchOne(root, token),
+    );
+    if (incoming.kind === "conflicts") {
+      conflicts += 1;
+      continue;
+    }
+    if (incoming.kind !== "fetched" && incoming.kind !== "up_to_date") {
+      fail(root, incoming, "receive");
+      continue;
+    }
+    if (incoming.kind === "fetched") received += 1;
+    if (!deps.canRun()) {
+      stopped = true;
+      break;
+    }
+    if ((await deps.deletedCount(root).catch(() => 0)) > 0) {
+      withDeleted += 1;
+      continue;
+    }
+    const outgoing = await attempt(root, "send", () =>
+      deps.sendOne(root, token),
+    );
+    if (outgoing.kind === "pushed") sent += 1;
+    else if (outgoing.kind !== "nothing_to_push") fail(root, outgoing, "send");
+  }
+  const tail = stopped ? "。残りの作品は止めました" : "";
+  if (
+    failures.length > 0 &&
+    received === 0 &&
+    sent === 0 &&
+    conflicts === 0 &&
+    withDeleted === 0
+  ) {
+    if (offline === failures.length)
+      return {
+        signIn: false,
+        message: `通信できないので、前のままです${tail}`,
+        failures,
+      };
+    const reasons = [...new Set(failures.map((failure) => failure.text))];
+    return {
+      signIn: false,
+      message: `${reasons.length === 1 ? reasons[0] : `できなかった作品：${failures.length}`}${tail}`,
+      failures,
+    };
+  }
+  const parts: string[] = [];
+  if (received > 0) parts.push(`受け取りました（${received}作品）`);
+  if (sent > 0) parts.push(`送りました（${sent}作品）`);
+  if (parts.length === 0 && conflicts === 0 && withDeleted === 0)
+    parts.push("新しい変更はありません");
+  if (conflicts > 0)
+    parts.push(
+      `両方で書き換えた話がある作品は送っていません（${conflicts}作品）。「競合」の札を押して選んでください`,
+    );
+  if (withDeleted > 0)
+    parts.push(
+      `消した話がある作品は送っていません（${withDeleted}作品）。札を押して、同期の画面で確かめてから送ってください`,
+    );
+  if (failures.length > 0) parts.push(`できなかった作品：${failures.length}`);
+  return { signIn: false, message: parts.join("。") + tail, failures };
+}

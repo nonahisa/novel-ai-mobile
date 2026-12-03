@@ -1,0 +1,148 @@
+import { describe, expect, it } from "vitest";
+import { syncAllWorks, type SyncAllDeps } from "../src/app/syncAll";
+import type { SyncOutcome } from "../src/platform/workSyncRun";
+
+/**
+ * **全体同期**（2026-12-03 作者「上のバーに全体同期のボタン」。引継ぎ書 247章）。GitHub とつないだ作品（書庫も1つ）を
+ * 1つずつ、受信してから送信する。受信で競合が出た作品・受信できなかった作品は送らない。結果は1行
+ */
+function deps(
+  fetched: Record<string, SyncOutcome | Error>,
+  sent: Record<string, SyncOutcome | Error> = {},
+  over: Partial<SyncAllDeps> = {}
+): SyncAllDeps & { asked: string[] } {
+  const asked: string[] = [];
+  const answer = (table: Record<string, SyncOutcome | Error>, root: string): SyncOutcome => {
+    const outcome = table[root] ?? { kind: "nothing_to_push" };
+    if (outcome instanceof Error) throw outcome;
+    return outcome;
+  };
+  return {
+    asked,
+    listRepos: async () => Object.keys(fetched),
+    token: async () => "gho_tukurimono",
+    fetchOne: async (root) => {
+      asked.push(`受信:${root}`);
+      return answer(fetched, root);
+    },
+    sendOne: async (root) => {
+      asked.push(`送信:${root}`);
+      return answer(sent, root);
+    },
+    deletedCount: async () => 0,
+    canRun: () => true,
+    ...over,
+  };
+}
+
+describe("syncAllWorks", () => {
+  it("サインインしていなければ何もせず、サインインの画面へ回す", async () => {
+    const d = deps({ 灯台守: { kind: "up_to_date" } }, {}, { token: async () => undefined });
+    expect(await syncAllWorks(d)).toEqual({ signIn: true, message: undefined, failures: [] });
+    expect(d.asked).toEqual([]);
+  });
+
+  it("GitHub とつないだ作品が無ければ、そう1行", async () => {
+    expect((await syncAllWorks(deps({}))).message).toBe("GitHub とつないだ作品はありません");
+  });
+
+  it("作品ごとに受信してから送信する。受け取った数と送った数を1行に", async () => {
+    const d = deps(
+      { 灯台守: { kind: "fetched", taken: 2, kept: 0 }, 書庫: { kind: "up_to_date" }, 雨の駅: { kind: "up_to_date" } },
+      { 灯台守: { kind: "pushed", adopted: true }, 書庫: { kind: "pushed", adopted: false } }
+    );
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:灯台守", "送信:灯台守", "受信:書庫", "送信:書庫", "受信:雨の駅", "送信:雨の駅"]);
+    expect(result.message).toBe("受け取りました（1作品）。送りました（2作品）");
+    expect(result.failures).toEqual([]);
+  });
+
+  it("何も変わらなければ「新しい変更はありません」", async () => {
+    expect((await syncAllWorks(deps({ 灯台守: { kind: "up_to_date" } }))).message).toBe("新しい変更はありません");
+  });
+
+  it("受信で競合が出た作品は送らない。ほかの作品は続けて、競合の札を押すよう1行で言う", async () => {
+    const d = deps(
+      { 灯台守: { kind: "conflicts", paths: ["本文/第1話.txt"] }, 雨の駅: { kind: "up_to_date" } },
+      { 雨の駅: { kind: "pushed", adopted: true } }
+    );
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅", "送信:雨の駅"]);
+    expect(result.message).toBe("送りました（1作品）。両方で書き換えた話がある作品は送っていません（1作品）。「競合」の札を押して選んでください");
+  });
+
+  it("受信できなかった作品は送らない。通信できなければ「前のまま」", async () => {
+    const d = deps({ 灯台守: { kind: "failed", reason: "offline" }, 雨の駅: new TypeError("Failed to fetch") });
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅"]);
+    expect(result.message).toBe("通信できないので、前のままです");
+    expect(result.failures.map((f) => f.root)).toEqual(["灯台守", "雨の駅"]);
+  });
+
+  it("どれもできず理由が1つなら、その理由（サインインし直し）", async () => {
+    const result = await syncAllWorks(deps({ 灯台守: { kind: "failed", reason: "sign_in_again" } }));
+    expect(result.message).toBe("GitHub にサインインし直してください。");
+    expect(result.failures).toEqual([{ root: "灯台守", text: "GitHub にサインインし直してください。", kind: "sign_in_again", step: "receive" }]);
+  });
+
+  it("取り込む途中で書き換わった作品は送らない。送信で向こうが先だった作品は失敗に数える", async () => {
+    const d = deps(
+      { 灯台守: { kind: "changed_meanwhile" }, 雨の駅: { kind: "up_to_date" }, 港: { kind: "fetched", taken: 1, kept: 0 } },
+      { 雨の駅: { kind: "behind" }, 港: { kind: "pushed", adopted: true } }
+    );
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅", "送信:雨の駅", "受信:港", "送信:港"]);
+    expect(result.message).toBe("受け取りました（1作品）。送りました（1作品）。できなかった作品：2");
+    expect(result.failures.map((f) => [f.root, f.kind, f.step])).toEqual([
+      ["灯台守", "changed_meanwhile", "receive"],
+      ["雨の駅", "behind", "send"],
+    ]);
+  });
+
+  it("途中で原稿などを開いたら、次の作品へ進まず、止めたことを言う", async () => {
+    let left = false;
+    const d = deps({ 灯台守: { kind: "up_to_date" }, 雨の駅: { kind: "up_to_date" } }, {}, { canRun: () => !left });
+    const sendOne = d.sendOne;
+    d.sendOne = async (root) => {
+      left = true;
+      return sendOne(root, "gho_tukurimono");
+    };
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:灯台守", "送信:灯台守"]);
+    expect(result.message).toBe("新しい変更はありません。残りの作品は止めました");
+  });
+
+  it("受信のあとで離れたら、その作品も送らない", async () => {
+    let left = false;
+    const d = deps({ 灯台守: { kind: "up_to_date" } }, {}, { canRun: () => !left });
+    const fetchOne = d.fetchOne;
+    d.fetchOne = async (root, token) => {
+      left = true;
+      return fetchOne(root, token);
+    };
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:灯台守"]);
+    expect(result.message).toBe("新しい変更はありません。残りの作品は止めました");
+  });
+
+  it("消した話がある作品は全体同期では送らない（同期の画面で確かめてから送る）。ほかの作品は続ける", async () => {
+    const d = deps(
+      { 灯台守: { kind: "up_to_date" }, 雨の駅: { kind: "up_to_date" } },
+      { 雨の駅: { kind: "pushed", adopted: true } },
+      { deletedCount: async (root) => (root === "灯台守" ? 1 : 0) }
+    );
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅", "送信:雨の駅"]);
+    expect(result.message).toBe("送りました（1作品）。消した話がある作品は送っていません（1作品）。札を押して、同期の画面で確かめてから送ってください");
+  });
+
+  it("投げられた誤りは種類を分けて記録へ渡す（通信の誤りだけを「前のまま」にする）", async () => {
+    const errors: [string, string, unknown][] = [];
+    const boom = new Error("配線の誤り");
+    const d = deps({ 灯台守: { kind: "up_to_date" } }, { 灯台守: boom }, { onError: (root, step, error) => errors.push([root, step, error]) });
+    const result = await syncAllWorks(d);
+    expect(errors).toEqual([["灯台守", "send", boom]]);
+    expect(result.failures.map((f) => f.kind)).toEqual(["unknown"]);
+    expect(result.message).not.toBe("通信できないので、前のままです");
+  });
+});

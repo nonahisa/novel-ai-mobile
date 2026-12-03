@@ -410,4 +410,68 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator(".sync-state")).toHaveText("送り済み");
     await expect(page.locator(".sync-list")).toHaveCount(0);
   });
+  // 2026-12-03 作者「上のバーに全体同期のボタン、各作品の札を大きくして同期の字を添えてください」（引継ぎ書 247章）
+  test("全体同期：［作品］の上のバーの［全体同期］で、GitHub とつないだ作品を受信しに行き、結果を1行。済むまで押せない", async ({ page }) => {
+    const asked: string[] = [];
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await signIn(page, async (route) => {
+      asked.push(route.request().url());
+      await answered;
+      return route.fulfill({ status: 401, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" });
+    });
+    const button = page.locator(".appbar #syncAll");
+    await expect(button).toHaveText("全体同期");
+    await button.click();
+    await expect(button).toBeDisabled();
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    answer();
+    await expect(page.locator("#toast")).toHaveText("GitHub にサインインし直してください。");
+    expect(asked[0]).toContain("/sakka-kakuninyou/toudai.git/info/refs");
+    expect(asked.join(" ")).not.toContain("gho_tukurimono_pull");
+    await expect(page.locator(".appbar #syncAll")).toBeEnabled();
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
+  });
+
+  test("全体同期：通信できなければ、前のままと1行だけ", async ({ page }) => {
+    await signIn(page, (route) => route.abort("internetdisconnected"));
+    await page.locator(".appbar #syncAll").click();
+    await expect(page.locator("#toast")).toHaveText("通信できないので、前のままです");
+  });
+
+  test("全体同期：サインインしていなければ GitHub へ行かず、サインインの画面を開く", async ({ page }) => {
+    const asked: string[] = [];
+    await page.route("https://github.com/**", (route) => {
+      asked.push(route.request().url());
+      return route.abort();
+    });
+    await openWithWorks(page, "#/works", await workAsRepo({}, "https://github.com/sakka-kakuninyou/toudai.git"));
+    await page.locator(".appbar #syncAll").click();
+    await expect(page).toHaveURL(/#\/github$/);
+    expect(asked).toEqual([]);
+  });
+
+  test("作品の札は「同期」の字を添えた大きいボタン。作品一覧の札を押すと、その作品の同期の画面", async ({ page }) => {
+    await openWithWorks(page, "#/works", await workAsRepo({ [`${WORK}/本文/第1話 手紙.txt`]: "書き足した。\n" }));
+    const card = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" });
+    const open = card.locator(".sync-open");
+    await expect(open).toHaveText("同期送っていない話：1");
+    await expect(open.locator(".sync-open-word")).toHaveText("同期");
+    const box = await open.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(36);
+    await open.click();
+    await expect(page).toHaveURL(new RegExp(`#/sync/${encodeURIComponent(WORK)}$`));
+    await expect(page.locator(".sync-list .chap")).toHaveText("送っていない話：1");
+  });
+
+  test("書庫の見出しと話の一覧の札も「同期」の字を添えた大きいボタン", async ({ page }) => {
+    await openWithWorks(page, "#/works", await libraryAsRepo());
+    const head = page.locator('section.library[data-library="書庫_確認用"] .library-head button.sync-open');
+    await expect(head).toHaveText("同期送り済み");
+    expect((await head.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+    await page.locator(".work-card", { hasText: "港_確認用" }).click();
+    const top = page.locator("#episodeSlot button.sync-open");
+    await expect(top).toHaveText("同期送り済み");
+    expect((await top.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+  });
 });

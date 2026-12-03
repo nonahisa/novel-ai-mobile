@@ -1423,12 +1423,41 @@ a.menu-item {
   background: var(--ok-soft, color-mix(in srgb, var(--ok) 14%, transparent));
   color: var(--ok);
 }
-/* 話の一覧の頭の同期の印（押すと同期の画面 G） */
-button.sync-open {
-  border: 0;
+/* 同期の札（押すと同期の画面 G）。「同期」の字を添えた大きいボタン（2026-12-03 作者。引継ぎ書 247章） */
+.sync-open {
+  display: inline-flex;
+  cursor: pointer;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 16px;
+  border: 1px solid currentColor;
   font-family: inherit;
-  font-size: 11.5px;
-  line-height: inherit;
+  font-size: 14px;
+  line-height: 1.3;
+  text-align: start;
+}
+.sync-open-word {
+  flex: none;
+  font-weight: 700;
+}
+.sync-open-word::after {
+  content: "";
+  display: inline-block;
+  width: 1px;
+  height: 1em;
+  margin-inline-start: 8px;
+  vertical-align: -0.15em;
+  background: currentColor;
+  opacity: 0.4;
+}
+/* 作品一覧の行の札は、行の下に置く（行を押すと話の一覧、札を押すと同期の画面） */
+.work-card .sync-open {
+  margin: 8px 0 0;
+}
+/* 書庫の見出しの札は［たたむ］と同じ高さに並べる */
+.library-head .sync-open {
+  margin: 0;
 }
 /* 同期の画面（G）。［取ってくる］［送る］は、作るまで灰色 */
 .sync-actions {

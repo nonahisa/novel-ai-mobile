@@ -23,14 +23,15 @@ export interface TrialLog {
 }
 
 /** 開いた日時から、ファイルの名前を作る（例：trial-log/ime-log-20261108-163005.txt） */
-export function trialLogPath(at: Date): string {
+export function trialLogPath(at: Date, name = "ime-log"): string {
   const p = (n: number) => String(n).padStart(2, "0");
   const stamp = `${at.getFullYear()}${p(at.getMonth() + 1)}${p(at.getDate())}-${p(at.getHours())}${p(at.getMinutes())}${p(at.getSeconds())}`;
-  return `trial-log/ime-log-${stamp}.txt`;
+  return `trial-log/${name}-${stamp}.txt`;
 }
 
-export function createTrialLog(at: Date, deps: TrialLogDeps, delayMs = 500, maxLines = 5000): TrialLog {
-  const path = trialLogPath(at);
+/** `name` はファイルの名前の頭（既定は試しの画面の `ime-log`。［作品］タブの時間は `works-log`） */
+export function createTrialLog(at: Date, deps: TrialLogDeps, delayMs = 500, maxLines = 5000, name = "ime-log"): TrialLog {
+  const path = trialLogPath(at, name);
   const lines: string[] = [];
   let timer: unknown;
   let writing: Promise<void> = Promise.resolve();

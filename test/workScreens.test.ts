@@ -42,12 +42,15 @@ describe("原稿エディターの場所", () => {
     for (const [root, path] of [
       ["灯台守_確認用", "灯台守_確認用/本文/第1話 手紙.txt"],
       ["書庫_確認用/港_確認用", "書庫_確認用/港_確認用/本文/第2話.txt"],
+      // .md の話も開く（2026-12-04 Mac の 0.2.52：.md の話を押すと［作品］へ戻された。0.1.39 から。引継ぎ書 253章）
+      ["書庫_確認用/港_確認用", "書庫_確認用/港_確認用/本文/第1話 ハイエルフ.md"],
+      ["灯台守_確認用", "灯台守_確認用/本文/第5話.MD"],
     ] as const) {
       expect(parseRoute(episodeHash(root, path))).toEqual({ kind: "episode", root, path });
     }
   });
 
-  test("作品の外・隠したフォルダー・.txt でないものは開かない（作品一覧へ）", () => {
+  test("作品の外・隠したフォルダー・話（.txt・.md）でないものは開かない（作品一覧へ）", () => {
     for (const hash of [
       `#/episode/${encodeURIComponent("灯台守_確認用")}/${encodeURIComponent("../壊.txt")}`,
       `#/episode/${encodeURIComponent("灯台守_確認用")}/${encodeURIComponent(".aiwriter/config.txt")}`,

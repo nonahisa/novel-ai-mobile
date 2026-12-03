@@ -1,3 +1,4 @@
+import { episodeNameOf } from "../platform/paths";
 import { escapeHtml } from "./menuScreen";
 import type { WorkSyncView } from "../platform/workSync";
 
@@ -56,7 +57,7 @@ function conflictList(root: string, conflicts: readonly SyncConflictRow[]): stri
   const undecided = conflicts.filter((row) => !row.decision).length;
   const rows = conflicts
     .map((row) => {
-      const name = row.path.slice(row.path.lastIndexOf("/") + 1).replace(/\.txt$/i, "");
+      const name = episodeNameOf(row.path);
       const mark = row.decision
         ? `<span class="flag ok">${DECISION_LABELS[row.decision]}</span>`
         : `<span class="flag shu">選んでください</span>`;
@@ -98,7 +99,7 @@ export function renderSyncScreen(
   }
   const rows = state.unsent
     .map((file) => {
-      const name = file.path.slice(file.path.lastIndexOf("/") + 1).replace(/\.txt$/i, "");
+      const name = episodeNameOf(file.path);
       if (file.deleted) {
         return `<div class="ep" aria-disabled="true"><span class="no"></span><span class="name">${escapeHtml(name)}</span><span class="chars"><span class="flag warn">${DELETED_STORY_LABEL}</span></span></div>`;
       }

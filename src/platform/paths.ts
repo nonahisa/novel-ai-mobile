@@ -49,3 +49,16 @@ export function toStorePath(location: string): string | undefined {
   if (rest.split("/").includes("..")) return undefined;
   return normalizeStorePath(rest);
 }
+
+/**
+ * 話のファイル（`.txt`・`.md`。大文字も）か。新しい話の名前の決まり（`newEpisode.ts`）・作品の一覧（`workScan.ts`）と同じ
+ * （2026-12-04 Mac の 0.2.52：.md の話を開く道が .txt だけを通していた。引継ぎ書 253章）
+ */
+export function isEpisodeFileName(name: string): boolean {
+  return /\.(txt|md)$/i.test(name);
+}
+
+/** 話の題（道の最後の名前から、話の拡張子 `.txt`・`.md` を除く） */
+export function episodeNameOf(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.(txt|md)$/i, "");
+}

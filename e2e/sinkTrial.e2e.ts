@@ -87,3 +87,30 @@ test("試しの切り替えは、見えない受け口を選んでいるとき�
   await page.locator('[data-sink="sink"]').click();
   await expect(page.locator("#sinkTrialSeg")).toBeVisible();
 });
+
+/**
+ * **3行の受け口**（試し。2026-12-03 作者の答え「作り直す」。引継ぎ書 245章）。上・真ん中・下の行に幅のある見えない字を並べ、
+ * カーソルは真ん中の行の真ん中。中で動いても戻さず、何行目の何字目かを記録に書くだけ（まず測る）
+ */
+test("3行の受け口：中身は3行・カーソルは真ん中の行の真ん中。別の行へ動くと行と字を記録に書く。打った字は原稿のカーソルへ、改行は入れない", async ({ page }) => {
+  await page.addInitScript(() => {
+    delete (window as unknown as { EditContext?: unknown }).EditContext;
+  });
+  await openWithWorks(page, "#/tategaki");
+  await page.locator('[data-mode="B"]').click();
+  await page.locator('[data-sink="sink"]').click();
+  await page.locator('[data-sink-trial="lines"]').click();
+  await expect(page.locator("#draftPane [data-i]").first()).toBeVisible();
+  const before = await paneText(page);
+  await pressBefore(page, 1);
+  await expect.poll(() => sinkState(page)).toEqual({ length: 52, start: 26, end: 26 });
+  const lineCount = await page.locator("#draftPane .ime-sink").evaluate((sink: HTMLTextAreaElement) => sink.value.split("\n").length);
+  expect(lineCount).toBe(3);
+  await page.locator("#draftPane .ime-sink").evaluate((sink: HTMLTextAreaElement) => sink.setSelectionRange(9, 9));
+  await expect(page.locator("#imeLog")).toContainText("受け口の選び 9-9（真ん中 26・0行目 8字目〜0行目 8字目");
+  expect(await caretIndex(page)).toBe(1);
+  await page.keyboard.insertText("あ");
+  await expect.poll(() => paneText(page)).toBe(before.slice(0, 1) + "あ" + before.slice(1));
+  await page.keyboard.press("Backspace");
+  await expect.poll(() => paneText(page)).toBe(before);
+});

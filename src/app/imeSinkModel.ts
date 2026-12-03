@@ -123,6 +123,31 @@ export function sinkMoveFor(value: string, start: number, end: number): { extend
 }
 
 /**
+ * **3行の受け口**（試し。2026-12-03 作者の答え「作り直す」。引継ぎ書 245章）。
+ * 受け口が1行だと、行をまたぐ向きでも速く前へ動かしても、iPad は選びを受け口の端へ置き、見分けられなかった（243・244章）。
+ * 上の行・真ん中の行・下の行に幅のある見えない字を `pad * 2` 字ずつ並べる。カーソルは真ん中の行の真ん中
+ */
+export function sinkLinesIdle(pad: number): string {
+  const line = SINK_PAD.repeat(pad * 2);
+  return SINK_SENTINEL + line + "\n" + line + "\n" + line + SINK_TAIL;
+}
+export function sinkLinesHome(pad: number): number {
+  return 1 + pad * 2 + 1 + pad;
+}
+/** 受け口の位置を、何行目の何字目かに読む（行の頭は 0。頭の見えない字の前は -1） */
+export function sinkLinePlace(value: string, at: number): { line: number; column: number } {
+  let line = 0;
+  let start = 1;
+  for (let i = 0; i < Math.min(at, value.length); i++) {
+    if (value[i] === "\n") {
+      line++;
+      start = i + 1;
+    }
+  }
+  return { line, column: at - start };
+}
+
+/**
  * **受け口の選び → 原稿のカーソル・範囲**（右傍線の空白キーの長押し。2026-12-01 作者の答え「作り直す」。引継ぎ書 239章）。
  *
  * 受け口に幅のある見えない字を並べ、箱を字の大きさにすると、iPad のトラックパッドは指の距離に合わせて受け口の中の
@@ -225,11 +250,16 @@ const isLow = (code: number) => code >= 0xdc00 && code <= 0xdfff;
  * - 移した字より短くなっていれば、減った数だけ「後ろへ消す」（移したあと、空にする前に ⌫ を押した）
  * - 移した字のうしろの字は、確定した字として本文へ入れる
  */
-export function readSinkValue(value: string, consumed = 0): { backspaces: number; forwards: number; inserted: string } {
+export function readSinkValue(
+  value: string,
+  consumed = 0,
+  /** 3行の受け口（試し）。受け口の改行は行の区切りなので本文へ入れない（打った改行はページが受け持ち、受け口には入らない） */
+  lines = false
+): { backspaces: number; forwards: number; inserted: string } {
   const sentinelGone = !value.startsWith(SINK_SENTINEL);
   // 両方とも消えた（空）ときは、いままでどおり「後ろへ消す」1回だけと読む
   const tailGone = value !== "" && !value.endsWith(SINK_TAIL);
-  const body = stripSink(value);
+  const body = lines ? stripSink(value).split("\n").join("") : stripSink(value);
   const shrunk = Math.max(0, consumed - body.length);
   return { backspaces: shrunk + (sentinelGone ? 1 : 0), forwards: tailGone ? 1 : 0, inserted: body.slice(consumed) };
 }
@@ -249,11 +279,14 @@ export function pageEditFor(
   sinkValue: string,
   composing: boolean,
   /** 幅のある字を並べた受け口（試し）。⌫ で消えるのは幅のある字で頭の字は残るので、「後ろへ消す」もここで受け持つ */
-  padded = false
+  padded = false,
+  /** 3行の受け口（試し）。受け口の改行は行の区切りなので、見えない字と同じに数えない */
+  lines = false
 ): "backspace" | "delete" | "newline" | undefined {
   if (composing) return undefined;
   if (inputType === "insertLineBreak" || inputType === "insertParagraph") return "newline";
-  if (inputType === "deleteContentForward" && stripSink(sinkValue) === "") return "delete";
-  if (padded && inputType === "deleteContentBackward" && stripSink(sinkValue) === "") return "backspace";
+  const rest = lines ? stripSink(sinkValue).split("\n").join("") : stripSink(sinkValue);
+  if (inputType === "deleteContentForward" && rest === "") return "delete";
+  if (padded && inputType === "deleteContentBackward" && rest === "") return "backspace";
   return undefined;
 }

@@ -754,6 +754,10 @@ a.menu-item {
 .ime-sink.wide.touch {
   pointer-events: auto;
 }
+/* 3行の受け口（試し。上・真ん中・下の行。引継ぎ書 245章） */
+.ime-sink.wide.lines:not(.show) {
+  block-size: 5.7em;
+}
 .ime-sink.show {
   opacity: 0.45;
   color: #c33;

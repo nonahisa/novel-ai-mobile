@@ -1,3 +1,4 @@
+import { episodeNameOf } from "../platform/paths";
 import { escapeHtml } from "./menuScreen";
 
 /**
@@ -38,7 +39,7 @@ export function parseLastEpisode(raw: string | null | undefined): LastEpisode | 
 /** ［書く］のタブの頭に置く札。題は話のファイルの名前、下に作品 */
 export function renderLastEpisodeCard(entry: LastEpisode | undefined): string {
   if (!entry) return "";
-  const name = entry.path.slice(entry.path.lastIndexOf("/") + 1).replace(/\.txt$/i, "");
+  const name = episodeNameOf(entry.path);
   return (
     `<div class="work-list last-episode">` +
     `<button class="work-card" data-episode="${escapeHtml(entry.path)}" data-root="${escapeHtml(entry.root)}">` +
@@ -99,7 +100,7 @@ export function readRecentEpisodes(storage: Pick<Storage, "getItem"> | undefined
 }
 
 function episodeName(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1).replace(/\.txt$/i, "");
+  return episodeNameOf(path);
 }
 
 /** ［書く］の頭：最後に開いた話の札と、その下に最近開いた話の行（最後に開いた話は除く） */

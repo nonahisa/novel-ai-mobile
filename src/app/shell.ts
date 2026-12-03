@@ -1,3 +1,4 @@
+import { episodeNameOf, isEpisodeFileName } from "../platform/paths";
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { defaultUpdateFetch, fetchLatestTicket } from "../platform/appUpdate";
 import { AppUpdateNative, installUpdate, snapshotSettings } from "../platform/appInstaller";
@@ -172,7 +173,7 @@ function isWorkRoot(root: string): boolean {
 /** 作品の中の話の場所。`..`・隠したフォルダー（`.aiwriter`・退避・控え）は指させない */
 function isEpisodeInWork(relative: string): boolean {
   const parts = relative.split("/");
-  return /\.txt$/i.test(relative) && parts.every((part) => part !== "" && part !== ".." && !part.startsWith("."));
+  return isEpisodeFileName(relative) && parts.every((part) => part !== "" && part !== ".." && !part.startsWith("."));
 }
 
 export function parseRoute(hash: string): Route {
@@ -1197,7 +1198,7 @@ function takeSyncNotice(root: string): string | undefined {
  * ［あちらにする］は確かめてから。選んだら同期の画面へ戻る（全部選び終えていれば取り込んで、その結果を出す）
  */
 function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string, path: string, stillHere: () => boolean): void {
-  const name = path.slice(path.lastIndexOf("/") + 1).replace(/\.txt$/i, "");
+  const name = episodeNameOf(path);
   screen.innerHTML = `${renderAppBar(name, { back: true, sub: "競合" })}<div id="conflictSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#conflictSlot")!;
   if (!(store instanceof CapacitorFileStore)) return;

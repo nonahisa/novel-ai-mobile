@@ -29,7 +29,7 @@ import { mountImeSinkPane, readSinkTrial } from "./imeSinkPane";
 import { chooseMergeRegions, finishMerge, planExternalMerge, regionChoices } from "./externalMerge";
 import { readTextFile, writeTextFilePreservingFormat } from "../platform/textFile";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
-import { toStorePath } from "../platform/paths";
+import { episodeNameOf, toStorePath } from "../platform/paths";
 import { findTermOccurrences } from "./termOccurrences";
 import { readSeriesTerms, readWorkTerms } from "../platform/workTerms";
 import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./termHighlight";
@@ -142,7 +142,7 @@ export function orientationButtonLabel(current: WritingOrientation): string {
   return current === "vertical" ? "横で書く" : "縦で書く";
 }
 
-/** 話のファイルの名前から題（`.txt` を除く） */
+/** 話のファイルの名前から題（`.txt`・`.md` を除く） */
 /** 空いた所の押しとみなす、押してから離すまでに動いてよい幅（これより動いたら一覧を送っている） */
 const BLANK_TAP_MOVE_PX = 10;
 /** 押しても欄の焦点を外さない所（ボタン・入力の欄・引き出し） */
@@ -150,8 +150,7 @@ const KEEPS_EDITOR_FOCUS =
   "button, a, input, textarea, select, label, summary, [contenteditable], [role='button'], [role='tab'], [role='dialog'], [role='menu'], .ms-tools, .term-sheet";
 
 export function episodeScreenTitle(path: string): string {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  return name.replace(/\.txt$/i, "");
+  return episodeNameOf(path);
 }
 
 /** 道具帯（話を開くまで隠す） */

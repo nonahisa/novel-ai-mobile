@@ -1,4 +1,5 @@
 import "./bufferShim";
+import { episodeNameOf } from "./paths";
 import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import type { FileStore } from "./fileStore";
@@ -283,7 +284,7 @@ export async function sendWork(
 
 /** 版の見出し（送る話の名前。3話より多ければ「ほかN話」） */
 export function pushMessage(paths: readonly string[]): string {
-  const names = paths.map((path) => path.slice(path.lastIndexOf("/") + 1).replace(/\.txt$/i, ""));
+  const names = paths.map(episodeNameOf);
   if (names.length === 0) return "モバイル版で書いた";
   const shown = names.slice(0, 3).join("・");
   return names.length > 3 ? `モバイル版で書いた：${shown} ほか${names.length - 3}話` : `モバイル版で書いた：${shown}`;

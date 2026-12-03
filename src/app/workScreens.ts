@@ -22,8 +22,12 @@ export function libraryOf(root: string): string | undefined {
  * 作品一覧（A）。押すと話の一覧を開く（`data-work`）。
  *
  * **書庫ごとにまとめる**（2026-11-29 作者の答え「案C」。本体の設計書 6.97.7 の段と同じ考え）：書庫（1つのリポジトリに作品を
- * 並べたもの）の中の作品は、書庫の見出し（名前・作品の数・［たたむ］）の下に並べる。書庫は名前の順に先、1作品だけの作品は後ろに
+ * 並べたもの）の中の作品は、書庫の見出し（名前・作品の数・［たたむ］）の下に並べる。1作品だけの作品は
  * いまの行のまま。本体は書庫が2つ以上のときだけ段を出すが、モバイル版は見出しに同期の札を置くので、1つでも出す。
+ *
+ * **更新した作品を上に**（2026-12-04 作者「更新したものを上に並べてください」。引継ぎ書 254章）：書庫の中の作品は更新の時刻
+ * （`ScannedWork.updatedAt`：話のファイルの時刻のいちばん新しいもの）の新しい順。書庫（中のいちばん新しい作品の時刻）と
+ * 1作品だけの作品も混ぜて新しい順。時刻の無いもの（読めない作品・時刻を返さない置き場）は後ろに名前の順。話の一覧は変えない。
  * 同期の札と最後に書いた日は、描いたあとで見出しへ足す（`shell.ts` の `fillWorkSync`）。`folded` はたたんだ書庫（この端末で覚える）
  */
 export function renderWorkList(items: readonly WorkListItem[], now: Date, folded: ReadonlySet<string> = new Set()): string {
@@ -36,20 +40,45 @@ export function renderWorkList(items: readonly WorkListItem[], now: Date, folded
     if (library === undefined) singles.push(item);
     else libraries.set(library, [...(libraries.get(library) ?? []), item]);
   }
-  const sections = [...libraries.keys()]
-    .sort((a, b) => a.localeCompare(b, "ja"))
-    .map((name) => {
-      const works = libraries.get(name)!;
-      const closed = folded.has(name);
-      return (
-        `<section class="library" data-library="${escapeHtml(name)}">` +
-        `<div class="library-head"><span class="library-title">${escapeHtml(name)}</span><span class="work-meta"><span>${works.length}作品</span></span>` +
-        `<button type="button" class="library-fold" data-library-fold="${escapeHtml(name)}" aria-expanded="${closed ? "false" : "true"}">${closed ? "広げる" : "たたむ"}</button></div>` +
-        `<div class="library-works"${closed ? " hidden" : ""}>${works.map((item) => cardHtml(workCard(item, now))).join("")}</div>` +
-        `</section>`
-      );
-    });
-  return `<div class="work-list">${sections.join("")}${singles.map((item) => cardHtml(workCard(item, now))).join("")}</div>`;
+  const updatedOf = (item: WorkListItem) => (item.ok ? item.work.updatedAt : undefined);
+  const newestOf = (works: readonly WorkListItem[]) =>
+    works.reduce<number | undefined>((newest, item) => {
+      const at = updatedOf(item);
+      return at !== undefined && (newest === undefined || at > newest) ? at : newest;
+    }, undefined);
+  const sectionHtml = (name: string) => {
+    const works = byUpdated(libraries.get(name)!, updatedOf, rootOf);
+    const closed = folded.has(name);
+    return (
+      `<section class="library" data-library="${escapeHtml(name)}">` +
+      `<div class="library-head"><span class="library-title">${escapeHtml(name)}</span><span class="work-meta"><span>${works.length}作品</span></span>` +
+      `<button type="button" class="library-fold" data-library-fold="${escapeHtml(name)}" aria-expanded="${closed ? "false" : "true"}">${closed ? "広げる" : "たたむ"}</button></div>` +
+      `<div class="library-works"${closed ? " hidden" : ""}>${works.map((item) => cardHtml(workCard(item, now))).join("")}</div>` +
+      `</section>`
+    );
+  };
+  // 書庫と1作品の作品を混ぜて並べる。時刻が同じ・無いときは、書庫が先（いままでの並び）、そのあと名前の順
+  type Top = { kind: "library"; name: string; at: number | undefined } | { kind: "single"; item: WorkListItem; at: number | undefined };
+  const tops: Top[] = [
+    ...[...libraries.keys()].map((name): Top => ({ kind: "library", name, at: newestOf(libraries.get(name)!) })),
+    ...singles.map((item): Top => ({ kind: "single", item, at: updatedOf(item) })),
+  ];
+  const ordered = byUpdated(tops, (top) => top.at, (top) => (top.kind === "library" ? `0${top.name}` : `1${rootOf(top.item)}`));
+  return `<div class="work-list">${ordered.map((top) => (top.kind === "library" ? sectionHtml(top.name) : cardHtml(workCard(top.item, now)))).join("")}</div>`;
+}
+
+/** 更新の時刻の新しい順。時刻が同じなら名前の順、時刻の無いものは後ろに名前の順 */
+function byUpdated<T>(list: readonly T[], at: (entry: T) => number | undefined, name: (entry: T) => string): T[] {
+  return [...list].sort((a, b) => {
+    const x = at(a);
+    const y = at(b);
+    if (x !== y) {
+      if (x === undefined) return 1;
+      if (y === undefined) return -1;
+      return y - x;
+    }
+    return name(a).localeCompare(name(b), "ja");
+  });
 }
 
 function cardHtml(card: WorkCard): string {

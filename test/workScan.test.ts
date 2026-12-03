@@ -220,6 +220,27 @@ describe("章ごとに並べる（設定/章立て.json）", () => {
     expect(episodeListRows(scanned).every((row) => row.type === "episode")).toBe(true);
   });
 
+  // 2026-12-04 作者「更新したものを上に並べてください」（母艦経由。引継ぎ書 254章）
+  test("更新の時刻は話のファイルの時刻のいちばん新しいもの。作品情報・設定・.aiwriter は数えない。時刻が無ければ分からない", async () => {
+    const store = put(
+      new MemoryFileStore(),
+      work(WORK, {
+        "本文/第1話 手紙.txt": "手紙が届く。",
+        "本文/第2話 舟.md": "舟を漕ぐ。",
+        "本文/about.txt": "【作品タイトル】\n灯台守の手紙\n【あらすじ】\n灯台の話\n",
+        "設定/plot.md": "# 筋",
+        ".aiwriter/stats/note.json": "{}",
+      })
+    );
+    expect((await scanWorkFolder(store, WORK)).updatedAt).toBeUndefined();
+    store.setModifiedAt(`${WORK}/本文/第1話 手紙.txt`, 1000);
+    store.setModifiedAt(`${WORK}/本文/第2話 舟.md`, 2000);
+    store.setModifiedAt(`${WORK}/本文/about.txt`, 9000);
+    store.setModifiedAt(`${WORK}/設定/plot.md`, 9000);
+    store.setModifiedAt(`${WORK}/.aiwriter/stats/note.json`, 9000);
+    expect((await scanWorkFolder(store, WORK)).updatedAt).toBe(2000);
+  });
+
   test("設定フォルダーの名前を変えた作品は、その場所の章立てを読み、その中の .md は話にしない", async () => {
     const store = put(
       new MemoryFileStore(),

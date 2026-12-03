@@ -80,6 +80,11 @@ export interface ScannedWork {
   /** 最後に書いた日（ミリ秒）。分からなければ undefined */
   lastWrittenAt?: number;
   /**
+   * 更新の時刻（ミリ秒）：話のファイルの時刻のいちばん新しいもの。作品情報・設定・.aiwriter は数えない。
+   * ［作品］で更新した作品を上に並べる（2026-12-04 作者「更新したものを上に並べてください」。引継ぎ書 254章）。分からなければ undefined
+   */
+  updatedAt?: number;
+  /**
    * 校閲中の鍵（`.aiwriter/locks/locks.jsonl`。本体の `resolveLocks`。鍵は作品フォルダーからの道で引く）。
    * 無ければ空。編集者の鍵も作者の鍵も入る（印にするのは呼ぶ側が決める）
    */
@@ -228,6 +233,7 @@ export async function scanWorkFolder(store: FileStore, root: string, options: Sc
   const formatOnce = () => (formatRead ??= readFormat(store, layout.settings));
 
   const episodes: EpisodeFile[] = [];
+  let updatedAt: number | undefined;
   // 置き場の場所は場所の文字列から戻さずに持ち回る（名前に `%` がある原稿を取り違えないため）
   const targetPath = targetLoc === rootLoc ? root : layout.manuscript;
   for (const file of await readTree(store, targetLoc, targetPath, accept)) {
@@ -275,6 +281,7 @@ export async function scanWorkFolder(store: FileStore, root: string, options: Sc
     }
     // 作品情報（about.txt）は話に数えない
     if (workInfo) continue;
+    if (file.mtimeMs !== undefined && (updatedAt === undefined || file.mtimeMs > updatedAt)) updatedAt = file.mtimeMs;
 
     const collectedChapters = (collected ?? []).map((episode) => episode.chapter).filter((chapter): chapter is number => chapter !== null);
     const inferred = chapterHint?.status === "inferred" ? chapterHint : null;
@@ -334,6 +341,7 @@ export async function scanWorkFolder(store: FileStore, root: string, options: Sc
     locks,
     ...(chapterError !== undefined ? { chapterError } : {}),
     ...(lastWrittenAt !== undefined ? { lastWrittenAt } : {}),
+    ...(updatedAt !== undefined ? { updatedAt } : {}),
   };
 }
 
@@ -401,7 +409,7 @@ async function listOf(store: FileStore, location: string): Promise<Listing | und
   const path = toStorePath(location);
   if (path === undefined) return undefined;
   try {
-    return await store.listEntries(path);
+    return (await store.listEntries(path)).map(([name, kind]) => [name, kind] as const);
   } catch {
     return undefined;
   }
@@ -411,6 +419,8 @@ async function listOf(store: FileStore, location: string): Promise<Listing | und
 interface TreeFile {
   location: string;
   bytes?: Uint8Array;
+  /** ファイルの時刻（置き場が並べるついでに返したときだけ） */
+  mtimeMs?: number;
 }
 
 /**
@@ -434,14 +444,14 @@ async function readTree(
   // 並びは名前の一覧のまま。読むのは並べて（端末の置き場は1ファイルごとにアプリの中の口を往復するので、
   // 1つずつ待つと話の数だけ待ちが積み上がる。2026-11-27 作者「動作の高速化」）。中身と順は変わらない
   const slots: (Promise<TreeFile> | Promise<TreeFile[]>)[] = [];
-  const files: { location: string; path: string; done: (file: TreeFile) => void }[] = [];
-  for (const [name, kind] of entries) {
+  const files: { location: string; path: string; mtimeMs?: number; done: (file: TreeFile) => void }[] = [];
+  for (const [name, kind, mtimeMs] of entries) {
     if (name.startsWith(".")) continue;
     const location = join(dirLoc, name);
     const path = joinStorePath(dirPath, name);
     if (kind === "file") {
       if (!accept(name, "file", location)) continue;
-      slots.push(new Promise<TreeFile>((done) => files.push({ location, path, done })));
+      slots.push(new Promise<TreeFile>((done) => files.push({ location, path, ...(mtimeMs !== undefined ? { mtimeMs } : {}), done })));
     } else if (kind === "directory" && accept(name, "directory", location)) {
       slots.push(readTree(store, location, path, accept, depth + 1));
     }
@@ -451,9 +461,9 @@ async function readTree(
     while (next < files.length) {
       const file = files[next++]!;
       try {
-        file.done({ location: file.location, bytes: await store.readFile(file.path) });
+        file.done({ location: file.location, bytes: await store.readFile(file.path), ...(file.mtimeMs !== undefined ? { mtimeMs: file.mtimeMs } : {}) });
       } catch {
-        file.done({ location: file.location });
+        file.done({ location: file.location, ...(file.mtimeMs !== undefined ? { mtimeMs: file.mtimeMs } : {}) });
       }
     }
   };

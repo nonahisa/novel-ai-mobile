@@ -38,6 +38,10 @@ test.describe("［書く］の最後に開いた話", () => {
       await page.locator(".ep-list .ep").nth(n).click();
       await expect(page.locator("#msEditor")).toBeVisible();
       await page.locator(".appbar-back").click();
+      // 広い画面では原稿エディターの横にも話の一覧（`.ep-list .ep`）が出る。エディターが消えて、作品の話の一覧に戻るのを待つ
+      // （待たないと、消える前のエディターの横の一覧を押して空振りする。2026-12-04 #276 の CI の mid-light で1度）
+      await expect(page.locator("#msEditor")).toHaveCount(0);
+      await expect(page).toHaveURL(/#\/work\//);
       await expect(page.locator(".ep-list .ep").first()).toBeVisible();
     }
     await page.locator('#tabbar [data-tab="write"]').click();

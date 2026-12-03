@@ -19,6 +19,25 @@ import { replaceViaTemp, type ReplaceOps } from "./atomicReplace";
  * 【確かめる】端末での読み書きは、まだ実機でもエミュレーターでも通していない（テストは
  * `memoryFileStore.ts` で同じ手順を通しただけ）。
  */
+/**
+ * 端末の置き場に書いた所を知らせる（置き場の根からの道）。［作品］タブの一覧を覚えておき、書いた作品だけを
+ * 読み直すため（`workListCache.ts`。引継ぎ書 250章）。書けなかったときも知らせる（途中まで書いたかもしれない）
+ */
+const changeListeners = new Set<(path: string) => void>();
+export function onStoreChange(listener: (path: string) => void): () => void {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
+}
+function notifyChange(path: string): void {
+  for (const listener of changeListeners) {
+    try {
+      listener(normalizeStorePath(path));
+    } catch {
+      // 知らせを受ける側の失敗で、書くことは止めない
+    }
+  }
+}
+
 export class CapacitorFileStore implements FileStore {
   constructor(private readonly root = "works", private readonly directory = Directory.Data) {}
 
@@ -36,6 +55,14 @@ export class CapacitorFileStore implements FileStore {
   }
 
   async writeFile(path: string, bytes: Uint8Array, options: { mode: WriteMode }): Promise<void> {
+    try {
+      await this.write(path, bytes, options);
+    } finally {
+      notifyChange(path);
+    }
+  }
+
+  private async write(path: string, bytes: Uint8Array, options: { mode: WriteMode }): Promise<void> {
     // Capacitor の書き込みには「無いときだけ」が無い。直前に確かめる（本体の `create` と同じ約束にそろえる）。
     // 確かめてから書くまでの間に別の道から書かれる隙は残る——モバイル版ではこの領域へ書くのはアプリだけ
     const missing = await this.missing(path);
@@ -72,10 +99,15 @@ export class CapacitorFileStore implements FileStore {
 
   async deleteFile(path: string): Promise<void> {
     if (await this.missing(path)) throw new FileNotFoundError(path);
-    await Filesystem.deleteFile({ path: this.full(path), directory: this.directory });
+    try {
+      await Filesystem.deleteFile({ path: this.full(path), directory: this.directory });
+    } finally {
+      notifyChange(path);
+    }
   }
 
   async createDirectory(path: string): Promise<void> {
+    notifyChange(path);
     try {
       await Filesystem.mkdir({ path: this.full(path), directory: this.directory, recursive: true });
     } catch (error) {

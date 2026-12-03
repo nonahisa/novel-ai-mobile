@@ -468,21 +468,32 @@ export function mountImeSinkPane(
       tapping = true;
       log("受け口の上を押した");
     }
-    let at = (e.target === sink && !onSinkTouch) || state.composing ? undefined : caretAt(e);
-    // 押してカーソルを動かす前に、待っている空白を打った所へ入れる。押した字は、空白を入れる前の描き方で読む
-    // （人が見て押したのはその字。入れてから読むと、字が1字ずつずれて押した字の1字前に置いた。引継ぎ書 246章）
+    // 押した字は、待っている空白を入れる前の描き方で読む（人が見て押したのはその字。引継ぎ書 246章）
+    pendingCaret = (e.target === sink && !onSinkTouch) || state.composing ? undefined : caretAt(e);
+    // 待っている空白は、押しているあいだは入れない（描き直さない）。押しの途中で画面が変わると、iOS は click を出さず、
+    // 原稿のカーソルが動かなかった（2026-12-04 Mac の 0.2.51。縦横とも。引継ぎ書 249章）。離して click が来たら入れる
     if (pendingSpace) {
-      const from = rangeOf(state).start;
-      const length = state.text.length;
-      flushSpace();
-      if (at !== undefined && at >= from) at += state.text.length - length;
+      window.clearTimeout(pendingSpace.timer);
+      pendingSpace.timer = 0;
     }
-    pendingCaret = at;
+  };
+  /** 離したのに click が来なかったとき（長押し・指が動いた）は、少し待ってから空白を入れる */
+  const onPointerEnd = () => {
+    if (!pendingSpace || pendingSpace.timer !== 0) return;
+    pendingSpace.timer = window.setTimeout(flushSpace, 450);
+  };
+  /** 待っている空白を打った所へ入れ、押した字（入れる前の描き方で読んだ位置）を、入れたぶんだけ後ろへずらす */
+  const flushSpaceBefore = (to: number | undefined): number | undefined => {
+    if (!pendingSpace) return to;
+    const from = rangeOf(state).start;
+    const length = state.text.length;
+    flushSpace();
+    return to !== undefined && to >= from ? to + state.text.length - length : to;
   };
   const onClick = (e: MouseEvent) => {
     if (e.target === sink && !touchMapped) return;
     tapping = false;
-    const to = pendingCaret;
+    const to = flushSpaceBefore(pendingCaret);
     pendingCaret = undefined;
     if (document.activeElement !== sink) {
       /*
@@ -508,6 +519,8 @@ export function mountImeSinkPane(
     }
   };
   element.addEventListener("pointerdown", onPointerDown);
+  element.addEventListener("pointerup", onPointerEnd);
+  element.addEventListener("pointercancel", onPointerEnd);
   element.addEventListener("click", onClick);
   // 知らせの引数を force に渡さない（変換中は動かさない）
   const placeSinkSoft = () => placeSink();
@@ -549,6 +562,8 @@ export function mountImeSinkPane(
       flushSpace();
       element.removeEventListener("click", onClick);
       element.removeEventListener("pointerdown", onPointerDown);
+      element.removeEventListener("pointerup", onPointerEnd);
+      element.removeEventListener("pointercancel", onPointerEnd);
       stopWatching();
       document.removeEventListener("selectionchange", onSinkSelection);
       element.removeEventListener("scroll", placeSinkSoft);

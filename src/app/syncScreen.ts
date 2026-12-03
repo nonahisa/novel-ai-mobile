@@ -1,5 +1,5 @@
 import { escapeHtml } from "./menuScreen";
-import type { WorkSyncState } from "../platform/workSync";
+import type { WorkSyncView } from "../platform/workSync";
 
 /**
  * **同期の画面（G）**（設計書 6章。画面の見本は無いので、作品一覧・話の一覧の札と一覧の形にそろえる）。
@@ -72,7 +72,7 @@ function conflictList(root: string, conflicts: readonly SyncConflictRow[]): stri
 
 export function renderSyncScreen(
   root: string,
-  state: WorkSyncState | undefined,
+  state: WorkSyncView,
   access: SyncAccess = "checking",
   conflicts: readonly SyncConflictRow[] = [],
   /**
@@ -88,6 +88,8 @@ export function renderSyncScreen(
   };
   const actions = actionButtons(state ? access : "noRemote");
   if (!state) return `${actions}<div class="ep-list"><div class="work-empty" aria-hidden="true"></div></div>`;
+  // git で持っているのに数えられない：［受信］［送信］は押せる（作者が選ぶ）。送っていない話の一覧は出せない（引継ぎ書 250章）
+  if (state === "unreadable") return `${actions}${conflictList(root, conflicts)}<p class="sync-state"><span class="flag shu">状態を読めません</span></p>`;
   const others = state.otherCount > 0 ? `<span class="flag warn">${escapeHtml(`ほかの変更：${state.otherCount}`)}</span>` : "";
   const conflictHtml = conflictList(root, conflicts);
   if (state.unsent.length === 0) {

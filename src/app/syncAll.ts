@@ -27,8 +27,8 @@ export interface SyncAllDeps {
   token(): Promise<string | undefined>;
   fetchOne(root: string, token: string): Promise<SyncOutcome>;
   sendOne(root: string, token: string): Promise<SyncOutcome>;
-  /** 送っていない話のうち、消した話の数（受信のあとに数える） */
-  deletedCount(root: string): Promise<number>;
+  /** 送っていない話のうち、消した話の数（受信のあとに数える）。数えられなければ "unknown"（状態を読めない） */
+  deletedCount(root: string): Promise<number | "unknown">;
   canRun(): boolean;
   /** 受信・送信で投げられた誤り（障害報告用の記録へ。結果の1行は種類で分ける） */
   onError?(root: string, step: "receive" | "send", error: unknown): void;
@@ -67,6 +67,8 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<SyncAllResult> {
   let sent = 0;
   let conflicts = 0;
   let withDeleted = 0;
+  /** 状態を読めない作品（消した話があるか分からない。同期の画面から作者が選んで送る） */
+  let unreadable = 0;
   let offline = 0;
   let stopped = false;
   const failures: SyncAllFailure[] = [];
@@ -119,7 +121,12 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<SyncAllResult> {
       stopped = true;
       break;
     }
-    if ((await deps.deletedCount(root).catch(() => 0)) > 0) {
+    const deleted = await deps.deletedCount(root).catch((): "unknown" => "unknown");
+    if (deleted === "unknown") {
+      unreadable += 1;
+      continue;
+    }
+    if (deleted > 0) {
       withDeleted += 1;
       continue;
     }
@@ -135,7 +142,8 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<SyncAllResult> {
     received === 0 &&
     sent === 0 &&
     conflicts === 0 &&
-    withDeleted === 0
+    withDeleted === 0 &&
+    unreadable === 0
   ) {
     if (offline === failures.length)
       return {
@@ -153,7 +161,7 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<SyncAllResult> {
   const parts: string[] = [];
   if (received > 0) parts.push(`受け取りました（${received}作品）`);
   if (sent > 0) parts.push(`送りました（${sent}作品）`);
-  if (parts.length === 0 && conflicts === 0 && withDeleted === 0)
+  if (parts.length === 0 && conflicts === 0 && withDeleted === 0 && unreadable === 0)
     parts.push("新しい変更はありません");
   if (conflicts > 0)
     parts.push(
@@ -163,6 +171,8 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<SyncAllResult> {
     parts.push(
       `消した話がある作品は送っていません（${withDeleted}作品）。札を押して、同期の画面で確かめてから送ってください`,
     );
+  if (unreadable > 0)
+    parts.push(`状態を読めない作品は送っていません（${unreadable}作品）。札を押して、同期の画面から送ってください`);
   if (failures.length > 0) parts.push(`できなかった作品：${failures.length}`);
   return { signIn: false, message: parts.join("。") + tail, failures };
 }

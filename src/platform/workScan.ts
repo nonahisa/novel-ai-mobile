@@ -138,15 +138,16 @@ async function listDirectories(store: FileStore, path: string): Promise<string[]
 /** 作品の一覧。1作品が読めなくても、ほかの作品は読む */
 export async function listWorks(store: FileStore, options: ScanOptions = {}): Promise<WorkListItem[]> {
   const roots = await findWorkRoots(store);
-  return Promise.all(
-    roots.map(async (root): Promise<WorkListItem> => {
-      try {
-        return { ok: true, work: await scanWorkFolder(store, root, options) };
-      } catch (error) {
-        return { ok: false, root, title: folderTitle(root), error: errorText(error) };
-      }
-    })
-  );
+  return Promise.all(roots.map((root) => scanWorkItem(store, root, options)));
+}
+
+/** 1作品を一覧の1行にする。読めなければ、読めない訳の行にする（`listWorks` と［作品］タブの覚え。`workListCache.ts`） */
+export async function scanWorkItem(store: FileStore, root: string, options: ScanOptions = {}): Promise<WorkListItem> {
+  try {
+    return { ok: true, work: await scanWorkFolder(store, root, options) };
+  } catch (error) {
+    return { ok: false, root, title: folderTitle(root), error: errorText(error) };
+  }
 }
 
 /** 作品の設定から読む置き場の形（本体の `workPaths` の一部と同じ既定） */

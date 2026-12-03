@@ -83,7 +83,7 @@ test.describe("作品の同期の状態", () => {
  * 作り物の書庫（`書庫_確認用` の1リポジトリに `港_確認用`・`岬_確認用` の2作品。中身は FAKE_WORKS の灯台守の写し）。
  * `edits` は記録したあとに書き換える（道は書庫の中）
  */
-async function libraryAsRepo(edits: Record<string, string> = {}): Promise<Record<string, FakeFile>> {
+async function libraryAsRepo(edits: Record<string, string> = {}, remote?: string): Promise<Record<string, FakeFile>> {
   const LIB = "書庫_確認用";
   const tmp = nodeFs.mkdtempSync(path.join(os.tmpdir(), "novelai-lib-"));
   const dir = path.join(tmp, LIB);
@@ -105,6 +105,7 @@ async function libraryAsRepo(edits: Record<string, string> = {}): Promise<Record
     await git.init({ fs: nodeFs, dir, defaultBranch: "main" });
     for (const p of inside) await git.add({ fs: nodeFs, dir, filepath: p });
     await git.commit({ fs: nodeFs, dir, message: "はじめ\n", author, committer: author });
+    if (remote) await git.setConfig({ fs: nodeFs, dir, path: "remote.origin.url", value: remote });
     for (const [p, text] of Object.entries(edits)) nodeFs.writeFileSync(path.join(dir, p), text);
     const files: Record<string, FakeFile> = { ...FAKE_WORKS };
     const walk = (folder: string) => {
@@ -161,6 +162,26 @@ test.describe("書庫ごとにまとめた作品一覧", () => {
     await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 10_000 });
     expect(await readFakeFile(page, "書庫_確認用/.aiwriter/config.json")).toBeUndefined();
     expect(await listFakeFiles(page, "書庫_確認用/.aiwriter")).toEqual([]);
+  });
+
+  // 2026-12-04 作者の iPad（0.2.44）：本物の書庫で、送っていない話があるのに札が出ず、同期の画面へ入れなかった（引継ぎ書 250章）
+  test("git で持っているのに状態を読めない書庫も、見出しに「同期｜状態を読めません」の札。押すと同期の画面で、受信・送信は押せる", async ({ page }) => {
+    const files = await libraryAsRepo({ "港_確認用/本文/第1話 手紙.txt": "書き足した。\n" }, "https://github.com/sakka-kakuninyou/shoko.git");
+    // 版（HEAD の指す枝）を読めなくする
+    delete files["書庫_確認用/.git/refs/heads/main"];
+    await openWithWorks(page, "#/works", files);
+    const head = page.locator('section.library[data-library="書庫_確認用"] .library-head .sync-open');
+    await expect(head).toHaveText("同期状態を読めません");
+    await head.click();
+    await expect(page).toHaveURL(/#\/sync\//);
+    await expect(page.locator(".sync-state")).toHaveText("状態を読めません");
+    // サインインしていないので、押すとサインインの画面へ（送り先が無いときの押せないボタンにはしない）
+    const actions = page.locator(".sync-actions button");
+    await expect(actions).toHaveCount(2);
+    for (const button of await actions.all()) {
+      await expect(button).toBeEnabled();
+      await expect(button).toHaveAttribute("data-screen", "github");
+    }
   });
 
   test("［たたむ］で作品の行を隠し、描き直しても覚えている。［広げる］で戻す", async ({ page }) => {

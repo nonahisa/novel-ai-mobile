@@ -31,6 +31,13 @@ describe("同期の画面", () => {
     expect(none.match(/data-planned="この作品の GitHub の置き場が分かりません"/g)).toHaveLength(2);
   });
 
+  test("数えられない（状態を読めない）ときも、［受信］［送信］は押せて、読めないことを出す", () => {
+    const html = renderSyncScreen("novels", "unreadable", "ready");
+    expect(visibleText(html)).toBe("GitHub から受信GitHub へ送信状態を読めません");
+    expect(html).not.toContain("data-planned");
+    expect(html).toContain('data-sync-run="send"');
+  });
+
   test("［取ってくる］［送る］：サインインしていなければサインインの画面へ。置き場が分からなければ灰色。調べるあいだは押せない", () => {
     const state = { unsent: [], otherCount: 0 };
     expect(renderSyncScreen("灯台守_確認用", state, "signedOut").match(/data-screen="github"/g)).toHaveLength(2);

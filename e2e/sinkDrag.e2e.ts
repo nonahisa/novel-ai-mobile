@@ -210,6 +210,34 @@ for (const orientation of ["vertical", "horizontal"] as const) {
     await page.keyboard.insertText("あ");
     await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "　" + BODY.slice(5, 10) + "あ" + BODY.slice(10));
   });
+
+  /**
+   * 0.2.51 の Mac の記録（2026-12-04。引継ぎ書 249章）：押し始め（pointerdown）で待っていた空白を入れて描き直すと、iOS は押しの途中で
+   * 画面が変わったとみて click を出さず、原稿のカーソルが動かなかった（縦3回・横3回とも）。押しているあいだは描き直さず、
+   * 離して click が来てから空白を入れて置く
+   */
+  test(`空白1字を打った直後の押しでは、指を離すまで本文を描き直さない（${orientation === "vertical" ? "縦書き" : "横書き"}）`, async ({ page }) => {
+    await openRightSink(page);
+    if (orientation === "horizontal") {
+      await page.locator("#orientToggle").click();
+      await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
+    }
+    await pressBefore(page, 5);
+    await page.keyboard.insertText("　");
+    const point = await page.locator("#msEditor").evaluate((el) => {
+      const r = el.querySelector('[data-i="10"]')!.getBoundingClientRect();
+      return el.classList.contains("vertical") ? { x: r.x + r.width / 2, y: r.y + r.height * 0.2 } : { x: r.x + r.width * 0.2, y: r.y + r.height / 2 };
+    });
+    await page.mouse.move(point.x, point.y);
+    await page.waitForTimeout(200);
+    await page.mouse.down();
+    // 押しているあいだ：空白の待ち（打ってから 0.45 秒）を過ぎても、本文はまだ描き直さない（長押しの 0.45 秒より短く押す）
+    await page.waitForTimeout(350);
+    expect(await paneText(page)).toBe(BODY);
+    await page.mouse.up();
+    await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "　" + BODY.slice(5));
+    await expect.poll(() => caretIndex(page)).toBe(11);
+  });
 }
 
 /**

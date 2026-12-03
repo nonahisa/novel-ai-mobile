@@ -9,7 +9,8 @@ import type { SyncOutcome } from "../platform/workSyncRun";
  * - 作品（リポジトリ）ごとに1つずつ。途中で作者が原稿を開いたら、次の作品へは進まない
  * - 1回走ったら、次は `minIntervalMs`（既定 5分）たつまで走らせない。重ねて走らせない
  * - サインインしていなければ何もしない。失敗は黙って次へ（押した［取ってくる］で理由が出る）
- * - 取り込むのは「こちらに送っていない変更が無い」作品だけ（`fetchWork` の `fastForwardOnly`）
+ * - こちらに送っていない変更がある作品には触れない（`fetchWork` の `fastForwardOnly`）。書庫は、ほかの作品を取り込む
+ *   （2026-12-04 作者の答え A。その作品にあちらの変更も来ていれば書庫ごと取り込まない。引継ぎ書 251章）
  */
 
 export interface AutoFetchDeps {

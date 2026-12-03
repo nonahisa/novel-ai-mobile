@@ -32,16 +32,17 @@ const DIR = `${BASE}/${WORK}`;
 const start = { "本文/第1話 手紙.txt": "一\n", "本文/第2話 灯.txt": "二\n", "設定/characters.json": "{}\n" };
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
-async function setup(remoteUrl: string | null = "https://github.com/sakka/toudai.git", msPerWrite = 1_000) {
+async function setup(remoteUrl: string | null = "https://github.com/sakka/toudai.git", msPerWrite = 1_000, files: Record<string, string> = start) {
   const gh = new FakeGitHub();
-  const remote = await gh.init(start);
+  const remote = await gh.init(files);
   const backend = new MemoryGitFsBackend(msPerWrite);
   const fs = createGitFs(backend, steadyGitFsOptions());
   await fs.promises.mkdir(BASE);
   await fs.promises.mkdir(DIR);
   await git.init({ fs, dir: DIR, defaultBranch: "main" });
-  for (const [path, s] of Object.entries(start)) {
-    await fs.promises.mkdir(`${DIR}/${path.split("/")[0]}`).catch(() => undefined);
+  for (const [path, s] of Object.entries(files)) {
+    const parts = path.split("/");
+    for (let i = 1; i < parts.length; i++) await fs.promises.mkdir(`${DIR}/${parts.slice(0, i).join("/")}`).catch(() => undefined);
     await fs.promises.writeFile(`${DIR}/${path}`, utf8(s));
     await git.add({ fs, dir: DIR, filepath: path });
   }
@@ -217,6 +218,69 @@ describe("取ってくる", () => {
     expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 1, kept: 1 });
     expect(await env.read("本文/第2話 灯.txt")).toBe("あちらで書いた\n");
     expect(await env.read(".aiwriter/stats/phone1.json")).toBe(stats);
+  });
+
+  describe("自動の取得：書庫は、送っていない分がある作品だけを止める（2026-12-04 作者の答え A。引継ぎ書 251章）", () => {
+    const MINATO = "港_確認用";
+    const MISAKI = "岬_確認用";
+    const library = {
+      [`${MINATO}/.aiwriter/config.json`]: "{}\n",
+      [`${MINATO}/本文/第1話.txt`]: "港一\n",
+      [`${MINATO}/本文/第2話.txt`]: "港二\n",
+      [`${MISAKI}/.aiwriter/config.json`]: "{}\n",
+      [`${MISAKI}/本文/第1話.txt`]: "岬一\n",
+      "README.md": "書庫\n",
+    };
+
+    test("港に送っていない話があり、あちらが岬だけを変えたら、岬を取り込み、港はそのまま残す", async () => {
+      const env = await setup(undefined, undefined, library);
+      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこちらが書いた\n"));
+      await env.gh.commitFiles({ [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 1, kept: 1 });
+      expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬であちらが書いた\n");
+      expect(await env.read(`${MINATO}/本文/第1話.txt`)).toBe("港でこちらが書いた\n");
+      // 港の「送っていない話」は、取り込んだあとも同じに数える（送れば港の1話だけが届く）
+      const state = await readWorkSync(env.fs, `${WORK}/${MINATO}`, BASE);
+      expect(state?.unsent.map((file) => file.path)).toEqual([`${WORK}/${MINATO}/本文/第1話.txt`]);
+      expect(await readWorkSync(env.fs, `${WORK}/${MISAKI}`, BASE)).toEqual({ unsent: [], otherCount: 0 });
+    });
+
+    test("あちらが港（送っていない話がある作品）の別の話も変えていたら、書庫ごと止める（HEAD は1つなので、港だけを残して進められない）", async () => {
+      const env = await setup(undefined, undefined, library);
+      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこちらが書いた\n"));
+      await env.gh.commitFiles({ [`${MINATO}/本文/第2話.txt`]: "港二をあちらが書いた\n", [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      const head = await git.resolveRef({ fs: env.fs, dir: DIR, ref: "HEAD" });
+      expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "held" });
+      expect(await env.read(`${MINATO}/本文/第2話.txt`)).toBe("港二\n");
+      expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬一\n");
+      expect(await git.resolveRef({ fs: env.fs, dir: DIR, ref: "HEAD" })).toBe(head);
+    });
+
+    test("書庫の直下のファイルに送っていない変更があっても、あちらが岬だけを変えたなら取り込む。直下をあちらも変えたら止める", async () => {
+      const env = await setup(undefined, undefined, library);
+      await env.fs.promises.writeFile(`${DIR}/README.md`, utf8("書庫（こちら）\n"));
+      await env.gh.commitFiles({ [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 1, kept: 1 });
+      await env.gh.commitFiles({ "NOTES.md": "あちらの覚え書き\n" });
+      expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "held" });
+      expect(await env.read("README.md")).toBe("書庫（こちら）\n");
+    });
+
+    test("両方が同じに書き換えた話（同じ）は、送っていない分に数えず止めない", async () => {
+      const env = await setup(undefined, undefined, library);
+      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("同じ文\n"));
+      await env.gh.commitFiles({ [`${MINATO}/本文/第1話.txt`]: "同じ文\n", [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 1, kept: 0 });
+      expect(await readWorkSync(env.fs, `${WORK}/${MINATO}`, BASE)).toEqual({ unsent: [], otherCount: 0 });
+    });
+
+    test("競合が1つでもあれば、書庫ごと止める（選ぶのは同期の画面）", async () => {
+      const env = await setup(undefined, undefined, library);
+      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこちらが書いた\n"));
+      await env.gh.commitFiles({ [`${MINATO}/本文/第1話.txt`]: "港であちらが書いた\n", [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "held" });
+      expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬一\n");
+    });
   });
 
   test("取得の失敗の分け方（401・404・届かない）", () => {

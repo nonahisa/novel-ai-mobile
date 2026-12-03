@@ -136,6 +136,17 @@ describe("syncAllWorks", () => {
     expect(result.message).toBe("送りました（1作品）。消した話がある作品は送っていません（1作品）。札を押して、同期の画面で確かめてから送ってください");
   });
 
+  it("状態を読めない作品（消した話が分からない）は全体同期では送らない。ほかの作品は続ける", async () => {
+    const d = deps(
+      { novels: { kind: "up_to_date" }, 灯台守: { kind: "up_to_date" } },
+      { 灯台守: { kind: "pushed", adopted: true } },
+      { deletedCount: async (root) => (root === "novels" ? "unknown" : 0) }
+    );
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:novels", "受信:灯台守", "送信:灯台守"]);
+    expect(result.message).toBe("送りました（1作品）。状態を読めない作品は送っていません（1作品）。札を押して、同期の画面から送ってください");
+  });
+
   it("投げられた誤りは種類を分けて記録へ渡す（通信の誤りだけを「前のまま」にする）", async () => {
     const errors: [string, string, unknown][] = [];
     const boom = new Error("配線の誤り");

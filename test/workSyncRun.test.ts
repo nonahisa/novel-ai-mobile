@@ -274,6 +274,29 @@ describe("取ってくる", () => {
       expect(await readWorkSync(env.fs, `${WORK}/${MINATO}`, BASE)).toEqual({ unsent: [], otherCount: 0 });
     });
 
+    test("ほかの機械の字数の記録だけが、送っていない話のある作品で変わっていても止めずに取り込む（2026-12-04 作者の答え A'。引継ぎ書 252章）", async () => {
+      const other = `${MINATO}/.aiwriter/stats/note-pc.json`;
+      const env = await setup(undefined, undefined, { ...library, [other]: "{\"days\":[]}\n" });
+      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこちらが書いた\n"));
+      await env.gh.commitFiles({ [other]: "{\"days\":[1]}\n", [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 2, kept: 1 });
+      expect(await env.read(other)).toBe("{\"days\":[1]}\n");
+      expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬であちらが書いた\n");
+      expect(await env.read(`${MINATO}/本文/第1話.txt`)).toBe("港でこちらが書いた\n");
+      const state = await readWorkSync(env.fs, `${WORK}/${MINATO}`, BASE);
+      expect(state?.unsent.map((file) => file.path)).toEqual([`${WORK}/${MINATO}/本文/第1話.txt`]);
+      expect(state?.otherCount).toBe(0);
+    });
+
+    test("字数の記録でも、こちらも書き換えていれば（競合）止める", async () => {
+      const mine = `${MINATO}/.aiwriter/stats/note-pc.json`;
+      const env = await setup(undefined, undefined, { ...library, [mine]: "{\"days\":[]}\n" });
+      await env.fs.promises.writeFile(`${DIR}/${mine}`, utf8("{\"days\":[2]}\n"));
+      await env.gh.commitFiles({ [mine]: "{\"days\":[1]}\n", [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "held" });
+      expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬一\n");
+    });
+
     test("競合が1つでもあれば、書庫ごと止める（選ぶのは同期の画面）", async () => {
       const env = await setup(undefined, undefined, library);
       await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこちらが書いた\n"));

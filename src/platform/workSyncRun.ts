@@ -18,6 +18,7 @@ import {
 } from "./syncConflict";
 import { isBaselineOnlyChange, workRepo } from "./workSync";
 import { forgetTouched, readTouched } from "./touchedPaths";
+import { isStatsFilePath } from "./writingStatsRecord";
 
 /**
  * **同期の画面（G）の［取ってくる］［送る］**（設計書 6章。引継ぎ書 59章）。
@@ -190,7 +191,9 @@ async function autoFetchAllows(fs: GitFs, dir: string, plan: IncomingPlan): Prom
     return works.has(head) ? head : "";
   };
   const held = new Set(unsent.map(groupOf));
-  return !plan.entries.some((entry) => entry.kind === "theirs_only" && held.has(groupOf(entry.path)));
+  // あちらだけが変えた字数の記録（`.aiwriter/stats/<機械>.json`）は止める理由に数えない（2026-12-04 作者の答え A'。引継ぎ書 252章）。
+  // 記録はその機械しか書かないファイルで、あちらだけが変えた＝こちらは書き換えていないので、取り込んでも原稿にもこちらの記録にも触れない
+  return !plan.entries.some((entry) => entry.kind === "theirs_only" && !isStatsFilePath(entry.path) && held.has(groupOf(entry.path)));
 }
 
 /** 書庫の作品（直下の、`.aiwriter` を持つフォルダーの名前）。書庫でなければ空 */

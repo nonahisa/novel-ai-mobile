@@ -13,8 +13,9 @@ import {
   sinkLinesIdle,
   sinkMoveFor,
   sinkDragStep,
+  sinkLinesStep,
   clampSinkSelection,
-  type SinkDrag,
+  type SinkLinesDrag,
   stepUnits,
   commitSinkValue,
   dropRangeForComposition,
@@ -47,13 +48,13 @@ import {
  * 0.2.42 で既定にした "map"（押しを素通し）は、iPad で長押しが始まるたびに受け口の頭へ置かれ、前へ8字ずつ跳んだ（240〜242章）。
  * ほかは試しの画面と、隠しの仕切り `novelai.debug.sinkTrial` で選ぶ（比べるため。"hold" は 0.2.31〜0.2.44 の「戻すだけ」）
  */
-export type SinkTrial = "map" | "maptouch" | "hold" | "pad" | "padbox" | "lines";
+export type SinkTrial = "map" | "maptouch" | "hold" | "pad" | "padbox" | "lines" | "linesmap";
 /** 受け口の形の隠しの仕切り（試しの画面の切り替えと同じ鍵。原稿の画面もこれを読む） */
 export const SINK_TRIAL_KEY = "novelai.debug.sinkTrial";
 export function readSinkTrial(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): SinkTrial {
   try {
     const value = storage?.getItem(SINK_TRIAL_KEY);
-    return value === "map" || value === "hold" || value === "pad" || value === "padbox" || value === "lines" ? value : "maptouch";
+    return value === "map" || value === "hold" || value === "pad" || value === "padbox" || value === "lines" || value === "linesmap" ? value : "maptouch";
   } catch {
     return "maptouch";
   }
@@ -76,6 +77,8 @@ export function mountImeSinkPane(
    *   素通しにすると iPad が受け口の中の位置を取れず、長押しが始まるたびに頭（0）へ置いた（2026-12-01 Mac の記録。242章）
    * - "pad"：幅のある見えない字を並べ、中で動いても戻さず、動きを記録に書くだけ（測る試し）
    * - "padbox"："pad" に加えて、受け口の箱を字の大きさにする（測る試し）
+   * - "lines"：3行の受け口。中で動いても戻さず、何行目の何字目かを記録に書くだけ（測る試し。引継ぎ書 245章）
+   * - "linesmap"：3行の受け口で、動きを写す・押しは受け口（候補。行をまたぐ向きと速い動きを写す。引継ぎ書 246章）
    */
   trial: SinkTrial = "maptouch"
 ): EditContextPane & { setShowSink(show: boolean): void } {
@@ -83,16 +86,18 @@ export function mountImeSinkPane(
   /** 受け口の何も打っていないときの中身と、そのときのカーソル */
   const pad = trial === "hold" ? 0 : SINK_TRIAL_PAD;
   /** 3行の受け口（試し。引継ぎ書 245章）。上・真ん中・下の行に幅のある見えない字を並べ、カーソルは真ん中の行の真ん中 */
-  const lines = trial === "lines";
+  const lines = trial === "lines" || trial === "linesmap";
   const idle = lines ? sinkLinesIdle(pad) : sinkIdle(pad);
   const sinkHome = lines ? sinkLinesHome(pad) : sinkCaret(pad);
-  const mapping = trial === "map" || trial === "maptouch";
+  const mapping = trial === "map" || trial === "maptouch" || trial === "linesmap";
+  /** 押しを受け口で受け、押した点から原稿の字を読んで置く形（"maptouch"・"linesmap"） */
+  const touchMapped = trial === "maptouch" || trial === "linesmap";
   if (trial !== "hold")
-    log(`受け口の形：${trial === "map" ? "動きを写す" : trial === "maptouch" ? "動きを写す・押しを受け口で受ける" : trial === "pad" ? "幅のある字" : trial === "lines" ? "3行の受け口" : "幅のある字・広い箱"}（左右に ${pad}字ずつ）`);
+    log(`受け口の形：${trial === "map" ? "動きを写す" : trial === "maptouch" ? "動きを写す・押しを受け口で受ける" : trial === "pad" ? "幅のある字" : trial === "lines" ? "3行の受け口" : trial === "linesmap" ? "3行の受け口で動きを写す・押しを受け口で受ける" : "幅のある字・広い箱"}（左右に ${pad}字ずつ）`);
   /** 受け口の上の押し（"maptouch"）。押しているあいだは、受け口の選びの動きを写さない（iOS が押した所へ置くため） */
   let tapping = false;
   /** いま写している動き（動き始めの原稿のカーソル）。止まって少しすると終える（`settleDrag`） */
-  let drag: SinkDrag | undefined;
+  let drag: SinkLinesDrag | undefined;
   /** こちらが受け口の選びを縮めたときの知らせ（1回）は、指の動きとして写さない */
   let ignoreNext = false;
   let settleTimer = 0;
@@ -110,7 +115,7 @@ export function mountImeSinkPane(
   const view = element.querySelector<HTMLElement>(".sink-view")!;
   const sink = element.querySelector<HTMLTextAreaElement>(".ime-sink")!;
   sink.classList.toggle("wide", trial === "padbox" || mapping || lines);
-  sink.classList.toggle("touch", trial === "maptouch" || trial === "padbox" || lines);
+  sink.classList.toggle("touch", touchMapped || trial === "padbox" || lines);
   sink.classList.toggle("lines", lines);
 
   const setOrientation = (next: Orientation) => {
@@ -180,6 +185,8 @@ export function mountImeSinkPane(
    * 空にするのが次の字の変換の途中に当たり、「ｋｙ」が全角の英字で確定し、そのあと変換中の字が残った）
    */
   let consumed = 0;
+  /** 変換が終わってから、受け口を読み直して戻すまで（`commit`） */
+  let composeEnding = false;
   /** 受け口を何も打っていない形（`idle`）に戻し、カーソルを真ん中（`sinkHome`）へ。試しでなければ見えない字2つとそのあいだ */
   const resetSink = () => {
     // 受け口を戻すときは、写している動きも終える（打った・押した・止まった）
@@ -217,6 +224,7 @@ export function mountImeSinkPane(
   };
   /** 受け口の中身を読んで、まだ当てていないことを本文に当て、受け口を空にする（変換していないときだけ） */
   const commit = () => {
+    composeEnding = false;
     if (state.composing) return;
     const { backspaces, forwards, inserted } = readSinkValue(sink.value, consumed, lines);
     resetSink();
@@ -243,6 +251,13 @@ export function mountImeSinkPane(
 
   sink.addEventListener("compositionstart", () => {
     flushSpace();
+    // 打ち始めたら写している動きを終える。残すと、変換中の字を ⌫ で消したあとの受け口の位置（端へ飛んで縮めた 1 など）を
+    // 写し、原稿のカーソルが8字前へ跳んだ（2026-12-03 Mac の 0.2.48 の記録 44 → 36。引継ぎ書 246章）
+    if (drag) {
+      drag = undefined;
+      window.clearTimeout(settleTimer);
+      log("打ち始めたので、写している動きを終える");
+    }
     // 範囲を選んでいれば、変換中の字は範囲と置き換わる（範囲を本文から外す。受け口には触らない）
     const before = state.text;
     state = { ...dropRangeForComposition(state), composing: true, compText: "" };
@@ -266,6 +281,8 @@ export function mountImeSinkPane(
     if (data) log(`確定「${data}」（受け口）`);
     // 描き直しの中で、待たせていたカーソル送りもする（変換が終わったので）
     changed();
+    // 受け口を読み直して戻すまでの選びの知らせ（変換中の字が消えた後の位置）は、指の動きとして写さない
+    composeEnding = true;
     window.setTimeout(commit, 0);
   });
   sink.addEventListener("input", (e) => {
@@ -339,11 +356,27 @@ export function mountImeSinkPane(
    * - 変換中は写さない（中身にも選びにも触らない。iOS は変換中の字の中で動かす）
    * - 止まって 0.5 秒たったら、受け口を真ん中へ戻して終える。次の動きはそこから
    */
+  /**
+   * 原稿の `from` から、隣の行（縦書きは列）へ `count` 行ぶん動いた所（3行の受け口の行をまたぐ向き。246章）。
+   * 描いた字の箱で、`from` の字から行の幅だけ動かした点に、いちばん近い字を読む（押した点の読みと同じ `caretFromPoint`）
+   */
+  const lineStepAt = (from: number, count: number): number => {
+    const vertical = element.classList.contains("vertical");
+    const boxes = readCharBoxes(view);
+    const visible = boxes.filter((b) => b.right > b.left || b.bottom > b.top);
+    const here = visible.find((b) => b.i === from) ?? [...visible].reverse().find((b) => b.i < from);
+    if (!here) return from;
+    const after = here.i < from;
+    const lineHeight = parseFloat(getComputedStyle(element).lineHeight) || 34;
+    const x = vertical ? (here.left + here.right) / 2 - count * lineHeight : (after ? here.right : here.left) + 1;
+    const y = vertical ? (after ? here.bottom : here.top) + 1 : (here.top + here.bottom) / 2 + count * lineHeight;
+    return caretFromPoint(boxes, x, y, vertical) ?? from;
+  };
   const mapSinkSelection = () => {
     const start = sink.selectionStart;
     const end = sink.selectionEnd;
     log(`受け口の選び ${start}-${end} ${sink.selectionDirection}（真ん中 ${sinkHome}・中身 ${sink.value.length}字${state.composing ? "・変換中" : ""}${tapping ? "・押している" : ""}・${Math.round(performance.now())}ms）`);
-    if (state.composing || tapping) return;
+    if (state.composing || tapping || composeEnding) return;
     if (ignoreNext) {
       ignoreNext = false;
       return;
@@ -360,14 +393,30 @@ export function mountImeSinkPane(
       if (start === sinkHome && end === sinkHome) return;
       // 空白キーでの動きが始まった：直前の空白1字は、空白キーの押しが打ったもの（244章）
       dropSpace();
-      drag = { home: sinkHome, length: sink.value.length, base: state.selection, anchor: state.anchor, last: sinkHome };
+      drag = { home: sinkHome, length: sink.value.length, base: state.selection, anchor: state.anchor, last: sinkHome, origin: sinkHome };
       log(`動き始め（原稿 ${state.anchor}-${state.selection}）`);
     }
     const runs = tcyOf(state.text);
-    const result = sinkDragStep(drag, start, end, sink.selectionDirection, (from, count) => stepUnits(state.text, from, count, runs));
+    const stepChars = (from: number, count: number) => stepUnits(state.text, from, count, runs);
+    const result: { kind: "ignore"; rebase?: number } | { kind: "move"; anchor: number; focus: number; moved?: number } = lines
+      ? sinkLinesStep(drag, sink.value, start, end, sink.selectionDirection, stepChars, lineStepAt)
+      : sinkDragStep(drag, start, end, sink.selectionDirection, stepChars);
     if (result.kind === "ignore") {
-      // 行をまたぐ向き（受け口の端へいきなり飛んだ）。写さない（243章）
-      log(`写さない：受け口 ${start}-${end}（端へいきなり飛んだ）`);
+      // 行をまたぐ向き（受け口の端へいきなり飛んだ）。写さない（243章）。3行の受け口では、隣でない行へ飛んだときも
+      const rebase = result.rebase;
+      if (rebase !== undefined) {
+        // 3行の受け口の端：縮めた所を基準に取り直す。原稿の位置は、いま写している所（246章）
+        drag.origin = rebase;
+        drag.last = rebase;
+        drag.base = state.selection;
+        log(`写さない：受け口 ${start}-${end}（受け口の端。${rebase} から数え直す）`);
+      } else log(`写さない：受け口 ${start}-${end}（${lines ? "隣でない行へ飛んだ" : "端へいきなり飛んだ"}）`);
+    } else if (result.moved !== undefined) {
+      const moved = result.moved;
+      drag.last = moved;
+      log(`写す：受け口 ${start}-${end}（${sinkLinePlace(sink.value, moved).line}行目 ${sinkLinePlace(sink.value, moved).column}字目） → 原稿 ${result.anchor}-${result.focus}`);
+      if (result.anchor === result.focus) moveCaret(result.focus);
+      else setRange(result.anchor, result.focus);
     } else {
       drag.last = start === end ? end : sink.selectionDirection === "backward" ? start : end - sinkHome >= sinkHome - start ? end : start;
       log(`写す：受け口 ${start}-${end} → 原稿 ${result.anchor}-${result.focus}`);
@@ -413,18 +462,25 @@ export function mountImeSinkPane(
    */
   let pendingCaret: number | undefined;
   const onPointerDown = (e: PointerEvent) => {
-    // 押してカーソルを動かす前に、待っている空白を打った所へ入れる
-    flushSpace();
     // "maptouch"：受け口の上の押しも、押した点の原稿の字へ置く（受け口の中の位置は写さない）
-    const onSinkTouch = e.target === sink && trial === "maptouch";
+    const onSinkTouch = e.target === sink && touchMapped;
     if (onSinkTouch) {
       tapping = true;
       log("受け口の上を押した");
     }
-    pendingCaret = (e.target === sink && !onSinkTouch) || state.composing ? undefined : caretAt(e);
+    let at = (e.target === sink && !onSinkTouch) || state.composing ? undefined : caretAt(e);
+    // 押してカーソルを動かす前に、待っている空白を打った所へ入れる。押した字は、空白を入れる前の描き方で読む
+    // （人が見て押したのはその字。入れてから読むと、字が1字ずつずれて押した字の1字前に置いた。引継ぎ書 246章）
+    if (pendingSpace) {
+      const from = rangeOf(state).start;
+      const length = state.text.length;
+      flushSpace();
+      if (at !== undefined && at >= from) at += state.text.length - length;
+    }
+    pendingCaret = at;
   };
   const onClick = (e: MouseEvent) => {
-    if (e.target === sink && trial !== "maptouch") return;
+    if (e.target === sink && !touchMapped) return;
     tapping = false;
     const to = pendingCaret;
     pendingCaret = undefined;

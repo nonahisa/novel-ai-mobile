@@ -56,8 +56,11 @@ for (const build of ["sink", "ec"] as const) {
     test("縦書きでは 1〜2字だけ立てる（11・3）。3字以上（2026）と、半角が続くもの（No.1）は立てない", async ({ page }) => {
       await openRight(page, build);
       expect(await tcyTexts(page)).toEqual(["11", "3"]);
-      const style = await page.locator("#msEditor .tcy").first().evaluate((el) => getComputedStyle(el).textCombineUpright);
-      expect(style).toBe("all");
+      // 描き直しで字の箱が入れ替わる瞬間に読むと、外れた要素の "" が返る（2026-12-03 CI の #273 で1度。手元では出ない）。
+      // 落ち着くまで読み直す
+      await expect
+        .poll(() => page.locator("#msEditor .tcy").first().evaluate((el) => (el.isConnected ? getComputedStyle(el).textCombineUpright : "")))
+        .toBe("all");
       expect(await paneText(page)).toBe(BODY);
     });
 

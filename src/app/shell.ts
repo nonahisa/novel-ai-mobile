@@ -987,16 +987,17 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     void autoFetch
       .whenIdle()
       .then(() =>
-        syncAllWorks({
+        syncAllWorks<WorkSyncState | undefined>({
           listRepos: gitRepos,
           token: githubToken,
           fetchOne: (root, token) =>
             fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store }).then(afterIntegrated(store, root)),
-          sendOne: (root, token) => sendRepo(root, token),
+          // 受信のあとに数えた送っていない話を、版の見出しにそのまま使う（数え直すと書庫ぜんぶをもう一度たどる）
+          sendOne: (root, token, state) => sendRepo(root, token, state),
           // 消した話は、同期の画面で「消した」の印を見てから送る
-          deletedCount: async (root) => {
+          unsent: async (root) => {
             const state = await syncStateOf(store, root);
-            return state === "unreadable" ? "unknown" : (state?.unsent ?? []).filter((file) => file.deleted).length;
+            return state === "unreadable" ? "unknown" : { deleted: (state?.unsent ?? []).filter((file) => file.deleted).length, state };
           },
           canRun: () => !leaveGuard && onWorkList(),
           onError: (root, step, error) => noteFailure(step === "receive" ? "全体同期（受け取る）" : "全体同期（送る）", error, { 作品: root }),

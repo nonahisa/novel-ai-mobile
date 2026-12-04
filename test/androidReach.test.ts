@@ -145,6 +145,19 @@ describe("端末で起動した瞬間に落ちないか（androidReach）", () =
     expect(names).not.toContain("node_modules/novel-ai-assistant/src/ai/fetchTimeouts.ts");
   });
 
+  test("文字列から関数を作る所（new Function・eval）へ、静的 import で届いていない", () => {
+    // モバイル版の CSP は script-src 'self' だけなので、端末では EvalError で止まる。単体の試験は Node で走り
+    // CSP が掛からないので、ここで見張る。本体の決まりは `src/platform/editorRulesBuilt.ts` に書き出して使う
+    // （本体 `core/editorRules.ts` の `editorRules()` は new Function で作るので、それを読まない。引継ぎ書 258章）
+    const offenders = [...reached.files]
+      .filter((file) => /\bnew Function\s*\(|\beval\s*\(/.test(fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "")))
+      .map(name);
+    expect(offenders).toEqual([]);
+    // 見張りが当たる：本体の editorRules から歩けば咎める
+    const rules = path.join(SHARED_ROOT, "src", "core", "editorRules.ts");
+    expect(/\bnew Function\s*\(/.test(fs.readFileSync(rules, "utf8"))).toBe(true);
+  });
+
   test("見張りが当たる（端末に無いものを読む本体の部品を、実際に咎める）", () => {
     // 本体の `core/postingStore.ts` は `vscode` を読む（モバイル版では差し替える部品。設計書 2.3）。
     // ここから歩けば、必ず咎めなければならない

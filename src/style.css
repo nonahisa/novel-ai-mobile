@@ -1069,6 +1069,26 @@ a.menu-item {
   text-align: right;
   white-space: nowrap;
 }
+/* ［書く］の最近書いた話・開いただけの話の行：話の名前の下に作品、右に時刻（2026-12-04 作者の答え B） */
+.ep.recent-ep {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.recent-ep-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.recent-ep-work {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 開いただけの話は薄い字（書いた話と見分ける） */
+.recent-episodes.opened-only .ep {
+  opacity: 0.6;
+}
 .newep {
   display: block;
   width: calc(100% - 32px);

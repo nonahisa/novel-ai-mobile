@@ -51,4 +51,40 @@ test.describe("［書く］の最後に開いた話", () => {
     await recent.first().click();
     await expect(page.locator(".appbar-title")).toContainText("第3話 霧笛");
   });
+
+  test("書いた話は「最近書いた話」に書いた時刻と一緒に、開いただけの話は「開いただけの話」に分かれる（2026-12-04 作者の答え B）", async ({ page }) => {
+    await openWithWorks(page, "#/works");
+    await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+    // 霧笛は書く
+    await page.locator(".ep-list .ep", { hasText: "霧笛" }).click();
+    const editor = page.locator("#msEditor");
+    await expect(editor).toHaveValue("霧が出た。");
+    await editor.press("End");
+    await editor.pressSequentially("あ");
+    await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 10_000 });
+    await page.locator(".appbar-back").click();
+    await expect(page.locator("#msEditor")).toHaveCount(0);
+    // 手紙は開くだけ
+    await page.locator(".ep-list .ep", { hasText: "手紙" }).first().click();
+    await expect(page.locator("#msEditor")).toBeVisible();
+    await page.locator(".appbar-back").click();
+    await expect(page.locator("#msEditor")).toHaveCount(0);
+    await page.locator('#tabbar [data-tab="write"]').click();
+    await expect(page.locator(".last-episode .work-card")).toContainText("第1話 手紙");
+    await expect(page.locator(".last-episode .work-card")).not.toContainText("に書いた");
+    const written = page.locator(".recent-episodes.written .ep");
+    await expect(written.locator(".name")).toHaveText(["第3話 霧笛"]);
+    await expect(written.locator(".chars")).toHaveText(/^今日 \d{1,2}:\d{2}$/);
+    await expect(page.locator(".recent-episodes.opened-only")).toHaveCount(0);
+    // 霧笛をもう一度開くと、札に書いた時刻が出る。手紙は開いただけの段へ
+    await written.first().click();
+    await expect(page.locator(".appbar-title")).toContainText("第3話 霧笛");
+    // 原稿エディターの画面には下のタブが無い。［戻る］で作品の話の一覧へ戻ってから［書く］へ
+    await page.locator(".appbar-back").click();
+    await expect(page.locator("#msEditor")).toHaveCount(0);
+    await page.locator('#tabbar [data-tab="write"]').click();
+    await expect(page.locator(".last-episode .work-card")).toContainText(/今日 \d{1,2}:\d{2} に書いた/);
+    await expect(page.locator(".recent-episodes.opened-only .ep .name")).toHaveText(["第1話 手紙"]);
+    await expect(page.locator(".recent-episodes.written")).toHaveCount(0);
+  });
 });

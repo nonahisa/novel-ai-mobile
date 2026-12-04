@@ -111,7 +111,7 @@ import { PROPOSALS_CHANGED, readProposals, renderProposals, renderTypoEntry, wit
 import { mountTypoRun } from "./typoScreen";
 import { mountSynopsisRun } from "./synopsisScreen";
 import { applyOutcomeText, applyProposal } from "../platform/applyProposal";
-import { readLastEpisode, readRecentEpisodes, rememberLastEpisode, renderWriteLead, type LastEpisode } from "./lastEpisode";
+import { readLastEpisode, readRecentEpisodes, readWrittenEpisodes, rememberLastEpisode, rememberWrittenEpisode, renderWriteLead, type LastEpisode, type TimedEpisode } from "./lastEpisode";
 
 /**
  * アプリの外枠（下のタブ4つと、画面の切り替え）。設計書 4.3 の狭い段。
@@ -358,15 +358,23 @@ function lastEpisodeInWorks(): LastEpisode | undefined {
   }
 }
 
-/** 最近開いた話。作品の外・隠したフォルダーを指すものは捨てる */
-function recentEpisodesInWorks(): LastEpisode[] {
-  return readRecentEpisodes(globalThis.localStorage).filter((entry) => {
-    try {
-      return parseRoute(episodeHash(entry.root, entry.path)).kind === "episode";
-    } catch {
-      return false;
-    }
-  });
+/** 作品の中の話か（作品の外・隠したフォルダーを指すものは捨てる） */
+function inWorks(entry: LastEpisode): boolean {
+  try {
+    return parseRoute(episodeHash(entry.root, entry.path)).kind === "episode";
+  } catch {
+    return false;
+  }
+}
+
+/** 最近開いた話 */
+function recentEpisodesInWorks(): TimedEpisode[] {
+  return readRecentEpisodes(globalThis.localStorage).filter(inWorks);
+}
+
+/** 最近書いた話（2026-12-04 作者の答え B） */
+function writtenEpisodesInWorks(): Required<TimedEpisode>[] {
+  return readWrittenEpisodes(globalThis.localStorage).filter(inWorks);
 }
 
 export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFileStore()): void {
@@ -650,7 +658,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           route.tab.id === "works"
             ? `<p class="pull-hint" id="pullHint" role="status" hidden></p><div id="workListSlot" aria-busy="true"></div>`
             : route.tab.id === "write"
-              ? renderWriteLead(lastEpisodeInWorks(), recentEpisodesInWorks())
+              ? renderWriteLead(lastEpisodeInWorks(), recentEpisodesInWorks(), writtenEpisodesInWorks())
               : route.tab.id === "proposals"
                 ? `<div id="proposalsRoot">${renderTypoEntry(lastEpisodeInWorks())}<div id="proposalSlot">${renderProposals(readProposals(globalThis.localStorage))}</div></div>`
                 : undefined
@@ -728,7 +736,11 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             newChapter: () => void addChapter(episodeRoot, route.path, stillHere),
             // この端末で書いた字数の記録（2026-11-20 夜 作者の答え。`writingStatsRecord.ts`）
             onOpened: () => void recorderOf(store).noteOpened(episodeRoot, route.path),
-            onSaved: () => void recorderOf(store).record(episodeRoot),
+            onSaved: () => {
+              void recorderOf(store).record(episodeRoot);
+              // ［書く］の「最近書いた話」に、書いた時刻と一緒に覚える（2026-12-04 作者の答え B）
+              rememberWrittenEpisode(globalThis.localStorage, { root: route.root, path: route.path });
+            },
           });
         }
         fillEpisodeSide(screen, store, route.root, route.path, scanOptions, stillHere);

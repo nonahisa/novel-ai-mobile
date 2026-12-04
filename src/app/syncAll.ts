@@ -21,14 +21,18 @@ import {
  * - 1つの作品で止まっても、ほかの作品は続ける。途中で原稿などを開いたら（`canRun`）、次の作品へは進まない
  */
 
-export interface SyncAllDeps {
+/** `S` は送っていない話を数えた結果（受信のあとに1回だけ数え、送るときにそのまま渡す。数え直すと書庫ぜんぶをもう一度たどる） */
+export interface SyncAllDeps<S = unknown> {
   /** GitHub とつないだ作品（リポジトリの名前） */
   listRepos(): Promise<string[]>;
   token(): Promise<string | undefined>;
   fetchOne(root: string, token: string): Promise<SyncOutcome>;
-  sendOne(root: string, token: string): Promise<SyncOutcome>;
-  /** 送っていない話のうち、消した話の数（受信のあとに数える）。数えられなければ "unknown"（状態を読めない） */
-  deletedCount(root: string): Promise<number | "unknown">;
+  sendOne(root: string, token: string, state: S): Promise<SyncOutcome>;
+  /**
+   * 送っていない話を数える（受信のあと）。`deleted` はそのうち消した話の数、`state` は数えた結果（`sendOne` へ渡す）。
+   * 数えられなければ "unknown"（状態を読めない）
+   */
+  unsent(root: string): Promise<{ deleted: number; state: S } | "unknown">;
   canRun(): boolean;
   /** 受信・送信で投げられた誤り（障害報告用の記録へ。結果の1行は種類で分ける） */
   onError?(root: string, step: "receive" | "send", error: unknown): void;
@@ -53,7 +57,7 @@ export interface SyncAllResult {
 const failureKind = (outcome: SyncOutcome): string =>
   outcome.kind === "failed" ? outcome.reason : outcome.kind;
 
-export async function syncAllWorks(deps: SyncAllDeps): Promise<SyncAllResult> {
+export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResult> {
   const token = await deps.token();
   if (!token) return { signIn: true, message: undefined, failures: [] };
   const repos = await deps.listRepos();
@@ -121,17 +125,17 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<SyncAllResult> {
       stopped = true;
       break;
     }
-    const deleted = await deps.deletedCount(root).catch((): "unknown" => "unknown");
-    if (deleted === "unknown") {
+    const counted = await deps.unsent(root).catch((): "unknown" => "unknown");
+    if (counted === "unknown") {
       unreadable += 1;
       continue;
     }
-    if (deleted > 0) {
+    if (counted.deleted > 0) {
       withDeleted += 1;
       continue;
     }
     const outgoing = await attempt(root, "send", () =>
-      deps.sendOne(root, token),
+      deps.sendOne(root, token, counted.state),
     );
     if (outgoing.kind === "pushed") sent += 1;
     else if (outgoing.kind !== "nothing_to_push") fail(root, outgoing, "send");

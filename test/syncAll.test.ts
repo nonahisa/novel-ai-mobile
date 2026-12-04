@@ -29,7 +29,7 @@ function deps(
       asked.push(`送信:${root}`);
       return answer(sent, root);
     },
-    deletedCount: async () => 0,
+    unsent: async () => ({ deleted: 0, state: undefined }),
     canRun: () => true,
     ...over,
   };
@@ -103,9 +103,9 @@ describe("syncAllWorks", () => {
     let left = false;
     const d = deps({ 灯台守: { kind: "up_to_date" }, 雨の駅: { kind: "up_to_date" } }, {}, { canRun: () => !left });
     const sendOne = d.sendOne;
-    d.sendOne = async (root) => {
+    d.sendOne = async (root, token, state) => {
       left = true;
-      return sendOne(root, "gho_tukurimono");
+      return sendOne(root, token, state);
     };
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守", "送信:灯台守"]);
@@ -129,7 +129,7 @@ describe("syncAllWorks", () => {
     const d = deps(
       { 灯台守: { kind: "up_to_date" }, 雨の駅: { kind: "up_to_date" } },
       { 雨の駅: { kind: "pushed", adopted: true } },
-      { deletedCount: async (root) => (root === "灯台守" ? 1 : 0) }
+      { unsent: async (root) => ({ deleted: root === "灯台守" ? 1 : 0, state: undefined }) }
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅", "送信:雨の駅"]);
@@ -140,11 +140,34 @@ describe("syncAllWorks", () => {
     const d = deps(
       { novels: { kind: "up_to_date" }, 灯台守: { kind: "up_to_date" } },
       { 灯台守: { kind: "pushed", adopted: true } },
-      { deletedCount: async (root) => (root === "novels" ? "unknown" : 0) }
+      { unsent: async (root) => (root === "novels" ? "unknown" : { deleted: 0, state: undefined }) }
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:novels", "受信:灯台守", "送信:灯台守"]);
     expect(result.message).toBe("送りました（1作品）。状態を読めない作品は送っていません（1作品）。札を押して、同期の画面から送ってください");
+  });
+
+  // 2026-12-04：全体同期が重い（1作品ごとに変更を何度も数え直していた）。受信のあとに数えた送っていない話を、送るときにも使う
+  it("受信のあとに数えた送っていない話を、送るときにそのまま渡す（数え直さない）", async () => {
+    const counted: string[] = [];
+    const given: unknown[] = [];
+    const d = deps(
+      { 灯台守: { kind: "up_to_date" } },
+      { 灯台守: { kind: "pushed", adopted: true } },
+      {
+        unsent: async (root) => {
+          counted.push(root);
+          return { deleted: 0, state: `${root}の数え` };
+        },
+        sendOne: async (_root, _token, state) => {
+          given.push(state);
+          return { kind: "pushed", adopted: true };
+        },
+      }
+    );
+    await syncAllWorks(d);
+    expect(counted).toEqual(["灯台守"]);
+    expect(given).toEqual(["灯台守の数え"]);
   });
 
   it("投げられた誤りは種類を分けて記録へ渡す（通信の誤りだけを「前のまま」にする）", async () => {

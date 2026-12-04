@@ -142,3 +142,47 @@ describe("字数の記録", () => {
     expect((await readWorkSync(fresh, "灯台守_確認用", BASE))!.otherCount).toBe(1);
   });
 });
+
+// 2026-12-04：.md の話も「送っていない話」に数える（作者の答え B〔.md を話として開く〕の残り。引継ぎ書 253章）。
+// 何を話に数えるかは、話の一覧（`workScan.ts`）と同じ決まり：本文フォルダーの中の原稿だけ。設定・README・作品情報は数えない
+describe("話に数えるもの（話の一覧と同じ決まり）", () => {
+  test("本文の .md の話は送っていない話。設定の .md・.txt と作品の直下の README は、ほかの変更", async () => {
+    const fs = await repo("灯台守_確認用", {
+      "本文/第1話.md": "一\n",
+      "設定/plot.md": "筋\n",
+      "設定/メモ.txt": "メモ\n",
+      "README.md": "説明\n",
+    });
+    await write(fs, "灯台守_確認用/本文/第1話.md", "一。書き足した\n");
+    await write(fs, "灯台守_確認用/本文/第2話.md", "二\n");
+    await write(fs, "灯台守_確認用/設定/plot.md", "筋を直した\n");
+    await write(fs, "灯台守_確認用/設定/メモ.txt", "メモを直した\n");
+    await write(fs, "灯台守_確認用/README.md", "説明を直した\n");
+    const state = await readWorkSync(fs, "灯台守_確認用", BASE);
+    expect(state!.unsent.map((f) => f.path)).toEqual(["灯台守_確認用/本文/第1話.md", "灯台守_確認用/本文/第2話.md"]);
+    expect(state!.otherCount).toBe(3);
+  });
+
+  test("本文フォルダーが無く直下に話を置いた作品：直下の .md の話は数え、README と作品情報（about.txt）は数えない", async () => {
+    const fs = await repo("灯台守_確認用", { "第1話.md": "一\n", "README.md": "説明\n", "about.txt": "【あらすじ】\n灯台の話\n" });
+    await write(fs, "灯台守_確認用/第1話.md", "一。書き足した\n");
+    await write(fs, "灯台守_確認用/README.md", "説明を直した\n");
+    await write(fs, "灯台守_確認用/about.txt", "【あらすじ】\n灯台の話。直した\n");
+    const state = await readWorkSync(fs, "灯台守_確認用", BASE);
+    expect(state!.unsent.map((f) => f.path)).toEqual(["灯台守_確認用/第1話.md"]);
+    expect(state!.otherCount).toBe(2);
+  });
+
+  test("作品の設定（.aiwriter/config.json）の本文フォルダーに従う。書庫の中の作品も", async () => {
+    const fs = await repo("書庫_確認用", {
+      "港_確認用/.aiwriter/config.json": JSON.stringify({ manuscriptDir: "原稿" }),
+      "港_確認用/原稿/第1話.md": "一\n",
+      "港_確認用/本文/下書き.md": "下書き\n",
+    });
+    await write(fs, "書庫_確認用/港_確認用/原稿/第1話.md", "一。書き足した\n");
+    await write(fs, "書庫_確認用/港_確認用/本文/下書き.md", "下書きを直した\n");
+    const state = await readWorkSync(fs, "書庫_確認用/港_確認用", BASE);
+    expect(state!.unsent.map((f) => f.path)).toEqual(["書庫_確認用/港_確認用/原稿/第1話.md"]);
+    expect(state!.otherCount).toBe(1);
+  });
+});

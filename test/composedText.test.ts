@@ -187,3 +187,26 @@ describe("［ルビ］［傍点］", () => {
     expect(emphasisAction(body, tokens, 0, 5).kind).toBe("none");
   });
 });
+
+describe("本体の原稿エディターの決まりに合わせる（2026-12-04 作者の答え B「決まりだけ借りる」。本体 core/editorRules。引継ぎ書 258章）", () => {
+  test("読みが空白だけのルビは組まない（本体の composeParts と同じ）", () => {
+    expect(tokenizeComposed("前{漢字| }後")).toEqual([{ kind: "text", start: 0, text: "前{漢字| }後" }]);
+    expect(tokenizeComposed("前｜漢字《　》後", "site")).toEqual([{ kind: "text", start: 0, text: "前｜漢字《　》後" }]);
+  });
+
+  test("欄に入った &nbsp;（U+00A0）は、本文へ読み戻すとき普通の空白に戻す（本体の composeNormalizeText と同じ）", () => {
+    expect(readComposed(el("DIV", [text("あ い")]))).toBe("あ い");
+  });
+
+  test("［ルビ］：2つ以上の塊にまたがる範囲には振らない（本体の notationOverlapAllowed と同じ）", () => {
+    const body = "吾輩は{猫|ねこ}{{である}}";
+    expect(rubyTarget(body, tokenizeComposed(body), 4, 12).kind).toBe("none");
+  });
+
+  test("［傍点］：カーソルが傍点のすぐ前でも外す。2つの傍点にまたがる範囲は両方外す（本体の emphasisRangeFor と同じ）", () => {
+    const body = "吾輩は{猫|ねこ}{{である}}";
+    expect(emphasisAction(body, tokenizeComposed(body), 9, 9)).toEqual({ kind: "remove", start: 9, end: 16, src: "である" });
+    const two = "{{あ}}い{{う}}";
+    expect(emphasisAction(two, tokenizeComposed(two), 1, 8)).toEqual({ kind: "remove", start: 0, end: 11, src: "あいう" });
+  });
+});

@@ -528,8 +528,10 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator("#toast")).toHaveText(`「${WORK}」はいま同期しています。済んでから開いてください（ほかの作品は開けます）`);
     await expect(page).toHaveURL(/#\/works$/);
     // ほかの画面へは移れる。同期は止まらずに続き、結果の1行はその画面で出る
+    // （断りの1行は時間で消えるので、移っても残る。消えるのは待たない）
     await page.evaluate(() => (location.hash = "#/other"));
-    await expect(page.locator("#toast")).toBeHidden();
+    await expect(page).toHaveURL(/#\/other$/);
+    await expect(page.locator(".appbar #syncAll")).toHaveCount(0);
     answer();
     await expect(page.locator("#toast")).toHaveText("GitHub にサインインし直してください。");
     // 一覧へ戻ると、［全体同期］は押せる。済んだので作品も開ける

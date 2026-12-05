@@ -464,7 +464,7 @@ test.describe("同期の画面（G）", () => {
     });
     await page.locator(".appbar #syncAll").click();
     const hint = page.locator("#pullHint");
-    await expect(hint).toHaveText(/^同期しています（1\/1）：.+の受信$/);
+    await expect(hint).toHaveText(/^同期しています（1\/1）：.+の受信。作品は開けます$/);
     const cancel = page.locator("#syncAllCancel");
     await expect(cancel).toBeVisible();
     await expect(cancel).toHaveText("中止");
@@ -475,6 +475,69 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator("#toast")).toHaveText(/^通信できないので、前のままです/);
     await expect(page.locator(".appbar #syncAll")).toBeEnabled();
     await expect(hint).toBeHidden();
+  });
+
+  // 2026-12-05 作者「確認中はその旨を記載した上で表示し、並行して操作可能にすべき」（引継ぎ書 264章）。iPad で自動の受信が何も出さずに
+  // 3分半 novels を確かめ、そのあいだ札も出ず、［全体同期］も押せなかった
+  const comeToFront = (page: import("@playwright/test").Page) =>
+    page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+  test("自動の受信のあいだ、一覧の上に何を確認しているかを出し、その作品の札は「確認中…」。全体同期は待たずに始め、その作品だけ待つ", async ({ page }) => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await signIn(page, async (route) => {
+      await answered;
+      return route.fulfill({ status: 401, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" });
+    });
+    await comeToFront(page);
+    const hint = page.locator("#pullHint");
+    await expect(hint).toHaveText(`GitHub の新しい版を確認しています（${WORK}）。作品は開けます`);
+    // 描き直しても（ほかのタブから戻っても）1行は残り、その作品の札は数えずに「確認中…」
+    await page.evaluate(() => (location.hash = "#/other"));
+    await page.evaluate(() => (location.hash = "#/works"));
+    await expect(hint).toHaveText(`GitHub の新しい版を確認しています（${WORK}）。作品は開けます`);
+    const flag = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]");
+    await expect(flag).toHaveText("確認中…");
+    // 作品は開ける
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" })).toBeEnabled();
+    // 全体同期は断らずに始め、自動の受信が触っている作品だけ、済むのを待つ
+    await page.locator(".appbar #syncAll").click();
+    await expect(hint).toHaveText(`同期しています（1/1）：${WORK} は自動の受信が済むのを待っています。作品は開けます`);
+    await expect(page.locator("#syncAllCancel")).toBeVisible();
+    answer();
+    await expect(page.locator("#toast")).toHaveText("GitHub にサインインし直してください。");
+    await expect(flag).toHaveText("送り済み");
+    await expect(hint).toBeHidden();
+  });
+
+  test("全体同期の途中でほかの画面へ移っても続ける。その作品の話を開いていたら、その作品は次の同期に回し、そのことを1行で言う", async ({ page }) => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const asked: string[] = [];
+    await signIn(page, async (route) => {
+      asked.push(route.request().url());
+      await answered;
+      return route.fulfill({ status: 401, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" });
+    });
+    await comeToFront(page);
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    await page.locator(".appbar #syncAll").click();
+    // 自動の受信を待っているあいだに、その作品の話を開く
+    await page.evaluate((root) => (location.hash = `#/work/${encodeURIComponent(root)}`), WORK);
+    await page.locator("#episodeSlot .ep").first().click();
+    await expect(page.locator("#msEditor")).toBeVisible();
+    const before = asked.length;
+    answer();
+    await expect(page.locator("#toast")).toHaveText(`新しい変更はありません。開いていた作品（${WORK}）は次の同期に回しました`);
+    // 全体同期は、開いている作品の受信へ行っていない
+    expect(asked.length).toBe(before);
+    // 一覧へ戻ると、［全体同期］は押せる
+    await page.evaluate(() => (location.hash = "#/works"));
+    await expect(page.locator(".appbar #syncAll")).toBeEnabled();
+    await expect(page.locator("#pullHint")).toBeHidden();
   });
 
   test("全体同期：通信できなければ、前のままと1行だけ", async ({ page }) => {

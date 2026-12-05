@@ -41,6 +41,16 @@ export interface SyncAllDeps<S = unknown> {
   onProgress?(progress: SyncAllProgress): void;
   /** 受信・送信で投げられた誤り（障害報告用の記録へ。結果の1行は種類で分ける） */
   onError?(root: string, step: "receive" | "send", error: unknown): void;
+  /**
+   * あとに回す作品（自動の受信がいま触っている作品）と、それが済む合図。ほかの作品を先に済ませ、その作品は合図を待ってから
+   * 受信する（同じ作品の git を重ねて触らない。2026-12-05 作者「並行して操作可能に」。引継ぎ書 264章）
+   */
+  later?(): { root: string; ready: Promise<void> } | undefined;
+  /**
+   * 今は触らない作品（その作品の話を開いている）。受信の前と送信の前に聞き、true なら次の同期に回す
+   * （2026-12-05 作者の答え「同期中もほかの画面へ移れる。開いている作品は次に回し、そのことを出す」。引継ぎ書 264章）
+   */
+  skip?(root: string): boolean;
 }
 
 export interface SyncAllProgress {
@@ -49,6 +59,8 @@ export interface SyncAllProgress {
   total: number;
   root: string;
   step: "receive" | "send";
+  /** 自動の受信が済むのを待っている（受信の前） */
+  waiting?: boolean;
 }
 
 export interface SyncAllFailure {
@@ -73,7 +85,11 @@ const failureKind = (outcome: SyncOutcome): string =>
 export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResult> {
   const token = await deps.token();
   if (!token) return { signIn: true, message: undefined, failures: [] };
-  const repos = await deps.listRepos();
+  const listed = await deps.listRepos();
+  const deferred = deps.later?.();
+  const later = deferred && listed.includes(deferred.root) ? deferred : undefined;
+  // 自動の受信がいま触っている作品は最後へ
+  const repos = later ? [...listed.filter((root) => root !== later.root), later.root] : listed;
   if (repos.length === 0)
     return {
       signIn: false,
@@ -88,6 +104,8 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
   let unreadable = 0;
   let offline = 0;
   let stopped = false;
+  /** 話を開いていたので次に回した作品 */
+  const skipped: string[] = [];
   const failures: SyncAllFailure[] = [];
   const fail = (
     root: string,
@@ -122,6 +140,18 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
       stopped = true;
       break;
     }
+    if (later && root === later.root) {
+      deps.onProgress?.({ index: index + 1, total: repos.length, root, step: "receive", waiting: true });
+      await later.ready.catch(() => undefined);
+      if (!deps.canRun()) {
+        stopped = true;
+        break;
+      }
+    }
+    if (deps.skip?.(root)) {
+      skipped.push(root);
+      continue;
+    }
     deps.onProgress?.({ index: index + 1, total: repos.length, root, step: "receive" });
     const incoming = await attempt(root, "receive", () =>
       deps.fetchOne(root, token),
@@ -138,6 +168,10 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
     if (!deps.canRun()) {
       stopped = true;
       break;
+    }
+    if (deps.skip?.(root)) {
+      skipped.push(root);
+      continue;
     }
     // 送る前の数え（書庫ぜんぶをたどる）も「送信」に含める
     deps.onProgress?.({ index: index + 1, total: repos.length, root, step: "send" });
@@ -156,7 +190,9 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
     if (outgoing.kind === "pushed") sent += 1;
     else if (outgoing.kind !== "nothing_to_push") fail(root, outgoing, "send");
   }
-  const tail = stopped ? "。残りの作品は止めました" : "";
+  const tail =
+    (skipped.length > 0 ? `。開いていた作品（${skipped.join("・")}）は次の同期に回しました` : "") +
+    (stopped ? "。残りの作品は止めました" : "");
   if (
     failures.length > 0 &&
     received === 0 &&

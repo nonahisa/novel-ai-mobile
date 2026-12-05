@@ -20,6 +20,11 @@ export interface AutoFetchDeps {
   fetchOne(root: string, token: string): Promise<SyncOutcome>;
   canRun(): boolean;
   now?: () => number;
+  /**
+   * いま確かめている作品（始めるときに名前、済んだら undefined）。一覧の上に「GitHub の新しい版を確かめています（○○）」と
+   * 出すため（2026-12-05 作者「確認中はその旨を記載した上で表示し、並行して操作可能に」。引継ぎ書 264章）
+   */
+  onCurrent?(root: string | undefined): void;
 }
 
 export const AUTO_FETCH_INTERVAL_MS = 5 * 60_000;
@@ -31,12 +36,22 @@ export interface AutoFetch {
   isRunning(): boolean;
   /** 走っている分が済むのを待つ（走っていなければすぐ。全体同期は断らずに待ってから始める） */
   whenIdle(): Promise<void>;
+  /** いま確かめている作品（走っていなければ undefined） */
+  current(): string | undefined;
+  /** いまの作品が済んだら、この回は次の作品へ進まない（全体同期が残りを受け持つ。引継ぎ書 264章） */
+  stopAfterCurrent(): void;
 }
 
 export function createAutoFetch(deps: AutoFetchDeps, minIntervalMs = AUTO_FETCH_INTERVAL_MS): AutoFetch {
   const now = deps.now ?? (() => Date.now());
   let last = Number.NEGATIVE_INFINITY;
   let running = false;
+  let stopping = false;
+  let currentRoot: string | undefined;
+  const setCurrent = (root: string | undefined) => {
+    currentRoot = root;
+    deps.onCurrent?.(root);
+  };
   /** いちばん新しい1回（`whenIdle` で待つ） */
   let current: Promise<{ fetched: string[] } | undefined> = Promise.resolve(undefined);
   const runOnce = async (): Promise<{ fetched: string[] } | undefined> => {
@@ -46,7 +61,8 @@ export function createAutoFetch(deps: AutoFetchDeps, minIntervalMs = AUTO_FETCH_
       last = now();
       const fetched: string[] = [];
       for (const root of await deps.listRepos()) {
-        if (!deps.canRun()) break;
+        if (stopping || !deps.canRun()) break;
+        setCurrent(root);
         try {
           const outcome = await deps.fetchOne(root, token);
           if (outcome.kind === "fetched") fetched.push(root);
@@ -57,10 +73,16 @@ export function createAutoFetch(deps: AutoFetchDeps, minIntervalMs = AUTO_FETCH_
       return { fetched };
     } finally {
       running = false;
+      stopping = false;
+      if (currentRoot !== undefined) setCurrent(undefined);
     }
   };
   return {
     isRunning: () => running,
+    current: () => currentRoot,
+    stopAfterCurrent: () => {
+      if (running) stopping = true;
+    },
     whenIdle: () => current.then(() => undefined, () => undefined),
     run() {
       if (running || !deps.canRun() || now() - last < minIntervalMs) return Promise.resolve(undefined);

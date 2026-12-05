@@ -1447,6 +1447,11 @@ a.menu-item {
   background: var(--ok-soft, color-mix(in srgb, var(--ok) 14%, transparent));
   color: var(--ok);
 }
+/* 数え終わるまでの札「確認中…」（2026-12-05 作者。引継ぎ書 264章） */
+.flag.muted {
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+  color: var(--muted);
+}
 /* 同期の札（押すと同期の画面 G）。「同期」の字を添えた大きいボタン（2026-12-03 作者。引継ぎ書 247章） */
 .sync-open {
   display: inline-flex;

@@ -209,3 +209,82 @@ describe("syncAllWorks", () => {
     expect(result.message).not.toBe("通信できないので、前のままです");
   });
 });
+
+/**
+ * **自動の受信を待たずに始める**（2026-12-05 作者「並行して操作可能に」。引継ぎ書 264章）。iPad で［全体同期］を押すと
+ * 「自動の受信が済むのを待っています…」のまま3分半なにもしなかった。自動の受信がいま触っている作品だけをあとに回し、
+ * その作品は自動の受信が済んでから受信する（同じ作品の git を重ねて触らない）
+ */
+describe("syncAllWorks：自動の受信を待たずに始める", () => {
+  it("自動の受信がいま触っている作品はあとに回し、済むのを待ってから受信する。ほかの作品は先に済ませる", async () => {
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => (release = resolve));
+    const order: string[] = [];
+    const progress: string[] = [];
+    const d = deps(
+      { 書庫: { kind: "up_to_date" }, 灯台守: { kind: "up_to_date" }, 雨の駅: { kind: "up_to_date" } },
+      {},
+      {
+        later: () => ({ root: "書庫", ready: ready.then(() => void order.push("自動の受信が済んだ")) }),
+        onProgress: (p) => progress.push(`${p.index}/${p.total}:${p.root}:${p.step}:${p.waiting ? "待ち" : ""}`),
+      }
+    );
+    const done = syncAllWorks(d);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // 書庫を待つあいだに、ほかの2作品は済んでいる
+    expect(d.asked).toEqual(["受信:灯台守", "送信:灯台守", "受信:雨の駅", "送信:雨の駅"]);
+    expect(progress.at(-1)).toBe("3/3:書庫:receive:待ち");
+    release();
+    await done;
+    expect(d.asked.slice(4)).toEqual(["受信:書庫", "送信:書庫"]);
+  });
+
+  it("待っているあいだに［中止］なら、あとに回した作品に触れない", async () => {
+    let stop = false;
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => (release = resolve));
+    const d = deps(
+      { 書庫: { kind: "up_to_date" }, 灯台守: { kind: "up_to_date" } },
+      {},
+      { later: () => ({ root: "書庫", ready }), canRun: () => !stop }
+    );
+    const done = syncAllWorks(d);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stop = true;
+    release();
+    const result = await done;
+    expect(d.asked).toEqual(["受信:灯台守", "送信:灯台守"]);
+    expect(result.message).toContain("残りの作品は止めました");
+  });
+});
+
+describe("syncAllWorks：同期中もほかの画面へ（話を開いている作品は次に回す）", () => {
+  it("話を開いている作品は受信も送信もせず、次の同期に回したと1行で言う。ほかの作品は続ける", async () => {
+    const d = deps({ 灯台守: { kind: "up_to_date" }, 雨の駅: { kind: "fetched", taken: 1, kept: 0 } }, {}, { skip: (root) => root === "灯台守" });
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:雨の駅", "送信:雨の駅"]);
+    expect(result.message).toBe("受け取りました（1作品）。開いていた作品（灯台守）は次の同期に回しました");
+  });
+
+  it("受信のあとで話を開いたら、その作品は送らない", async () => {
+    let open = false;
+    const d = deps(
+      { 灯台守: { kind: "up_to_date" } },
+      {},
+      {
+        skip: () => open,
+        unsent: async () => {
+          throw new Error("数えないはず");
+        },
+      }
+    );
+    d.fetchOne = async (root) => {
+      d.asked.push(`受信:${root}`);
+      open = true;
+      return { kind: "up_to_date" };
+    };
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:灯台守"]);
+    expect(result.message).toContain("開いていた作品（灯台守）は次の同期に回しました");
+  });
+});

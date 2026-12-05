@@ -75,6 +75,8 @@ export type SyncOutcome =
   /** 取り込む途中で、こちらで書き換わった。何も進めていない */
   | { kind: "changed_meanwhile" }
   | { kind: "no_remote" }
+  /** 編集部の作品はふつうの送信では送らない（設計書 13.1。台帳だけを「6. 校閲終了・作者へ返却」で送る） */
+  | { kind: "editor_work" }
   | { kind: "failed"; reason: ApiFailureKind };
 
 /** 作者に出す1行（説明の文を並べない。次の操作が分かる短さ） */
@@ -98,6 +100,8 @@ export function outcomeText(outcome: SyncOutcome): string {
       return "取り込む途中で書き換わったので止めました。もう一度押してください";
     case "no_remote":
       return "この作品の GitHub の置き場が分かりません";
+    case "editor_work":
+      return "編集部として受け取った作品は、ここからは送りません（編集者メニューの「6. 校閲終了・作者へ返却」で送ります）";
     case "failed":
       return nextAction(outcome.reason);
   }

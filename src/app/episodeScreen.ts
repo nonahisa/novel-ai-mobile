@@ -702,6 +702,9 @@ function writeSideOpen(open: boolean): void {
   }
 }
 
+/** 編集部の作品で、本文を書き換える操作を押したときの訳（設計書 13.1） */
+export const EDITOR_BLOCKED_TEXT = "編集部として受け取った作品なので、本文を書き換える操作は使えません（直す所は、編集者メニューの「4. 修正提案・メモ（意見）」で作者へ送ります）";
+
 export function mountEpisodeScreen(
   screen: HTMLElement,
   store: FileStore,
@@ -729,8 +732,15 @@ export function mountEpisodeScreen(
     onOpened?: () => void;
     /** 保存が済んだとき（この端末の字数の記録。`writingStatsRecord.ts`） */
     onSaved?: () => void;
+    /**
+     * 編集部の作品か（設計書 13.1。編集部は本文を書き換えない）。true なら、原稿の欄は読むだけで開き、道具帯・［⚑］を出さず、
+     * ［…］の本文を書き換える項目は灰色にして押すと訳を出す。見分けられないとき（印の組がありえない）も読むだけで開く
+     */
+    editorWork?: Promise<boolean>;
   }
 ): EpisodeLeaveGuard {
+  /** 読むだけで開いたか（編集部の作品） */
+  let readOnly = false;
   let orientation = readOrientation();
   /** 押し口を押した時点で、欄で書いていたか（iOS は指を離すと欄から焦点が外れる） */
   let editorFocusedAtPress = false;
@@ -802,20 +812,23 @@ export function mountEpisodeScreen(
       const posting = options.workRoot ? await readPostingMark(store, options.workRoot, path, caretLine()).catch(() => ({ kind: "blocked" as const })) : { kind: "none" as const };
       const blocks = runAi && options.aiBlocks ? await options.aiBlocks(["typo", "proofread", "synopsis"]).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
       if (destroyed) return;
+      // 編集部の作品では、本文や作品のファイルを書き換える項目を灰色にし、押すと訳を出す（消さない。設計書 13.1。本体の EDITOR_ALLOWED の考え）
+      const writes = readOnly;
       void chooseFrom([
-        ...(newEpisode ? [{ id: "newEpisode", label: "新しい話" }] : []),
-        ...(newChapter ? [{ id: "newChapter", label: "章の追加" }] : []),
+        ...(newEpisode ? [{ id: "newEpisode", label: "新しい話", off: writes }] : []),
+        ...(newChapter ? [{ id: "newChapter", label: "章の追加", off: writes }] : []),
         { id: "export", label: "書き出し" },
-        ...(posting.kind !== "none" ? [{ id: "posted", label: "投稿の印" }] : []),
+        ...(posting.kind !== "none" ? [{ id: "posted", label: "投稿の印", off: writes }] : []),
         { id: "aloud", label: "読み上げ" },
         ...(runAi
           ? [
-              { id: "typo", label: "誤字脱字", off: blocks.has("typo") },
-              { id: "proofread", label: "推敲", off: blocks.has("proofread") },
-              { id: "synopsis", label: "あらすじ", off: blocks.has("synopsis") },
+              { id: "typo", label: "誤字脱字", off: writes || blocks.has("typo") },
+              { id: "proofread", label: "推敲", off: writes || blocks.has("proofread") },
+              { id: "synopsis", label: "あらすじ", off: writes || blocks.has("synopsis") },
             ]
           : []),
       ]).then((picked) => {
+        if (writes && picked !== undefined && picked !== "export" && picked !== "aloud") return options.toast(EDITOR_BLOCKED_TEXT);
         if (picked === "newEpisode") newEpisode?.();
         if (picked === "newChapter") newChapter?.();
         if (picked === "export") void exportForPosting();
@@ -1243,7 +1256,7 @@ export function mountEpisodeScreen(
   const aloudResume = screen.querySelector<HTMLButtonElement>("#aloudResume")!;
   const showAloudBar = (paused: boolean) => {
     aloudBar.hidden = false;
-    aloudFlag.hidden = paused;
+    aloudFlag.hidden = paused || readOnly;
     aloudResume.hidden = !paused;
   };
   const stopAloud = () => {
@@ -1572,8 +1585,10 @@ export function mountEpisodeScreen(
   // 捨てる側（［戻さない］）を「はい」に置く。askChoice の焦点・背景は「いいえ」の側
   const confirmRestore = async () => !(await askChoice(RESTORE_QUESTION, "戻さない", "書きかけを戻す"));
   /** 話を開く（はじめと、外の変更と合わせて保存したあとの開き直し） */
-  const startSession = () =>
-    openEpisode(store, path, {
+  const startSession = async () => {
+    readOnly = (await options.editorWork?.catch(() => true)) ?? false;
+    if (destroyed || !options.stillHere()) return;
+    return openEpisode(store, path, {
       confirmRestore,
       background: appBackground,
       ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
@@ -1592,6 +1607,11 @@ export function mountEpisodeScreen(
         return;
       }
       session = result.session;
+      // 編集部の作品は、いままでの欄を読むだけで開く（打つ・貼る・取り消しができない。設計書 13.1）
+      if (readOnly && !pane) {
+        pane = mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
+        host.querySelector("textarea")?.setAttribute("readonly", "");
+      }
       // 見たまま（段2の後半。隠しの仕切り `novelai.debug.seeing` が on のときだけ。会員に見える設定は置かない。引継ぎ書 212章）
       pane ??= wantsSeeingPane(globalThis.localStorage)
         ? mountSeeingPane(host, shownOrientation(), {
@@ -1615,7 +1635,8 @@ export function mountEpisodeScreen(
       if (options.initialCaret !== undefined && options.initialCaret <= shown.length) pane.placeCaret(options.initialCaret);
       applyWorkTerms();
       history.clear();
-      strip.hidden = false;
+      strip.hidden = readOnly;
+      if (readOnly) aloudFlag.hidden = true;
       refreshTools();
       showState(session.status());
       session.onStatusChange((status) => {
@@ -1627,6 +1648,7 @@ export function mountEpisodeScreen(
       session.onFailure((failure) => void tell(failureMessage(failure)));
       if (session.restored) options.toast("保存していない書きかけを戻しました");
     });
+  };
 
   /**
    * 外で変わったとき（引継ぎ書 76章）：最後に保存した本文・書きかけ・入れ替わった本文を段落ごとに比べ、

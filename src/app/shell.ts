@@ -55,7 +55,8 @@ import { mountOrphanDrafts } from "./orphanDrafts";
 import { createDraftJournal, shouldRestore } from "./draftJournal";
 import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem, type ScanOptions, type ScannedWork, type WorkListItem } from "../platform/workScan";
 import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUnposted";
-import { classifyWorks, readEditorMode } from "../platform/editorWorkspace";
+import { classifyWorks, isEditorWork, readEditorMode } from "../platform/editorWorkspace";
+import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY } from "../shared";
 import { renderEditorMenu } from "./editorMenu";
 import { readWorkWritingDays, statsDayKey, writingSummary } from "../platform/writingStatsRead";
 import { renderWritingStats, todayLineHtml, type WorkWriting } from "./writingStatsView";
@@ -64,7 +65,7 @@ import { dayLabel, libraryWorkUnsent, revisedEpisodeLabel, syncFlag, unpostedEpi
 import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
-import { mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
+import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
 import type { ConflictChoice, ConflictMaterial } from "../platform/syncConflict";
@@ -440,6 +441,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   watchLongPress(root, "[data-episode][data-root]", async (item) => {
     const workRoot = item.dataset.root!;
     const episode = item.dataset.episode!;
+    // 編集部の作品では、AI の結果を本文や台帳へ書く手を出さない（設計書 13.1。機械による検出は段 4-5 で提案として置く形にする）
+    if ((await isEditorWork(store, workRoot)) !== false) return toast(EDITOR_BLOCKED_TEXT);
     // AI が使えない機能は灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
     const blocks = await aiBlocksNow(["typo", "proofread", "synopsis"]);
     void chooseFrom([
@@ -462,14 +465,17 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     ［シリーズ］はつなぐ・外すまで（2026-11-20 夜 作者の答え。`workSeries.ts`）。
     ［作品の設定］はメモの印・作品の種類・形式・ジャンル（2026-11-21 作者の答え「形式・ジャンルも」。`workSettingsMenu.ts`）
   */
-  watchLongPress(root, ".work-card[data-work]", (item) => {
+  watchLongPress(root, ".work-card[data-work]", async (item) => {
     const workRoot = item.dataset.work!;
+    // 編集部の作品では、作品の設定ファイルを書き換える手（題・シリーズ・作品の設定）を灰色にし、押すと訳を出す（設計書 13.1）
+    const editor = (await isEditorWork(store, workRoot)) !== false;
     void chooseFrom([
-      { id: "rename", label: "題の変更" },
-      { id: "series", label: "シリーズ" },
-      { id: "settings", label: "作品の設定" },
+      { id: "rename", label: "題の変更", off: editor },
+      { id: "series", label: "シリーズ", off: editor },
+      { id: "settings", label: "作品の設定", off: editor },
       { id: "remove", label: "登録の解除" },
     ]).then(async (picked) => {
+      if (editor && picked !== undefined && picked !== "remove") return toast(EDITOR_BLOCKED_TEXT);
       if (picked === "series") return void linkSeries(workRoot);
       if (picked === "settings") {
         await openWorkSettings({ store, toast }, workRoot);
@@ -734,7 +740,10 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           const caret = pendingCaret?.path === route.path ? pendingCaret.offset : undefined;
           pendingCaret = undefined;
           const episodeRoot = route.root;
+          // 編集部の作品は読むだけで開く（設計書 13.1）。見分けられない作品も読むだけ（作者の作品として書き換えない）
+          const editorWork = isEditorWork(store, episodeRoot).then((kind) => kind !== false);
           leaveGuard = mountEpisodeScreen(screen, store, route.path, {
+            editorWork,
             toast,
             stillHere,
             workRoot: episodeRoot,
@@ -754,7 +763,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             // ［…］→ 章を立てる：この話から始まる章の名前を訊き、章立て（設定/章立て.json）に置く（`newChapter.ts`）
             newChapter: () => void addChapter(episodeRoot, route.path, stillHere),
             // この端末で書いた字数の記録（2026-11-20 夜 作者の答え。`writingStatsRecord.ts`）
-            onOpened: () => void recorderOf(store).noteOpened(episodeRoot, route.path),
+            // 編集部の作品では書かない（編集部の端末の記録が作者の執筆統計に混ざる。設計書 13.1）
+            onOpened: () => void editorWork.then((editor) => (editor ? undefined : recorderOf(store).noteOpened(episodeRoot, route.path))),
             onSaved: () => {
               void recorderOf(store).record(episodeRoot);
               // ［書く］の「最近書いた話」に、書いた時刻と一緒に覚える（2026-12-04 作者の答え B）
@@ -1387,11 +1397,19 @@ async function syncAccessOf(store: FileStore, root: string): Promise<SyncAccess>
   }
 }
 
+/** 編集部の作品のリポジトリか（`編集部/` の下か、写しの印がある。端末の置き場の git の道で見る） */
+async function isEditorRepo(root: string): Promise<boolean> {
+  if (root === EDITING_HOME_FOLDER || root.startsWith(`${EDITING_HOME_FOLDER}/`)) return true;
+  return !!(await new CapacitorGitFsBackend().stat(`/${root}/${LEDGER_DIRECTORY}/${EDITOR_SHARE_MANIFEST_FILE}`).catch(() => undefined));
+}
+
 /**
  * 作品（`作品` か `書庫` か `書庫/作品`）を GitHub へ送る。同期の画面の［GitHub へ送信］と全体同期で同じ送り方。
  * 版の見出しは送っていない話の名前（`state` が無ければ数え直す）
  */
 async function sendRepo(root: string, token: string, state?: WorkSyncState, fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true })): Promise<SyncOutcome> {
+  // 編集部の作品（書庫ごとの写しも）はふつうの送信では送らない（設計書 13.1）。作者の作品を送る道で編集部の書きかけを流さない
+  if (await isEditorRepo(root)) return { kind: "editor_work" };
   let user = readGithubUser(globalThis.localStorage);
   if (!user) {
     user = await fetchGithubLogin(token);

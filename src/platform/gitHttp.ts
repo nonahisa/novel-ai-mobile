@@ -53,6 +53,13 @@ async function* once(bytes: Uint8Array): AsyncIterableIterator<Uint8Array> {
   yield bytes;
 }
 
+/**
+ * 通信の時間切れ（2026-12-05 iPad の［全体同期］が終わらなかった。引継ぎ書 261章）。前は付けておらず、答えが来ないと端末の決まりの
+ * 時間まで待っていた。つなぐまで30秒、届くのが止まってから2分で諦める（取得の pack が大きくても、届き続けていれば切れない）
+ */
+export const GIT_CONNECT_TIMEOUT_MS = 30_000;
+export const GIT_READ_TIMEOUT_MS = 120_000;
+
 export type NativeHttpRequest = (options: HttpOptions) => Promise<HttpResponse>;
 
 /** 端末の側で投げる。`request` はテストで差し替える */
@@ -69,6 +76,8 @@ export function createNativeGitHttp(
         data: body && body.length > 0 ? asciiBody(body) : undefined,
         // 2進のまま受け取る（端末の側は base64 の文字にして返す）
         responseType: "arraybuffer",
+        connectTimeout: GIT_CONNECT_TIMEOUT_MS,
+        readTimeout: GIT_READ_TIMEOUT_MS,
       });
       const bytes = typeof answer.data === "string" ? base64ToBytes(answer.data) : new Uint8Array(0);
       const headers: Record<string, string> = {};

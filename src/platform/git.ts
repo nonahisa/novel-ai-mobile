@@ -1,4 +1,5 @@
 import "./bufferShim";
+import { gitCache } from "./gitCache";
 import git from "isomorphic-git";
 import { CapacitorGitFsBackend, createGitFs, type GitFsBackend } from "./gitFs";
 import { gitHttp } from "./gitHttp";
@@ -43,8 +44,8 @@ export async function shallowClone(
     singleBranch: true,
     onProgress: (event) => onProgress?.(event.phase, event.loaded, event.total),
   });
-  const [latest] = await git.log({ fs, dir, depth: 1 });
-  const files = await git.listFiles({ fs, dir });
+  const [latest] = await git.log({ fs, cache: gitCache(fs), dir, depth: 1 });
+  const files = await git.listFiles({ fs, cache: gitCache(fs), dir });
   return {
     head: latest.oid,
     message: latest.commit.message.trim(),

@@ -2576,6 +2576,15 @@ a.gh-open {
   font-size: 0.9em;
   color: var(--sub, #888);
 }
+/* 全体同期の［中止］（知らせの1行の下。出ているあいだだけ） */
+.pull-cancel {
+  display: flex;
+  justify-content: center;
+  margin: 4px 16px 0;
+}
+.pull-cancel:has(> [hidden]) {
+  display: none;
+}
 
 /* 書庫ごとにまとめた作品一覧（2026-11-29 作者の答え「案C」）：見出し（名前・作品の数・同期の札・［たたむ］）の下に作品の行 */
 .library {

@@ -57,6 +57,35 @@ describe("syncAllWorks", () => {
     expect(result.failures).toEqual([]);
   });
 
+  it("進み具合を知らせる：何作品目か・どの作品か・受信か送信か（2026-12-05 iPad で「同期しています…」のまま何も分からなかった）", async () => {
+    const seen: string[] = [];
+    const d = deps(
+      { 灯台守: { kind: "fetched", taken: 1, kept: 0 }, 書庫: { kind: "failed", reason: "offline" } },
+      { 灯台守: { kind: "pushed", adopted: true } },
+      { onProgress: (p) => seen.push(`${p.index}/${p.total}:${p.root}:${p.step}`) }
+    );
+    await syncAllWorks(d);
+    expect(seen).toEqual(["1/2:灯台守:receive", "1/2:灯台守:send", "2/2:書庫:receive"]);
+  });
+
+  it("［中止］（canRun が false）は、いまの作品の受信か送信が済んだ所で止め、残りに触れない", async () => {
+    let cancel = false;
+    const d = deps(
+      { 灯台守: { kind: "fetched", taken: 1, kept: 0 }, 書庫: { kind: "up_to_date" } },
+      { 灯台守: { kind: "pushed", adopted: true } },
+      { canRun: () => !cancel }
+    );
+    const fetchOne = d.fetchOne;
+    d.fetchOne = async (root, token) => {
+      const outcome = await fetchOne(root, token);
+      cancel = true; // 受信のあいだに［中止］が押された
+      return outcome;
+    };
+    const result = await syncAllWorks(d);
+    expect(d.asked).toEqual(["受信:灯台守"]);
+    expect(result.message).toBe("受け取りました（1作品）。残りの作品は止めました");
+  });
+
   it("何も変わらなければ「新しい変更はありません」", async () => {
     expect((await syncAllWorks(deps({ 灯台守: { kind: "up_to_date" } }))).message).toBe("新しい変更はありません");
   });

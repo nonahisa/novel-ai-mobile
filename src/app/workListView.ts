@@ -193,3 +193,8 @@ export function unpostedEpisodeLabel(sites: readonly PostingSiteId[], registered
   if (sites.length >= registered) return "未投稿";
   return `未投稿：${sites.map((site) => postingSiteInfo(site).label).join("・")}`;
 }
+
+/** 話の行の「直した」の印（投稿のあとで直し、まだ出し直していないサイト。2026-12-06 作者の答え「出し直しの記録：大」） */
+export function revisedEpisodeLabel(sites: readonly PostingSiteId[]): string {
+  return `直した：${sites.map((site) => postingSiteInfo(site).label).join("・")}`;
+}

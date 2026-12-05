@@ -10,11 +10,17 @@
  * 共有の部品をこちらで直さない。
  */
 export {
+  hasBodyHashFor,
   isPosted,
   parsePostingLedger,
+  postedSites,
   postingEpisodeKey,
+  siteEpisodeIdFor,
+  siteWorkNumberFor,
+  sitesNeedingRevision,
   unpostedSites,
   withPost,
+  withRevision,
   type PostingEpisodeTarget,
   type PostingLedger,
 } from "novel-ai-assistant/src/models/posting";
@@ -23,6 +29,8 @@ export {
   postingTextHash,
   postingBodyHash,
   postingTitleHash,
+  postingTextHashes,
+  postingUnitsOf,
 } from "novel-ai-assistant/src/core/postingBodyHash";
 /*
   AI への通信。本体の `fetchJson` をそのまま使う。中で読む `./fetchTimeouts` は、
@@ -255,7 +263,7 @@ export { describeWrittenAmount } from "novel-ai-assistant/src/core/writingAmount
 export { convertForPosting, noteCopyMessage } from "novel-ai-assistant/src/core/postingConvert";
 export { postingCopyTargets, type PostingCopyTarget } from "novel-ai-assistant/src/core/postingCopyTargets";
 export { extractEpisodeParts, postingCopySource } from "novel-ai-assistant/src/core/episodeCopy";
-export { postingPageUrl } from "novel-ai-assistant/src/core/postingSiteUrls";
+export { postingPageUrl, revisionPageUrl } from "novel-ai-assistant/src/core/postingSiteUrls";
 export { buildReadingPlan, isReadingMemoLine, READ_ALOUD_MEMO_TEXT, readingRangesOf, type ReadingSentence } from "novel-ai-assistant/src/core/readAloud";
 export { notationModeFor, NOTATION_RULES, type NotationMode } from "novel-ai-assistant/src/core/manuscriptRender";
 export { postingSiteInfo, siteProfile, type PostingSiteId } from "novel-ai-assistant/src/models/posting";

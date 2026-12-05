@@ -466,3 +466,56 @@ test("［…］→ 読み上げ：日本語の声が無ければ読まずに訳�
   await expect(page.locator("#toast")).toContainText("日本語の読み上げの声が見つかりません", { timeout: 5000 });
   await expect(page.locator("#aloudBar")).toBeHidden();
 });
+
+// 2026-12-06 作者の答え「出し直しの記録：大」：出したあとで直した話は、話の一覧に「直した：〇〇」、［書き出し］で先に「〇〇（出し直し）」、
+// 写したあと出し直しの印へ誘う。［投稿の印］からも出し直しの印を付けられる（本体の withRevision。posts には触らない）
+test("出したあとで直した話：一覧に「直した」、書き出しで先に「（出し直し）」、写したあと出し直しの印。付けると「直した」が消える", async ({ page }) => {
+  const LEDGER = "灯台守_確認用/設定/投稿状態.json";
+  const before = {
+    schemaVersion: "1",
+    sites: [{ site: "kakuyomu", newEpisodeUrl: "https://kakuyomu.jp/my/works/1177354054/episodes/new" }],
+    posts: [],
+    rankings: [],
+  };
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [LEDGER]: `${JSON.stringify(before, null, 2)}\n` });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  // まず今の本文で投稿の印（本文の印が残る）
+  await page.locator("#episodeMore").click();
+  await page.locator(".dialog-choices button", { hasText: "投稿の印" }).click();
+  await page.locator(".dialog-choices button", { hasText: "カクヨム" }).click();
+  await page.locator('.dialog[role=alertdialog] [data-answer="yes"]').click();
+  await expect(page.locator("#toast")).toHaveText("投稿の印を付けました");
+  // 出したあとで直す
+  const editor = page.locator("textarea#msEditor");
+  await editor.click();
+  await editor.press("End");
+  await page.keyboard.type("直した");
+  await page.locator(".appbar-back").click();
+  const row = page.locator(".ep-list .ep").first();
+  await expect(row.locator("[data-revised]")).toHaveText("直した：カクヨム");
+
+  // 書き出し：出し直しのサイトが先に「（出し直し）」で並ぶ
+  await row.click();
+  await page.locator("#episodeMore").click();
+  await page.locator(".dialog-choices button", { hasText: "書き出し" }).click();
+  await expect(page.locator(".dialog-choices .dialog-list button").first()).toHaveText("カクヨム（出し直し）");
+  await page.locator(".dialog-choices button", { hasText: "カクヨム（出し直し）" }).click();
+  // 写した知らせ（編集の画面を開く口）を閉じると、出し直しの印へ誘う
+  await page.locator('.dialog [data-answer="ok"]').click();
+  const ask = page.locator(".dialog[role=alertdialog]");
+  await expect(ask.locator(".dialog-message")).toContainText("出し直したら、出し直しの印を付けます");
+  await ask.locator('[data-answer="yes"]').click();
+  await expect(page.locator("#toast")).toHaveText("出し直しの印を付けました");
+  const after = JSON.parse((await readFakeFile(page, LEDGER))!) as { posts: unknown[]; revisions: Array<Record<string, unknown>> };
+  expect(after.posts).toHaveLength(1);
+  expect(after.revisions).toHaveLength(1);
+  expect(after.revisions[0]).toMatchObject({ episodePath: "本文/第1話 手紙.txt", site: "kakuyomu" });
+
+  // 一覧の「直した」は消える。［投稿の印］にも、もう選べるものが無い
+  await page.locator("#episodeMore").click();
+  await page.locator(".dialog-choices button", { hasText: "投稿の印" }).click();
+  await expect(page.locator("#toast")).toHaveText("登録したサイトには、どれも出した印があります");
+  await page.locator(".appbar-back").click();
+  await expect(page.locator(".ep-list .ep").first().locator("[data-revised]")).toHaveCount(0);
+});

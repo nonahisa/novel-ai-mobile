@@ -54,11 +54,11 @@ import { watchLongPress } from "./longPress";
 import { mountOrphanDrafts } from "./orphanDrafts";
 import { createDraftJournal, shouldRestore } from "./draftJournal";
 import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem, type ScanOptions, type ScannedWork, type WorkListItem } from "../platform/workScan";
-import { readUnpostedEpisodes } from "../platform/postingUnposted";
+import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUnposted";
 import { readWorkWritingDays, statsDayKey, writingSummary } from "../platform/writingStatsRead";
 import { renderWritingStats, todayLineHtml, type WorkWriting } from "./writingStatsView";
 import { lastCommitTime } from "../platform/git";
-import { dayLabel, libraryWorkUnsent, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary } from "./workListView";
+import { dayLabel, libraryWorkUnsent, revisedEpisodeLabel, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary } from "./workListView";
 import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
@@ -1627,11 +1627,19 @@ async function fillWorkUnposted(slot: HTMLElement, store: FileStore, items: read
 /** 話の一覧（と原稿の左の一覧）の行に「未投稿」の印を足す */
 async function fillEpisodeUnposted(list: HTMLElement, store: FileStore, work: ScannedWork, stillHere: () => boolean): Promise<void> {
   const { registered, episodes } = await readUnpostedEpisodes(store, work);
-  if (!stillHere() || episodes.size === 0) return;
+  if (!stillHere() || registered === 0) return;
   for (const row of list.querySelectorAll<HTMLElement>(".ep[data-episode]")) {
     const sites = episodes.get(row.dataset.episode!);
     if (!sites) continue;
     row.querySelector(".chars")?.insertAdjacentHTML("afterbegin", `<span class="flag warn" data-unposted>${escapeHtml(unpostedEpisodeLabel(sites, registered))}</span>`);
+  }
+  // 出したあとで直した話（2026-12-06 作者の答え「出し直しの記録：大」）。直した話だけを読むので、未投稿の印のあとに足す
+  const revised = await readRevisedEpisodes(store, work);
+  if (!stillHere()) return;
+  for (const row of list.querySelectorAll<HTMLElement>(".ep[data-episode]")) {
+    const sites = revised.get(row.dataset.episode!);
+    if (!sites) continue;
+    row.querySelector(".chars")?.insertAdjacentHTML("afterbegin", `<span class="flag warn" data-revised>${escapeHtml(revisedEpisodeLabel(sites))}</span>`);
   }
 }
 

@@ -140,7 +140,7 @@ export async function fetchWork(
      * ［取ってくる］・競合の画面で使える）。決め方は `autoFetchAllows`
      */
     fastForwardOnly?: boolean;
-    /** 段ごとにかかった時間（取得・下調べ・書き込み・索引のそろえ。障害報告用の記録へ。引継ぎ書 264章） */
+    /** 段ごとにかかった時間（取得・下調べ・書き込み・索引のそろえ。作品一覧の時間の記録 works-log へ。引継ぎ書 264章） */
     timing?: (stage: string, ms: number) => void;
   }
 ): Promise<SyncOutcome> {

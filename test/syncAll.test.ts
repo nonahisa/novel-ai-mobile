@@ -288,3 +288,29 @@ describe("syncAllWorks：同期中もほかの画面へ（話を開いている�
     expect(result.message).toContain("開いていた作品（灯台守）は次の同期に回しました");
   });
 });
+
+describe("syncAllWorks：待つあいだの［中止］と、全部を次に回したとき", () => {
+  it("自動の受信を待っているあいだに［中止］なら、済むのを待たずに返る（0.2.61 の［中止］と同じ速さ）", async () => {
+    let cancel!: () => void;
+    const cancelled = new Promise<void>((resolve) => (cancel = resolve));
+    let stop = false;
+    const d = deps(
+      { 書庫: { kind: "up_to_date" } },
+      {},
+      { later: () => ({ root: "書庫", ready: new Promise<void>(() => undefined) }), canRun: () => !stop, cancelled }
+    );
+    const done = syncAllWorks(d);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stop = true;
+    cancel();
+    const result = await done;
+    expect(d.asked).toEqual([]);
+    expect(result.message).toContain("残りの作品は止めました");
+  });
+
+  it("全部の作品を次に回したら「新しい変更はありません」と言わない（何も確かめていない）", async () => {
+    const d = deps({ 灯台守: { kind: "up_to_date" } }, {}, { skip: () => true });
+    const result = await syncAllWorks(d);
+    expect(result.message).toBe("開いていた作品（灯台守）は次の同期に回しました");
+  });
+});

@@ -51,6 +51,8 @@ export interface SyncAllDeps<S = unknown> {
    * （2026-12-05 作者の答え「同期中もほかの画面へ移れる。開いている作品は次に回し、そのことを出す」。引継ぎ書 264章）
    */
   skip?(root: string): boolean;
+  /** ［中止］の合図。自動の受信を待っているあいだに押されたら、済むのを待たずに止める（0.2.61 の［中止］と同じ速さ） */
+  cancelled?: Promise<void>;
 }
 
 export interface SyncAllProgress {
@@ -142,7 +144,7 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
     }
     if (later && root === later.root) {
       deps.onProgress?.({ index: index + 1, total: repos.length, root, step: "receive", waiting: true });
-      await later.ready.catch(() => undefined);
+      await Promise.race([later.ready.catch(() => undefined), deps.cancelled ?? new Promise<void>(() => undefined)]);
       if (!deps.canRun()) {
         stopped = true;
         break;
@@ -217,7 +219,8 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
   const parts: string[] = [];
   if (received > 0) parts.push(`受け取りました（${received}作品）`);
   if (sent > 0) parts.push(`送りました（${sent}作品）`);
-  if (parts.length === 0 && conflicts === 0 && withDeleted === 0 && unreadable === 0)
+  // 全部を次に回したなら、何も確かめていないので「新しい変更はありません」と言わない
+  if (parts.length === 0 && conflicts === 0 && withDeleted === 0 && unreadable === 0 && skipped.length < repos.length)
     parts.push("新しい変更はありません");
   if (conflicts > 0)
     parts.push(
@@ -230,5 +233,6 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
   if (unreadable > 0)
     parts.push(`状態を読めない作品は送っていません（${unreadable}作品）。札を押して、同期の画面から送ってください`);
   if (failures.length > 0) parts.push(`できなかった作品：${failures.length}`);
-  return { signIn: false, message: parts.join("。") + tail, failures };
+  const message = parts.join("。") + tail;
+  return { signIn: false, message: message.startsWith("。") ? message.slice(1) : message, failures };
 }

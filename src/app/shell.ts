@@ -412,6 +412,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
    * （全体同期の途中でほかの画面へ移って戻っても、続いていることが見える。2026-12-05 作者の答え。引継ぎ書 264章）
    */
   let afterWorksRender: () => void = () => undefined;
+  /** いま受信・送信している作品（リポジトリ）。自動の受信と全体同期（下で差し替える） */
+  let busyRepos: () => string[] = () => [];
   /**
    * 最後に書いた日は git の最後の版の日（端末の置き場のときだけ。git の置き場も同じ `works` を指す）。
    * 書庫の中の作品（`書庫/作品`）は出さない：書庫は1つのリポジトリなので、最後の版はほかの作品のものかもしれない
@@ -641,6 +643,14 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // 前の画面の知らせを次の画面へ持ち越さない
     toastEl.classList.remove("shown");
     const route = parseRoute(location.hash);
+    // いま受信・送信している作品の画面（話・話の一覧・同期・競合など）へは入らない（開いている話を取り込みで書き換えない。
+    // 2026-12-05 作者の答え「同期中もほかの画面へ移れる」。引継ぎ書 264章）。前の画面のまま、ひとこと断る
+    if ("root" in route && route.root && busyRepos().includes(route.root.split("/")[0]!)) {
+      history.replaceState(null, "", previousHash || "#/works");
+      currentHash = previousHash;
+      toast(`「${route.root.split("/")[0]}」はいま同期しています。済んでから開いてください（ほかの作品は開けます）`);
+      return;
+    }
     const full = route.kind === "tategaki" || route.kind === "check" || route.kind === "episode";
     tabbar.hidden = full;
     const currentTab =
@@ -937,12 +947,14 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   /** 自動の受信がいま触っている作品と、それが変わるのを待つ札の数え */
   let autoFetchCurrent: string | undefined;
   const countWaiters: (() => void)[] = [];
-  /** いま開いている画面が触る作品（リポジトリ）。話・同期・競合・あらすじ・AI の画面など。作品の話の一覧は読むだけなので外す */
+  /** いま開いている画面が触る作品（リポジトリ）。話・話の一覧（名前の変更・削除）・同期・競合・あらすじ・AI の画面など */
   const openRepo = (): string | undefined => {
     const route = parseRoute(location.hash);
-    if (route.kind === "work" || !("root" in route) || !route.root) return undefined;
+    if (!("root" in route) || !route.root) return undefined;
     return route.root.split("/")[0];
   };
+  /** 全体同期がいま受信・送信している作品 */
+  let syncAllCurrent: string | undefined;
   const autoFetch = createAutoFetch({
     listRepos: gitRepos,
     token: githubToken,
@@ -957,7 +969,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       return !pulling && !leaveGuard && kind !== "episode" && kind !== "conflict" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
     },
     onCurrent: (root) => {
-      autoHint = root === undefined ? undefined : `GitHub の新しい版を確認しています（${root}）。作品は開けます`;
+      autoHint = root === undefined ? undefined : `GitHub の新しい版を確認しています（${root}）。ほかの作品は開けます`;
       paintHint();
       autoFetchCurrent = root;
       for (const wake of countWaiters.splice(0)) wake();
@@ -965,6 +977,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   });
   // 札の数えは、自動の受信がいま触っている作品（リポジトリ）を数えない。同じ書庫を2つが同時にたどると、どちらも遅くなる
   // （2026-12-05 iPad。引継ぎ書 264章）。自動の受信がその作品を済ませるまで、札は「確認中…」のまま待つ
+  busyRepos = () => [autoFetchCurrent, syncAllCurrent].filter((repo): repo is string => repo !== undefined);
   waitBeforeCount = async (repo) => {
     while (autoFetchCurrent === repo) await new Promise<void>((resolve) => countWaiters.push(resolve));
   };
@@ -1049,8 +1062,11 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     pulling = true;
     button.disabled = true;
     let cancelled = false;
+    let onCancel: () => void = () => undefined;
+    const cancelledSignal = new Promise<void>((resolve) => (onCancel = resolve));
     cancelAll = () => {
       cancelled = true;
+      onCancel();
     };
     syncAllCancelButton(true);
     pullHint("同期しています…");
@@ -1079,12 +1095,14 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           // その作品の話・同期の画面・競合の画面などを開いていたら、その作品は次の同期に回す（開いている話を取り込みで書き換えない）
           skip: (root) => openRepo() === root,
           later: () => (busyRoot ? { root: busyRoot, ready: idle } : undefined),
+          cancelled: cancelledSignal,
           onProgress: (progress) => {
+            syncAllCurrent = progress.waiting ? undefined : progress.root;
             if (cancelled) return;
             pullHint(
               progress.waiting
-                ? `同期しています（${progress.index}/${progress.total}）：${progress.root} は自動の受信が済むのを待っています。作品は開けます`
-                : `同期しています（${progress.index}/${progress.total}）：${progress.root} の${progress.step === "receive" ? "受信" : "送信"}。作品は開けます`
+                ? `同期しています（${progress.index}/${progress.total}）：${progress.root} は自動の受信が済むのを待っています。ほかの作品は開けます`
+                : `同期しています（${progress.index}/${progress.total}）：${progress.root} の${progress.step === "receive" ? "受信" : "送信"}。ほかの作品は開けます`
             );
           },
           onError: (root, step, error) => noteFailure(step === "receive" ? "全体同期（受け取る）" : "全体同期（送る）", error, { 作品: root }),
@@ -1106,11 +1124,13 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       .finally(() => {
         syncingAll = false;
         pulling = false;
+        syncAllCurrent = undefined;
         cancelAll = undefined;
         syncAllCancelButton(false);
         pullHint(undefined);
-        // 札（送り済み・競合・未投稿）と字数を出し直す。ボタンも押せるように戻る
-        if (onWorkList() && !leaveGuard) render();
+        // 札（送り済み・競合・未投稿）と字数を出し直す。ボタンも押せるように戻る（話の一覧にいても。自動の受信と同じ）
+        const kind = parseRoute(location.hash).kind;
+        if ((onWorkList() || kind === "work") && !leaveGuard) render();
         else screen.querySelector<HTMLButtonElement>("#syncAll")?.removeAttribute("disabled");
       });
   });

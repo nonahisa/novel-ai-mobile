@@ -8,7 +8,8 @@ import type { ApplyChoiceResult } from "../platform/syncConflict";
  *
  * - 上の［こちら｜あちら］で、どちらの文を見るかを切り替える（狭い画面に2つは並ばない）。
  *   もう片方に無い行に印を付ける（どこが違うかが分かる）
- * - 下に選ぶボタン。［あちらにする］は、こちらの文が消えるので確かめてから（消える・上書きは確かめる）。
+ * - 下に選ぶボタン［この端末の版］［GitHub の版］［両方残す］（2026-12-06 作者の答え。前は［こちらを残す］［あちらにする］で、
+ *   上の切り替えと同じ字になっていた）。［GitHub の版］は、この端末の文が消えるので確かめてから（消える・上書きは確かめる）。
  *   ［両方残す］は両方に原稿があって JSON でないときだけ（本体と同じ）
  * - 文字列で作るので、DOM の無いテストでも中身を確かめられる
  */
@@ -16,16 +17,16 @@ import type { ApplyChoiceResult } from "../platform/syncConflict";
 export type ConflictView = "ours" | "theirs";
 
 export const CHOICE_LABELS: Readonly<Record<ConflictChoice, string>> = {
-  ours: "こちらを残す",
-  theirs: "あちらにする",
+  ours: "この端末の版",
+  theirs: "GitHub の版",
   both: "両方残す",
 };
 
-/** ［あちらにする］の確かめ。あちらが消した話なら、この端末からも消す */
+/** ［GitHub の版］の確かめ。GitHub の版で消した話なら、この端末からも消す */
 export function theirsQuestion(material: Pick<ConflictMaterial, "theirs" | "ours">): { message: string; yes: string } {
-  if (!material.theirs.exists) return { message: "あちらでは、この話を消しました。\nこの端末からも消します", yes: "消す" };
-  if (!material.ours.exists) return { message: "この端末で消した話を、あちらの文で戻します", yes: "あちらにする" };
-  return { message: "こちらの文を、あちらの文に置き換えます。\nこちらの文は消えます", yes: "あちらにする" };
+  if (!material.theirs.exists) return { message: "GitHub の版では、この話を消しました。\nこの端末からも消します", yes: "消す" };
+  if (!material.ours.exists) return { message: "この端末で消した話を、GitHub の版の文で戻します", yes: "GitHub の版" };
+  return { message: "この端末の文を、GitHub の版の文に置き換えます。\nこの端末の文は消えます", yes: "GitHub の版" };
 }
 
 /** 選べなかったときの1行 */

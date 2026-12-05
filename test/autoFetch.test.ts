@@ -88,3 +88,41 @@ describe("自動の取得", () => {
     expect(await running).toEqual({ fetched: [] });
   });
 });
+
+/**
+ * **待たせず、何をしているかを出す**（2026-12-05 作者「確認中はその旨を記載した上で表示し、並行して操作可能にすべき」。
+ * 引継ぎ書 264章）。iPad で、自動の受信が何も出さずに3分半 novels を確かめ、そのあいだ［全体同期］が押せなかった
+ */
+describe("自動の取得：いまの作品を知らせ、途中で止められる", () => {
+  test("いま確かめている作品を知らせる（始めと終わり）。済めば undefined", async () => {
+    const seen: (string | undefined)[] = [];
+    const { d } = deps({ onCurrent: (root) => seen.push(root) });
+    const auto = createAutoFetch(d);
+    await auto.run();
+    expect(seen).toEqual(["灯台守_確認用", "雨の駅_確認用", undefined]);
+    expect(auto.current()).toBeUndefined();
+  });
+
+  test("stopAfterCurrent：いまの作品が済んだら、次の作品へ進まない（全体同期が残りを受け持つ）", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const calls: string[] = [];
+    const { d } = deps({
+      fetchOne: async (root) => {
+        calls.push(root);
+        if (root === "灯台守_確認用") await gate;
+        return { kind: "up_to_date" };
+      },
+    });
+    const auto = createAutoFetch(d);
+    const running = auto.run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(auto.current()).toBe("灯台守_確認用");
+    auto.stopAfterCurrent();
+    release();
+    await running;
+    expect(calls).toEqual(["灯台守_確認用"]);
+    expect(auto.isRunning()).toBe(false);
+    // 次の回は止めの印を持ち越さない（5分たてばふつうに全部）
+  });
+});

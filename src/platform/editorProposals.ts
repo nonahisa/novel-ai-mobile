@@ -2,7 +2,7 @@ import { resolveProposals, type ProposalLine, type ProposalView } from "../share
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 
 /**
- * **編集者の提案（`.aiwriter/proposals.jsonl`）のうち、まだ決めていないものを読む**（横の板の「校正・メモ」。
+ * **編集者の提案（`.aiwriter/proposals/proposals.jsonl`）のうち、まだ決めていないものを読む**（横の板の「校正・メモ」。
  * 2026-11-20 夜 作者の答え。本体の設計書 6.96.5「編集者の提案も校正・メモへ」）。
  *
  * - 台帳は本体が書く（1行1件。提案の行と、採った・見送った・読んだの行）。ここは読むだけで、書かない
@@ -10,7 +10,9 @@ import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
  *   読めない行・競合の印の行は捨て、読める行は残す。どこを直すか分からない提案（番号・ファイル・直す所が無い）は捨てる
  * - 提案と決定の突き合わせは本体の `resolveProposals` をそのまま使う（後から来た決定が勝つ）
  */
-export const EDITOR_PROPOSALS_PATH = ".aiwriter/proposals.jsonl";
+// 本体の `core/proposalStore.ts`（`.aiwriter/proposals/` の `proposals.jsonl`）と同じ置き場。0.1.142〜0.3.0 は `.aiwriter/proposals.jsonl` を
+// 読んでいて、パソコンの編集部の提案が出ていなかった（2026-12-06。`test/editorProposalsPath.test.ts`）
+export const EDITOR_PROPOSALS_PATH = ".aiwriter/proposals/proposals.jsonl";
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 

@@ -208,6 +208,23 @@ describe("取ってくる", () => {
     expect(await dirty.fetch()).toEqual({ kind: "fetched", taken: 1, kept: 1 });
   });
 
+  /*
+    2026-12-05 iPad：自動の受信が novels を3分半確かめた。取り込むかを決める下調べ（planIncoming。作業の木を全部たどる）を、
+    決めるときと取り込むときに2回していた（引継ぎ書 264章）。決めた下調べをそのまま取り込みに使う
+  */
+  test("自動の取得：作業の木をたどる下調べは1回だけ", async () => {
+    const env = await setup();
+    await env.gh.commitFiles({ "本文/第2話 灯.txt": "あちらで書いた\n" });
+    let walks = 0;
+    const readdir = env.fs.promises.readdir.bind(env.fs.promises);
+    env.fs.promises.readdir = (async (path: string) => {
+      if (path === DIR) walks += 1;
+      return readdir(path);
+    }) as typeof env.fs.promises.readdir;
+    expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 1, kept: 0 });
+    expect(walks).toBe(1);
+  });
+
   test("自動の取得：こちらの変更が字数の記録の基準を置き直しただけなら止めずに取り込む（2026-11-20 夜 作者の答え）", async () => {
     const env = await setup();
     const stats = `${JSON.stringify({ schemaVersion: "1", deviceId: "phone1", days: [], baseline: { net: 3, gross: 3, fileCount: 2, conflictedCount: 0, measuredAt: "2026-11-20T10:00:00.000Z" } }, null, 2)}\n`;

@@ -140,12 +140,20 @@ export async function fetchWork(
      * ［取ってくる］・競合の画面で使える）。決め方は `autoFetchAllows`
      */
     fastForwardOnly?: boolean;
+    /** 段ごとにかかった時間（取得・下調べ・書き込み・索引のそろえ。作品一覧の時間の記録 works-log へ。引継ぎ書 264章） */
+    timing?: (stage: string, ms: number) => void;
   }
 ): Promise<SyncOutcome> {
   const { dir } = workRepo(deps.root, deps.base);
   const target = await readRepoTarget(deps.fs, dir);
   if (!target) return { kind: "no_remote" };
   let theirs: string;
+  let started = Date.now();
+  const lap = (stage: string) => {
+    const now = Date.now();
+    deps.timing?.(stage, now - started);
+    started = now;
+  };
   try {
     theirs = deps.fetchHead
       ? await deps.fetchHead(target)
@@ -153,15 +161,18 @@ export async function fetchWork(
   } catch (error) {
     return { kind: "failed", reason: fetchFailure(error) };
   }
+  lap("取得");
   const storeDir = deps.storeDir ?? deps.root.split("/")[0]!;
   const touched = await readTouched(deps.fs, dir);
   if (deps.fastForwardOnly) {
+    // 決めた下調べをそのまま取り込みに使う（作業の木を全部たどるのは1回。引継ぎ書 264章）
     const plan = await planIncoming({ fs: deps.fs, dir, theirs, touched });
+    lap("下調べ");
     if (plan.theirs === plan.base) return { kind: "up_to_date" };
     if (!(await autoFetchAllows(deps.fs, dir, plan))) return { kind: "held" };
+    return integrateOutcome(await integrateIncoming({ fs: deps.fs, dir, theirs, store: deps.store, storeDir, touched, plan, timing: deps.timing }));
   }
-  const accept = deps.fastForwardOnly ? (plan: IncomingPlan) => autoFetchAllows(deps.fs, dir, plan) : undefined;
-  return integrateOutcome(await integrateIncoming({ fs: deps.fs, dir, theirs, store: deps.store, storeDir, touched, accept }));
+  return integrateOutcome(await integrateIncoming({ fs: deps.fs, dir, theirs, store: deps.store, storeDir, touched, timing: deps.timing }));
 }
 
 /**

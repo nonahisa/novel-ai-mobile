@@ -24,18 +24,19 @@ describe("競合を選ぶ画面", () => {
     const ours = renderConflictView(m, "ours");
     expect(ours).toContain(`data-cf-view="ours" aria-pressed="true"`);
     expect(ours).toContain(`<span class="cf-line">同じ行</span><span class="cf-line cf-diff">こちらの行</span>`);
-    expect(visibleText(ours)).toContain("こちらを残すあちらにする両方残す");
+    // 選ぶボタンは［この端末の版］［GitHub の版］［両方残す］（2026-12-06 作者の答え。上の［こちら｜あちら］と同じ字にしない）
+    expect(visibleText(ours)).toContain("この端末の版GitHub の版両方残す");
     const theirs = renderConflictView(m, "theirs");
     expect(theirs).toContain(`<span class="cf-line cf-diff">あちらの&lt;行&gt;</span>`);
     expect(renderConflictView(material("a\n", "b\n", ["ours", "theirs"]), "ours")).not.toContain("両方残す");
   });
 
-  test("消した側は「消した」。［あちらにする］の確かめは、消える・消す・戻すで言い分ける", () => {
+  test("消した側は「消した」。［GitHub の版］の確かめは、消える・消す・戻すで言い分ける", () => {
     const deleted: ConflictMaterial = { ...material("こちら\n", ""), theirs: side("", false), choices: ["ours", "theirs"] };
     expect(visibleText(renderConflictView(deleted, "theirs"))).toContain("消した");
-    expect(theirsQuestion(deleted)).toEqual({ message: "あちらでは、この話を消しました。\nこの端末からも消します", yes: "消す" });
-    expect(theirsQuestion(material("a\n", "b\n")).message).toContain("こちらの文は消えます");
-    expect(theirsQuestion({ ...material("", "b\n"), ours: side("", false) }).message).toContain("あちらの文で戻します");
+    expect(theirsQuestion(deleted)).toEqual({ message: "GitHub の版では、この話を消しました。\nこの端末からも消します", yes: "消す" });
+    expect(theirsQuestion(material("a\n", "b\n"))).toEqual({ message: "この端末の文を、GitHub の版の文に置き換えます。\nこの端末の文は消えます", yes: "GitHub の版" });
+    expect(theirsQuestion({ ...material("", "b\n"), ours: side("", false) }).message).toContain("GitHub の版の文で戻します");
     expect(applyFailureText({ ok: false, reason: "stale" })).toContain("［GitHub から受信］");
   });
 

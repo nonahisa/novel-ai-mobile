@@ -249,6 +249,13 @@ export interface StoreSide {
    * 決めてから取り込むまでのあいだに書かれても、決めたときと違う plan では取り込まない。false なら何も動かさずに `held`
    */
   accept?: (plan: IncomingPlan) => Promise<boolean>;
+  /**
+   * もう分けた下調べ（自動の取得が取り込むかを決めるのに使ったもの）。渡せば分け直さない（作業の木を全部たどるのは1回だけ。
+   * 2026-12-05 iPad。引継ぎ書 264章）。書く直前に1つずつ読み直すのは今までどおりなので、決めたあとに書かれた話は潰さない
+   */
+  plan?: IncomingPlan;
+  /** 段ごとにかかった時間（下調べ・書き込み・索引のそろえ。作品一覧の時間の記録 works-log へ。引継ぎ書 264章） */
+  timing?: (stage: string, ms: number) => void;
 }
 
 export type IntegrateResult =
@@ -287,7 +294,14 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     const status = await story.flush();
     if (status !== SAVED) return { kind: "open_unsaved", path: story.path, status };
   }
-  const plan = await planIncoming(input);
+  let started = Date.now();
+  const lap = (stage: string) => {
+    const now = Date.now();
+    input.timing?.(stage, now - started);
+    started = now;
+  };
+  const plan = input.plan ?? (await planIncoming(input));
+  if (!input.plan) lap("下調べ");
   if (plan.theirs === plan.base) return { kind: "up_to_date" };
   if (plan.undecided.length > 0) return { kind: "conflicts", plan };
   if (input.accept && !(await input.accept(plan))) return { kind: "held" };
@@ -328,11 +342,13 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     taken.push(entry.path);
   }
 
+  lap(`書き込み（${taken.length}件）`);
   const branch = (await git.currentBranch({ fs, dir })) ?? "main";
   await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: plan.theirs, force: true });
   await git.writeRef({ fs, dir, ref: `refs/remotes/origin/${branch}`, value: plan.theirs, force: true });
   // 索引を新しい HEAD にそろえる（こちらの文を残した話は、作業の木だけが違う＝送っていない話になる）
   for (const entry of plan.entries) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: entry.path });
+  lap(`索引のそろえ（${plan.entries.length}件）`);
   await clearChoices(fs, dir);
 
   const kept = plan.entries.filter((entry) => entry.kind === "ours_only" || entry.kind === "conflict").map((entry) => entry.path);

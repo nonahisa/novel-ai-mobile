@@ -6,7 +6,18 @@ import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
  * 登録から外す（送っていないもの・GitHub と結んでいない作品は外さない）。作品は作り物（`_確認用`）だけ
  */
 async function longPressWork(page: Page, title: string) {
-  const box = (await page.locator(".work-card", { hasText: title }).boundingBox())!;
+  /*
+    札（同期・競合・未投稿）は一覧を描いたあとで数えて足すので、そのたびに行の高さが変わる。測ったあとで行が動くと、
+    押した所に別の作品が来る（2026-12-06 #290 の CI と、main でも96回に1回）。位置が2回続けて同じになるまで待ってから押す
+  */
+  const card = page.locator(".work-card", { hasText: title });
+  let box = (await card.boundingBox())!;
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(150);
+    const next = (await card.boundingBox())!;
+    if (next.y === box.y && next.height === box.height) break;
+    box = next;
+  }
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(700);
@@ -148,4 +159,27 @@ test("作品の設定 → 形式・ジャンル：ジャンルの所で［すべ
   await page.locator(".dialog-choices button", { hasText: /^短編/ }).first().click();
   await page.locator('.dialog-choices [data-answer="no"]', { hasText: "すべてやめる" }).click();
   expect(await readFakeFile(page, "灯台守_確認用/設定/plot.md")).toBeUndefined();
+});
+
+/*
+  2026-12-06 #290 の CI：0.3.0 は数え終わるまで作品の行に「確認中…」を出し、git で持っていない作品では数え終わると消していた。
+  行が低くなり、試験が押す所を測ったあとで1つ下の作品が指の下に来て、長押しが「壊れた設定_確認用」に効いた。
+  git で持っていない作品には、はじめから「確認中…」を出さない（行の高さが変わらない）
+*/
+test("git で持っていない作品の行には「確認中…」を出さず、開いたあとで行の高さが変わらない", async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    (window as unknown as { __checkingSeen: string[] }).__checkingSeen = seen;
+    new MutationObserver(() => {
+      for (const el of document.querySelectorAll("[data-sync-checking]")) seen.push(el.closest(".work-card")?.textContent ?? "見出し");
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await openWithWorks(page, "#/works", FAKE_WORKS);
+  const card = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" });
+  const before = (await card.boundingBox())!;
+  await page.waitForTimeout(800);
+  const after = (await card.boundingBox())!;
+  expect(after.y).toBe(before.y);
+  expect(after.height).toBe(before.height);
+  expect(await page.evaluate(() => (window as unknown as { __checkingSeen: string[] }).__checkingSeen)).toEqual([]);
 });

@@ -3,7 +3,7 @@ import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
 
 /**
  * **横の板の「校正・メモ」**（2026-11-20 夜 作者の答え「本体と同じく位置の順に1列」。本体の設計書 6.40・6.96 の校正・メモパネル）。
- * 開いている話の付箋（本文の `//` の行）・AI の指摘・編集者の提案（`.aiwriter/proposals.jsonl`）を、種類で分けず本文の行の順に
+ * 開いている話の付箋（本文の `//` の行）・AI の指摘・編集者の提案（`.aiwriter/proposals/proposals.jsonl`）を、種類で分けず本文の行の順に
  * 1列に並べる。押すとその行へ。［資料］はそのまま。作品は作り物（`_確認用`）だけ
  */
 const ROOT = "灯台守_確認用";
@@ -31,7 +31,7 @@ test("付箋・AI の指摘・編集者の提案を、本文の行の順に1列�
     editorLine({ id: "e-other", file: "本文/第3話 霧笛.txt", line: 1 }),
     "壊れた行",
   ].join("\n");
-  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY, [`${ROOT}/.aiwriter/proposals.jsonl`]: `${ledger}\n` });
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY, [`${ROOT}/.aiwriter/proposals/proposals.jsonl`]: `${ledger}\n` });
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
   await page.locator(".ep-list .ep").first().click();
   const editor = page.locator("textarea#msEditor");

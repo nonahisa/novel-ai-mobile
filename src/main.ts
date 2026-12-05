@@ -8,6 +8,7 @@ import { Capacitor } from "@capacitor/core";
 import { Keyboard } from "@capacitor/keyboard";
 import { watchCompact } from "./app/compactMode";
 import { applyLook, readLook } from "./app/look";
+import { applyColorScheme, readColorScheme } from "./app/colorScheme";
 import { applyBodyFont, applyBodySize, readBodyFont, readBodySize } from "./app/bodyFont";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { startVoiceDump, waitForVoices } from "./app/voiceDump";
@@ -42,6 +43,8 @@ document.addEventListener("backbutton", () => {
 watchCompact(window, document.documentElement);
 // 見た目の案（設定 → 表示 → 見た目。端末ごとに覚える）
 applyLook(document.documentElement, readLook(globalThis.localStorage));
+// 明るさ（設定 → 表示 → 明るさ。端末の設定・明るい・暗い。`src/app/colorScheme.ts`）
+applyColorScheme(document, readColorScheme(globalThis.localStorage));
 applyBodyFont(document.documentElement, readBodyFont(globalThis.localStorage));
 applyBodySize(document.documentElement, readBodySize(globalThis.localStorage));
 /*

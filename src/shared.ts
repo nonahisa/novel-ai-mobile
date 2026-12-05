@@ -10,11 +10,18 @@
  * 共有の部品をこちらで直さない。
  */
 export {
+  hasBodyHashFor,
   isPosted,
   parsePostingLedger,
+  postedSites,
   postingEpisodeKey,
+  siteEpisodeIdFor,
+  siteWorkNumberFor,
+  sitesNeedingRevision,
   unpostedSites,
   withPost,
+  withRevision,
+  type PostingEpisodeTarget,
   type PostingLedger,
 } from "novel-ai-assistant/src/models/posting";
 export {
@@ -22,6 +29,8 @@ export {
   postingTextHash,
   postingBodyHash,
   postingTitleHash,
+  postingTextHashes,
+  postingUnitsOf,
 } from "novel-ai-assistant/src/core/postingBodyHash";
 /*
   AI への通信。本体の `fetchJson` をそのまま使う。中で読む `./fetchTimeouts` は、
@@ -117,7 +126,7 @@ export { POSTING_FILE, POSTING_SCHEMA_VERSION } from "novel-ai-assistant/src/mod
 export { TIMELINE_SCHEMA_VERSION } from "novel-ai-assistant/src/models/timeline";
 export { findLatestEpisode } from "novel-ai-assistant/src/core/latestEpisode";
 export { parseEpisodeMetadata } from "novel-ai-assistant/src/core/metadataParser";
-export { collectedEpisodeStarts, parseCollectedFile } from "novel-ai-assistant/src/core/collectedFile";
+export { collectedEpisodeIndexAt, collectedEpisodeStarts, parseCollectedFile } from "novel-ai-assistant/src/core/collectedFile";
 export { isWorkInfoFile } from "novel-ai-assistant/src/core/workInfoFile";
 export { inferChapterHint, toChapterHintNote } from "novel-ai-assistant/src/core/episodeChapterHint";
 export { containsConflictMarkers } from "novel-ai-assistant/src/core/mergeGuard";
@@ -132,7 +141,7 @@ export { matchWorkFormat, selectableWorkFormats, suggestWorkFormat, type WorkFor
 export { GENRE_SITES, formatGenres, listGenres, type GenreChoice, type GenreSite } from "novel-ai-assistant/src/core/genre";
 export { CHAPTERS_FILE, CHAPTERS_SCHEMA_VERSION, assertUniqueStarts, findChapterStartingAt, parseChapterSet, withChapterStartingAt, type Chapter, type ChapterSet } from "novel-ai-assistant/src/models/chapter";
 export { groupEpisodesByChapter, type ChapterGrouping } from "novel-ai-assistant/src/core/chapterGrouping";
-export { episodeTitle, formatChapterLabel, episodeListLabel, isCollectedFile } from "novel-ai-assistant/src/core/episodeLabel";
+export { collectedChapterLabel, episodeTitle, formatChapterLabel, episodeListLabel, isCollectedFile } from "novel-ai-assistant/src/core/episodeLabel";
 export {
   AIWRITER_DIR,
   CONFIG_FILE,
@@ -254,7 +263,7 @@ export { describeWrittenAmount } from "novel-ai-assistant/src/core/writingAmount
 export { convertForPosting, noteCopyMessage } from "novel-ai-assistant/src/core/postingConvert";
 export { postingCopyTargets, type PostingCopyTarget } from "novel-ai-assistant/src/core/postingCopyTargets";
 export { extractEpisodeParts, postingCopySource } from "novel-ai-assistant/src/core/episodeCopy";
-export { postingPageUrl } from "novel-ai-assistant/src/core/postingSiteUrls";
+export { postingPageUrl, revisionPageUrl } from "novel-ai-assistant/src/core/postingSiteUrls";
 export { buildReadingPlan, isReadingMemoLine, READ_ALOUD_MEMO_TEXT, readingRangesOf, type ReadingSentence } from "novel-ai-assistant/src/core/readAloud";
 export { notationModeFor, NOTATION_RULES, type NotationMode } from "novel-ai-assistant/src/core/manuscriptRender";
 export { postingSiteInfo, siteProfile, type PostingSiteId } from "novel-ai-assistant/src/models/posting";

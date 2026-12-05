@@ -54,11 +54,11 @@ import { watchLongPress } from "./longPress";
 import { mountOrphanDrafts } from "./orphanDrafts";
 import { createDraftJournal, shouldRestore } from "./draftJournal";
 import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem, type ScanOptions, type ScannedWork, type WorkListItem } from "../platform/workScan";
-import { readUnpostedEpisodes } from "../platform/postingUnposted";
+import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUnposted";
 import { readWorkWritingDays, statsDayKey, writingSummary } from "../platform/writingStatsRead";
 import { renderWritingStats, todayLineHtml, type WorkWriting } from "./writingStatsView";
-import { lastCommitTime } from "../platform/git";
-import { dayLabel, libraryWorkUnsent, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary } from "./workListView";
+import { lastCommitTime, lastCommitTimeCached } from "../platform/git";
+import { dayLabel, libraryWorkUnsent, revisedEpisodeLabel, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary } from "./workListView";
 import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
@@ -107,6 +107,7 @@ import { mountAloudSettings } from "./aloudSettings";
 import { deviceSpeaker } from "../platform/speech";
 import { nativePostForm } from "../platform/githubDeviceFlow";
 import { applyLook, parseLook, readLook, renderLookSection, writeLook } from "./look";
+import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeSection, writeColorScheme } from "./colorScheme";
 import { PROPOSALS_CHANGED, readProposals, renderProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
 import { mountTypoRun } from "./typoScreen";
 import { mountSynopsisRun } from "./synopsisScreen";
@@ -408,6 +409,13 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   /** 描くたびに増やす。作品を読み終えたとき、もう別の画面へ移っていたら描かない */
   let renderSeq = 0;
   /**
+   * ［作品］の一覧を描いたあとに、上の知らせの1行・［中止］・［全体同期］の押せる・押せないを今の状態へ戻す
+   * （全体同期の途中でほかの画面へ移って戻っても、続いていることが見える。2026-12-05 作者の答え。引継ぎ書 264章）
+   */
+  let afterWorksRender: () => void = () => undefined;
+  /** いま受信・送信している作品（リポジトリ）。自動の受信と全体同期（下で差し替える） */
+  let busyRepos: () => string[] = () => [];
+  /**
    * 最後に書いた日は git の最後の版の日（端末の置き場のときだけ。git の置き場も同じ `works` を指す）。
    * 書庫の中の作品（`書庫/作品`）は出さない：書庫は1つのリポジトリなので、最後の版はほかの作品のものかもしれない
    */
@@ -636,6 +644,14 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // 前の画面の知らせを次の画面へ持ち越さない
     toastEl.classList.remove("shown");
     const route = parseRoute(location.hash);
+    // いま受信・送信している作品の画面（話・話の一覧・同期・競合など）へは入らない（開いている話を取り込みで書き換えない。
+    // 2026-12-05 作者の答え「同期中もほかの画面へ移れる」。引継ぎ書 264章）。前の画面のまま、ひとこと断る
+    if ("root" in route && route.root && busyRepos().includes(route.root.split("/")[0]!)) {
+      history.replaceState(null, "", previousHash || "#/works");
+      currentHash = previousHash;
+      toast(`「${route.root.split("/")[0]}」はいま同期しています。済んでから開いてください（ほかの作品は開けます）`);
+      return;
+    }
     const full = route.kind === "tategaki" || route.kind === "check" || route.kind === "episode";
     tabbar.hidden = full;
     const currentTab =
@@ -689,6 +705,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             });
           });
           screen.appendChild(add);
+          afterWorksRender();
         }
         return;
       case "work":
@@ -928,29 +945,63 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   const githubToken = async () => (store instanceof CapacitorFileStore ? secretVault().get(GITHUB_TOKEN_SECRET) : undefined);
   /** 引き下げての最新化が走っているか（自動の取得と重ねない） */
   let pulling = false;
+  /** 自動の受信がいま触っている作品と、それが変わるのを待つ札の数え */
+  let autoFetchCurrent: string | undefined;
+  const countWaiters: (() => void)[] = [];
+  /** いま開いている画面が触る作品（リポジトリ）。話・話の一覧（名前の変更・削除）・同期・競合・あらすじ・AI の画面など */
+  const openRepo = (): string | undefined => {
+    const route = parseRoute(location.hash);
+    if (!("root" in route) || !route.root) return undefined;
+    return route.root.split("/")[0];
+  };
+  /** 全体同期がいま受信・送信している作品 */
+  let syncAllCurrent: string | undefined;
   const autoFetch = createAutoFetch({
     listRepos: gitRepos,
     token: githubToken,
     // 1回の取得ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     fetchOne: (root, token) =>
-      fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store, fastForwardOnly: true }).then(afterIntegrated(store, root)),
+      timed(`自動の受信：${root}`, () =>
+        fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store, fastForwardOnly: true, timing: stageTiming(`自動の受信：${root}`) }).then(afterIntegrated(store, root))
+      ),
     canRun: () => {
       const kind = parseRoute(location.hash).kind;
       // 同期の画面（G）も外す（［取ってくる］［送る］と同じ作品の git を重ねて触らない）
       return !pulling && !leaveGuard && kind !== "episode" && kind !== "conflict" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
     },
+    onCurrent: (root) => {
+      autoHint = root === undefined ? undefined : `GitHub の新しい版を確認しています（${root}）。ほかの作品は開けます`;
+      paintHint();
+      autoFetchCurrent = root;
+      for (const wake of countWaiters.splice(0)) wake();
+    },
   });
+  // 札の数えは、自動の受信がいま触っている作品（リポジトリ）を数えない。同じ書庫を2つが同時にたどると、どちらも遅くなる
+  // （2026-12-05 iPad。引継ぎ書 264章）。自動の受信がその作品を済ませるまで、札は「確認中…」のまま待つ
+  busyRepos = () => [autoFetchCurrent, syncAllCurrent].filter((repo): repo is string => repo !== undefined);
+  waitBeforeCount = async (repo) => {
+    while (autoFetchCurrent === repo) await new Promise<void>((resolve) => countWaiters.push(resolve));
+  };
   // 引き下げての最新化（2026-11-29 作者「作品タブで下にスライドさせたら、状況を最新化したりできないでしょうか？」。`pullRefresh.ts`）：
   // 作品の一覧のいちばん上で下へ引いて離すと、GitHub とつないだ作品を［取ってくる］と同じ取り方で取ってきて、札と字数を出し直す
   const onWorkList = () => {
     const route = parseRoute(location.hash);
     return route.kind === "tab" && route.tab.id === "works";
   };
-  const pullHint = (text: string | undefined) => {
+  /** 引き下げ・全体同期の1行（あれば、自動の受信の1行より先に出す） */
+  let listHint: string | undefined;
+  /** 自動の受信の1行（2026-12-05 作者「確認中はその旨を記載した上で表示し、並行して操作可能に」。引継ぎ書 264章） */
+  let autoHint: string | undefined;
+  const paintHint = () => {
     const hint = screen.querySelector<HTMLElement>("#pullHint");
     if (!hint) return;
+    const text = listHint ?? autoHint;
     hint.hidden = text === undefined;
     hint.textContent = text ?? "";
+  };
+  const pullHint = (text: string | undefined) => {
+    listHint = text;
+    paintHint();
   };
   watchPullDown(screen, {
     atTop: () => onWorkList() && window.scrollY <= 0,
@@ -983,6 +1034,10 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         });
     },
   });
+  afterWorksRender = () => {
+    paintHint();
+    syncAllCancelButton(cancelAll !== undefined);
+  };
   // 全体同期の［中止］（2026-12-05 iPad で「同期しています…」のまま26分止まり、止める手が無かった。引継ぎ書 261章）。
   // いまの作品の受信・送信は途中で切らず（書きかけで止めない）、済んだ所で次へ進まない
   let cancelAll: (() => void) | undefined;
@@ -1009,37 +1064,50 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     button.disabled = true;
     let cancelled = false;
     let onCancel: () => void = () => undefined;
-    const cancelledEarly = new Promise<"cancelled">((resolve) => (onCancel = () => resolve("cancelled")));
+    const cancelledSignal = new Promise<void>((resolve) => (onCancel = resolve));
     cancelAll = () => {
       cancelled = true;
       onCancel();
     };
     syncAllCancelButton(true);
-    pullHint(autoFetch.isRunning() ? "自動の受信が済むのを待っています…" : "同期しています…");
-    // 開いた直後は自動の取得が走っていることが多い。断らずに、済むのを待ってから始める。待つあいだに［中止］なら始めない
-    void Promise.race([autoFetch.whenIdle(), cancelledEarly])
-      .then((waited) =>
-        waited === "cancelled"
-          ? { signIn: false, message: "全体同期を中止しました", failures: [] }
-          : syncAllWorks<WorkSyncState | undefined>({
+    pullHint("同期しています…");
+    // 自動の受信が走っていても待たずに始める（2026-12-05 作者の答え 3A。引継ぎ書 264章）。自動の受信は、いま触っている作品が
+    // 済んだら止め（残りは全体同期が受け持つ）、その作品だけを最後に回して、自動の受信が済んでから受信する
+    const busyRoot = autoFetch.isRunning() ? autoFetch.current() : undefined;
+    autoFetch.stopAfterCurrent();
+    const idle = autoFetch.whenIdle();
+    void syncAllWorks<WorkSyncState | undefined>({
           listRepos: gitRepos,
           token: githubToken,
           fetchOne: (root, token) =>
-            fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store }).then(afterIntegrated(store, root)),
+            timed(`全体同期の受信：${root}`, () =>
+              fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store, timing: stageTiming(`全体同期の受信：${root}`) }).then(afterIntegrated(store, root))
+            ),
           // 受信のあとに数えた送っていない話を、版の見出しにそのまま使う（数え直すと書庫ぜんぶをもう一度たどる）
-          sendOne: (root, token, state) => sendRepo(root, token, state),
+          sendOne: (root, token, state) => timed(`全体同期の送信：${root}`, () => sendRepo(root, token, state)),
           // 消した話は、同期の画面で「消した」の印を見てから送る
           unsent: async (root) => {
             const state = await syncStateOf(store, root);
             return state === "unreadable" ? "unknown" : { deleted: (state?.unsent ?? []).filter((file) => file.deleted).length, state };
           },
-          canRun: () => !cancelled && !leaveGuard && onWorkList(),
+          // ほかの画面へ移っても続ける（2026-12-05 作者の答え「同期中もほかの画面へ移れる」）。止めるのは［中止］と、
+          // 作品を消す・取り寄せるなどの書き換え中（leaveGuard）だけ
+          canRun: () => !cancelled && !leaveGuard,
+          // その作品の話・同期の画面・競合の画面などを開いていたら、その作品は次の同期に回す（開いている話を取り込みで書き換えない）
+          skip: (root) => openRepo() === root,
+          later: () => (busyRoot ? { root: busyRoot, ready: idle } : undefined),
+          cancelled: cancelledSignal,
           onProgress: (progress) => {
-            if (!cancelled) pullHint(`同期しています（${progress.index}/${progress.total}）：${progress.root} の${progress.step === "receive" ? "受信" : "送信"}`);
+            syncAllCurrent = progress.waiting ? undefined : progress.root;
+            if (cancelled) return;
+            pullHint(
+              progress.waiting
+                ? `同期しています（${progress.index}/${progress.total}）：${progress.root} は自動の受信が済むのを待っています。ほかの作品は開けます`
+                : `同期しています（${progress.index}/${progress.total}）：${progress.root} の${progress.step === "receive" ? "受信" : "送信"}。ほかの作品は開けます`
+            );
           },
           onError: (root, step, error) => noteFailure(step === "receive" ? "全体同期（受け取る）" : "全体同期（送る）", error, { 作品: root }),
         })
-      )
       .then((result) => {
         for (const failure of result.failures) {
           noteFailure(failure.step === "receive" ? "全体同期（受け取る）" : "全体同期（送る）", failure.text, { 種別: failure.kind, 作品: failure.root });
@@ -1057,11 +1125,13 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       .finally(() => {
         syncingAll = false;
         pulling = false;
+        syncAllCurrent = undefined;
         cancelAll = undefined;
         syncAllCancelButton(false);
         pullHint(undefined);
-        // 札（送り済み・競合・未投稿）と字数を出し直す。ボタンも押せるように戻る
-        if (onWorkList() && !leaveGuard) render();
+        // 札（送り済み・競合・未投稿）と字数を出し直す。ボタンも押せるように戻る（話の一覧にいても。自動の受信と同じ）
+        const kind = parseRoute(location.hash).kind;
+        if ((onWorkList() || kind === "work") && !leaveGuard) render();
         else screen.querySelector<HTMLButtonElement>("#syncAll")?.removeAttribute("disabled");
       });
   });
@@ -1235,7 +1305,7 @@ function takeSyncNotice(root: string): string | undefined {
 
 /**
  * 競合した話を選ぶ画面（引継ぎ書 60章）。［こちら｜あちら］で見る文を替え、下のボタンで選ぶ。
- * ［あちらにする］は確かめてから。選んだら同期の画面へ戻る（全部選び終えていれば取り込んで、その結果を出す）
+ * ［GitHub の版］は確かめてから。選んだら同期の画面へ戻る（全部選び終えていれば取り込んで、その結果を出す）
  */
 function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string, path: string, stillHere: () => boolean): void {
   const name = episodeNameOf(path);
@@ -1401,6 +1471,45 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
   void paint();
 }
 
+/** 段ごとの時間を、作品一覧の時間の記録へ（2026-12-05 作者の答え「各段の時間の記録で、前後の数字を見せて」。引継ぎ書 264章） */
+function stageTiming(label: string): (stage: string, ms: number) => void {
+  return (stage, ms) => worksTiming(`${label}：${stage} ${ms}ms`);
+}
+
+/** 1つの仕事の全体の時間と結果の種類を、作品一覧の時間の記録へ */
+async function timed<T extends { kind: string }>(label: string, run: () => Promise<T>): Promise<T> {
+  const started = performance.now();
+  try {
+    const result = await run();
+    worksTiming(`${label}：ぜんぶ ${Math.round(performance.now() - started)}ms（${result.kind}）`);
+    return result;
+  } catch (error) {
+    worksTiming(`${label}：ぜんぶ ${Math.round(performance.now() - started)}ms（失敗）`);
+    throw error;
+  }
+}
+
+/** 札を数える前に待つ（自動の受信がその作品を触っているあいだ。`runShell` が差し替える。引継ぎ書 264章） */
+let waitBeforeCount: (repo: string) => Promise<void> = async () => undefined;
+
+/**
+ * 数え終わるまでの札（2026-12-05 作者「何も出さないのではなく、確認中はその旨を記載した上で表示し」。字は作者の答え「確認中」。
+ * 引継ぎ書 264章）。押すと、数え終えた札と同じく同期の画面
+ */
+export function checkingFlagHtml(root: string, inCard: boolean): string {
+  const inner = `<span class="sync-open-word">同期</span><span class="sync-open-state" data-sync-flag>確認中…</span>`;
+  return inCard
+    ? `<span class="flag muted work-warn sync-open" data-sync="${escapeHtml(root)}" data-sync-checking>${inner}</span>`
+    : `<button class="flag muted work-warn sync-open" data-sync="${escapeHtml(root)}" data-sync-checking>${inner}</button>`;
+}
+
+/** 「確認中…」の札を、数えた札に替える（札が出ない作品なら消す） */
+function replaceChecking(holder: Element | null, html: string): void {
+  const checking = holder?.querySelector("[data-sync-checking]");
+  if (checking) checking.outerHTML = html;
+  else if (html) holder?.insertAdjacentHTML("beforeend", html);
+}
+
 /**
  * 一覧を描いたあとで、札ごとに同期の状態を足す（数えるのに作品のファイルを全部見るので、描くのを待たせない）。
  * 送っていない話があれば、「最後に書いた日」はその話を書いた日にする（2026-11-16 作者の答え。引継ぎ書 48章）
@@ -1414,6 +1523,23 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
     if (dateSpan) dateSpan.textContent = label;
     else meta.insertAdjacentHTML("beforeend", `<span>${escapeHtml(label)}</span>`);
   };
+  /*
+    数え終わるまで「確認中…」を出す。**git で持っている作品だけ**（`.git` が在るかだけを先に見る）。
+    git で持っていない作品に出すと、数え終わって札が消えたとき行が低くなり、押そうとした指の下に1つ下の作品が来る
+    （2026-12-06 #290 の CI：作品の長押しが下の作品に効いた。会員が押す瞬間にも起きる）
+  */
+  const hasGit = async (root: string): Promise<boolean> =>
+    store instanceof CapacitorFileStore && !!(await new CapacitorGitFsBackend().stat(`${workRepo(root).dir}/.git`).catch(() => undefined));
+  const sections = [...slot.querySelectorAll<HTMLElement>("section.library[data-library]")];
+  const cards = [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")].filter((card) => libraryOf(card.dataset.work!) === undefined);
+  const [sectionGit, cardGit] = await Promise.all([Promise.all(sections.map((section) => hasGit(section.dataset.library!))), Promise.all(cards.map((card) => hasGit(card.dataset.work!)))]);
+  if (!stillHere()) return;
+  sections.forEach((section, index) => {
+    if (sectionGit[index]) section.querySelector(".library-fold")?.insertAdjacentHTML("beforebegin", checkingFlagHtml(section.dataset.library!, false));
+  });
+  cards.forEach((card, index) => {
+    if (cardGit[index]) card.insertAdjacentHTML("beforeend", checkingFlagHtml(card.dataset.work!, true));
+  });
   // 書庫と、書庫の外の作品は、並べて数える（2026-12-05 iPad：18作品の書庫を数え終わるまで、ほかの作品の札も出なかった。
   // 引継ぎ書 261章）。書庫の外の作品から先に始める（1作品ずつで、早く済む）
   await Promise.all([fillSingleWorks(), fillLibraries()]);
@@ -1423,6 +1549,8 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
     // 作品の行には、その作品の中で送っていない話の数だけ（本体の設計書 5.5.17）。見出しの札を押すと書庫の同期の画面
     for (const section of [...slot.querySelectorAll<HTMLElement>("section.library[data-library]")]) {
       const library = section.dataset.library!;
+      await waitBeforeCount(library);
+      if (!stillHere()) return;
       const counting = performance.now();
       const [state, undecided] = await Promise.all([syncStateOf(store, library), undecidedCountOf(store, library)]);
       worksTiming(
@@ -1430,9 +1558,13 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
       );
       if (!stillHere()) return;
       const head = section.querySelector<HTMLElement>(".library-head")!;
-      head.querySelector(".library-fold")?.insertAdjacentHTML("beforebegin", flagButtonHtml(state, library, undecided));
+      replaceChecking(head, flagButtonHtml(state, library, undecided));
       const counted = state === "unreadable" ? undefined : state;
-      setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(counted));
+      // 送っていない話が無ければ、書庫の最後の版の日（2026-12-06 作者の答え A。作品の行は今のまま出さない：書庫は1つの
+      // リポジトリなので、最後の版がほかの作品のものかもしれない。引継ぎ書 206章）。git で持っていない書庫・端末の外では出さない
+      const lastVersion = counted && latestUnsentTime(counted) === undefined && store instanceof CapacitorFileStore ? await lastCommitTimeCached(`/${library}`).catch(() => undefined) : undefined;
+      if (!stillHere()) return;
+      setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(counted) ?? lastVersion);
       for (const card of [...section.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
         const mine = libraryWorkUnsent(counted, card.dataset.work!);
         if (mine.count > 0) card.insertAdjacentHTML("beforeend", `<span class="flag warn" data-work-unsent>${escapeHtml(`送っていない話：${mine.count}`)}</span>`);
@@ -1444,9 +1576,11 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
   async function fillSingleWorks(): Promise<void> {
     for (const card of [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
       if (libraryOf(card.dataset.work!) !== undefined) continue;
+      await waitBeforeCount(card.dataset.work!);
+      if (!stillHere()) return;
       const [state, undecided] = await Promise.all([syncStateOf(store, card.dataset.work!), undecidedCountOf(store, card.dataset.work!)]);
       if (!stillHere()) return;
-      card.insertAdjacentHTML("beforeend", flagButtonHtml(state, card.dataset.work!, undecided, true));
+      replaceChecking(card, flagButtonHtml(state, card.dataset.work!, undecided, true));
       setLastWritten(card.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(state === "unreadable" ? undefined : state));
     }
   }
@@ -1493,11 +1627,22 @@ async function fillWorkUnposted(slot: HTMLElement, store: FileStore, items: read
 /** 話の一覧（と原稿の左の一覧）の行に「未投稿」の印を足す */
 async function fillEpisodeUnposted(list: HTMLElement, store: FileStore, work: ScannedWork, stillHere: () => boolean): Promise<void> {
   const { registered, episodes } = await readUnpostedEpisodes(store, work);
-  if (!stillHere() || episodes.size === 0) return;
+  if (!stillHere() || registered === 0) return;
   for (const row of list.querySelectorAll<HTMLElement>(".ep[data-episode]")) {
     const sites = episodes.get(row.dataset.episode!);
     if (!sites) continue;
     row.querySelector(".chars")?.insertAdjacentHTML("afterbegin", `<span class="flag warn" data-unposted>${escapeHtml(unpostedEpisodeLabel(sites, registered))}</span>`);
+  }
+  // 出したあとで直した話（2026-12-06 作者の答え「出し直しの記録：大」）。直した話だけを読むので、未投稿の印のあとに足す
+  const reading = performance.now();
+  const revised = await readRevisedEpisodes(store, work);
+  // 読む量の見張り（作者の頼み「遅い」。話の一覧を開くたびに、印のある投稿済みの話を読む）
+  worksTiming(`話の一覧：直した話を見分ける ${Math.round(performance.now() - reading)}ms（${work.root}・直した話 ${revised.size}）`);
+  if (!stillHere()) return;
+  for (const row of list.querySelectorAll<HTMLElement>(".ep[data-episode]")) {
+    const sites = revised.get(row.dataset.episode!);
+    if (!sites) continue;
+    row.querySelector(".chars")?.insertAdjacentHTML("afterbegin", `<span class="flag warn" data-revised>${escapeHtml(revisedEpisodeLabel(sites))}</span>`);
   }
 }
 
@@ -1961,7 +2106,7 @@ async function loadInstalledFont(): Promise<void> {
 
 /** 表示の画面。明朝の大きさを示し、押したときだけ取り寄せる。照らして合ったものだけ書いて使う */
 function mountDisplayScreen(screen: HTMLElement, stillHere: () => boolean): void {
-  screen.innerHTML = `${renderAppBar("表示", { back: true })}<div id="lookSlot">${renderLookSection(readLook(globalThis.localStorage))}</div><div id="bodyFontSlot">${renderBodyFontSection(readBodyFont(globalThis.localStorage))}</div><div id="bodySizeSlot">${renderBodySizeSection(readBodySize(globalThis.localStorage))}</div><div id="lineSlot">${renderLineSection(readCompositionLine(), readLeftLineTermColors())}</div>${renderDisplayScreen({ kind: "checking" })}`;
+  screen.innerHTML = `${renderAppBar("表示", { back: true })}<div id="lookSlot">${renderLookSection(readLook(globalThis.localStorage))}</div><div id="schemeSlot">${renderColorSchemeSection(readColorScheme(globalThis.localStorage))}</div><div id="bodyFontSlot">${renderBodyFontSection(readBodyFont(globalThis.localStorage))}</div><div id="bodySizeSlot">${renderBodySizeSection(readBodySize(globalThis.localStorage))}</div><div id="lineSlot">${renderLineSection(readCompositionLine(), readLeftLineTermColors())}</div>${renderDisplayScreen({ kind: "checking" })}`;
   const slot = screen.querySelector<HTMLElement>("#fontSlot")!;
   const lineSlot = screen.querySelector<HTMLElement>("#lineSlot")!;
   const bodyFontSlot = screen.querySelector<HTMLElement>("#bodyFontSlot")!;
@@ -1997,6 +2142,15 @@ function mountDisplayScreen(screen: HTMLElement, stillHere: () => boolean): void
     writeLook(globalThis.localStorage, look);
     applyLook(document.documentElement, look);
     lookSlot.innerHTML = renderLookSection(look);
+  });
+  const schemeSlot = screen.querySelector<HTMLElement>("#schemeSlot")!;
+  schemeSlot.addEventListener("click", (event) => {
+    const choice = (event.target as HTMLElement).closest<HTMLElement>("[data-scheme-choice]");
+    if (!choice) return;
+    const scheme = parseColorScheme(choice.dataset.schemeChoice);
+    writeColorScheme(globalThis.localStorage, scheme);
+    applyColorScheme(document, scheme);
+    schemeSlot.innerHTML = renderColorSchemeSection(scheme);
   });
   lineSlot.addEventListener("click", (event) => {
     const colors = (event.target as HTMLElement).closest<HTMLElement>("[data-term-colors]");

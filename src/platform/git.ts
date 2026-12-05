@@ -76,3 +76,25 @@ export async function lastCommitTime(dir: string, backend: GitFsBackend = new Ca
     return undefined;
   }
 }
+
+/** 書庫ごとに覚えた最後の版の日（手元の版〔HEAD〕の番号と一緒に） */
+const lastCommitTimes = new Map<string, { oid: string; time: number | undefined }>();
+
+/**
+ * 最後の版の日を、手元の版（HEAD）が変わったときだけ読み直す（2026-12-06。書庫の見出しの最後に書いた日。［作品］を描くたびに
+ * 版を読むと pack を読み直す。HEAD の番号は refs の小さいファイルを読むだけで分かる）
+ */
+export async function lastCommitTimeCached(dir: string, backend: GitFsBackend = new CapacitorGitFsBackend()): Promise<number | undefined> {
+  if (!(await backend.stat(`${dir}/.git`))) return undefined;
+  let oid: string;
+  try {
+    oid = await git.resolveRef({ fs: createGitFs(backend), dir, ref: "HEAD" });
+  } catch {
+    return undefined;
+  }
+  const known = lastCommitTimes.get(dir);
+  if (known?.oid === oid) return known.time;
+  const time = await lastCommitTime(dir, backend);
+  lastCommitTimes.set(dir, { oid, time });
+  return time;
+}

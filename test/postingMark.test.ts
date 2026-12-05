@@ -50,7 +50,7 @@ describe("台帳から、この話をどのサイトへ出したかを読む", (
     expect((await readPostingMark(await storeWith(ledgerOf({ schemaVersion: "99" })), ROOT, EP1)).kind).toBe("blocked");
   });
 
-  it("合本（1ファイルに何話も）には印を出さず、付けもしない（ファイルまるごとの印は全話を投稿済みにしてしまう）", async () => {
+  it("合本（1ファイルに何話も）は、カーソルの行が無ければ印を出さず、付けもしない（ファイルまるごとの印は全話を投稿済みにしてしまう）", async () => {
     // 本体の合本の試し（collectedNavigation.test.ts）と同じ区切り
     const collected = ["----- エピソード1開始 -----", "【本文】", "　一話目", "----- エピソード2開始 -----", "【本文】", "　二話目"].join("\n");
     const path = `${ROOT}/本文/合本.txt`;
@@ -64,6 +64,76 @@ describe("台帳から、この話をどのサイトへ出したかを読む", (
   it("競合の印（<<<<<<<）が残っている話には印を付けない", async () => {
     const store = await storeWith(ledgerOf({}), { [EP1]: "<<<<<<< こちら\nあ\n=======\nい\n>>>>>>> あちら\n" });
     expect((await readPostingMark(store, ROOT, EP1)).kind).toBe("blocked");
+  });
+});
+
+/*
+  合本の1話ずつの印（2026-12-06。実装の残り「段3」の残り「合本の1話ずつの印」）。本体の投稿キットは、合本から1話を選んで
+  出し、台帳は話単位（`{ episodePath, chapter, order }`）で引く（設計書 6.68.2）。モバイル版は、原稿のカーソルがある話に付ける
+  （書き出しの「合本ならカーソルの話」と同じ見方。本体の `collectedEpisodeIndexAt`）
+*/
+describe("合本の1話ずつの印", () => {
+  const COLLECTED = `${ROOT}/本文/合本.txt`;
+  const collectedText = [
+    "----- エピソード1開始 -----",
+    "【エピソードタイトル】",
+    "第1話　手紙",
+    "【本文】",
+    "　姉から手紙が届いた。",
+    "----- エピソード2開始 -----",
+    "【エピソードタイトル】",
+    "第2話　霧笛",
+    "【本文】",
+    "　霧笛が鳴った。",
+    "----- エピソード3開始 -----",
+    "【エピソードタイトル】",
+    "幕間",
+    "【本文】",
+    "　灯台の階段。",
+  ].join("\n");
+  const store = (posts: unknown[] = []) => storeWith(ledgerOf({ posts }), { [COLLECTED]: collectedText });
+
+  it("カーソルのある話について、どのサイトへ出したかを返す（ほかの話の印・ファイルまるごとの印と混ぜない）", async () => {
+    const s = await store([{ episodePath: "本文/合本.txt", chapter: 1, order: 1, site: "kakuyomu", postedAt: "2026-11-01T00:00:00.000Z" }]);
+    expect(await readPostingMark(s, ROOT, COLLECTED, 5)).toEqual({
+      kind: "ready",
+      episodeLabel: "第1話　手紙",
+      sites: [
+        { site: "kakuyomu", posted: true },
+        { site: "narou", posted: false },
+      ],
+    });
+    expect(await readPostingMark(s, ROOT, COLLECTED, 10)).toMatchObject({ episodeLabel: "第2話　霧笛", sites: [{ site: "kakuyomu", posted: false }, { site: "narou", posted: false }] });
+    // 話数の読めない話は並びで呼ぶ（別の話の話数を名乗らない。本体と同じ）
+    expect(await readPostingMark(s, ROOT, COLLECTED, 15)).toMatchObject({ episodeLabel: "3番目　幕間" });
+  });
+
+  it("本体の投稿キットと同じ記録（話単位の鍵・その話の題と本文の印）を足し、ほかの話には付けない", async () => {
+    const s = await store();
+    const result = await markPosted({ store: s, workRoot: ROOT, episodePath: COLLECTED, site: "narou", now: NOW, caretLine: 10 });
+    expect(result).toEqual({ ok: true, message: "第2話　霧笛に投稿の印を付けました" });
+    expect((await readLedger(s)).posts).toEqual([
+      {
+        episodePath: "本文/合本.txt",
+        chapter: 2,
+        site: "narou",
+        postedAt: NOW.toISOString(),
+        bodyHash: postingNotationTextHash("霧笛", "　霧笛が鳴った。"),
+        titleHash: postingTitleHash("霧笛"),
+      },
+    ]);
+    // 同じ話・同じサイトにはもう付けない。ほかの話はまだ出していない
+    expect((await markPosted({ store: s, workRoot: ROOT, episodePath: COLLECTED, site: "narou", now: NOW, caretLine: 10 })).ok).toBe(false);
+    expect(await readPostingMark(s, ROOT, COLLECTED, 3)).toMatchObject({ sites: [{ site: "kakuyomu", posted: false }, { site: "narou", posted: false }] });
+    // 記録の形は本体のまま：話数があれば話数だけ、読めなければ並び（order）だけ
+    expect((await markPosted({ store: s, workRoot: ROOT, episodePath: COLLECTED, site: "kakuyomu", now: NOW, caretLine: 15 })).ok).toBe(true);
+    expect(((await readLedger(s)).posts as Array<Record<string, unknown>>)[1]).toEqual(expect.objectContaining({ episodePath: "本文/合本.txt", order: 3, site: "kakuyomu" }));
+    expect(((await readLedger(s)).posts as Array<Record<string, unknown>>)[1]).not.toHaveProperty("chapter");
+  });
+
+  it("パソコンでファイルまるごとに付けた印がある合本は、どの話も出した印があるものとして読む（本体の isPosted と同じ）", async () => {
+    const s = await store([{ episodePath: "本文/合本.txt", site: "kakuyomu", postedAt: "2026-11-01T00:00:00.000Z" }]);
+    expect(await readPostingMark(s, ROOT, COLLECTED, 10)).toMatchObject({ sites: [{ site: "kakuyomu", posted: true }, { site: "narou", posted: false }] });
   });
 });
 

@@ -255,7 +255,7 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator("[data-sync-run=fetch]")).toBeEnabled();
   });
 
-  test("競合の話を並べ、押すと選ぶ画面。［あちらにする］は確かめてから。選び終えると取り込んで同期の画面へ", async ({ page }) => {
+  test("競合の話を並べ、押すと選ぶ画面。［GitHub の版］は確かめてから。選び終えると取り込んで同期の画面へ", async ({ page }) => {
     const story = "本文/第1話 手紙.txt";
     await openWithWorks(
       page,
@@ -269,9 +269,9 @@ test.describe("同期の画面（G）", () => {
     await page.locator("[data-cf-view=theirs]").click();
     await expect(page.locator(".cf-text")).toContainText("あちらで書いた。");
     await expect(page.locator(".cf-text .cf-diff")).toHaveText("あちらで書いた。");
-    // ［あちらにする］は確かめる。［やめる］なら何も変えない
+    // ［GitHub の版］は確かめる。［やめる］なら何も変えない
     await page.locator("[data-cf-choice=theirs]").click();
-    await expect(page.locator(".dialog-message")).toContainText("こちらの文は消えます");
+    await expect(page.locator(".dialog-message")).toContainText("この端末の文は消えます");
     await page.locator('[data-answer="no"]').click();
     await expect(page).toHaveURL(/#\/conflict\//);
     await page.locator("[data-cf-choice=theirs]").click();

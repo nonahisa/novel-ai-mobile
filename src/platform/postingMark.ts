@@ -1,4 +1,8 @@
 import {
+  collectedChapterLabel,
+  collectedEpisodeIndexAt,
+  isCollectedFile,
+  parseCollectedFile,
   POSTING_FILE,
   POSTING_SCHEMA_VERSION,
   collectedEpisodeStarts,
@@ -13,8 +17,10 @@ import {
   postingNotationTextHash,
   postingTitleHash,
   withPost,
+  type PostingEpisodeTarget,
   type PostingLedger,
   type PostingSiteId,
+  type WorkFormatKey,
 } from "../shared";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import { ledgerShapeProblem } from "./ledgerShapeGate";
@@ -35,7 +41,9 @@ import { toStorePath } from "./paths";
  * - 書く直前に読み直し、読んだときと違えば書かない（`writeTextFilePreservingFormat` のハッシュの照らし合わせ）
  * - 台帳が無い・投稿先が登録されていない作品では印を出さない（台帳は作らない。投稿先の登録はパソコンの投稿キットで）
  * - もうそのサイトへ出した話には付けない（同じ話を2本出す道を作らない。出し直しの記録はパソコンで）
- * - 合本（1ファイルに何話も）には付けない（ファイルまるごとの印は全話を投稿済みにする。どの話かを選ぶ画面はまだ無い）
+ * - 合本（1ファイルに何話も）は、原稿のカーソルがある話にだけ付ける（2026-12-06）。本体の投稿キットと同じく台帳は話単位で
+ *   引く（`{ episodePath, chapter, order }`。本体の設計書 6.68.2）。ファイルまるごとの印は全話を投稿済みにするので付けない。
+ *   カーソルの行が分からない入口（画面の外）では付けない
  *
  * 本文の印（`bodyHash`）と題の印（`titleHash`）は本体と同じ部品で同じ材料から取る：題は走査の題（`workScan.ts` の
  * `subtitle`。本体の走査と同じ式）を `extractEpisodeParts` に渡したもの、本文は頭書きを外したもの、メモの印は作品の設定のもの。
@@ -47,7 +55,12 @@ export type PostingMarkRead =
   | { kind: "none" }
   /** 台帳か話の側の理由で付けられない（作者に見せる1行） */
   | { kind: "blocked"; message: string }
-  | { kind: "ready"; sites: Array<{ site: PostingSiteId; posted: boolean }> };
+  | {
+      kind: "ready";
+      sites: Array<{ site: PostingSiteId; posted: boolean }>;
+      /** 合本のとき、カーソルのある話の見出し（「第2話　霧笛」。話数が読めなければ「3番目　幕間」） */
+      episodeLabel?: string;
+    };
 
 export type PostingMarkResult = { ok: true; message: string } | { ok: false; message: string };
 
@@ -101,11 +114,48 @@ function relativeOf(workRoot: string, episodePath: string): string | undefined {
 /** 話の本文から、印を付けられるかを見る（付けられなければ理由） */
 function episodeProblem(text: string): string | undefined {
   if (containsConflictMarkers(text)) return "競合の印が残っている話には、投稿の印を付けません";
-  if (collectedEpisodeStarts(text).length > 0) return "何話かをまとめたファイルには、投稿の印をまだ付けられません（パソコンで付けてください）";
   return undefined;
 }
 
-export async function readPostingMark(store: FileStore, workRoot: string, episodePath: string): Promise<PostingMarkRead> {
+/** 合本の中の、印を付ける1話（台帳の鍵と、印の材料の題・本文） */
+interface CollectedPick {
+  chapter: number | null;
+  order: number;
+  title: string | null;
+  body: string;
+  label: string;
+}
+
+/**
+ * 合本なら、カーソルの行（1始まり）のある話を選ぶ（本体の `collectedEpisodeIndexAt`。書き出しの「合本ならカーソルの話」と同じ見方）。
+ * 合本でなければ null。合本なのに選べない（カーソルの行が分からない・話が読めない）なら理由の文
+ */
+function pickCollected(text: string, caretLine: number | undefined, format: WorkFormatKey | undefined): CollectedPick | null | string {
+  const starts = collectedEpisodeStarts(text);
+  if (starts.length === 0) return null;
+  const episodes = parseCollectedFile(text);
+  // 1話ぶんに区切り行が付いているだけのファイルは合本ではない（本体の `pickCollectedEpisode` と同じ）
+  if (!episodes || !isCollectedFile(episodes.length)) return null;
+  if (caretLine === undefined) return "何話かをまとめたファイルは、原稿でその話にカーソルを置いてから印を付けます";
+  const order = starts[collectedEpisodeIndexAt(starts, caretLine)]?.order;
+  const episode = episodes.find((candidate) => candidate.order === order);
+  if (!episode) return "まとめたファイルのどの話かが読めないので、投稿の印は付けられません";
+  const head = collectedChapterLabel({ insideCollected: true, chapterStart: episode.chapter }, `${episode.order}番目`, format);
+  return { chapter: episode.chapter, order: episode.order, title: episode.title, body: episode.body, label: episode.title ? `${head}　${episode.title}` : head };
+}
+
+/** 台帳を引く鍵（合本なら話単位。本体の投稿キットと同じ形） */
+function targetOf(relative: string, picked: CollectedPick | null): PostingEpisodeTarget {
+  return picked ? { episodePath: relative, chapter: picked.chapter, order: picked.order } : { episodePath: relative };
+}
+
+export async function readPostingMark(
+  store: FileStore,
+  workRoot: string,
+  episodePath: string,
+  /** 原稿のカーソルの行（1始まり）。合本のとき、どの話かを決める */
+  caretLine?: number
+): Promise<PostingMarkRead> {
   const relative = relativeOf(workRoot, episodePath);
   if (!relative) return { kind: "none" };
   const read = await loadLedger(store, workRoot);
@@ -118,8 +168,24 @@ export async function readPostingMark(store: FileStore, workRoot: string, episod
   }
   const problem = episodeProblem(text);
   if (problem) return { kind: "blocked", message: problem };
+  const picked = pickCollected(text, caretLine, await formatOf(store, workRoot));
+  if (typeof picked === "string") return { kind: "blocked", message: picked };
   const { ledger } = read.loaded;
-  return { kind: "ready", sites: ledger.sites.map((entry) => ({ site: entry.site, posted: isPosted(ledger, relative, entry.site) })) };
+  const target = targetOf(relative, picked);
+  return {
+    kind: "ready",
+    sites: ledger.sites.map((entry) => ({ site: entry.site, posted: isPosted(ledger, target, entry.site) })),
+    ...(picked ? { episodeLabel: picked.label } : {}),
+  };
+}
+
+/** 作品の数え方（話・本目など。合本の見出しに使う）。読めなければ既定 */
+async function formatOf(store: FileStore, workRoot: string): Promise<WorkFormatKey | undefined> {
+  try {
+    return (await scanWorkFolder(store, workRoot)).format;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function markPosted(input: {
@@ -131,6 +197,8 @@ export async function markPosted(input: {
   now?: Date;
   /** 書く直前に、その道をアプリが書いた控えへ（`touchedPaths.ts`。送り漏らさないように） */
   beforeWrite?: (path: string) => Promise<void>;
+  /** 原稿のカーソルの行（1始まり）。合本のとき、どの話に付けるかを決める */
+  caretLine?: number;
 }): Promise<PostingMarkResult> {
   const { store, workRoot, episodePath, site } = input;
   const relative = relativeOf(workRoot, episodePath);
@@ -140,11 +208,11 @@ export async function markPosted(input: {
   if (read.kind === "blocked") return { ok: false, message: read.message };
   const loaded = read.loaded;
   if (!loaded.ledger.sites.some((entry) => entry.site === site)) return { ok: false, message: "登録していないサイトには、印を付けません" };
-  if (isPosted(loaded.ledger, relative, site)) return { ok: false, message: "この話は、もうこのサイトへ出した印があります" };
 
-  // 印の材料（本体の postingKit と同じ：走査の題・頭書きを外した本文・作品のメモの印）
+  // 印の材料（本体の postingKit と同じ：走査の題・頭書きを外した本文・作品のメモの印。合本はその話の題と本文）
   let text: string;
   let subtitle: string | null;
+  let format: WorkFormatKey | undefined;
   let markers;
   try {
     text = (await readTextFile(store, episodePath)).text;
@@ -152,18 +220,24 @@ export async function markPosted(input: {
     const episode = scanned.episodes.find((candidate) => toStorePath(candidate.filePath) === episodePath);
     if (!episode) return { ok: false, message: "話が作品の一覧に見つからないので、印を付けませんでした" };
     subtitle = episode.subtitle;
+    format = scanned.format;
     markers = await readWorkMemoMarkers(store, workRoot);
   } catch {
     return { ok: false, message: "話か作品の設定が読めないので、印を付けませんでした" };
   }
   const problem = episodeProblem(text);
   if (problem) return { ok: false, message: problem };
-  const parts = extractEpisodeParts(text, subtitle);
+  const picked = pickCollected(text, input.caretLine, format);
+  if (typeof picked === "string") return { ok: false, message: picked };
+  const target = targetOf(relative, picked);
+  if (isPosted(loaded.ledger, target, site)) return { ok: false, message: "この話は、もうこのサイトへ出した印があります" };
+  const extracted = extractEpisodeParts(text, subtitle);
+  const parts = picked ? { subtitle: picked.title ?? extracted.subtitle, body: picked.body } : extracted;
   if (!parts.body.trim()) return { ok: false, message: "本文が無い話には、印を付けません" };
 
   const recorded = withPost(
     loaded.ledger,
-    relative,
+    target,
     site,
     (input.now ?? new Date()).toISOString(),
     postingNotationTextHash(parts.subtitle, parts.body, markers),
@@ -188,7 +262,7 @@ export async function markPosted(input: {
           : "投稿の台帳に書けませんでした",
     };
   }
-  return { ok: true, message: "投稿の印を付けました" };
+  return { ok: true, message: picked ? `${picked.label}に投稿の印を付けました` : "投稿の印を付けました" };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);

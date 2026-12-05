@@ -799,7 +799,7 @@ export function mountEpisodeScreen(
     more.addEventListener("click", async () => {
       // ［投稿の印］は投稿先を登録した作品でだけ出す（2026-11-29 作者の答え「投稿先の登録が無い作品では出さない」）。
       // 台帳が読めない・壊れているときは出す（押すと訳を知らせる）
-      const posting = options.workRoot ? await readPostingMark(store, options.workRoot, path).catch(() => ({ kind: "blocked" as const })) : { kind: "none" as const };
+      const posting = options.workRoot ? await readPostingMark(store, options.workRoot, path, caretLine()).catch(() => ({ kind: "blocked" as const })) : { kind: "none" as const };
       const blocks = runAi && options.aiBlocks ? await options.aiBlocks(["typo", "proofread", "synopsis"]).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
       if (destroyed) return;
       void chooseFrom([
@@ -1399,10 +1399,12 @@ export function mountEpisodeScreen(
     if (!pageUrl || !chosen.site) return options.toast(result.message);
     void tellWithLink(result.message, { label: `${postingSiteInfo(chosen.site).label}の投稿ページを開く`, url: pageUrl });
   };
+  /** 原稿のカーソルの行（1始まり）。原稿の欄がまだ無ければ undefined。合本のどの話かを決める（書き出しと同じ見方） */
+  const caretLine = (): number | undefined => (pane ? pane.value().slice(0, pane.selection().start).split("\n").length : undefined);
   /**
    * ［…］→［投稿の印］（2026-11-29 作者「メニューを文章にしないで下さい」で［投稿しました］から改名）：投稿の台帳へ「投稿しました」の印を付ける（2026-11-28 作者の答え「付ける（ぶつかったら両方の印を残す）」。
    * `platform/postingMark.ts`）。先に保存を済ませ（印は置き場の本文から取る）、登録した投稿先のうち、まだ出した印の無いサイトを選ぶ。
-   * 付けた印を外す口は無い（本体の投稿キットにも無い。外すには台帳を手で直す）。出し直しの記録はパソコンの投稿キットで
+   * 合本はカーソルのある話に付ける（2026-12-06）。付けた印を外す口は無い（本体の投稿キットにも無い。外すには台帳を手で直す）。出し直しの記録はパソコンの投稿キットで
    */
   const markPostedFlow = async (): Promise<void> => {
     if (!options.workRoot) return options.toast("作品の中の話でないので、投稿の印は付けられません");
@@ -1411,7 +1413,9 @@ export function mountEpisodeScreen(
       const status = await session.flush();
       if (status !== "保存済み") return options.toast("保存できていないので、投稿の印は付けません");
     }
-    const read = await readPostingMark(store, root, path);
+    // 合本はカーソルのある話に付ける（保存を済ませたので、原稿の行は置き場の本文の行と同じ）
+    const line = caretLine();
+    const read = await readPostingMark(store, root, path, line);
     if (destroyed) return;
     if (read.kind === "none") return options.toast("この作品には投稿先が登録されていません（パソコンの投稿キットで登録します）");
     if (read.kind === "blocked") return options.toast(read.message);
@@ -1422,12 +1426,12 @@ export function mountEpisodeScreen(
     const site = picked as PostingSiteId;
     const posted = read.sites.filter((entry) => entry.posted).map((entry) => postingSiteInfo(entry.site).label);
     const sure = await askChoice(
-      `「${episodeScreenTitle(path)}」に、${postingSiteInfo(site).label}へ投稿した印を付けます。${posted.length > 0 ? `（出した印があるのは ${posted.join("・")}）` : ""}付けた印は、アプリでは外せません（パソコンの投稿キットにも外す釦はありません）。付けますか？`,
+      `「${episodeScreenTitle(path)}」${read.episodeLabel ? `の${read.episodeLabel}` : ""}に、${postingSiteInfo(site).label}へ投稿した印を付けます。${posted.length > 0 ? `（出した印があるのは ${posted.join("・")}）` : ""}付けた印は、アプリでは外せません（パソコンの投稿キットにも外す釦はありません）。付けますか？`,
       "付ける",
       "やめる"
     );
     if (!sure || destroyed) return;
-    const result = await markPosted({ store, workRoot: root, episodePath: path, site, ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}) });
+    const result = await markPosted({ store, workRoot: root, episodePath: path, site, ...(line !== undefined ? { caretLine: line } : {}), ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}) });
     options.toast(result.message);
   };
   const copyOrPaste = async (id: "copy" | "paste", target: WritingPane): Promise<void> => {

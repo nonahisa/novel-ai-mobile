@@ -15,6 +15,7 @@ export {
   postingEpisodeKey,
   unpostedSites,
   withPost,
+  type PostingEpisodeTarget,
   type PostingLedger,
 } from "novel-ai-assistant/src/models/posting";
 export {
@@ -117,7 +118,7 @@ export { POSTING_FILE, POSTING_SCHEMA_VERSION } from "novel-ai-assistant/src/mod
 export { TIMELINE_SCHEMA_VERSION } from "novel-ai-assistant/src/models/timeline";
 export { findLatestEpisode } from "novel-ai-assistant/src/core/latestEpisode";
 export { parseEpisodeMetadata } from "novel-ai-assistant/src/core/metadataParser";
-export { collectedEpisodeStarts, parseCollectedFile } from "novel-ai-assistant/src/core/collectedFile";
+export { collectedEpisodeIndexAt, collectedEpisodeStarts, parseCollectedFile } from "novel-ai-assistant/src/core/collectedFile";
 export { isWorkInfoFile } from "novel-ai-assistant/src/core/workInfoFile";
 export { inferChapterHint, toChapterHintNote } from "novel-ai-assistant/src/core/episodeChapterHint";
 export { containsConflictMarkers } from "novel-ai-assistant/src/core/mergeGuard";
@@ -132,7 +133,7 @@ export { matchWorkFormat, selectableWorkFormats, suggestWorkFormat, type WorkFor
 export { GENRE_SITES, formatGenres, listGenres, type GenreChoice, type GenreSite } from "novel-ai-assistant/src/core/genre";
 export { CHAPTERS_FILE, CHAPTERS_SCHEMA_VERSION, assertUniqueStarts, findChapterStartingAt, parseChapterSet, withChapterStartingAt, type Chapter, type ChapterSet } from "novel-ai-assistant/src/models/chapter";
 export { groupEpisodesByChapter, type ChapterGrouping } from "novel-ai-assistant/src/core/chapterGrouping";
-export { episodeTitle, formatChapterLabel, episodeListLabel, isCollectedFile } from "novel-ai-assistant/src/core/episodeLabel";
+export { collectedChapterLabel, episodeTitle, formatChapterLabel, episodeListLabel, isCollectedFile } from "novel-ai-assistant/src/core/episodeLabel";
 export {
   AIWRITER_DIR,
   CONFIG_FILE,

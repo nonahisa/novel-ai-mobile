@@ -1304,7 +1304,7 @@ function takeSyncNotice(root: string): string | undefined {
 
 /**
  * 競合した話を選ぶ画面（引継ぎ書 60章）。［こちら｜あちら］で見る文を替え、下のボタンで選ぶ。
- * ［あちらにする］は確かめてから。選んだら同期の画面へ戻る（全部選び終えていれば取り込んで、その結果を出す）
+ * ［GitHub の版］は確かめてから。選んだら同期の画面へ戻る（全部選び終えていれば取り込んで、その結果を出す）
  */
 function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string, path: string, stillHere: () => boolean): void {
   const name = episodeNameOf(path);

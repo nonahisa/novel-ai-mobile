@@ -26,7 +26,7 @@ import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import { ledgerShapeProblem } from "./ledgerShapeGate";
 import { readWorkMemoMarkers } from "./memoMarkers";
 import { readTextFile, writeTextFilePreservingFormat, type TextFileContent } from "./textFile";
-import { readWorkLayout, scanWorkFolder } from "./workScan";
+import { readFormat, readWorkLayout, scanWorkFolder } from "./workScan";
 import { toStorePath } from "./paths";
 
 /**
@@ -130,7 +130,12 @@ interface CollectedPick {
  * 合本なら、カーソルの行（1始まり）のある話を選ぶ（本体の `collectedEpisodeIndexAt`。書き出しの「合本ならカーソルの話」と同じ見方）。
  * 合本でなければ null。合本なのに選べない（カーソルの行が分からない・話が読めない）なら理由の文
  */
-function pickCollected(text: string, caretLine: number | undefined, format: WorkFormatKey | undefined): CollectedPick | null | string {
+async function pickCollected(
+  text: string,
+  caretLine: number | undefined,
+  /** 作品の数え方。合本と分かったときだけ読む（［…］を開くたびに作品を読まない） */
+  format: () => Promise<WorkFormatKey | undefined>
+): Promise<CollectedPick | null | string> {
   const starts = collectedEpisodeStarts(text);
   if (starts.length === 0) return null;
   const episodes = parseCollectedFile(text);
@@ -140,7 +145,7 @@ function pickCollected(text: string, caretLine: number | undefined, format: Work
   const order = starts[collectedEpisodeIndexAt(starts, caretLine)]?.order;
   const episode = episodes.find((candidate) => candidate.order === order);
   if (!episode) return "まとめたファイルのどの話かが読めないので、投稿の印は付けられません";
-  const head = collectedChapterLabel({ insideCollected: true, chapterStart: episode.chapter }, `${episode.order}番目`, format);
+  const head = collectedChapterLabel({ insideCollected: true, chapterStart: episode.chapter }, `${episode.order}番目`, await format());
   return { chapter: episode.chapter, order: episode.order, title: episode.title, body: episode.body, label: episode.title ? `${head}　${episode.title}` : head };
 }
 
@@ -168,7 +173,7 @@ export async function readPostingMark(
   }
   const problem = episodeProblem(text);
   if (problem) return { kind: "blocked", message: problem };
-  const picked = pickCollected(text, caretLine, await formatOf(store, workRoot));
+  const picked = await pickCollected(text, caretLine, () => formatOf(store, workRoot));
   if (typeof picked === "string") return { kind: "blocked", message: picked };
   const { ledger } = read.loaded;
   const target = targetOf(relative, picked);
@@ -179,10 +184,10 @@ export async function readPostingMark(
   };
 }
 
-/** 作品の数え方（話・本目など。合本の見出しに使う）。読めなければ既定 */
+/** 作品の数え方（話・本目など。合本の見出しに使う）。作品の設定だけを読む。読めなければ既定 */
 async function formatOf(store: FileStore, workRoot: string): Promise<WorkFormatKey | undefined> {
   try {
-    return (await scanWorkFolder(store, workRoot)).format;
+    return await readFormat(store, (await readWorkLayout(store, workRoot)).settings);
   } catch {
     return undefined;
   }
@@ -227,7 +232,7 @@ export async function markPosted(input: {
   }
   const problem = episodeProblem(text);
   if (problem) return { ok: false, message: problem };
-  const picked = pickCollected(text, input.caretLine, format);
+  const picked = await pickCollected(text, input.caretLine, async () => format);
   if (typeof picked === "string") return { ok: false, message: picked };
   const target = targetOf(relative, picked);
   if (isPosted(loaded.ledger, target, site)) return { ok: false, message: "この話は、もうこのサイトへ出した印があります" };

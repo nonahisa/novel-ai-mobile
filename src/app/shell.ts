@@ -656,7 +656,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           route.tab,
           route.tab.id === "other" ? `モバイル版 ${__APP_VERSION__}（本体の部品 ${SHARED_VERSION}）` : undefined,
           route.tab.id === "works"
-            ? `<p class="pull-hint" id="pullHint" role="status" hidden></p><div id="workListSlot" aria-busy="true"></div>`
+            ? `<p class="pull-hint" id="pullHint" role="status" hidden></p><div class="pull-cancel"><button type="button" class="ghost" id="syncAllCancel" hidden>中止</button></div><div id="workListSlot" aria-busy="true"></div>`
             : route.tab.id === "write"
               ? renderWriteLead(lastEpisodeInWorks(), recentEpisodesInWorks(), writtenEpisodesInWorks())
               : route.tab.id === "proposals"
@@ -983,6 +983,19 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         });
     },
   });
+  // 全体同期の［中止］（2026-12-05 iPad で「同期しています…」のまま26分止まり、止める手が無かった。引継ぎ書 261章）。
+  // いまの作品の受信・送信は途中で切らず（書きかけで止めない）、済んだ所で次へ進まない
+  let cancelAll: (() => void) | undefined;
+  const syncAllCancelButton = (shown: boolean) => {
+    const cancel = screen.querySelector<HTMLButtonElement>("#syncAllCancel");
+    if (cancel) cancel.hidden = !shown;
+  };
+  screen.addEventListener("click", (event) => {
+    if (!(event.target as HTMLElement).closest("#syncAllCancel") || !cancelAll) return;
+    cancelAll();
+    syncAllCancelButton(false);
+    pullHint("中止しています…（いまの作品が済んだら止めます）");
+  });
   // 全体同期（`syncAll.ts`）：GitHub とつないだ作品を1つずつ、受信してから送信する。済むまでボタンを押せなくする
   screen.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("#syncAll");
@@ -994,12 +1007,21 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     syncingAll = true;
     pulling = true;
     button.disabled = true;
-    pullHint("同期しています…");
-    // 開いた直後は自動の取得が走っていることが多い。断らずに、済むのを待ってから始める
-    void autoFetch
-      .whenIdle()
-      .then(() =>
-        syncAllWorks<WorkSyncState | undefined>({
+    let cancelled = false;
+    let onCancel: () => void = () => undefined;
+    const cancelledEarly = new Promise<"cancelled">((resolve) => (onCancel = () => resolve("cancelled")));
+    cancelAll = () => {
+      cancelled = true;
+      onCancel();
+    };
+    syncAllCancelButton(true);
+    pullHint(autoFetch.isRunning() ? "自動の受信が済むのを待っています…" : "同期しています…");
+    // 開いた直後は自動の取得が走っていることが多い。断らずに、済むのを待ってから始める。待つあいだに［中止］なら始めない
+    void Promise.race([autoFetch.whenIdle(), cancelledEarly])
+      .then((waited) =>
+        waited === "cancelled"
+          ? { signIn: false, message: "全体同期を中止しました", failures: [] }
+          : syncAllWorks<WorkSyncState | undefined>({
           listRepos: gitRepos,
           token: githubToken,
           fetchOne: (root, token) =>
@@ -1011,7 +1033,10 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             const state = await syncStateOf(store, root);
             return state === "unreadable" ? "unknown" : { deleted: (state?.unsent ?? []).filter((file) => file.deleted).length, state };
           },
-          canRun: () => !leaveGuard && onWorkList(),
+          canRun: () => !cancelled && !leaveGuard && onWorkList(),
+          onProgress: (progress) => {
+            if (!cancelled) pullHint(`同期しています（${progress.index}/${progress.total}）：${progress.root} の${progress.step === "receive" ? "受信" : "送信"}`);
+          },
           onError: (root, step, error) => noteFailure(step === "receive" ? "全体同期（受け取る）" : "全体同期（送る）", error, { 作品: root }),
         })
       )
@@ -1032,6 +1057,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       .finally(() => {
         syncingAll = false;
         pulling = false;
+        cancelAll = undefined;
+        syncAllCancelButton(false);
         pullHint(undefined);
         // 札（送り済み・競合・未投稿）と字数を出し直す。ボタンも押せるように戻る
         if (onWorkList() && !leaveGuard) render();
@@ -1387,32 +1414,41 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
     if (dateSpan) dateSpan.textContent = label;
     else meta.insertAdjacentHTML("beforeend", `<span>${escapeHtml(label)}</span>`);
   };
-  // 書庫（2026-11-29 作者の答え「案C」）：書庫ぜんぶの同期の状態は1回だけ調べ、札と最後に書いた日は見出しへ。
-  // 作品の行には、その作品の中で送っていない話の数だけ（本体の設計書 5.5.17）。見出しの札を押すと書庫の同期の画面
-  for (const section of [...slot.querySelectorAll<HTMLElement>("section.library[data-library]")]) {
-    const library = section.dataset.library!;
-    const counting = performance.now();
-    const [state, undecided] = await Promise.all([syncStateOf(store, library), undecidedCountOf(store, library)]);
-    worksTiming(
-      `作品一覧：書庫の札を数える ${Math.round(performance.now() - counting)}ms（${state === "unreadable" ? "数えられない" : state ? `送っていない話 ${state.unsent.length}・ほかの変更 ${state.otherCount}` : "git で持っていない"}・競合 ${undecided}）`
-    );
-    if (!stillHere()) return;
-    const head = section.querySelector<HTMLElement>(".library-head")!;
-    head.querySelector(".library-fold")?.insertAdjacentHTML("beforebegin", flagButtonHtml(state, library, undecided));
-    const counted = state === "unreadable" ? undefined : state;
-    setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(counted));
-    for (const card of [...section.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
-      const mine = libraryWorkUnsent(counted, card.dataset.work!);
-      if (mine.count > 0) card.insertAdjacentHTML("beforeend", `<span class="flag warn" data-work-unsent>${escapeHtml(`送っていない話：${mine.count}`)}</span>`);
-      setLastWritten(card.querySelector<HTMLElement>(".work-meta"), mine.latest);
+  // 書庫と、書庫の外の作品は、並べて数える（2026-12-05 iPad：18作品の書庫を数え終わるまで、ほかの作品の札も出なかった。
+  // 引継ぎ書 261章）。書庫の外の作品から先に始める（1作品ずつで、早く済む）
+  await Promise.all([fillSingleWorks(), fillLibraries()]);
+
+  async function fillLibraries(): Promise<void> {
+    // 書庫（2026-11-29 作者の答え「案C」）：書庫ぜんぶの同期の状態は1回だけ調べ、札と最後に書いた日は見出しへ。
+    // 作品の行には、その作品の中で送っていない話の数だけ（本体の設計書 5.5.17）。見出しの札を押すと書庫の同期の画面
+    for (const section of [...slot.querySelectorAll<HTMLElement>("section.library[data-library]")]) {
+      const library = section.dataset.library!;
+      const counting = performance.now();
+      const [state, undecided] = await Promise.all([syncStateOf(store, library), undecidedCountOf(store, library)]);
+      worksTiming(
+        `作品一覧：書庫の札を数える ${Math.round(performance.now() - counting)}ms（${state === "unreadable" ? "数えられない" : state ? `送っていない話 ${state.unsent.length}・ほかの変更 ${state.otherCount}` : "git で持っていない"}・競合 ${undecided}）`
+      );
+      if (!stillHere()) return;
+      const head = section.querySelector<HTMLElement>(".library-head")!;
+      head.querySelector(".library-fold")?.insertAdjacentHTML("beforebegin", flagButtonHtml(state, library, undecided));
+      const counted = state === "unreadable" ? undefined : state;
+      setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(counted));
+      for (const card of [...section.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
+        const mine = libraryWorkUnsent(counted, card.dataset.work!);
+        if (mine.count > 0) card.insertAdjacentHTML("beforeend", `<span class="flag warn" data-work-unsent>${escapeHtml(`送っていない話：${mine.count}`)}</span>`);
+        setLastWritten(card.querySelector<HTMLElement>(".work-meta"), mine.latest);
+      }
     }
   }
-  for (const card of [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
-    if (libraryOf(card.dataset.work!) !== undefined) continue;
-    const [state, undecided] = await Promise.all([syncStateOf(store, card.dataset.work!), undecidedCountOf(store, card.dataset.work!)]);
-    if (!stillHere()) return;
-    card.insertAdjacentHTML("beforeend", flagButtonHtml(state, card.dataset.work!, undecided, true));
-    setLastWritten(card.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(state === "unreadable" ? undefined : state));
+
+  async function fillSingleWorks(): Promise<void> {
+    for (const card of [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
+      if (libraryOf(card.dataset.work!) !== undefined) continue;
+      const [state, undecided] = await Promise.all([syncStateOf(store, card.dataset.work!), undecidedCountOf(store, card.dataset.work!)]);
+      if (!stillHere()) return;
+      card.insertAdjacentHTML("beforeend", flagButtonHtml(state, card.dataset.work!, undecided, true));
+      setLastWritten(card.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(state === "unreadable" ? undefined : state));
+    }
   }
 }
 

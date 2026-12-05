@@ -454,6 +454,29 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
   });
 
+  // 2026-12-05 iPad で「同期しています…」のまま26分、どこで止まっているか分からず、止める手も無かった（引継ぎ書 261章）
+  test("全体同期：何作品目のどの作品の受信かを出し、［中止］で、いまの作品が済んだ所で止める", async ({ page }) => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await signIn(page, async (route) => {
+      await answered;
+      return route.abort("internetdisconnected");
+    });
+    await page.locator(".appbar #syncAll").click();
+    const hint = page.locator("#pullHint");
+    await expect(hint).toHaveText(/^同期しています（1\/1）：.+の受信$/);
+    const cancel = page.locator("#syncAllCancel");
+    await expect(cancel).toBeVisible();
+    await expect(cancel).toHaveText("中止");
+    await cancel.click();
+    await expect(hint).toHaveText("中止しています…（いまの作品が済んだら止めます）");
+    await expect(cancel).toBeHidden();
+    answer();
+    await expect(page.locator("#toast")).toHaveText(/^通信できないので、前のままです/);
+    await expect(page.locator(".appbar #syncAll")).toBeEnabled();
+    await expect(hint).toBeHidden();
+  });
+
   test("全体同期：通信できなければ、前のままと1行だけ", async ({ page }) => {
     await signIn(page, (route) => route.abort("internetdisconnected"));
     await page.locator(".appbar #syncAll").click();

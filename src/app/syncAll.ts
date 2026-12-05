@@ -34,8 +34,21 @@ export interface SyncAllDeps<S = unknown> {
    */
   unsent(root: string): Promise<{ deleted: number; state: S } | "unknown">;
   canRun(): boolean;
+  /**
+   * 進み具合（何作品目か・どの作品か・受信か送信か）。受信・送信を始める前に呼ぶ（2026-12-05 iPad で「同期しています…」のまま
+   * 26分、どこで止まっているか分からなかった。引継ぎ書 261章）
+   */
+  onProgress?(progress: SyncAllProgress): void;
   /** 受信・送信で投げられた誤り（障害報告用の記録へ。結果の1行は種類で分ける） */
   onError?(root: string, step: "receive" | "send", error: unknown): void;
+}
+
+export interface SyncAllProgress {
+  /** 1から */
+  index: number;
+  total: number;
+  root: string;
+  step: "receive" | "send";
 }
 
 export interface SyncAllFailure {
@@ -104,11 +117,12 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
       return { kind: "failed", reason: fetchFailure(error) };
     }
   };
-  for (const root of repos) {
+  for (const [index, root] of repos.entries()) {
     if (!deps.canRun()) {
       stopped = true;
       break;
     }
+    deps.onProgress?.({ index: index + 1, total: repos.length, root, step: "receive" });
     const incoming = await attempt(root, "receive", () =>
       deps.fetchOne(root, token),
     );
@@ -125,6 +139,8 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
       stopped = true;
       break;
     }
+    // 送る前の数え（書庫ぜんぶをたどる）も「送信」に含める
+    deps.onProgress?.({ index: index + 1, total: repos.length, root, step: "send" });
     const counted = await deps.unsent(root).catch((): "unknown" => "unknown");
     if (counted === "unknown") {
       unreadable += 1;

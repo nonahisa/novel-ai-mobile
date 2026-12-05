@@ -1,4 +1,5 @@
 import "./bufferShim";
+import { gitCache } from "./gitCache";
 import git from "isomorphic-git";
 import { sideFileName } from "novel-ai-assistant/src/core/conflictFile";
 import { decodeBytes, type TextFileContent } from "novel-ai-assistant/src/core/textDecode";
@@ -119,10 +120,10 @@ interface ChoiceRecord {
 
 /** 版の木を「道 → 中身の名前」に開く */
 async function flattenCommit(fs: GitFs, dir: string, commit: string): Promise<Map<string, string>> {
-  const { commit: body } = await git.readCommit({ fs, dir, oid: commit });
+  const { commit: body } = await git.readCommit({ fs, cache: gitCache(fs), dir, oid: commit });
   const out = new Map<string, string>();
   const walk = async (tree: string, prefix: string): Promise<void> => {
-    const { tree: entries } = await git.readTree({ fs, dir, oid: tree });
+    const { tree: entries } = await git.readTree({ fs, cache: gitCache(fs), dir, oid: tree });
     for (const entry of entries) {
       const path = prefix + entry.path;
       if (entry.type === "tree") await walk(entry.oid, `${path}/`);
@@ -315,7 +316,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
       await store.deleteFile(storePath);
     } else {
       // あちらの中身をそのまま書く（取り込んだ版の木と作業の木を同じにするため。形を変えると「変わった話」になる）
-      const { blob } = await git.readBlob({ fs, dir, oid: entry.theirs });
+      const { blob } = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: entry.theirs });
       if (entry.base === null) {
         await store.createDirectory(dirname(storePath));
         await store.writeFile(storePath, blob, { mode: "create" });
@@ -330,7 +331,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: plan.theirs, force: true });
   await git.writeRef({ fs, dir, ref: `refs/remotes/origin/${branch}`, value: plan.theirs, force: true });
   // 索引を新しい HEAD にそろえる（こちらの文を残した話は、作業の木だけが違う＝送っていない話になる）
-  for (const entry of plan.entries) await git.resetIndex({ fs, dir, filepath: entry.path });
+  for (const entry of plan.entries) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: entry.path });
   await clearChoices(fs, dir);
 
   const kept = plan.entries.filter((entry) => entry.kind === "ours_only" || entry.kind === "conflict").map((entry) => entry.path);
@@ -346,7 +347,7 @@ async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Pr
   const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
   if (name !== POSTING_FILE || entry.base === null || entry.ours === null || entry.theirs === null) return undefined;
   try {
-    const blobText = async (oid: string) => decodeBytes((await git.readBlob({ fs, dir, oid })).blob).text;
+    const blobText = async (oid: string) => decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid })).blob).text;
     const ours = decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array)).text;
     return mergePostingLedgerTexts(await blobText(entry.base), ours, await blobText(entry.theirs));
   } catch {
@@ -390,7 +391,7 @@ export async function readConflict(
 
   const fromBlob = async (oid: string | null): Promise<ConflictSide> => {
     if (oid === null) return { exists: false, text: "", oid: null };
-    const { blob } = await git.readBlob({ fs, dir, oid });
+    const { blob } = await git.readBlob({ fs, cache: gitCache(fs), dir, oid });
     return { exists: true, text: decodeBytes(blob).text, oid };
   };
   let content: TextFileContent | undefined;
@@ -475,7 +476,7 @@ export async function applyConflictChoice(
     }
     if (!original) {
       // こちらは消していた。あちらの中身をそのまま新しく作る（本文を書き戻す口は、在るファイルにしか書かない）
-      const { blob } = await git.readBlob({ fs, dir, oid: material.theirs.oid! });
+      const { blob } = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: material.theirs.oid! });
       try {
         await store.createDirectory(dirname(storePath));
         await store.writeFile(storePath, blob, { mode: "create" });

@@ -1,4 +1,5 @@
 import "./bufferShim";
+import { gitCache } from "./gitCache";
 import git from "isomorphic-git";
 import {
   pushViaGitHubApi,
@@ -42,7 +43,7 @@ type GitFs = ReturnType<typeof createGitFs>;
 /** 手元の HEAD の版と、その中の道の中身の名前（無ければ undefined） */
 async function headBlobOid(fs: GitFs, dir: string, head: string, filepath: string): Promise<string | undefined> {
   try {
-    return (await git.readBlob({ fs, dir, oid: head, filepath })).oid;
+    return (await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath })).oid;
   } catch {
     return undefined;
   }
@@ -74,7 +75,7 @@ export async function collectChanges(
 ): Promise<FileChange[]> {
   const keep = (path: string) => !isRecoveryPath(path) && (!filter || filter(path));
   const head = await git.resolveRef({ fs, dir, ref: "HEAD" });
-  const matrix = await git.statusMatrix({ fs, dir, filter: keep });
+  const matrix = await git.statusMatrix({ fs, cache: gitCache(fs), dir, filter: keep });
   const candidates = new Set<string>();
   for (const [path, headState, workdirState] of matrix) {
     // 1 と 2 の違い＝書き換え、0 と 2＝新しい話、1 と 0＝消した話
@@ -135,7 +136,7 @@ function fetchAdopt(input: WorkPushInput): (commit: string) => Promise<void> {
 
 async function hasCommit(fs: GitFs, dir: string, oid: string): Promise<boolean> {
   try {
-    await git.readCommit({ fs, dir, oid });
+    await git.readCommit({ fs, cache: gitCache(fs), dir, oid });
     return true;
   } catch {
     return false;
@@ -149,12 +150,12 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   if (changes.length === 0) return { kind: "nothing_to_push" };
 
   const baseCommit = await git.resolveRef({ fs, dir, ref: "HEAD" });
-  const baseTree = (await git.readCommit({ fs, dir, oid: baseCommit })).commit.tree;
+  const baseTree = (await git.readCommit({ fs, cache: gitCache(fs), dir, oid: baseCommit })).commit.tree;
 
   // 索引に足して、手元の git で木の名前を数える（枝は動かさない）
   for (const change of changes) {
-    if ("deleted" in change) await git.remove({ fs, dir, filepath: change.path });
-    else await git.add({ fs, dir, filepath: change.path });
+    if ("deleted" in change) await git.remove({ fs, cache: gitCache(fs), dir, filepath: change.path });
+    else await git.add({ fs, cache: gitCache(fs), dir, filepath: change.path });
   }
   const local = await git.commit({
     fs,
@@ -163,7 +164,7 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
     author: { name: input.author.name, email: input.author.email },
     noUpdateBranch: true,
   });
-  const expectedTree = (await git.readCommit({ fs, dir, oid: local })).commit.tree;
+  const expectedTree = (await git.readCommit({ fs, cache: gitCache(fs), dir, oid: local })).commit.tree;
 
   const result = await pushViaGitHubApi(
     {
@@ -190,7 +191,7 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
     return { ...result, adopted: false };
   }
   if (!(await hasCommit(fs, dir, result.commit))) return { ...result, adopted: false };
-  const adoptedTree = (await git.readCommit({ fs, dir, oid: result.commit })).commit.tree;
+  const adoptedTree = (await git.readCommit({ fs, cache: gitCache(fs), dir, oid: result.commit })).commit.tree;
   if (adoptedTree !== expectedTree) return { ...result, adopted: false };
   await git.writeRef({ fs, dir, ref: `refs/heads/${input.branch}`, value: result.commit, force: true });
   await git.writeRef({ fs, dir, ref: `refs/remotes/origin/${input.branch}`, value: result.commit, force: true });

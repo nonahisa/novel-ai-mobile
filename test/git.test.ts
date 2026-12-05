@@ -3,7 +3,7 @@ import git from "isomorphic-git";
 import { describe, expect, test } from "vitest";
 import { removeTree } from "../src/platform/git";
 import { MemoryGitFsBackend, createGitFs, normalizeGitPath } from "../src/platform/gitFs";
-import { GitBinaryBodyError, asciiBody, createNativeGitHttp } from "../src/platform/gitHttp";
+import { GIT_CONNECT_TIMEOUT_MS, GIT_READ_TIMEOUT_MS, GitBinaryBodyError, asciiBody, createNativeGitHttp } from "../src/platform/gitHttp";
 import { bytesToBase64 } from "../src/platform/capacitorFileStore";
 
 /**
@@ -122,6 +122,19 @@ describe("通信の口（端末の側は偽物）", () => {
     const received: number[] = [];
     for await (const part of response.body!) received.push(...part);
     expect(received).toEqual([0, 1, 0xff]);
+  });
+
+  test("通信に時間切れを付ける（2026-12-05 iPad の［全体同期］が終わらなかった。答えが来ないまま待ち続けない）", async () => {
+    const sent: Array<{ connectTimeout?: number; readTimeout?: number }> = [];
+    const http = createNativeGitHttp(async (options) => {
+      sent.push(options);
+      return { status: 200, url: options.url, headers: {}, data: "" };
+    });
+    await http.request({ url: "https://github.com/x/y.git/info/refs?service=git-upload-pack", method: "GET", headers: {} });
+    expect(sent[0]!.connectTimeout).toBe(GIT_CONNECT_TIMEOUT_MS);
+    expect(sent[0]!.readTimeout).toBe(GIT_READ_TIMEOUT_MS);
+    expect(GIT_CONNECT_TIMEOUT_MS).toBeGreaterThan(0);
+    expect(GIT_READ_TIMEOUT_MS).toBeGreaterThanOrEqual(GIT_CONNECT_TIMEOUT_MS);
   });
 
   test("2進の本文（送信の版の中身）は、壊して送らずに止める", () => {

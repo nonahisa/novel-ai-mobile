@@ -1,4 +1,5 @@
 import "./bufferShim";
+import { gitCache } from "./gitCache";
 import git from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import { collectChanges } from "./workPush";
@@ -219,7 +220,7 @@ export async function isBaselineOnlyChange(fs: GitFs, dir: string, path: string)
   let before: string | undefined;
   try {
     const head = await git.resolveRef({ fs, dir, ref: "HEAD" });
-    const { blob } = await git.readBlob({ fs, dir, oid: head, filepath: path });
+    const { blob } = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath: path });
     before = new TextDecoder().decode(blob);
   } catch {
     before = undefined;

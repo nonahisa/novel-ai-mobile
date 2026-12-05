@@ -74,6 +74,49 @@ describe("この端末の字数の記録", () => {
     expect(isBaselineOnlyStatsChange(file([day], 1), "<<<<<<<")).toBe(false);
     expect(isBaselineOnlyStatsChange(file([day], 1), undefined)).toBe(false);
   });
+
+  /*
+    2026-12-05 iPad：同期の確かめ用の作品の第1話に「あ」を書いて保存し、すぐ消して保存したら、話は元どおりなのに
+    「ほかの変更：1」が出た（今日の行が {増減 0・打った字 0・保存 2回} で足されたため）。作者の答え B「PC も揃えてください」：
+    日ごとの記録で、増減も打った字も 0 で、保存の回数だけ増えた変更は、送っていない変更に数えない
+  */
+  it("書いてすぐ消しただけ（増減も打った字も0で、保存の回数だけ増えた）なら、送っていない変更に数えない", async () => {
+    const text = async (store: MemoryFileStore) => new TextDecoder().decode(await store.readFile(statsFilePath(ROOT, "phone1")));
+    // 今日の行がまだ無い日
+    {
+      const { store, recorder } = await setup("霧が出た。");
+      await recorder.record(ROOT); // 初回は基準だけ（これが最後にそろえた版）
+      const head = await text(store);
+      await store.writeFile(`${ROOT}/本文/第1話.txt`, enc("霧が出た。あ"), { mode: "overwrite" });
+      await recorder.record(ROOT);
+      await store.writeFile(`${ROOT}/本文/第1話.txt`, enc("霧が出た。"), { mode: "overwrite" });
+      await recorder.record(ROOT);
+      expect(JSON.parse(await text(store)).days).toEqual([expect.objectContaining({ net: 0, gross: 0, saves: 2 })]);
+      expect(isBaselineOnlyStatsChange(head, await text(store))).toBe(true);
+    }
+    // 今日もう書いて送ってある日（今日の行の字数は変わらず、保存の回数だけ増える）
+    {
+      const { store, recorder } = await setup("霧が出た。");
+      await recorder.record(ROOT);
+      await store.writeFile(`${ROOT}/本文/第1話.txt`, enc("霧が出た。姉が来た。"), { mode: "overwrite" });
+      await recorder.record(ROOT);
+      const head = await text(store);
+      await store.writeFile(`${ROOT}/本文/第1話.txt`, enc("霧が出た。姉が来た。あ"), { mode: "overwrite" });
+      await recorder.record(ROOT);
+      await store.writeFile(`${ROOT}/本文/第1話.txt`, enc("霧が出た。姉が来た。"), { mode: "overwrite" });
+      await recorder.record(ROOT);
+      expect(isBaselineOnlyStatsChange(head, await text(store))).toBe(true);
+    }
+    // 書いた字が残れば、今までどおり数える
+    {
+      const { store, recorder } = await setup("霧が出た。");
+      await recorder.record(ROOT);
+      const head = await text(store);
+      await store.writeFile(`${ROOT}/本文/第1話.txt`, enc("霧が出た。あ"), { mode: "overwrite" });
+      await recorder.record(ROOT);
+      expect(isBaselineOnlyStatsChange(head, await text(store))).toBe(false);
+    }
+  });
 });
 
 /** 台帳の形の関所（2026-11-21 作者の答え「台帳の形が変わったときだけ止める」）：知らない新しい形の記録を、空から始め直して上書きしない */

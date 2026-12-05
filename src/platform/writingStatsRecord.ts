@@ -32,6 +32,7 @@ import { WRITING_STATS_FOLDER } from "./writingStatsRead";
  * - 基準が字数として同じなら書かない（`sameBaseline`。測った時刻だけ変わったファイルを作らない。本体の 2026-09-15 の直し）
  *
  * 基準だけを置き直した記録は、送っていない変更に数えず、自動の取得も止めない（`workSync.ts` の `isBaselineOnlyStatsChange`）。
+ * 書いてすぐ消しただけで保存の回数だけ増えた記録も同じ（2026-12-05 作者の答え B）。
  * 記録に失敗しても書くことは止めない（黙って次の回に任せる）。同じ作品の読み書きは1つずつ（開いた直後の保存と重ならない）
  */
 export function statsFilePath(root: string, deviceId: string): string {
@@ -186,7 +187,22 @@ export function isBaselineOnlyStatsChange(before: string | undefined, after: str
   if (before === undefined) return next.days.length === 0;
   const prev = parseStats(before);
   if (!prev) return false;
-  return prev.deviceId === next.deviceId && JSON.stringify(prev.days) === JSON.stringify(next.days);
+  return prev.deviceId === next.deviceId && JSON.stringify(countedDays(prev.days)) === JSON.stringify(countedDays(next.days));
+}
+
+/**
+ * 日の記録のうち、送る値打ちのある所だけ（比べるため）。保存の回数（`saves`）は外し、話ごとの内訳の増減も打った字も0の行は外し、
+ * そのうえで増減も打った字も0で、ほかに何も無い日は外す。書いてすぐ消しただけの保存（2026-12-05 iPad。作者の答え B
+ * 「PC も揃えてください」）は、これで変わらないことになる。知らない項目は残す（先の版が足した値の変わりは見落とさない）
+ */
+function countedDays(days: readonly DeviceWritingStats["days"][number][]): unknown[] {
+  return days.flatMap((day) => {
+    const { saves: _saves, files, ...rest } = day as typeof day & { files?: Record<string, { net?: number; gross?: number }> };
+    const kept = files ? Object.fromEntries(Object.entries(files).filter(([, count]) => !(count?.net === 0 && count?.gross === 0))) : undefined;
+    const out: Record<string, unknown> = { ...rest, ...(kept && Object.keys(kept).length > 0 ? { files: kept } : {}) };
+    const onlyZero = Object.keys(out).every((key) => key === "date" || key === "net" || key === "gross") && out.net === 0 && out.gross === 0;
+    return onlyZero ? [] : [out];
+  });
 }
 
 function parseStats(text: string): DeviceWritingStats | undefined {

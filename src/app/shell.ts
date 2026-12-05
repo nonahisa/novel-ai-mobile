@@ -1522,13 +1522,23 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
     if (dateSpan) dateSpan.textContent = label;
     else meta.insertAdjacentHTML("beforeend", `<span>${escapeHtml(label)}</span>`);
   };
-  // 数え終わるまで「確認中…」を出す（git で持っていない作品は、数えると札が消える）
-  for (const section of slot.querySelectorAll<HTMLElement>("section.library[data-library]")) {
-    section.querySelector(".library-fold")?.insertAdjacentHTML("beforebegin", checkingFlagHtml(section.dataset.library!, false));
-  }
-  for (const card of slot.querySelectorAll<HTMLElement>(".work-card[data-work]")) {
-    if (libraryOf(card.dataset.work!) === undefined) card.insertAdjacentHTML("beforeend", checkingFlagHtml(card.dataset.work!, true));
-  }
+  /*
+    数え終わるまで「確認中…」を出す。**git で持っている作品だけ**（`.git` が在るかだけを先に見る）。
+    git で持っていない作品に出すと、数え終わって札が消えたとき行が低くなり、押そうとした指の下に1つ下の作品が来る
+    （2026-12-06 #290 の CI：作品の長押しが下の作品に効いた。会員が押す瞬間にも起きる）
+  */
+  const hasGit = async (root: string): Promise<boolean> =>
+    store instanceof CapacitorFileStore && !!(await new CapacitorGitFsBackend().stat(`${workRepo(root).dir}/.git`).catch(() => undefined));
+  const sections = [...slot.querySelectorAll<HTMLElement>("section.library[data-library]")];
+  const cards = [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")].filter((card) => libraryOf(card.dataset.work!) === undefined);
+  const [sectionGit, cardGit] = await Promise.all([Promise.all(sections.map((section) => hasGit(section.dataset.library!))), Promise.all(cards.map((card) => hasGit(card.dataset.work!)))]);
+  if (!stillHere()) return;
+  sections.forEach((section, index) => {
+    if (sectionGit[index]) section.querySelector(".library-fold")?.insertAdjacentHTML("beforebegin", checkingFlagHtml(section.dataset.library!, false));
+  });
+  cards.forEach((card, index) => {
+    if (cardGit[index]) card.insertAdjacentHTML("beforeend", checkingFlagHtml(card.dataset.work!, true));
+  });
   // 書庫と、書庫の外の作品は、並べて数える（2026-12-05 iPad：18作品の書庫を数え終わるまで、ほかの作品の札も出なかった。
   // 引継ぎ書 261章）。書庫の外の作品から先に始める（1作品ずつで、早く済む）
   await Promise.all([fillSingleWorks(), fillLibraries()]);

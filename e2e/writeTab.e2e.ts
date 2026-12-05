@@ -72,6 +72,9 @@ test.describe("［書く］の最後に開いた話", () => {
     await page.locator('#tabbar [data-tab="write"]').click();
     await expect(page.locator(".last-episode .work-card")).toContainText("第1話 手紙");
     await expect(page.locator(".last-episode .work-card")).not.toContainText("に書いた");
+    // 書いていない話の札は薄い字で「開いただけ」（2026-12-05 作者の答え A）
+    await expect(page.locator(".last-episode.opened-only .work-card")).toContainText("開いただけ");
+    await expect(page.locator(".last-episode .work-card")).toHaveCSS("opacity", "0.6");
     const written = page.locator(".recent-episodes.written .ep");
     await expect(written.locator(".name")).toHaveText(["第3話 霧笛"]);
     await expect(written.locator(".chars")).toHaveText(/^今日 \d{1,2}:\d{2}$/);
@@ -84,6 +87,8 @@ test.describe("［書く］の最後に開いた話", () => {
     await expect(page.locator("#msEditor")).toHaveCount(0);
     await page.locator('#tabbar [data-tab="write"]').click();
     await expect(page.locator(".last-episode .work-card")).toContainText(/今日 \d{1,2}:\d{2} に書いた/);
+    await expect(page.locator(".last-episode.opened-only")).toHaveCount(0);
+    await expect(page.locator(".last-episode .work-card")).toHaveCSS("opacity", "1");
     await expect(page.locator(".recent-episodes.opened-only .ep .name")).toHaveText(["第1話 手紙"]);
     await expect(page.locator(".recent-episodes.written")).toHaveCount(0);
   });

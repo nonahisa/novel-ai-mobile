@@ -39,9 +39,41 @@ async function markState(store: FileStore, path: string): Promise<FolderMarkStat
   }
 }
 
+/**
+ * 招待から受け取った作品（この端末で覚える。同期しない）。編集部の作品は、ふつうの取り寄せと同じく置き場の根に置く
+ * （`編集部/` の下に置くと、作品の道のはじめの名前をリポジトリとみなす今の同期の作りと食い違う）。写しの印の無い古い写し
+ * （2026-10-01 より前に渡したまま）でも、招待から受け取ったものはこの覚えで見分ける
+ */
+export const EDITOR_WORKS_KEY = "novelai.editorWorks";
+
+export function readEditorWorks(storage: Pick<Storage, "getItem"> | undefined): Set<string> {
+  try {
+    const value = JSON.parse(storage?.getItem(EDITOR_WORKS_KEY) ?? "[]") as unknown;
+    return new Set(Array.isArray(value) ? value.filter((root): root is string => typeof root === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function rememberEditorWork(storage: Pick<Storage, "getItem" | "setItem"> | undefined, root: string, keep = true): void {
+  const works = readEditorWorks(storage);
+  if (keep) works.add(root);
+  else works.delete(root);
+  try {
+    storage?.setItem(EDITOR_WORKS_KEY, JSON.stringify([...works]));
+  } catch {
+    /* 覚えられなければ、写しの印で見分ける */
+  }
+}
+
 /** 編集部の作品か。`unknown` は印の組がありえない・読めない（どちらの一覧にも出さない） */
-export async function isEditorWork(store: FileStore, root: string): Promise<boolean | "unknown"> {
+export async function isEditorWork(
+  store: FileStore,
+  root: string,
+  storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage
+): Promise<boolean | "unknown"> {
   if (root === EDITING_HOME_FOLDER || root.startsWith(`${EDITING_HOME_FOLDER}/`)) return true;
+  if (readEditorWorks(storage).has(root)) return true;
   const mode = workModeFromMarks({
     editorCopy: await markState(store, joinStorePath(root, LEDGER_DIRECTORY, EDITOR_SHARE_MANIFEST_FILE)),
     authorSite: await markState(store, joinStorePath(root, LEDGER_DIRECTORY, EDITING_SITE_FILE)),
@@ -50,8 +82,12 @@ export async function isEditorWork(store: FileStore, root: string): Promise<bool
 }
 
 /** 作品を作者の作品と編集部の作品に分ける（並びはそのまま。見分けられない作品はどちらにも入れない） */
-export async function classifyWorks(store: FileStore, roots: readonly string[]): Promise<{ author: string[]; editor: string[] }> {
-  const kinds = await Promise.all(roots.map((root) => isEditorWork(store, root)));
+export async function classifyWorks(
+  store: FileStore,
+  roots: readonly string[],
+  storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage
+): Promise<{ author: string[]; editor: string[] }> {
+  const kinds = await Promise.all(roots.map((root) => isEditorWork(store, root, storage)));
   return {
     author: roots.filter((_, index) => kinds[index] === false),
     editor: roots.filter((_, index) => kinds[index] === true),

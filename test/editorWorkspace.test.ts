@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
-import { classifyWorks, isEditorWork, readEditorMode, writeEditorMode, EDITOR_MODE_KEY } from "../src/platform/editorWorkspace";
+import { classifyWorks, isEditorWork, readEditorMode, rememberEditorWork, writeEditorMode, EDITOR_MODE_KEY } from "../src/platform/editorWorkspace";
 
 /**
  * **編集者モードの一覧の分け方**（設計書 13.2。2026-12-06 作者の答え「編集者画面では編集のために受け取った作品だけ、作者モードでは
@@ -56,5 +56,18 @@ describe("編集者モードの覚え（端末ごと）", () => {
     expect(readEditorMode(storage)).toBe(true);
     writeEditorMode(storage, false);
     expect(map.has(EDITOR_MODE_KEY)).toBe(false);
+  });
+});
+
+describe("招待から受け取った作品の覚え", () => {
+  it("写しの印が無くても、招待から受け取った作品は編集部の作品。外すと作者の作品に戻る", async () => {
+    const s = await store();
+    const map = new Map<string, string>();
+    const storage = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+    expect(await isEditorWork(s, "灯台守_確認用", storage)).toBe(false);
+    rememberEditorWork(storage, "灯台守_確認用");
+    expect(await isEditorWork(s, "灯台守_確認用", storage)).toBe(true);
+    rememberEditorWork(storage, "灯台守_確認用", false);
+    expect(await isEditorWork(s, "灯台守_確認用", storage)).toBe(false);
   });
 });

@@ -14,7 +14,7 @@ import { ACTION_TREE, COMMUNITY_DISCORD_URL, isItemShownInActionList, type Actio
 
 /** 開ける画面 */
 /** `proposals` は［提案］のタブ（頭に、最後に開いた話の誤字脱字の入口がある） */
-export type ScreenId = "tategaki" | "check" | "allActions" | "github" | "import" | "display" | "licenses" | "ai" | "drafts" | "proposals" | "stats" | "update" | "materials" | "issueReport" | "aloud";
+export type ScreenId = "tategaki" | "check" | "allActions" | "github" | "import" | "display" | "licenses" | "ai" | "drafts" | "proposals" | "stats" | "update" | "materials" | "issueReport" | "aloud" | "editorMode";
 
 /**
  * 外の決まった URL を端末のブラウザで開く項目（画面を持たない）。開く先は ここの1つずつだけで、作品や原稿は送らない。
@@ -158,6 +158,8 @@ export const TABS: readonly PlannedTab[] = [
           // 2026-11-29 作者の答え「［ほか］→［設定］に置く」：読み上げの速さと声（`aloudSettings.ts`）
           { label: "読み上げ", built: "aloud" },
           { label: "書きかけの控え", built: "drafts" },
+          // 2026-12-06 作者の答え「案1：［ほか］→［設定］。端末ごと」：編集者モード（設計書 13.2。名前は名詞の形の決まりで「編集者モード」）
+          { label: "編集者モード", built: "editorMode" },
           { label: "更新", built: "update" },
           { label: "確認省略解除・初回設定" },
         ],

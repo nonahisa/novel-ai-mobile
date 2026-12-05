@@ -1,5 +1,6 @@
 import "./bufferShim";
 import { gitCache } from "./gitCache";
+import { fetchIncrementally } from "./fetchIncremental";
 import git from "isomorphic-git";
 import { sideFileName } from "novel-ai-assistant/src/core/conflictFile";
 import { decodeBytes, type TextFileContent } from "novel-ai-assistant/src/core/textDecode";
@@ -544,17 +545,23 @@ export async function fetchRemoteHead(input: {
   branch: string;
   token?: string;
 }): Promise<string> {
-  await git.fetch({
-    fs: input.fs,
-    http: await gitHttp(),
-    dir: input.dir,
-    url: `https://github.com/${input.owner}/${input.repo}.git`,
-    ref: input.branch,
-    singleBranch: true,
-    depth: 1,
-    ...(input.token ? { onAuth: () => ({ username: "x-access-token", password: input.token }) } : {}),
+  // 2回目からは手元の版より新しい分だけ（深さは `fetchIncrementally` が決める。引継ぎ書 262章）
+  return fetchIncrementally({
+    ...input,
+    gitFetch: async (depth) => {
+      await git.fetch({
+        fs: input.fs,
+        cache: gitCache(input.fs),
+        http: await gitHttp(),
+        dir: input.dir,
+        url: `https://github.com/${input.owner}/${input.repo}.git`,
+        ref: input.branch,
+        singleBranch: true,
+        ...(depth !== undefined ? { depth } : {}),
+        ...(input.token ? { onAuth: () => ({ username: "x-access-token", password: input.token }) } : {}),
+      });
+    },
   });
-  return git.resolveRef({ fs: input.fs, dir: input.dir, ref: `refs/remotes/origin/${input.branch}` });
 }
 
 function describe(error: unknown): string {

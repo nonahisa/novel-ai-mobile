@@ -1,0 +1,94 @@
+import "./bufferShim";
+import git from "isomorphic-git";
+import { gitCache } from "./gitCache";
+import { GITHUB_API, type ApiFetch } from "./githubCommitApi";
+import type { createGitFs } from "./gitFs";
+
+/**
+ * **2回目からの受信は、手元の版より新しい分だけを取る**（2026-12-05 母艦の決め A。引継ぎ書 262章）。
+ *
+ * 前は受信のたびに深さ1で取得していた。GitHub は浅い取得では手元の版を見ずに木を丸ごと送るので、新しい版が無くても書庫ほぼ丸ごと
+ * （iPad の novels で約 4.4MB）を取り直し、新しい版のたびに丸ごとの pack が1つずつ増えていた。
+ *
+ * 1. GitHub の枝の版を API で聞く（小さい）。手元にもうその版があれば、取りに行かずに `refs/remotes/origin/<枝>` だけそろえる
+ * 2. 手元の枝の版（`refs/heads/<枝>`。isomorphic-git が取得のときに「持っている」と伝える版）の子孫かを、GitHub の compare で聞く。
+ *    子孫（ahead）なら深さを付けずに取る。新しい版の分だけが届く
+ * 3. 歴史を書き換えて送られた（diverged・behind）・関係が分からない・聞けない・手元に枝が無いときは、前と同じく深さ1で取る
+ *    （深さなしで取ると、つながらない歴史を全部取りに行って大きくなるため）
+ *
+ * すでに溜まった古い pack は片づけない（2026-12-05 母艦：やらない）
+ */
+
+type GitFs = ReturnType<typeof createGitFs>;
+
+export interface IncrementalFetchInput {
+  fs: GitFs;
+  dir: string;
+  owner: string;
+  repo: string;
+  branch: string;
+  token?: string;
+  fetcher?: ApiFetch;
+  apiBase?: string;
+  /** 取得そのもの（`depth` が undefined なら深さなし）。端末では isomorphic-git の fetch、試験では偽の GitHub */
+  gitFetch: (depth: number | undefined) => Promise<void>;
+}
+
+const enc = encodeURIComponent;
+
+async function apiGet(input: IncrementalFetchInput, path: string): Promise<unknown | undefined> {
+  if (!input.token) return undefined;
+  const fetcher = input.fetcher ?? ((url, init) => globalThis.fetch(url, init));
+  try {
+    const response = await fetcher(`${input.apiBase ?? GITHUB_API}${path}`, {
+      method: "GET",
+      headers: { accept: "application/vnd.github+json", authorization: `Bearer ${input.token}`, "x-github-api-version": "2022-11-28" },
+    });
+    if (response.status !== 200) return undefined;
+    return await response.json();
+  } catch {
+    return undefined;
+  }
+}
+
+async function hasCommit(fs: GitFs, dir: string, oid: string): Promise<boolean> {
+  try {
+    await git.readCommit({ fs, cache: gitCache(fs), dir, oid });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 深さを決めて取得し、取ってきた枝の版を返す */
+export async function fetchIncrementally(input: IncrementalFetchInput): Promise<string> {
+  const { fs, dir, branch } = input;
+  const remoteRef = `refs/remotes/origin/${branch}`;
+  const repoPath = `/repos/${enc(input.owner)}/${enc(input.repo)}`;
+  const refData = (await apiGet(input, `${repoPath}/git/ref/heads/${branch.split("/").map(enc).join("/")}`)) as
+    | { object?: { sha?: unknown } }
+    | undefined;
+  const remoteHead = typeof refData?.object?.sha === "string" ? refData.object.sha : undefined;
+
+  let depth: number | undefined = 1;
+  if (remoteHead) {
+    // 1. もう持っている版なら取りに行かない
+    if (await hasCommit(fs, dir, remoteHead)) {
+      await git.writeRef({ fs, dir, ref: remoteRef, value: remoteHead, force: true });
+      return remoteHead;
+    }
+    // 2. 手元の枝の版の子孫なら、新しい分だけ
+    let local: string | undefined;
+    try {
+      local = await git.resolveRef({ fs, dir, ref: `refs/heads/${branch}` });
+    } catch {
+      local = undefined;
+    }
+    if (local) {
+      const compare = (await apiGet(input, `${repoPath}/compare/${local}...${remoteHead}`)) as { status?: unknown } | undefined;
+      if (compare?.status === "ahead") depth = undefined;
+    }
+  }
+  await input.gitFetch(depth);
+  return git.resolveRef({ fs, dir, ref: remoteRef });
+}

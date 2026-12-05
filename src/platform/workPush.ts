@@ -1,5 +1,6 @@
 import "./bufferShim";
 import { gitCache } from "./gitCache";
+import { fetchIncrementally } from "./fetchIncremental";
 import git from "isomorphic-git";
 import {
   pushViaGitHubApi,
@@ -120,16 +121,30 @@ export type WorkPushResult =
 
 /** 既定の取り込み：GitHub から浅く取得する（端末の通信の口。取得は文字の本文だけで足りる） */
 function fetchAdopt(input: WorkPushInput): (commit: string) => Promise<void> {
+  // 送ったばかりの版は手元の版の子孫なので、新しい分だけを取る（丸ごと取り直さない。引継ぎ書 262章）
   return async () => {
-    await git.fetch({
+    await fetchIncrementally({
       fs: input.fs,
-      http: await gitHttp(),
       dir: input.dir,
-      url: `https://github.com/${input.owner}/${input.repo}.git`,
-      ref: input.branch,
-      singleBranch: true,
-      depth: 1,
-      onAuth: () => ({ username: "x-access-token", password: input.token }),
+      owner: input.owner,
+      repo: input.repo,
+      branch: input.branch,
+      token: input.token,
+      ...(input.fetcher ? { fetcher: input.fetcher } : {}),
+      ...(input.apiBase ? { apiBase: input.apiBase } : {}),
+      gitFetch: async (depth) => {
+        await git.fetch({
+          fs: input.fs,
+          cache: gitCache(input.fs),
+          http: await gitHttp(),
+          dir: input.dir,
+          url: `https://github.com/${input.owner}/${input.repo}.git`,
+          ref: input.branch,
+          singleBranch: true,
+          ...(depth !== undefined ? { depth } : {}),
+          onAuth: () => ({ username: "x-access-token", password: input.token }),
+        });
+      },
     });
   };
 }

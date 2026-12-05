@@ -6,7 +6,18 @@ import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
  * 登録から外す（送っていないもの・GitHub と結んでいない作品は外さない）。作品は作り物（`_確認用`）だけ
  */
 async function longPressWork(page: Page, title: string) {
-  const box = (await page.locator(".work-card", { hasText: title }).boundingBox())!;
+  /*
+    札（同期・競合・未投稿）は一覧を描いたあとで数えて足すので、そのたびに行の高さが変わる。測ったあとで行が動くと、
+    押した所に別の作品が来る（2026-12-06 #290 の CI と、main でも96回に1回）。位置が2回続けて同じになるまで待ってから押す
+  */
+  const card = page.locator(".work-card", { hasText: title });
+  let box = (await card.boundingBox())!;
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(150);
+    const next = (await card.boundingBox())!;
+    if (next.y === box.y && next.height === box.height) break;
+    box = next;
+  }
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.waitForTimeout(700);

@@ -389,3 +389,7 @@ export {
   parseOpenAiModelEntries,
 } from "novel-ai-assistant/src/core/lmstudioChat";
 export { resolveTokensPerChar } from "novel-ai-assistant/src/core/sizeBudget";
+/** 編集者モード（設計書 13章）：作品フォルダーの印・編集部の置き場・手順の並び（本体の core。vscode に頼らない） */
+export { EDITING_HOME_FOLDER, EDITING_SITE_FILE, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, changesOutsideLedger, mergeProposalJsonl } from "novel-ai-assistant/src/core/editingRepo";
+export { workModeFromMarks, type FolderMarkState } from "novel-ai-assistant/src/core/editorMode";
+export { EDITOR_STEP_DEFS } from "novel-ai-assistant/src/core/stepDefs";

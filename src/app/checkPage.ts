@@ -1,3 +1,4 @@
+import { readEditorMode, writeEditorMode } from "../platform/editorWorkspace";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { AIError, SHARED_VERSION, fetchJson, postingNotationTextHash } from "../shared";
@@ -133,6 +134,13 @@ app.innerHTML = `
     <p class="note">入れると、話を開いたときにルビ・傍点を見た目のまま打てる欄で開きます。作品は「_確認用」で試してください。往復で1字でも変わるときは、記法のまま出します。</p>
     <button id="seeingToggle">入れる</button>
     <pre id="seeingResult" class="result"></pre>
+  </section>
+
+  <section class="card">
+    <h2>12. 編集者として使う（作りかけ）</h2>
+    <p class="note">入れると、［作品］には編集部の作品だけが並び、上に編集者メニューが出ます。作者の作品は、切ると元どおり並びます。会員に見える設定は、招待から作品を追加を作ってから置きます（設計書 13章）。</p>
+    <button id="editorModeToggle">入れる</button>
+    <pre id="editorModeResult" class="result"></pre>
   </section>
 `;
 
@@ -447,6 +455,20 @@ seeingToggle.addEventListener("click", () => {
     return;
   }
   paintSeeing();
+});
+
+// 12. 編集者モード（設計書 13章。段 4-1 は隠し。会員に見える［ほか］→［設定］の切り替えは段 4-2 で置く）
+const editorModeToggle = document.querySelector<HTMLButtonElement>("#editorModeToggle")!;
+const editorModeResult = document.querySelector<HTMLPreElement>("#editorModeResult")!;
+const paintEditorMode = () => {
+  const on = readEditorMode(window.localStorage);
+  editorModeToggle.textContent = on ? "切る" : "入れる";
+  editorModeResult.textContent = on ? "入っています（［作品］は編集部の作品だけ）" : "切ってあります（［作品］は作者の作品だけ）";
+};
+paintEditorMode();
+editorModeToggle.addEventListener("click", () => {
+  writeEditorMode(window.localStorage, !readEditorMode(window.localStorage));
+  paintEditorMode();
 });
 
 document.querySelector<HTMLButtonElement>("#clearTestWorks")!.addEventListener("click", async () => {

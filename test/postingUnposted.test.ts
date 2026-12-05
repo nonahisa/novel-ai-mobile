@@ -1,4 +1,6 @@
+import { episodePathFor } from "novel-ai-assistant/src/core/episodePath";
 import { describe, expect, it } from "vitest";
+import { parsePostingLedger, unpostedSites } from "../src/shared";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { readUnpostedEpisodes } from "../src/platform/postingUnposted";
 import { scanWorkFolder } from "../src/platform/workScan";
@@ -45,6 +47,39 @@ describe("まだ投稿していない話を読む", () => {
     const broken = await setup("{ こわれた");
     expect((await readUnpostedEpisodes(broken.store, broken.work)).episodes.size).toBe(0);
     expect(new TextDecoder().decode(await broken.store.readFile(LEDGER))).toBe("{ こわれた");
+  });
+
+  /*
+    実機確認リスト「パソコンの作品一覧の未投稿と合うか」の機械の所（2026-12-06 洗い直し）。パソコンの作品一覧は
+    `views/workTree.ts` の `unpostedSitesFor` で、作品のフォルダーからの道（`episodePathFor`）を `unpostedSites` に渡す。
+    同じ作品・同じ台帳で、章のフォルダー・濁点の名前・台帳の道の書き方の揺れ（\ 区切り）を混ぜて、モバイル版と答えがそろうかを見る
+  */
+  it("パソコンの作品一覧と同じ話に、同じサイトの未投稿を出す（章のフォルダー・濁点の名前・\\ 区切りの台帳）", async () => {
+    const store = new MemoryFileStore();
+    const files = ["本文/第1話 手紙.txt", "本文/第一章/第2話 ゲート.txt", "本文/第一章/第3話 霧笛.txt", "本文/第4話 灯台.txt"];
+    store.putExternally(`${ROOT}/.aiwriter/config.json`, enc(JSON.stringify({ workTitle: "灯台守の手紙_確認用" })));
+    for (const file of files) store.putExternally(`${ROOT}/${file}`, enc("霧が出た。"));
+    const ledger = ledgerOf({
+      posts: [
+        post("第1話 手紙.txt", "kakuyomu"),
+        post("第1話 手紙.txt", "narou"),
+        { episodePath: "本文\\第一章\\第2話 ゲート.txt", site: "kakuyomu", postedAt: "2026-11-02T00:00:00.000Z" },
+        post("第一章/第3話 霧笛.txt", "narou"),
+      ],
+    });
+    store.putExternally(LEDGER, enc(ledger));
+    const work = await scanWorkFolder(store, ROOT);
+    const mobile = await readUnpostedEpisodes(store, work);
+    // パソコンの数え方（作品のフォルダーからの道を、そのまま本体の unpostedSites へ）
+    const parsed = parsePostingLedger(JSON.parse(ledger));
+    const pc = new Map<string, string[]>();
+    for (const file of files) {
+      const sites = unpostedSites(parsed, episodePathFor(`/works/${ROOT}`, `/works/${ROOT}/${file}`));
+      if (sites.length > 0) pc.set(`${ROOT}/${file}`, sites);
+    }
+    expect(work.episodes).toHaveLength(files.length);
+    expect([...mobile.episodes.entries()].sort()).toEqual([...pc.entries()].sort());
+    expect(mobile.episodes.size).toBe(3);
   });
 });
 

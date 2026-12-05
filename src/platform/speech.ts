@@ -106,10 +106,39 @@ export function iosSpeechRate(rate: number): number {
 /** Android の声の品質の数（`Voice.QUALITY_HIGH`）。これ以上を高品質とみなす */
 const ANDROID_QUALITY_HIGH = 400;
 
-/** Android の声（アプリの中の口が返すもの）を、設定の画面に並べる形に */
+/**
+ * Android の声の種類（女声・男声）。端末の名前（`ja-jp-x-htm` の `htm`）からは確かめられないので、作者が［試聴］で聞いて
+ * 分かった声だけをここに足す（2026-12-06 作者の答え「見出しを付けて（例：女声1・男声1）」。まだ聞いていないので空）
+ */
+export const ANDROID_VOICE_KINDS: Readonly<Record<string, "女声" | "男声">> = {};
+
+/** Google の読み上げの声の名前の形（`ja-jp-x-htm-local`・`ja-jp-x-htm-network`）。声の印（`htm`）と、端末の中かネットか */
+const GOOGLE_VOICE = /^[a-z]{2}-[a-z]{2}-x-([a-z0-9]+)-(local|network)$/i;
+
+/**
+ * Android の声（アプリの中の口が返すもの）を、設定の画面に並べる形に。
+ * 見出し（2026-12-06 作者の答え）：同じ声の「端末の中」「ネットが要る」は同じ番号（名前の順に 声1・声2…）。種類が分かっている声は
+ * 「女声1」のように数える。`ja-JP-language` は「日本語の既定の声」。形の違う名前はそのまま出す。覚えるのは今までどおり名前（id）
+ */
 export function androidVoiceChoices(voices: readonly { name: string; network: boolean; quality?: number }[]): SpeakerVoice[] {
+  const marks = [...new Set(voices.map((voice) => GOOGLE_VOICE.exec(voice.name)?.[1]?.toLowerCase()).filter((mark): mark is string => !!mark))].sort();
+  const numbers = new Map<string, string>();
+  const counts = new Map<string, number>();
+  for (const mark of marks) {
+    const kind = ANDROID_VOICE_KINDS[mark] ?? "声";
+    const n = (counts.get(kind) ?? 0) + 1;
+    counts.set(kind, n);
+    numbers.set(mark, `${kind}${n}`);
+  }
+  const labelOf = (voice: { name: string; network: boolean }): string => {
+    if (/^[a-z]{2}-[a-z]{2}-language$/i.test(voice.name)) return "日本語の既定の声";
+    const found = GOOGLE_VOICE.exec(voice.name);
+    const head = found ? numbers.get(found[1]!.toLowerCase()) : undefined;
+    if (!head) return voice.network ? `${voice.name}（ネットが要る）` : voice.name;
+    return `${head}（${voice.network || found![2]!.toLowerCase() === "network" ? "ネットが要る" : "端末の中"}）`;
+  };
   return voices.map((voice) => {
-    const row: SpeakerVoice = { id: voice.name, label: voice.network ? `${voice.name}（ネットが要る）` : voice.name };
+    const row: SpeakerVoice = { id: voice.name, label: labelOf(voice) };
     // 品質を返さない古い口では、案内を出さない（高いか分からない）
     if (typeof voice.quality === "number") {
       row.hintKind = "android";

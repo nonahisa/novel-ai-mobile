@@ -107,6 +107,7 @@ import { mountAloudSettings } from "./aloudSettings";
 import { deviceSpeaker } from "../platform/speech";
 import { nativePostForm } from "../platform/githubDeviceFlow";
 import { applyLook, parseLook, readLook, renderLookSection, writeLook } from "./look";
+import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeSection, writeColorScheme } from "./colorScheme";
 import { PROPOSALS_CHANGED, readProposals, renderProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
 import { mountTypoRun } from "./typoScreen";
 import { mountSynopsisRun } from "./synopsisScreen";
@@ -1549,7 +1550,11 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
       const head = section.querySelector<HTMLElement>(".library-head")!;
       replaceChecking(head, flagButtonHtml(state, library, undecided));
       const counted = state === "unreadable" ? undefined : state;
-      setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(counted));
+      // 送っていない話が無ければ、書庫の最後の版の日（2026-12-06 作者の答え A。作品の行は今のまま出さない：書庫は1つの
+      // リポジトリなので、最後の版がほかの作品のものかもしれない。引継ぎ書 206章）。git で持っていない書庫・端末の外では出さない
+      const lastVersion = counted && latestUnsentTime(counted) === undefined && store instanceof CapacitorFileStore ? await lastCommitTime(`/${library}`).catch(() => undefined) : undefined;
+      if (!stillHere()) return;
+      setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(counted) ?? lastVersion);
       for (const card of [...section.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
         const mine = libraryWorkUnsent(counted, card.dataset.work!);
         if (mine.count > 0) card.insertAdjacentHTML("beforeend", `<span class="flag warn" data-work-unsent>${escapeHtml(`送っていない話：${mine.count}`)}</span>`);
@@ -2080,7 +2085,7 @@ async function loadInstalledFont(): Promise<void> {
 
 /** 表示の画面。明朝の大きさを示し、押したときだけ取り寄せる。照らして合ったものだけ書いて使う */
 function mountDisplayScreen(screen: HTMLElement, stillHere: () => boolean): void {
-  screen.innerHTML = `${renderAppBar("表示", { back: true })}<div id="lookSlot">${renderLookSection(readLook(globalThis.localStorage))}</div><div id="bodyFontSlot">${renderBodyFontSection(readBodyFont(globalThis.localStorage))}</div><div id="bodySizeSlot">${renderBodySizeSection(readBodySize(globalThis.localStorage))}</div><div id="lineSlot">${renderLineSection(readCompositionLine(), readLeftLineTermColors())}</div>${renderDisplayScreen({ kind: "checking" })}`;
+  screen.innerHTML = `${renderAppBar("表示", { back: true })}<div id="lookSlot">${renderLookSection(readLook(globalThis.localStorage))}</div><div id="schemeSlot">${renderColorSchemeSection(readColorScheme(globalThis.localStorage))}</div><div id="bodyFontSlot">${renderBodyFontSection(readBodyFont(globalThis.localStorage))}</div><div id="bodySizeSlot">${renderBodySizeSection(readBodySize(globalThis.localStorage))}</div><div id="lineSlot">${renderLineSection(readCompositionLine(), readLeftLineTermColors())}</div>${renderDisplayScreen({ kind: "checking" })}`;
   const slot = screen.querySelector<HTMLElement>("#fontSlot")!;
   const lineSlot = screen.querySelector<HTMLElement>("#lineSlot")!;
   const bodyFontSlot = screen.querySelector<HTMLElement>("#bodyFontSlot")!;
@@ -2116,6 +2121,15 @@ function mountDisplayScreen(screen: HTMLElement, stillHere: () => boolean): void
     writeLook(globalThis.localStorage, look);
     applyLook(document.documentElement, look);
     lookSlot.innerHTML = renderLookSection(look);
+  });
+  const schemeSlot = screen.querySelector<HTMLElement>("#schemeSlot")!;
+  schemeSlot.addEventListener("click", (event) => {
+    const choice = (event.target as HTMLElement).closest<HTMLElement>("[data-scheme-choice]");
+    if (!choice) return;
+    const scheme = parseColorScheme(choice.dataset.schemeChoice);
+    writeColorScheme(globalThis.localStorage, scheme);
+    applyColorScheme(document, scheme);
+    schemeSlot.innerHTML = renderColorSchemeSection(scheme);
   });
   lineSlot.addEventListener("click", (event) => {
     const colors = (event.target as HTMLElement).closest<HTMLElement>("[data-term-colors]");

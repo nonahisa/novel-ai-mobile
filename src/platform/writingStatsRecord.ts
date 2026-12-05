@@ -175,43 +175,11 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
 /**
  * 記録のファイルの変更が、**基準を置き直しただけ**か（日ごとの字数が変わっていない）。
  * 送っていない変更に数えるか・自動の取得を止めるかに使う（2026-11-20 夜 作者の答えの「取り込むたびに記録が変わり、
- * 自動の取り込みが止まる」を避ける）。
+ * 自動の取り込みが止まる」を避ける。書いてすぐ消しただけの保存も数えない：2026-12-05 作者の答え B「PC も揃えてください」）。
  *
- * - `before`：最後にそろえた版（HEAD）の中身。無ければ（初めての記録）日の記録が空なら基準だけ
- * - どちらかが読めない（壊れている）ときは「基準だけ」とは言わない（送っていない変更として見せる）
+ * 本体 v1.10.0 が同じ数え方を `core/writingStatsFiles.ts` に入れたので、写しをやめて本体のものを使う（引継ぎ書 269章）。
  */
-export function isBaselineOnlyStatsChange(before: string | undefined, after: string | undefined): boolean {
-  if (after === undefined) return false;
-  const next = parseStats(after);
-  if (!next) return false;
-  if (before === undefined) return next.days.length === 0;
-  const prev = parseStats(before);
-  if (!prev) return false;
-  return prev.deviceId === next.deviceId && JSON.stringify(countedDays(prev.days)) === JSON.stringify(countedDays(next.days));
-}
-
-/**
- * 日の記録のうち、送る値打ちのある所だけ（比べるため）。保存の回数（`saves`）は外し、話ごとの内訳の増減も打った字も0の行は外し、
- * そのうえで増減も打った字も0で、ほかに何も無い日は外す。書いてすぐ消しただけの保存（2026-12-05 iPad。作者の答え B
- * 「PC も揃えてください」）は、これで変わらないことになる。知らない項目は残す（先の版が足した値の変わりは見落とさない）
- */
-function countedDays(days: readonly DeviceWritingStats["days"][number][]): unknown[] {
-  return days.flatMap((day) => {
-    const { saves: _saves, files, ...rest } = day as typeof day & { files?: Record<string, { net?: number; gross?: number }> };
-    const kept = files ? Object.fromEntries(Object.entries(files).filter(([, count]) => !(count?.net === 0 && count?.gross === 0))) : undefined;
-    const out: Record<string, unknown> = { ...rest, ...(kept && Object.keys(kept).length > 0 ? { files: kept } : {}) };
-    const onlyZero = Object.keys(out).every((key) => key === "date" || key === "net" || key === "gross") && out.net === 0 && out.gross === 0;
-    return onlyZero ? [] : [out];
-  });
-}
-
-function parseStats(text: string): DeviceWritingStats | undefined {
-  try {
-    return parseDeviceWritingStats(JSON.parse(text));
-  } catch {
-    return undefined;
-  }
-}
+export { isBaselineOnlyStatsChange } from "novel-ai-assistant/src/core/writingStatsFiles";
 
 /** 記録のファイルの道か（作品フォルダーの中の `.aiwriter/stats/*.json`） */
 export function isStatsFilePath(path: string): boolean {

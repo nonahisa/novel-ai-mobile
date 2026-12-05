@@ -1634,7 +1634,10 @@ async function fillEpisodeUnposted(list: HTMLElement, store: FileStore, work: Sc
     row.querySelector(".chars")?.insertAdjacentHTML("afterbegin", `<span class="flag warn" data-unposted>${escapeHtml(unpostedEpisodeLabel(sites, registered))}</span>`);
   }
   // 出したあとで直した話（2026-12-06 作者の答え「出し直しの記録：大」）。直した話だけを読むので、未投稿の印のあとに足す
+  const reading = performance.now();
   const revised = await readRevisedEpisodes(store, work);
+  // 読む量の見張り（作者の頼み「遅い」。話の一覧を開くたびに、印のある投稿済みの話を読む）
+  worksTiming(`話の一覧：直した話を見分ける ${Math.round(performance.now() - reading)}ms（${work.root}・直した話 ${revised.size}）`);
   if (!stillHere()) return;
   for (const row of list.querySelectorAll<HTMLElement>(".ep[data-episode]")) {
     const sites = revised.get(row.dataset.episode!);

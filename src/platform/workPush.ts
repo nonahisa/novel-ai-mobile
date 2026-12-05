@@ -82,7 +82,8 @@ export async function collectChanges(
     // 1 と 2 の違い＝書き換え、0 と 2＝新しい話、1 と 0＝消した話
     if (headState !== workdirState) candidates.add(path);
   }
-  for (const path of touched) if (keep(path)) candidates.add(path);
+  // 控えは置き場の一覧の名前のまま残っていることがある（iOS の NFD。引継ぎ書 263章）。版の木と同じ NFC で比べる
+  for (const path of touched.map((path) => path.normalize("NFC"))) if (keep(path)) candidates.add(path);
 
   const changes: FileChange[] = [];
   for (const path of [...candidates].sort()) {

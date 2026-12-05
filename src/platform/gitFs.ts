@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { base64ToBytes, bytesToBase64 } from "./capacitorFileStore";
 
@@ -38,6 +39,20 @@ export interface GitFsBackend {
    * 端末の置き場は一覧のときに同じ欄を返すので、作業の木を見比べるときのファイルごとの問い合わせを省ける（`createGitFs` の `snapshot`）
    */
   readdirStats?(path: string): Promise<{ name: string; stat: GitFsStat }[]>;
+  /**
+   * 一覧で名前を NFD（濁点を分けた形）で返す置き場か（iOS。2026-12-05 iPad。引継ぎ書 263章）。
+   * true なら `createGitFs` が一覧の名前を NFC にそろえる。開くときは形を問わない置き場であること
+   */
+  readonly decomposesNames?: boolean;
+}
+
+/**
+ * iOS は、アプリが作るファイルの名前を NFD で置き、一覧でもその形で返す（開くときは NFC の名前でも同じファイルが開く）。
+ * 版の木の名前は NFC（PC から来た名前）なので、そのままだと濁点のある話を「版に無い新しい話」と数え、送ると
+ * 見た目が同じ名前の話が2つずつできる。一覧の名前を NFC にそろえる
+ */
+export function devicePlatformDecomposesNames(): boolean {
+  return Capacitor.getPlatform() === "ios";
 }
 
 /** Node の失敗と同じ形（`code` を持つ） */
@@ -109,12 +124,14 @@ export function createGitFs(
     if (!stat) throw fsError("ENOENT", path);
     return toNodeStat(stat);
   };
+  const listed = (name: string) => (backend.decomposesNames ? name.normalize("NFC") : name);
   const readdir = async (path: string): Promise<string[]> => {
-    if (!options.snapshot || !backend.readdirStats) return backend.readdir(path);
+    if (!options.snapshot || !backend.readdirStats) return (await backend.readdir(path)).map(listed);
     const entries = await backend.readdirStats(path);
     const dir = normalizeGitPath(path);
-    for (const entry of entries) seen.set(dir === "/" ? `/${entry.name}` : `${dir}/${entry.name}`, entry.stat);
-    return entries.map((entry) => entry.name);
+    const names = entries.map((entry) => listed(entry.name));
+    entries.forEach((entry, i) => seen.set(dir === "/" ? `/${names[i]}` : `${dir}/${names[i]}`, entry.stat));
+    return names;
   };
   return {
     promises: {
@@ -167,6 +184,8 @@ const parentOf = (path: string): string => {
  * そのまま作品フォルダーになる。
  */
 export class CapacitorGitFsBackend implements GitFsBackend {
+  readonly decomposesNames = devicePlatformDecomposesNames();
+
   constructor(
     private readonly root = "works",
     private readonly directory = Directory.Data

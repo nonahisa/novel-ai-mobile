@@ -2644,3 +2644,37 @@ a.gh-open {
   white-space: nowrap;
   cursor: default;
 }
+
+/* 編集者メニュー（設計書 13.3。［作品］の一覧の上。本体の5.6.6の並び） */
+.editor-menu {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.editor-menu h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.editor-steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.editor-step,
+.editor-join {
+  inline-size: 100%;
+  min-block-size: 44px;
+  text-align: start;
+}
+.editor-step.planned {
+  color: var(--muted);
+}
+.editor-hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}

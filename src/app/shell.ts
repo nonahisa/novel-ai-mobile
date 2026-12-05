@@ -55,6 +55,8 @@ import { mountOrphanDrafts } from "./orphanDrafts";
 import { createDraftJournal, shouldRestore } from "./draftJournal";
 import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem, type ScanOptions, type ScannedWork, type WorkListItem } from "../platform/workScan";
 import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUnposted";
+import { classifyWorks, readEditorMode } from "../platform/editorWorkspace";
+import { renderEditorMenu } from "./editorMenu";
 import { readWorkWritingDays, statsDayKey, writingSummary } from "../platform/writingStatsRead";
 import { renderWritingStats, todayLineHtml, type WorkWriting } from "./writingStatsView";
 import { lastCommitTime, lastCommitTimeCached } from "../platform/git";
@@ -1663,6 +1665,9 @@ async function readAllWriting(store: FileStore): Promise<WorkWriting[]> {
   return writingOf(store, await listWorks(store).catch(() => []));
 }
 
+/** 編集者メニューで押せる手順（作った段のもの。設計書 13.7） */
+const EDITOR_READY_STEPS: ReadonlySet<string> = new Set();
+
 /** 作品を読み終えたら一覧を描く（読む間は空の枠のまま） */
 function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions, stillHere: () => boolean): void {
   const show = (html: string) => {
@@ -1688,14 +1693,23 @@ function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions
   });
   const started = performance.now();
   workListOf(store, options).list().then(
-    ({ items, scanned, reused }) => {
+    async ({ items: all, scanned, reused }) => {
+      /*
+        一覧はモードでまるごと替える（設計書 13.2。2026-12-06 作者の答え「編集者画面では編集のために受け取った作品だけ、作者モードでは
+        自分の作品だけ」）。編集者モードでは上に編集者メニュー。見分けられない作品（印の組がありえない）はどちらにも出さない
+      */
+      const editorMode = readEditorMode(globalThis.localStorage);
+      const kinds = await classifyWorks(store, all.map((item) => (item.ok ? item.work.root : item.root)));
+      const wanted = new Set(editorMode ? kinds.editor : kinds.author);
+      const items = all.filter((item) => wanted.has(item.ok ? item.work.root : item.root));
+      if (!stillHere()) return;
       for (const item of items) {
         const library = libraryOf(item.ok ? item.work.root : item.root);
         if (library !== undefined) knownLibraries.add(library);
       }
       const episodes = items.reduce((sum, item) => sum + (item.ok ? item.work.episodes.length : 0), 0);
       worksTiming(`作品一覧：描くまで ${Math.round(performance.now() - started)}ms（作品 ${items.length}・読み直し ${scanned}・覚えていた ${reused}・話 ${episodes}）`);
-      if (!show(renderWorkList(items, new Date(), readFoldedLibraries()))) return;
+      if (!show((editorMode ? renderEditorMenu({ ready: EDITOR_READY_STEPS, works: items.length }) : "") + renderWorkList(items, new Date(), readFoldedLibraries()))) return;
       void fillWorkSync(slot, store, stillHere).then(() => worksTiming(`作品一覧：札まで ${Math.round(performance.now() - started)}ms`));
       void fillWorkUnposted(slot, store, items, stillHere);
       void writingOf(store, items).then((rows) => {

@@ -123,4 +123,14 @@ describe("最近書いた話（2026-12-04 作者「最近書いたものと画�
     const html = renderWriteLead(ep(1), [ep(1)], written, NOW);
     expect(names(html, "最近書いた話")).toEqual(["第8話"]);
   });
+
+  test("最後に開いた話を書いていなければ、札を薄くして「開いただけ」と添える（2026-12-05 作者の答え A）", () => {
+    const opened = renderWriteLead(ep(1), [ep(1)], [], NOW);
+    expect(opened).toContain(`<div class="work-list last-episode opened-only">`);
+    expect(opened).toContain("<span>開いただけ</span>");
+    // 書いた話なら今までどおり：濃い字で書いた時刻
+    const wrote = renderWriteLead(ep(1), [ep(1)], [{ ...ep(1), at: at(4, 20, 5) }], NOW);
+    expect(wrote).toContain(`<div class="work-list last-episode">`);
+    expect(wrote).not.toContain("開いただけ</span>");
+  });
 });

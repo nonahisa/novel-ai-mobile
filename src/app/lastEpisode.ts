@@ -37,13 +37,16 @@ export function parseLastEpisode(raw: string | null | undefined): LastEpisode | 
   }
 }
 
-/** ［書く］のタブの頭に置く札。題は話のファイルの名前、下に作品と、書いた時刻（書いていれば） */
-export function renderLastEpisodeCard(entry: LastEpisode | undefined, written?: string): string {
+/**
+ * ［書く］のタブの頭に置く札。題は話のファイルの名前、下に作品と、書いた時刻（書いていれば）。
+ * `openedOnly` のときは、薄い字にして「開いただけ」と添える（書いた話に見えないように。2026-12-05 作者の答え A）
+ */
+export function renderLastEpisodeCard(entry: LastEpisode | undefined, written?: string, openedOnly = false): string {
   if (!entry) return "";
   const name = episodeNameOf(entry.path);
-  const when = written ? `<span>${escapeHtml(written)}</span>` : "";
+  const when = written ? `<span>${escapeHtml(written)}</span>` : openedOnly ? "<span>開いただけ</span>" : "";
   return (
-    `<div class="work-list last-episode">` +
+    `<div class="work-list last-episode${openedOnly && !written ? " opened-only" : ""}">` +
     `<button class="work-card" data-episode="${escapeHtml(entry.path)}" data-root="${escapeHtml(entry.root)}">` +
     `<span class="work-title">${escapeHtml(name)}</span>` +
     `<span class="work-meta"><span>${escapeHtml(workNameOf(entry.root))}</span>${when}</span>` +
@@ -183,7 +186,7 @@ export function renderWriteLead(
       ? `<section class="menu-section recent-episodes${extra}"><h2>${title}</h2><div class="ep-list">${items.map((item) => recentRow(item, now)).join("")}</div></section>`
       : "";
   return (
-    renderLastEpisodeCard(last, lastWritten ? `${whenLabel(lastWritten.at, now)} に書いた` : undefined) +
+    renderLastEpisodeCard(last, lastWritten ? `${whenLabel(lastWritten.at, now)} に書いた` : undefined, !lastWritten) +
     section("最近書いた話", " written", wrote) +
     section("開いただけの話", " opened-only", opened)
   );

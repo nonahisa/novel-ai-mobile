@@ -1409,6 +1409,10 @@ a.menu-item {
 .last-episode {
   margin: 12px 0 4px;
 }
+/* 最後に開いた話を書いていないときは、下の「開いただけの話」と同じ薄さにする（2026-12-05 作者の答え A） */
+.last-episode.opened-only .work-card {
+  opacity: 0.6;
+}
 /* 原稿エディターの道具帯（欄のすぐ下＝キーボードのすぐ上。設計書 5.6）。入りきらなければ横へ送る */
 .ms-tools {
   display: flex;

@@ -57,7 +57,7 @@ import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem,
 import { readUnpostedEpisodes } from "../platform/postingUnposted";
 import { readWorkWritingDays, statsDayKey, writingSummary } from "../platform/writingStatsRead";
 import { renderWritingStats, todayLineHtml, type WorkWriting } from "./writingStatsView";
-import { lastCommitTime } from "../platform/git";
+import { lastCommitTime, lastCommitTimeCached } from "../platform/git";
 import { dayLabel, libraryWorkUnsent, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary } from "./workListView";
 import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
@@ -1562,7 +1562,7 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
       const counted = state === "unreadable" ? undefined : state;
       // 送っていない話が無ければ、書庫の最後の版の日（2026-12-06 作者の答え A。作品の行は今のまま出さない：書庫は1つの
       // リポジトリなので、最後の版がほかの作品のものかもしれない。引継ぎ書 206章）。git で持っていない書庫・端末の外では出さない
-      const lastVersion = counted && latestUnsentTime(counted) === undefined && store instanceof CapacitorFileStore ? await lastCommitTime(`/${library}`).catch(() => undefined) : undefined;
+      const lastVersion = counted && latestUnsentTime(counted) === undefined && store instanceof CapacitorFileStore ? await lastCommitTimeCached(`/${library}`).catch(() => undefined) : undefined;
       if (!stillHere()) return;
       setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(counted) ?? lastVersion);
       for (const card of [...section.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {

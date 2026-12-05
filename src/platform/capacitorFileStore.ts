@@ -8,6 +8,7 @@ import {
   type WriteMode,
 } from "./fileStore";
 import { replaceViaTemp, type ReplaceOps } from "./atomicReplace";
+import { Capacitor } from "@capacitor/core";
 
 /**
  * 端末の置き場：アプリ専用の領域（`Directory.Data`）の下（設計書 2.3。docs/開発の手引き.md「先に潰すべき問題」b）。
@@ -39,6 +40,13 @@ function notifyChange(path: string): void {
 }
 
 export class CapacitorFileStore implements FileStore {
+  /**
+   * iOS は一覧で名前を NFD（濁点を分けた形）で返す。版の木・台帳・控えと同じ NFC にそろえる（開くときは形を問わない。
+   * 2026-12-05 iPad。引継ぎ書 263章。git の置き場は `gitFs.ts` の `decomposesNames`）
+   */
+  private readonly listed: (name: string) => string =
+    Capacitor.getPlatform() === "ios" ? (name) => name.normalize("NFC") : (name) => name;
+
   constructor(private readonly root = "works", private readonly directory = Directory.Data) {}
 
   async readFile(path: string): Promise<Uint8Array> {
@@ -122,7 +130,7 @@ export class CapacitorFileStore implements FileStore {
   async listFiles(path: string): Promise<string[]> {
     try {
       const { files } = await Filesystem.readdir({ path: this.full(path), directory: this.directory });
-      return files.filter((file) => file.type === "file").map((file) => file.name);
+      return files.filter((file) => file.type === "file").map((file) => this.listed(file.name));
     } catch (error) {
       if (await this.missing(path)) throw new FileNotFoundError(path);
       throw error;
@@ -134,10 +142,10 @@ export class CapacitorFileStore implements FileStore {
       const { files } = await Filesystem.readdir({ path: this.full(path), directory: this.directory });
       return files.map((file): StoreEntry =>
         file.type === "directory"
-          ? [file.name, "directory"]
+          ? [this.listed(file.name), "directory"]
           : Number.isFinite(file.mtime)
-            ? [file.name, "file", Number(file.mtime)]
-            : [file.name, "file"]
+            ? [this.listed(file.name), "file", Number(file.mtime)]
+            : [this.listed(file.name), "file"]
       );
     } catch (error) {
       if (await this.missing(path)) throw new FileNotFoundError(path);

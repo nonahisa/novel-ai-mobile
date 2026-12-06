@@ -13,6 +13,7 @@ import {
   fieldsFor,
   formatAliasReadingsForEdit,
   formatDwellingsForEdit,
+  formatNarratorChaptersForEdit,
   formatLocationRelationsForEdit,
   formatRelationsForEdit,
   parseCharacter,
@@ -64,8 +65,17 @@ const RELATIONS_HINT = "1行に1つ「相手=関係」。消した関係は「�
 
 type Record5 = EnrichRecord & { aliases: string[]; authorNotes: string; exportNote: string; customFields?: Record<string, string> };
 
+/** 地の文の語り手の印の欄の書き方（本体の `narratorMarkFields` と同じ字） */
+const NARRATES_CHAPTERS_HINT = "空欄はすべての話。「第3話〜」「〜第10話」も書けます";
+
 /** その1件の直せる欄（本体のパネルと同じ並び） */
-export async function editFieldsOf(store: FileStore, settingsDir: string, file: RecordFile): Promise<EditField[]> {
+export async function editFieldsOf(
+  store: FileStore,
+  settingsDir: string,
+  file: RecordFile,
+  /** 人物に「地の文の語り手」の欄を出すか（`narratorField.ts` の `narratorFieldShownFor`。省けば出さない） */
+  options: { narratorField?: boolean } = {}
+): Promise<EditField[]> {
   const customSet = await readCustomFieldSet(store, settingsDir, []);
   const record = file.record as Record5;
   const custom = (customSet ? fieldsFor(customSet, file.kind) : []).map((definition) =>
@@ -97,6 +107,8 @@ export async function editFieldsOf(store: FileStore, settingsDir: string, file: 
         { ...text("relations", "関係（1行に1つ「相手=関係」）", formatRelationsForEdit(person.relations), true), hint: RELATIONS_HINT },
         check("isMob", "モブ・集団として扱う（一覧の下へまとめ、色と辞書から外す）", person.isMob),
         check("isProtagonist", "主人公（中心人物）として扱う", person.isProtagonist === true),
+        // 地の文の語り手の印（本体 v1.10.0。2026-12-06 作者の答え「両方とも作る」）。一人称の作品か、印のある作品だけ
+        ...(options.narratorField ? narratorMarkFields(person) : []),
         {
           ...text("dwellings", "心と体が別の人物（1行に1つ「体の持ち主=第4話〜第16話：補足」）", formatDwellingsForEdit(person.dwellings), true),
           hint: DWELLINGS_HINT,
@@ -184,6 +196,21 @@ export function changedValues(fields: readonly EditField[], now: Record<string, 
     if (value.trim() !== field.value.trim()) changed[field.key] = value;
   }
   return changed;
+}
+
+/**
+ * 地の文の語り手の印の欄（本体の `features/settingsPanel.ts` の `narratorMarkFields` と同じ見出し）。
+ * 入れると「すべての話」の印。範囲を書けばその話だけ（読めない範囲は本体の `applyCharacterEdits` が止める）
+ */
+function narratorMarkFields(person: Character): EditField[] {
+  const firstPerson = person.firstPerson.default?.trim();
+  return [
+    check("narrates", "地の文の語り手", person.narrates !== undefined),
+    {
+      ...text("narratesChapters", `この人物の${firstPerson ? `「${firstPerson}」` : "一人称"}で語る話（空欄はすべて。例：第3話〜第10話）`, formatNarratorChaptersForEdit(person.narrates)),
+      hint: NARRATES_CHAPTERS_HINT,
+    },
+  ];
 }
 
 export type SaveEditsResult = { ok: true; notice: string; recoveryPath?: string } | { ok: false; notice: string };

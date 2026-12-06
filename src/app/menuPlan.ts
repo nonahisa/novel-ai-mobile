@@ -248,6 +248,7 @@ export const BUILT_ACTIONS: Readonly<Record<string, ScreenId>> = {
   // 走らせる話を選ぶのは話の長押しか［提案］の頭（最後に開いた話）。すべての機能からは［提案］を開く
   誤字脱字検知: "proposals",
   推敲: "proposals",
+  異字同訓: "proposals",
   執筆統計: "stats",
   障害報告用の記録: "issueReport",
 };

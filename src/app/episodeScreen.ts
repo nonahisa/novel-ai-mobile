@@ -721,7 +721,7 @@ export function mountEpisodeScreen(
     /** 開いたらカーソルを置く所（`openEpisodeAt` で来たとき） */
     initialCaret?: number;
     /** この話で AI を走らせる画面へ（上のバーの［…］。設計書 4.4「上のバーの［…］：… AI を走らせる」） */
-    runAi?: (kind: "typo" | "proofread" | "synopsis") => void;
+    runAi?: (kind: "typo" | "proofread" | "ijidokun" | "synopsis") => void;
     /** AI が使えない訳（使えない機能だけ）。［…］の AI の3つを灰色にし、押すと訳を出す（`aiReach.ts`） */
     aiBlocks?: (actions: readonly AiAction[]) => Promise<Map<AiAction, AiBlock>>;
     /** この作品に新しい話を作って開く（上のバーの［…］→ 新しい話。設計書 4.4） */
@@ -810,7 +810,7 @@ export function mountEpisodeScreen(
       // ［投稿の印］は投稿先を登録した作品でだけ出す（2026-11-29 作者の答え「投稿先の登録が無い作品では出さない」）。
       // 台帳が読めない・壊れているときは出す（押すと訳を知らせる）
       const posting = options.workRoot ? await readPostingMark(store, options.workRoot, path, caretLine()).catch(() => ({ kind: "blocked" as const })) : { kind: "none" as const };
-      const blocks = runAi && options.aiBlocks ? await options.aiBlocks(["typo", "proofread", "synopsis"]).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
+      const blocks = runAi && options.aiBlocks ? await options.aiBlocks(["typo", "proofread", "ijidokun", "synopsis"]).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
       if (destroyed) return;
       // 編集部の作品では、本文や作品のファイルを書き換える項目を灰色にし、押すと訳を出す（消さない。設計書 13.1。本体の EDITOR_ALLOWED の考え）
       const writes = readOnly;
@@ -824,6 +824,7 @@ export function mountEpisodeScreen(
           ? [
               { id: "typo", label: "誤字脱字", off: writes || blocks.has("typo") },
               { id: "proofread", label: "推敲", off: writes || blocks.has("proofread") },
+              { id: "ijidokun", label: "異字同訓", off: writes || blocks.has("ijidokun") },
               { id: "synopsis", label: "あらすじ", off: writes || blocks.has("synopsis") },
             ]
           : []),
@@ -834,7 +835,7 @@ export function mountEpisodeScreen(
         if (picked === "export") void exportForPosting();
         if (picked === "posted") void markPostedFlow();
         if (picked === "aloud") void startAloud();
-        if (picked === "typo" || picked === "proofread" || picked === "synopsis") {
+        if (picked === "typo" || picked === "proofread" || picked === "ijidokun" || picked === "synopsis") {
           // 灰色なら、その場でもう一度確かめ、使えればそのまま始める（`aiReach.ts`）
           if (blocks.has(picked) && options.aiBlocks) {
             const check = options.aiBlocks;

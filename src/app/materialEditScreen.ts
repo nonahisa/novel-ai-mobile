@@ -1,5 +1,6 @@
 import type { FileStore } from "../platform/fileStore";
 import { changedValues, editFieldsOf, saveMaterialEdits, type EditField } from "../platform/materialEdit";
+import { narratorFieldShownFor } from "../platform/narratorField";
 import { isEnrichKind, readRecordFile, type RecordFile } from "../platform/materialEnrich";
 import { readWorkLayout } from "../platform/workScan";
 import { escapeHtml, renderAppBar } from "./menuScreen";
@@ -83,7 +84,9 @@ export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): 
     try {
       settingsDir = (await readWorkLayout(deps.store, deps.root)).settings;
       file = await readRecordFile(deps.store, settingsDir, deps.kind, deps.id);
-      if (file) fields = await editFieldsOf(deps.store, settingsDir, file);
+      // 人物は「地の文の語り手」の欄を出すかを先に決める（一人称の作品か、印のある作品だけ。`narratorField.ts`）
+      const narratorField = file?.kind === "character" ? await narratorFieldShownFor(deps.store, deps.root, settingsDir) : false;
+      if (file) fields = await editFieldsOf(deps.store, settingsDir, file, { narratorField });
     } catch (error) {
       return fail(error instanceof Error ? error.message : String(error));
     }

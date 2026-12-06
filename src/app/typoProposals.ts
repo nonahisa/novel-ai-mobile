@@ -12,7 +12,7 @@ import type { TypoFinding } from "../platform/typoCheck";
 export const PROPOSALS_KEY = "novelai.proposals.typo";
 
 /** 提案の種類。無ければ誤字脱字（0.1.95 までに覚えた提案は誤字脱字だけ） */
-export type ProposalKind = "typo" | "proofread";
+export type ProposalKind = "typo" | "proofread" | "ijidokun";
 
 /** 提案に並べる1件（誤字脱字・推敲。推敲は説明が付き、修正案が空のこともある） */
 export type ProposalFinding = TypoFinding & { explanation?: string };
@@ -21,19 +21,19 @@ export interface TypoProposal extends ProposalFinding {
   /** 作品（置き場の根から） */
   root: string;
   id: string;
-  kind?: "proofread";
+  kind?: "proofread" | "ijidokun";
 }
 
 export function kindOf(item: Pick<TypoProposal, "kind">): ProposalKind {
-  return item.kind === "proofread" ? "proofread" : "typo";
+  return item.kind === "proofread" || item.kind === "ijidokun" ? item.kind : "typo";
 }
 
 export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target" | "suggestion">, kind: ProposalKind = "typo"): string {
-  return `${kind === "proofread" ? "推敲:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}`;
+  return `${kind === "proofread" ? "推敲:" : kind === "ijidokun" ? "異字同訓:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}`;
 }
 
 function toProposal(finding: ProposalFinding, root: string, kind: ProposalKind): TypoProposal {
-  return { ...finding, root, id: proposalId(finding, kind), ...(kind === "proofread" ? { kind: "proofread" as const } : {}) };
+  return { ...finding, root, id: proposalId(finding, kind), ...(kind === "typo" ? {} : { kind }) };
 }
 
 export function parseProposals(raw: string | null | undefined): TypoProposal[] {
@@ -48,7 +48,7 @@ export function parseProposals(raw: string | null | undefined): TypoProposal[] {
         ["root", "id", "path", "original", "target", "suggestion", "reason", "confidence"].every((key) => typeof (item as Record<string, unknown>)[key] === "string") &&
         Number.isInteger((item as Record<string, unknown>).line) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).explanation) &&
-        [undefined, "proofread"].includes((item as Record<string, unknown>).kind as string | undefined)
+        [undefined, "proofread", "ijidokun"].includes((item as Record<string, unknown>).kind as string | undefined)
     );
   } catch {
     return [];
@@ -167,6 +167,8 @@ export function renderTypoEntry(last: { root: string; path: string } | undefined
     `<button class="menu-item built" data-typo-path="${escapeHtml(last.path)}" data-typo-root="${escapeHtml(last.root)}">` +
     `誤字脱字<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button>` +
     `<button class="menu-item built" data-proofread-path="${escapeHtml(last.path)}" data-proofread-root="${escapeHtml(last.root)}">` +
-    `推敲<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button></div></section>`
+    `推敲<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button>` +
+    `<button class="menu-item built" data-ijidokun-path="${escapeHtml(last.path)}" data-ijidokun-root="${escapeHtml(last.root)}">` +
+    `異字同訓<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button></div></section>`
   );
 }

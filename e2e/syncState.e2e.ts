@@ -586,8 +586,13 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator("#toast")).toHaveText("自動の受信が済みました");
     await expect(spinner).toBeHidden();
     await expect.poll(() => bodyShift(page)).toBe(0);
-    // 引き下げは自分では取りに行っていない（自動の受信の問い合わせだけ）
-    expect(asked.length).toBe(before);
+    // 引き下げは自分では取りに行かない：済んだあとに問い合わせが増えず、知らせも替わらない
+    // （自動の受信の1回は、401 のあとにサインインを添えてもう1度問うので、数は before より1つ増えうる）
+    const settled = asked.length;
+    await page.waitForTimeout(600);
+    expect(asked.length).toBe(settled);
+    expect(asked.length).toBeLessThanOrEqual(before + 1);
+    await expect(page.locator("#toast")).toHaveText("自動の受信が済みました");
   });
 
   test("全体同期の途中でもほかの画面へ移れて、同期は続く。いま同期している作品は開かずに断る", async ({ page }) => {

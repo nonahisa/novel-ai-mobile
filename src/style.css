@@ -2587,6 +2587,68 @@ a.gh-open {
   font-size: 0.9em;
   color: var(--sub, #888);
 }
+/*
+  引いているあいだ一覧が下がり、空いた所に回る印（2026-12-06 作者「ちょっと下がってぐるぐる回り出すUI」。引継ぎ書 272章）。
+  下げる長さと印の向きは `shell.ts` の `paintPull` が --pull-offset・--pull-angle で渡す
+*/
+.pull-zone {
+  position: relative;
+}
+.pull-body {
+  transition: transform 0.25s ease;
+}
+.pull-body.dragging {
+  transition: none;
+}
+.pull-spinner {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  margin-left: -14px;
+  /* 下がった隙間のまん中に置く */
+  transform: translateY(calc((var(--pull-offset, 0px) - 28px) / 2));
+  pointer-events: none;
+}
+.pull-spinner[hidden] {
+  display: none;
+}
+.pull-ring {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 3px solid var(--line);
+  border-top-color: var(--muted);
+  border-radius: 50%;
+  transform: rotate(var(--pull-angle, 0deg));
+}
+.pull-spinner.ready .pull-ring,
+.pull-spinner.spinning .pull-ring {
+  border-top-color: var(--accent);
+}
+.pull-spinner.spinning .pull-ring {
+  animation: pull-spin 0.8s linear infinite;
+}
+@keyframes pull-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pull-body {
+    transition: none;
+  }
+  .pull-spinner.spinning .pull-ring {
+    animation-duration: 2.4s;
+  }
+}
+/* 作品の一覧では、画面ごと弾む動き（iOS）・伸びる動き（Android）を止め、一覧が下がる動きだけにする */
+html:has(.pull-zone),
+html:has(.pull-zone) body {
+  overscroll-behavior-y: none;
+}
 /* 全体同期の［中止］（知らせの1行の下。出ているあいだだけ） */
 .pull-cancel {
   display: flex;

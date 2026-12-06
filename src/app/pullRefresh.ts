@@ -23,6 +23,24 @@ export function pullStage(distance: number): PullStage {
   return distance >= PULL_READY_PX ? "ready" : "pulling";
 }
 
+/**
+ * 一覧が下がる長さ（2026-12-06 作者「ちょっと下がってぐるぐる回り出すUI」。引継ぎ書 272章）。
+ * 指の半分ほどついて行き、`PULL_MAX_OFFSET_PX` で止まる（引きすぎても一覧が画面の下まで行かない）
+ */
+export const PULL_MAX_OFFSET_PX = 88;
+/** 離して受け取っているあいだ、一覧を下げておく長さ（回る印の入る隙間） */
+export const PULL_REFRESH_OFFSET_PX = 52;
+
+export function pullOffset(distance: number): number {
+  if (distance <= 0) return 0;
+  return Math.min(PULL_MAX_OFFSET_PX, Math.round(distance * 0.55));
+}
+
+/** 引いているあいだの回る印の向き（度）。引くほど回る */
+export function pullAngle(distance: number): number {
+  return distance <= 0 ? 0 : Math.round(distance * 4) % 360;
+}
+
 export interface RefreshDeps {
   /** GitHub とつないだ作品（リポジトリの名前） */
   listRepos(): Promise<string[]>;

@@ -1977,6 +1977,12 @@ a.gh-open {
 .proposal-why {
   font-size: 12px;
   color: var(--muted);
+  /* 異字同訓の出典は長い URL を含み、改行で要点と分けてある（0.7.0）。折り返さないと札が画面より広がり、電話の幅で［採る］が押せなかった */
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.proposal-list > li {
+  min-width: 0;
 }
 .proposal-actions {
   display: flex;

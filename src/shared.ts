@@ -228,7 +228,19 @@ export {
   type AcceptedProofreadIssue,
 } from "novel-ai-assistant/src/core/proofreadValidation";
 export { collectWorkStyle, buildStyleNote } from "novel-ai-assistant/src/core/workStyleFacts";
-export { parseKeepWordSet, type KeepWord } from "novel-ai-assistant/src/models/keepWord";
+export { isKeptWord, parseKeepWordSet, type KeepWord } from "novel-ai-assistant/src/models/keepWord";
+// 異字同訓（本体 v1.10.0。設計書6.9.4・P-55）：拾い出し・使い分けの表・頼みの文・検算は本体のまま（モバイル版は流れだけ）
+export { findIjiDokunCandidatesInFile, type IjiDokunCandidate } from "novel-ai-assistant/src/core/ijiDokunScan";
+export { ijiDokunGroupById } from "novel-ai-assistant/src/core/ijiDokunTable";
+export { ijiDokunFindingOf, parseIjiDokunAnswers, validateIjiDokunAnswers, type IjiDokunFinding } from "novel-ai-assistant/src/core/ijiDokunValidation";
+export {
+  buildIjiDokunJudgePrompt,
+  buildIjiDokunJudgeSchema,
+  IJI_DOKUN_BATCH_SIZE,
+  IJI_DOKUN_JUDGE_SYSTEM_PROMPT,
+  IJI_DOKUN_JUDGE_TEMPERATURE,
+  type IjiDokunQuestion,
+} from "novel-ai-assistant/src/prompts/ijiDokunJudge";
 // 作者が足した項目の定義（`設定/custom_fields.json`。設定資料の1件に出す。2026-11-21）
 export { parseCustomFieldSet, fieldsFor, type CustomFieldDefinition, type CustomFieldSet } from "novel-ai-assistant/src/models/customField";
 // 各話あらすじ（段2。2026-11-18）：台帳の形・差し込み・頼みの文・答えの確かめ・本文の分け方とハッシュ
@@ -341,6 +353,9 @@ export {
 } from "novel-ai-assistant/src/core/settingsEdit";
 // 設定資料を手で直す欄（［設定資料］→ 1件 →［直す］。本体の設定資料パネルと同じ形）
 export { formatDwellingsForEdit } from "novel-ai-assistant/src/core/characterDwelling";
+// 地の文の語り手の印（本体 v1.10.0。設計書6.5.9）：欄の書き方・読み方・欄を出すかの決まりは本体のまま
+export { formatNarratorChaptersForEdit, hasNarratorMark } from "novel-ai-assistant/src/core/narratorMark";
+export { showsNarratorField } from "novel-ai-assistant/src/core/narratorFieldShown";
 export { SUMMARY_MAX_CHARS } from "novel-ai-assistant/src/core/summaryLimit";
 export { WORLD_CATEGORIES } from "novel-ai-assistant/src/models/world";
 export { blankMemoLines } from "novel-ai-assistant/src/core/sceneMemo";

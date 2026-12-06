@@ -7,6 +7,7 @@ import type { SecretVault } from "../platform/secretVault";
 import { readTextFile } from "../platform/textFile";
 import { checkEpisodeTypos, typoCheckChunks, type ModelCall, type TypoCheckInput, type TypoCheckResult } from "../platform/typoCheck";
 import { checkEpisodeProofread, readKeepWords } from "../platform/proofreadCheck";
+import { checkEpisodeIjiDokun, ijiDokunCallsOf } from "../platform/ijiDokunCheck";
 import type { KeepWord } from "../shared";
 import { chooseAiForRun } from "./aiChoose";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
@@ -26,8 +27,8 @@ import { addProposals, readProposals, replaceEpisodeProposals, writeProposals } 
  */
 
 export interface TypoRunDeps {
-  /** 誤字脱字か推敲か（見積もり・確認・走らせ方は同じ。頼む文と指摘の種類が違う） */
-  check: "typo" | "proofread";
+  /** 誤字脱字か推敲か異字同訓か（見積もり・確認・走らせ方は同じ。頼む文と指摘の種類が違う） */
+  check: "typo" | "proofread" | "ijidokun";
   /**
    * 同期で競合したまま、まだ［こちら］［あちら］［両方残す］を選んでいない話（置き場の中の場所）。設計書 6章「選ぶまで、
    * その話には AI を当てない」。競合の印〈<<<<<<<〉が本文に無くても、選ぶまでは当てない。省けば無い
@@ -180,7 +181,9 @@ export function mountEpisodePicker(slot: HTMLElement, rows: readonly PickRow[], 
 }
 
 export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void {
-  const label = deps.check === "typo" ? "誤字脱字" : "推敲";
+  const label = deps.check === "typo" ? "誤字脱字" : deps.check === "proofread" ? "推敲" : "異字同訓";
+  /** AI へ頼む回数（誤字脱字・推敲は区切りの数。異字同訓は訊く文 20件ごとに1回） */
+  const callsFor = (input: TypoCheckInput): number => (deps.check === "ijidokun" ? ijiDokunCallsOf(input) : typoCheckChunks(input).length);
   screen.innerHTML = `${renderAppBar(label, { back: true })}<div id="typoSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#typoSlot")!;
   const abort = new AbortController();
@@ -229,7 +232,8 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
     const usable = await loadUsableAis({ vault: deps.vault, machines: localMachinesOf(settings) });
     const { assignments, defaultChoice } = readAiChoices(settings);
     // その回だけ替えられる（見積もりの AI の行を押す。設定は変えない）
-    let choice = decideFeatureAI(deps.check, assignments, defaultChoice, (id) => usable.has(id)).choice;
+    // 異字同訓は推敲の AI を借りる（本体の `checkIjiDokun` と同じ）
+    let choice = decideFeatureAI(deps.check === "ijidokun" ? "proofread" : deps.check, assignments, defaultChoice, (id) => usable.has(id)).choice;
     let provider = choice ? usable.entry(choice.provider) : undefined;
     let selected: string[] = [deps.path];
 
@@ -290,10 +294,12 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
             const result: TypoCheckResult =
               deps.check === "typo"
                 ? await checkEpisodeTypos(input, counted, stopRun.signal)
-                : await checkEpisodeProofread({ path: input.path, text: input.text, memoMarkers: input.memoMarkers, keepWords }, counted, stopRun.signal);
+                : deps.check === "proofread"
+                  ? await checkEpisodeProofread({ path: input.path, text: input.text, memoMarkers: input.memoMarkers, keepWords }, counted, stopRun.signal)
+                  : await checkEpisodeIjiDokun({ path: input.path, text: input.text, memoMarkers: input.memoMarkers, keepWords }, counted, stopRun.signal);
             // 区切りを全部見終わる前に止めたなら、この話から走らせ直す（見られた区切りの指摘は足して残す）。
             // 最後の区切りを頼んでいるあいだに止めたのなら、この話は見終わっている
-            const unfinished = stopRun.signal.aborted && result.calls < typoCheckChunks(input).length;
+            const unfinished = stopRun.signal.aborted && result.calls < callsFor(input);
             if (unfinished) interrupted = Math.min(interrupted, index);
             // 話ごとに、すぐ［提案］へ書く（途中で止めても、見られた話の指摘は残る。払った分を捨てない）。
             // 前の指摘はこの話の同じ種類だけ入れ替える。途中で画面を離れたら、前の指摘は消さずに足すだけ
@@ -340,11 +346,13 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
       }
       if (!deps.stillHere()) return;
       const conflicted = loaded.some((item) => item.conflicted);
-      const calls = loaded.reduce((sum, item) => sum + typoCheckChunks(item.input).length, 0);
+      const calls = loaded.reduce((sum, item) => sum + callsFor(item.input), 0);
       const chars = loaded.reduce((sum, item) => sum + countChars(item.input.text, true, item.input.memoMarkers).net, 0);
       const problem = conflicted
         ? "競合が残っている話には AI を当てません"
-        : !choice || !provider
+        : calls === 0 && deps.check === "ijidokun"
+          ? "使い分けを確かめる語が本文にありません（AI は呼びません）"
+          : !choice || !provider
           ? `${label}に使う AI がまだありません`
           : undefined;
       const priceLine = choice && provider ? paidUsageNotice(provider.displayName, choice.model, { sends: "", calls }).lines[2]?.replace(/^料金[:：]\s*/, "") : undefined;

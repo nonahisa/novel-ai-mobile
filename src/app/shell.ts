@@ -152,7 +152,7 @@ type Route =
   | { kind: "conflict"; root: string; path: string }
   | { kind: "episode"; root: string; path: string }
   /** AI で1話を見る（誤字脱字・推敲）。見積もり → 有料の確認 → 指摘は［提案］へ */
-  | { kind: "typo"; check: "typo" | "proofread"; root: string; path: string }
+  | { kind: "typo"; check: CheckKind; root: string; path: string }
   /** 各話あらすじ（話の長押し → あらすじ。台帳へ書く） */
   | { kind: "synopsis"; root: string; path: string }
   | { kind: "all" }
@@ -211,8 +211,9 @@ export function parseRoute(hash: string): Route {
     }
     return { kind: "tab", tab: TABS[0] };
   }
-  if (name.startsWith("typo/") || name.startsWith("proofread/")) {
-    const check = name.startsWith("typo/") ? "typo" : "proofread";
+  const checkOfName = CHECK_KINDS.find((kind) => name.startsWith(`${kind}/`));
+  if (checkOfName) {
+    const check = checkOfName;
     const pieces = name.slice(`${check}/`.length).split("/");
     try {
       if (pieces.length === 2) {
@@ -355,6 +356,19 @@ export function proofreadHash(root: string, path: string): string {
   return episodeHash(root, path).replace("#/episode/", "#/proofread/");
 }
 
+/** 異字同訓を走らせる画面（推敲と同じ見積もり。2026-12-06 作者の答え「両方とも作る」） */
+export function ijiDokunHash(root: string, path: string): string {
+  return episodeHash(root, path).replace("#/episode/", "#/ijidokun/");
+}
+
+/** AI で1話を見る画面の種類（`#/typo/`・`#/proofread/`・`#/ijidokun/`） */
+export const CHECK_KINDS = ["typo", "proofread", "ijidokun"] as const;
+export type CheckKind = (typeof CHECK_KINDS)[number];
+
+export function checkHash(kind: CheckKind, root: string, path: string): string {
+  return kind === "typo" ? typoHash(root, path) : kind === "proofread" ? proofreadHash(root, path) : ijiDokunHash(root, path);
+}
+
 /** 覚えていた最後の話。作品の外・隠したフォルダーを指していたら捨てる */
 function lastEpisodeInWorks(): LastEpisode | undefined {
   const entry = readLastEpisode(globalThis.localStorage);
@@ -448,15 +462,16 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // 編集部の作品では、AI の結果を本文や台帳へ書く手を出さない（設計書 13.1。機械による検出は段 4-5 で提案として置く形にする）
     if ((await isEditorWork(store, workRoot)) !== false) return toast(EDITOR_BLOCKED_TEXT);
     // AI が使えない機能は灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
-    const blocks = await aiBlocksNow(["typo", "proofread", "synopsis"]);
+    const blocks = await aiBlocksNow(["typo", "proofread", "ijidokun", "synopsis"]);
     void chooseFrom([
       { id: "typo", label: "誤字脱字", off: blocks.has("typo") },
       { id: "proofread", label: "推敲", off: blocks.has("proofread") },
+      { id: "ijidokun", label: "異字同訓", off: blocks.has("ijidokun") },
       { id: "synopsis", label: "あらすじ", off: blocks.has("synopsis") },
     ]).then((picked) => {
-      if (picked !== "typo" && picked !== "proofread" && picked !== "synopsis") return;
+      if (picked !== "typo" && picked !== "proofread" && picked !== "ijidokun" && picked !== "synopsis") return;
       const go = () => {
-        location.hash = picked === "synopsis" ? synopsisHash(workRoot, episode) : picked === "typo" ? typoHash(workRoot, episode) : proofreadHash(workRoot, episode);
+        location.hash = picked === "synopsis" ? synopsisHash(workRoot, episode) : checkHash(picked, workRoot, episode);
       };
       // 灰色なら、その場でもう一度確かめ、使えればそのまま始める
       if (blocks.has(picked)) return void pressAiOff(picked, async () => (await aiBlocksNow([picked])).get(picked), go);
@@ -762,7 +777,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             // ［…］→ AI（離れるときに書きかけは保存される）
             aiBlocks: aiBlocksNow,
             runAi: (kind) => {
-              location.hash = kind === "typo" ? typoHash(episodeRoot, route.path) : kind === "proofread" ? proofreadHash(episodeRoot, route.path) : synopsisHash(episodeRoot, route.path);
+              location.hash = kind === "synopsis" ? synopsisHash(episodeRoot, route.path) : checkHash(kind, episodeRoot, route.path);
             },
             // ［…］→ 新しい話：名前を訊いて空の話を作り、開く（`newEpisode.ts`。在るファイルは上書きしない）
             newEpisode: () => void addEpisode(episodeRoot),
@@ -2346,24 +2361,29 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
   let busy = false;
   // 「AI で見る」の2つ：AI が使えなければ灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
   let blocks = new Map<AiAction, AiBlock>();
-  void aiBlocksNow(["typo", "proofread"]).then((found) => {
+  void aiBlocksNow(["typo", "proofread", "ijidokun"]).then((found) => {
     blocks = found;
     const typo = host.querySelector<HTMLElement>("[data-typo-path]");
     const proofread = host.querySelector<HTMLElement>("[data-proofread-path]");
+    const ijidokun = host.querySelector<HTMLElement>("[data-ijidokun-path]");
     if (typo) markAiOff(typo, found.has("typo"));
     if (proofread) markAiOff(proofread, found.has("proofread"));
+    if (ijidokun) markAiOff(ijidokun, found.has("ijidokun"));
   });
   host.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     const entry = target.closest<HTMLElement>("[data-typo-path]");
     const proofreadEntry = target.closest<HTMLElement>("[data-proofread-path]");
-    const ai = entry ? "typo" : proofreadEntry ? "proofread" : undefined;
+    const ijidokunEntry = target.closest<HTMLElement>("[data-ijidokun-path]");
+    const ai = entry ? "typo" : proofreadEntry ? "proofread" : ijidokunEntry ? "ijidokun" : undefined;
     // 灰色なら、その場でもう一度確かめ、使えればそのまま始める
     if (ai && blocks.has(ai)) {
       const go = () => {
         if (entry?.dataset.typoPath && entry.dataset.typoRoot) location.hash = typoHash(entry.dataset.typoRoot, entry.dataset.typoPath);
         else if (proofreadEntry?.dataset.proofreadPath && proofreadEntry.dataset.proofreadRoot)
           location.hash = proofreadHash(proofreadEntry.dataset.proofreadRoot, proofreadEntry.dataset.proofreadPath);
+        else if (ijidokunEntry?.dataset.ijidokunPath && ijidokunEntry.dataset.ijidokunRoot)
+          location.hash = ijiDokunHash(ijidokunEntry.dataset.ijidokunRoot, ijidokunEntry.dataset.ijidokunPath);
       };
       return void pressAiOff(ai, async () => (await aiBlocksNow([ai])).get(ai), go);
     }
@@ -2374,6 +2394,10 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     const proofread = target.closest<HTMLElement>("[data-proofread-path]");
     if (proofread?.dataset.proofreadPath && proofread.dataset.proofreadRoot) {
       location.hash = proofreadHash(proofread.dataset.proofreadRoot, proofread.dataset.proofreadPath);
+      return;
+    }
+    if (ijidokunEntry?.dataset.ijidokunPath && ijidokunEntry.dataset.ijidokunRoot) {
+      location.hash = ijiDokunHash(ijidokunEntry.dataset.ijidokunRoot, ijidokunEntry.dataset.ijidokunPath);
       return;
     }
     const dismiss = target.closest<HTMLElement>("[data-dismiss]")?.dataset.dismiss;

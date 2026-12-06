@@ -511,6 +511,90 @@ test.describe("同期の画面（G）", () => {
     await expect(hint).toBeHidden();
   });
 
+  /** 指を下へ引いたまま止める（離さない）。`release` で離す */
+  const pullHold = (page: import("@playwright/test").Page, distance: number) =>
+    page.evaluate((dy) => {
+      const target = document.querySelector<HTMLElement>("#workListSlot")!;
+      const touch = (y: number) => new Touch({ identifier: 1, target, clientX: 100, clientY: y });
+      const fire = (type: string, touches: Touch[]) =>
+        target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches, changedTouches: touches }));
+      fire("touchstart", [touch(100)]);
+      fire("touchmove", [touch(100 + dy)]);
+      (globalThis as { __pullRelease?: () => void }).__pullRelease = () =>
+        target.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], changedTouches: [touch(100 + dy)] }));
+    }, distance);
+  const release = (page: import("@playwright/test").Page) => page.evaluate(() => (globalThis as { __pullRelease?: () => void }).__pullRelease?.());
+  const bodyShift = (page: import("@playwright/test").Page) =>
+    page.locator("#pullBody").evaluate((body) => new DOMMatrix(getComputedStyle(body).transform).m42);
+
+  // 2026-12-06 作者「モバイルの作品一覧の一番上で上向きスクロールで更新、ちょっと下がってぐるぐる回り出すUIにできないですか」（引継ぎ書 272章）
+  test("引き下げての最新化：引くと一覧が下がって回る印が出て、離すと受け取るあいだ回り、済むと元へ戻る", async ({ page }) => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await signIn(page, async (route) => {
+      await answered;
+      return route.fulfill({ status: 401, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" });
+    });
+    const spinner = page.locator("#pullSpinner");
+    await expect(spinner).toBeHidden();
+    // 少し引いただけ：一覧は下がり、印は出るが「離すと最新」ではない
+    await pullHold(page, 30);
+    await expect(spinner).toBeVisible();
+    await expect(spinner).not.toHaveClass(/ready/);
+    expect(await bodyShift(page)).toBeGreaterThan(0);
+    await release(page);
+    await expect(spinner).toBeHidden();
+    await expect.poll(() => bodyShift(page)).toBe(0);
+    // 十分に引く：印が「離すと最新」の色になる
+    await pullHold(page, 120);
+    await expect(spinner).toHaveClass(/ready/);
+    await expect(page.locator("#pullHint")).toHaveText("離すと最新にします");
+    // 離すと、一覧は少し下がったまま印が回り続ける
+    await release(page);
+    await expect(spinner).toHaveClass(/spinning/);
+    await expect(spinner).toBeVisible();
+    await expect.poll(() => bodyShift(page)).toBe(52);
+    // 済むと印が消え、一覧が元へ戻る
+    answer();
+    await expect(page.locator("#toast")).toHaveText("GitHub にサインインし直してください。");
+    await expect(spinner).toBeHidden();
+    await expect.poll(() => bodyShift(page)).toBe(0);
+  });
+
+  test("引き下げての最新化：自動の受信のあいだに引いて離すと、取りに行かずに印を回して、受信が済むのを待つ", async ({ page }) => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const asked: string[] = [];
+    await signIn(page, async (route) => {
+      asked.push(route.request().url());
+      await answered;
+      return route.fulfill({ status: 401, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" });
+    });
+    await comeToFront(page);
+    const hint = page.locator("#pullHint");
+    await expect(hint).toHaveText(`GitHub の新しい版を確認しています（${WORK}）。ほかの作品は開けます`);
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    const before = asked.length;
+    await pullDown(page);
+    const spinner = page.locator("#pullSpinner");
+    await expect(spinner).toHaveClass(/spinning/);
+    // 確認している作品の1行は消さない
+    await expect(hint).toHaveText(`GitHub の新しい版を確認しています（${WORK}）。ほかの作品は開けます`);
+    // 待っているあいだに引いても、重ねて受けない
+    await pullDown(page);
+    answer();
+    await expect(page.locator("#toast")).toHaveText("自動の受信が済みました");
+    await expect(spinner).toBeHidden();
+    await expect.poll(() => bodyShift(page)).toBe(0);
+    // 引き下げは自分では取りに行かない：済んだあとに問い合わせが増えず、知らせも替わらない
+    // （自動の受信の1回は、401 のあとにサインインを添えてもう1度問うので、数は before より1つ増えうる）
+    const settled = asked.length;
+    await page.waitForTimeout(600);
+    expect(asked.length).toBe(settled);
+    expect(asked.length).toBeLessThanOrEqual(before + 1);
+    await expect(page.locator("#toast")).toHaveText("自動の受信が済みました");
+  });
+
   test("全体同期の途中でもほかの画面へ移れて、同期は続く。いま同期している作品は開かずに断る", async ({ page }) => {
     let answer: () => void = () => undefined;
     const answered = new Promise<void>((resolve) => (answer = resolve));

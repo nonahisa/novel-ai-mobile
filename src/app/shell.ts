@@ -74,7 +74,7 @@ import type { ConflictChoice, ConflictMaterial } from "../platform/syncConflict"
 import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser, writeGithubUser } from "./githubScreen";
 import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
-import { refreshWorks, watchPullDown } from "./pullRefresh";
+import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
 import { syncAllWorks } from "./syncAll";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
@@ -701,7 +701,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           route.tab,
           route.tab.id === "other" ? `モバイル版 ${__APP_VERSION__}（本体の部品 ${SHARED_VERSION}）` : undefined,
           route.tab.id === "works"
-            ? `<p class="pull-hint" id="pullHint" role="status" hidden></p><div class="pull-cancel"><button type="button" class="ghost" id="syncAllCancel" hidden>中止</button></div><div id="workListSlot" aria-busy="true"></div>`
+            ? `<div class="pull-zone"><div class="pull-spinner" id="pullSpinner" aria-hidden="true" hidden><span class="pull-ring"></span></div><div class="pull-body" id="pullBody"><p class="pull-hint" id="pullHint" role="status" hidden></p><div class="pull-cancel"><button type="button" class="ghost" id="syncAllCancel" hidden>中止</button></div><div id="workListSlot" aria-busy="true"></div></div></div>`
             : route.tab.id === "write"
               ? renderWriteLead(lastEpisodeInWorks(), recentEpisodesInWorks(), writtenEpisodesInWorks())
               : route.tab.id === "proposals"
@@ -1040,15 +1040,55 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     listHint = text;
     paintHint();
   };
+  /**
+   * 引いているあいだは一覧が指について下がり、回る印が引くほど回る。離して受け取っているあいだは、一覧を少し下げたまま
+   * 印がぐるぐる回り、済んだら一覧が元へ戻る（2026-12-06 作者「ちょっと下がってぐるぐる回り出すUI」。引継ぎ書 272章）
+   */
+  let pullLook: "idle" | "spin" = "idle";
+  const paintPull = (look: { kind: "idle" } | { kind: "drag"; distance: number; ready: boolean } | { kind: "spin" }) => {
+    const body = screen.querySelector<HTMLElement>("#pullBody");
+    const spinner = screen.querySelector<HTMLElement>("#pullSpinner");
+    if (!body || !spinner) return;
+    pullLook = look.kind === "spin" ? "spin" : "idle";
+    const offset = look.kind === "drag" ? pullOffset(look.distance) : look.kind === "spin" ? PULL_REFRESH_OFFSET_PX : 0;
+    body.classList.toggle("dragging", look.kind === "drag");
+    body.style.transform = offset > 0 ? `translateY(${offset}px)` : "";
+    spinner.hidden = offset <= 0;
+    spinner.classList.toggle("ready", look.kind === "drag" && look.ready);
+    spinner.classList.toggle("spinning", look.kind === "spin");
+    spinner.style.setProperty("--pull-offset", `${offset}px`);
+    spinner.style.setProperty("--pull-angle", look.kind === "drag" ? `${pullAngle(look.distance)}deg` : "0deg");
+    spinner.style.opacity = look.kind === "drag" ? String(Math.min(1, look.distance / PULL_READY_PX)) : "";
+  };
+  /** 自動の受信のあいだに引いて離したとき、その受信が済むのを待っている（2026-12-06 作者の答え「自動の受信中に引いても回る印を出す」） */
+  let pullWaiting = false;
   watchPullDown(screen, {
     atTop: () => onWorkList() && window.scrollY <= 0,
-    busy: () => pulling || autoFetch.isRunning(),
-    onStage: (stage) => {
-      if (pulling) return;
-      pullHint(stage === "ready" ? "離すと最新にします" : stage === "pulling" ? "引いて離すと最新にします" : undefined);
+    busy: () => pulling || pullWaiting,
+    onStage: (stage, distance) => {
+      if (pulling || pullWaiting) return;
+      paintPull(stage === "idle" ? { kind: "idle" } : { kind: "drag", distance, ready: stage === "ready" });
+      // 自動の受信のあいだは、その1行（確認している作品）を消さない
+      if (!autoFetch.isRunning()) pullHint(stage === "ready" ? "離すと最新にします" : stage === "pulling" ? "引いて離すと最新にします" : undefined);
     },
     onPull: () => {
+      if (autoFetch.isRunning()) {
+        // 自動の受信と重ねて取りに行かない（同じ作品の git を2つが触ると遅くなる）。印を回して、済むのを待つ
+        pullWaiting = true;
+        paintPull({ kind: "spin" });
+        void autoFetch.whenIdle().finally(() => {
+          pullWaiting = false;
+          paintPull({ kind: "idle" });
+          workListCache?.cache.clear();
+          if (onWorkList() && !leaveGuard) {
+            toast("自動の受信が済みました");
+            render();
+          }
+        });
+        return;
+      }
       pulling = true;
+      paintPull({ kind: "spin" });
       pullHint("最新にしています…");
       void refreshWorks({
         listRepos: gitRepos,
@@ -1064,6 +1104,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         .catch((error: unknown) => noteFailure("引き下げての最新化", error))
         .finally(() => {
           pulling = false;
+          paintPull({ kind: "idle" });
           pullHint(undefined);
           // 札（同期済み・競合・未投稿）と字数を出し直す。引き下げは「最新にする」ので、覚えた一覧も全部読み直す
           workListCache?.cache.clear();
@@ -1073,6 +1114,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   });
   afterWorksRender = () => {
     paintHint();
+    // 受け取っているあいだに描き直したら、一覧を下げたまま印を回し続ける
+    if (pullLook === "spin") paintPull({ kind: "spin" });
     syncAllCancelButton(cancelAll !== undefined);
   };
 

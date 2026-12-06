@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PULL_READY_PX, pullStage, refreshWorks, type RefreshDeps } from "../src/app/pullRefresh";
+import { PULL_MAX_OFFSET_PX, PULL_READY_PX, pullAngle, pullOffset, pullStage, refreshWorks, type RefreshDeps } from "../src/app/pullRefresh";
 import type { SyncOutcome } from "../src/platform/workSyncRun";
 
 /**
@@ -29,6 +29,23 @@ describe("pullStage", () => {
     expect(pullStage(-20)).toBe("idle");
     expect(pullStage(PULL_READY_PX - 1)).toBe("pulling");
     expect(pullStage(PULL_READY_PX)).toBe("ready");
+  });
+});
+
+describe("pullOffset・pullAngle（一覧が下がって回る印。2026-12-06 作者「ちょっと下がってぐるぐる回り出すUI」）", () => {
+  it("一覧は指の半分ほどついて下がり、引きすぎても決まった長さで止まる", () => {
+    expect(pullOffset(0)).toBe(0);
+    expect(pullOffset(-30)).toBe(0);
+    expect(pullOffset(40)).toBe(22);
+    expect(pullOffset(PULL_READY_PX)).toBeGreaterThan(0);
+    expect(pullOffset(PULL_READY_PX)).toBeLessThan(PULL_READY_PX);
+    expect(pullOffset(1000)).toBe(PULL_MAX_OFFSET_PX);
+  });
+  it("印は引くほど回り、一回りで頭に戻る", () => {
+    expect(pullAngle(0)).toBe(0);
+    expect(pullAngle(10)).toBe(40);
+    expect(pullAngle(90)).toBe(0);
+    expect(pullAngle(100)).toBe(40);
   });
 });
 

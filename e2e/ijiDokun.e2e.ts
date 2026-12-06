@@ -59,6 +59,9 @@ test.describe("異字同訓", () => {
     await expect(item.locator(".proposal-fix")).toContainText("計る → 量る");
     await expect(item.locator(".proposal-why")).toContainText("異字同訓");
     await expect(item.locator(".proposal-why")).toContainText("出典");
+    // 出典の長い URL を折り返し、札が画面の幅に収まる（0.7.0 の初めは電話の幅で札が広がり、［採る］が押せなかった）
+    const box = await item.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     await item.locator("[data-accept]").click();
     await expect(page.locator("#toast")).toHaveText("本文を直しました");
     expect(await readFakeFile(page, FIRST)).toBe("　姉は体重を量る。\n　霧が出た。\n");

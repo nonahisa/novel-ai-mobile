@@ -86,4 +86,12 @@ describe("隠しの仕切り（作者の答え「隠して入れておく」）"
     writeEditorShareEnabled(storage, false);
     expect(readEditorShareEnabled(storage)).toBe(false);
   });
+  it("配る版の組み立てでは、覚えが on でも出さない（会員が動作確認ページから入れても本物の GitHub に作らない）", async () => {
+    const { RELEASE_BUILD, readEditorShareEnabled } = await import("../src/platform/editorWorkspace");
+    const storage = { getItem: () => "on" };
+    expect(readEditorShareEnabled(storage, true)).toBe(false);
+    expect(readEditorShareEnabled(storage, false)).toBe(true);
+    // 試験は試しの組み立て（NOVELAI_RELEASE なし）で走る
+    expect(RELEASE_BUILD).toBe(false);
+  });
 });

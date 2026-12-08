@@ -62,6 +62,8 @@ export default defineConfig({
   define: {
     __SHARED_VERSION__: JSON.stringify(sharedVersion),
     __APP_VERSION__: JSON.stringify(appVersion),
+    // 配る版の組み立てか（release.yml が NOVELAI_RELEASE=1 で組む）。試しの口を会員に出さないため（引継ぎ書 277章）
+    __RELEASE_BUILD__: JSON.stringify(process.env.NOVELAI_RELEASE === "1"),
   },
   resolve: {
     alias: [

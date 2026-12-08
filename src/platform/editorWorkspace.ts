@@ -101,7 +101,11 @@ export async function classifyWorks(
  */
 export const EDITOR_SHARE_DEBUG_KEY = "novelai.debug.editorShare";
 
-export function readEditorShareEnabled(storage: Pick<Storage, "getItem"> | undefined): boolean {
+/** 配る版の組み立てか。配る版では隠しの仕切りも効かない（会員が動作確認ページから入れても出さない） */
+export const RELEASE_BUILD: boolean = typeof __RELEASE_BUILD__ !== "undefined" && __RELEASE_BUILD__;
+
+export function readEditorShareEnabled(storage: Pick<Storage, "getItem"> | undefined, release = RELEASE_BUILD): boolean {
+  if (release) return false;
   try {
     return storage?.getItem(EDITOR_SHARE_DEBUG_KEY) === "on";
   } catch {

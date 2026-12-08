@@ -153,10 +153,18 @@ test("作者の作品の長押しに［編集部へ渡す］は既定で出な�
   await expect(page.locator(".dialog-choices button", { hasText: "編集部へ渡す" })).toHaveCount(1);
 });
 
-test("動作確認ページの「13. 編集部へ渡す（試し）」で入れ・切りでき、既定は切ってある", async ({ page }) => {
+test("動作確認ページの「13. 編集部へ渡す（試し）」で入れ・切りでき、既定は切ってある。入れるときは確かめる", async ({ page }) => {
   await openWithWorks(page, "#/check", FAKE_WORKS);
   await expect(page.locator("#editorShareResult")).toContainText("切ってあります");
   await page.locator("#editorShareToggle").click();
+  // 入れる前に、本物の GitHub に作ることを確かめる窓（やめれば入らない）
+  const ask = page.locator(".dialog[role=alertdialog]");
+  await expect(ask.locator(".dialog-message")).toContainText("本物の GitHub にリポジトリを作り");
+  await ask.locator('[data-answer="no"]').click();
+  expect(await page.evaluate(() => localStorage.getItem("novelai.debug.editorShare"))).toBeNull();
+  await page.locator("#editorShareToggle").click();
+  await page.locator('.dialog[role=alertdialog] [data-answer="yes"]').click();
+  await expect(page.locator("#editorShareResult")).toContainText("入っています");
   expect(await page.evaluate(() => localStorage.getItem("novelai.debug.editorShare"))).toBe("on");
   await page.locator("#editorShareToggle").click();
   expect(await page.evaluate(() => localStorage.getItem("novelai.debug.editorShare"))).toBeNull();

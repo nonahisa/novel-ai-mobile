@@ -155,7 +155,7 @@ export {
 // 話の一覧の印：話数の重複・欠番（本体の作品一覧と同じ点検）と、校閲中の鍵（引継ぎ書 69章）
 export { checkWorkEpisodeNumbers, workEpisodeNumberMarks, type WorkEpisodeNumberReport } from "novel-ai-assistant/src/core/episodeNumberCheck";
 export { episodeUnit } from "novel-ai-assistant/src/core/episodeLabel";
-export { parseLockEvents, resolveLocks, lockOf, type FileLock } from "novel-ai-assistant/src/models/fileLock";
+export { parseLockEvents, resolveLocks, lockOf, acquireLockEvents, releaseLockEvents, LOCK_DIRECTORY, LOCK_FILE, type FileLock, type LockEvent } from "novel-ai-assistant/src/models/fileLock";
 // クラウドの AI の鍵の形の確かめ（本体と同じ。引継ぎ書 71章）
 export { validateApiKeyFormat } from "novel-ai-assistant/src/ai/types";
 // 有料の AI へ送る前の確認の文言（本体のまま）と、手元の AI かの判定（引継ぎ書 72章）
@@ -406,6 +406,9 @@ export {
 } from "novel-ai-assistant/src/core/lmstudioChat";
 export { resolveTokensPerChar } from "novel-ai-assistant/src/core/sizeBudget";
 /** 編集者モード（設計書 13章）：作品フォルダーの印・編集部の置き場・手順の並び（本体の core。vscode に頼らない） */
-export { EDITING_HOME_FOLDER, EDITING_SITE_FILE, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, changesOutsideLedger, mergeProposalJsonl } from "novel-ai-assistant/src/core/editingRepo";
+export { EDITING_HOME_FOLDER, EDITING_SITE_FILE, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, changesOutsideLedger, describeLockRange, mergeProposalJsonl } from "novel-ai-assistant/src/core/editingRepo";
 export { workModeFromMarks, type FolderMarkState } from "novel-ai-assistant/src/core/editorMode";
 export { EDITOR_STEP_DEFS } from "novel-ai-assistant/src/core/stepDefs";
+/** 編集部の台帳へ足す行（本体 1.14.7 で core へ移った。設計書 13.6。段 4-3〜） */
+export { appendJsonlBytes, jsonlText } from "novel-ai-assistant/src/core/jsonlAppend";
+export { reviewRangeNotifyFailedMessage, reviewRangeStartedMessage } from "novel-ai-assistant/src/core/reviewLockMessages";

@@ -57,7 +57,9 @@ import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem,
 import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUnposted";
 import { classifyWorks, isEditorWork, readEditorMode, rememberEditorWork } from "../platform/editorWorkspace";
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
-import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY } from "../shared";
+import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeLockRange, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage } from "../shared";
+import { locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../platform/editorLedger";
+import { toStorePath } from "../platform/paths";
 import { renderEditorMenu } from "./editorMenu";
 import { mountEditorModeScreen } from "./editorModeScreen";
 import { readWorkWritingDays, statsDayKey, writingSummary } from "../platform/writingStatsRead";
@@ -71,7 +73,7 @@ import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftL
 import { renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
 import type { ConflictChoice, ConflictMaterial } from "../platform/syncConflict";
-import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser, writeGithubUser } from "./githubScreen";
+import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser, writeGithubUser, type GithubUser } from "./githubScreen";
 import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
 import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
@@ -98,8 +100,11 @@ import {
   chooseConflict,
   fetchWork,
   githubIdentity,
+  ledgerOutsideChanges,
   listConflicts,
   outcomeText,
+  outsideLedgerText,
+  sendLedger,
   pushMessage,
   readConflictMaterial,
   readRepoTarget,
@@ -115,7 +120,7 @@ import { applyLook, parseLook, readLook, renderLookSection, writeLook } from "./
 import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeSection, writeColorScheme } from "./colorScheme";
 import { syncStatusBar } from "../platform/statusBarStyle";
 import { PROPOSALS_CHANGED, readProposals, renderProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
-import { mountTypoRun } from "./typoScreen";
+import { episodeName, mountTypoRun } from "./typoScreen";
 import { mountSynopsisRun } from "./synopsisScreen";
 import { applyOutcomeText, applyProposal } from "../platform/applyProposal";
 import { readLastEpisode, readRecentEpisodes, readWrittenEpisodes, rememberLastEpisode, rememberWrittenEpisode, renderWriteLead, type LastEpisode, type TimedEpisode } from "./lastEpisode";
@@ -464,12 +469,33 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if ((await isEditorWork(store, workRoot)) !== false) return toast(EDITOR_BLOCKED_TEXT);
     // AI が使えない機能は灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
     const blocks = await aiBlocksNow(["typo", "proofread", "ijidokun", "synopsis"]);
+    // 校閲中の話なら、作者はいつでも鍵を外せる（設計書 13.5。本体の「編集者連携を解除」と同じ考え。外し忘れで作者が書けなくならない）
+    const inWork = episode.startsWith(`${workRoot}/`) ? episode.slice(workRoot.length + 1) : undefined;
+    const lock = inWork ? lockOf(await readWorkLocks(store, workRoot), inWork) : undefined;
     void chooseFrom([
+      ...(lock ? [{ id: "unlock", label: "校閲の鍵を外す" }] : []),
       { id: "typo", label: "誤字脱字", off: blocks.has("typo") },
       { id: "proofread", label: "推敲", off: blocks.has("proofread") },
       { id: "ijidokun", label: "異字同訓", off: blocks.has("ijidokun") },
       { id: "synopsis", label: "あらすじ", off: blocks.has("synopsis") },
-    ]).then((picked) => {
+    ]).then(async (picked) => {
+      if (picked === "unlock" && inWork) {
+        const sure = await askChoice(
+          `${episodeName(episode)}の校閲中を外します。編集部が直している途中なら、編集部に一言伝えてから外してください。外したことは台帳に残り、次の同期で編集部にも届きます。`,
+          "外す",
+          "やめる"
+        );
+        if (!sure) return;
+        await releaseLockAsAuthor(store, workRoot, inWork, readGithubUser(globalThis.localStorage)?.login ?? "作者")
+          .then(() => toast("校閲中を外しました"))
+          .catch((error: unknown) => {
+            noteFailure("校閲の鍵を外す", error);
+            toast("外せませんでした");
+          });
+        workListCache?.cache.touch(workRoot);
+        if (!leaveGuard) render();
+        return;
+      }
       if (picked !== "typo" && picked !== "proofread" && picked !== "ijidokun" && picked !== "synopsis") return;
       const go = () => {
         location.hash = picked === "synopsis" ? synopsisHash(workRoot, episode) : checkHash(picked, workRoot, episode);
@@ -1185,6 +1211,168 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       if (onWorkList() && !leaveGuard) render();
     }
   };
+  /** 編集部の作品（招待から受け取ったリポジトリ） */
+  const editorRoots = async (): Promise<string[]> => {
+    const repos = await gitRepos();
+    const kinds = await Promise.all(repos.map((repo) => isEditorWork(store, repo)));
+    return repos.filter((_, index) => kinds[index] === true);
+  };
+  /** 手順を当てる編集部の作品を選ぶ（1つなら訊かない） */
+  const pickEditorWork = async (title: string): Promise<string | undefined> => {
+    const roots = await editorRoots();
+    if (roots.length === 0) {
+      toast("まだ編集部の作品がありません。「招待から作品を追加」で受け取ってください");
+      return undefined;
+    }
+    if (roots.length === 1) return roots[0];
+    return chooseFrom(
+      roots.map((root) => ({ id: root, label: root })),
+      "やめる",
+      title
+    );
+  };
+  /** 編集者の名前（GitHub のログイン名。設計書 13.2。送るときの著者と同じ） */
+  const editorUser = async (token: string): Promise<GithubUser | undefined> => {
+    let user = readGithubUser(globalThis.localStorage);
+    if (!user) {
+      user = await fetchGithubLogin(token);
+      if (user) writeGithubUser(globalThis.localStorage, user);
+    }
+    return user;
+  };
+  const editorToken = async (): Promise<string | undefined> => {
+    if (!(store instanceof CapacitorFileStore)) {
+      toast(NOT_BUILT_MESSAGE);
+      return undefined;
+    }
+    const token = await githubToken();
+    if (!token) {
+      toast("先に GitHub にサインインしてください");
+      location.hash = "#/github";
+    }
+    return token;
+  };
+  /** 台帳だけを送る（2. で範囲を知らせる・6. で返す）。送れたかを返す */
+  const sendEditorLedger = async (workRoot: string, token: string, user: GithubUser, message: string): Promise<{ ok: boolean; text: string }> => {
+    const outcome = await sendLedger({
+      fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }),
+      root: workRoot,
+      token,
+      author: githubIdentity(user.login, user.id),
+      message,
+    });
+    if (outcome.kind === "outside_ledger") return { ok: false, text: outsideLedgerText(outcome.files) };
+    if (outcome.kind === "pushed" || outcome.kind === "nothing_to_push") return { ok: true, text: outcomeText(outcome) };
+    return { ok: false, text: outcomeText(outcome) };
+  };
+  /*
+    2. 校閲範囲の選択（設計書 13.4。本体の 5.6.6）：話を続けて選び、鍵（校閲中）を取って、すぐ作者へ知らせる（台帳だけを送る）。
+    送れなくても校閲は始められる（範囲は 6. で提案と一緒に届く。本体の `reviewRangeNotifyFailedMessage` と同じ考え）
+  */
+  const startEditorRange = async (): Promise<void> => {
+    if (pulling || editorBusy) return;
+    const token = await editorToken();
+    if (!token) return;
+    const workRoot = await pickEditorWork("校閲する作品");
+    if (!workRoot) return;
+    const user = await editorUser(token);
+    if (!user) return toast("通信できないので、GitHub の名前を読めませんでした");
+    const work = await scanWorkFolder(store, workRoot, scanOptions);
+    const locks = await readWorkLocks(store, workRoot);
+    const rows = work.episodes.flatMap((episode) => {
+      const path = toStorePath(episode.filePath);
+      if (!path?.startsWith(`${workRoot}/`) || episode.hasConflictMarkers) return [];
+      const file = path.slice(workRoot.length + 1);
+      const lock = lockOf(locks, file);
+      return [{ file, name: episodeName(path), lockedByOther: !!lock && !(lock.holderKind === "editor" && lock.holder === user.login) }];
+    });
+    if (rows.length === 0) return toast("校閲できる話がありません");
+    const label = (row: (typeof rows)[number]) => (row.lockedByOther ? `${row.name}（ほかの人が校閲中）` : row.name);
+    const first = await chooseFrom(
+      rows.map((row, index) => ({ id: String(index), label: label(row) })),
+      "やめる",
+      "校閲する範囲のはじめの話"
+    );
+    if (first === undefined) return;
+    const from = Number(first);
+    const last =
+      from === rows.length - 1
+        ? String(from)
+        : await chooseFrom(
+            rows.slice(from).map((row, index) => ({ id: String(from + index), label: label(row) })),
+            "やめる",
+            "校閲する範囲のおわりの話"
+          );
+    if (last === undefined) return;
+    const picked = rows.slice(from, Number(last) + 1);
+    const files = picked.filter((row) => !row.lockedByOther).map((row) => row.file);
+    if (files.length === 0) return toast("選んだ話は、どれもほかの人が校閲中です");
+    const range = describeLockRange(files);
+    const skipped = picked.length - files.length;
+    const sure = await askChoice(
+      `${range}を校閲中にします。作者のモバイル版とパソコンにも「校閲中」と出て、作者はそのあいだ書き換えずに待ちます。` +
+        (skipped > 0 ? `（ほかの人が校閲中の ${skipped}話は外します）` : ""),
+      "校閲中にする",
+      "やめる"
+    );
+    if (!sure) return;
+    editorBusy = true;
+    pullHint("校閲中にしています…");
+    try {
+      await takeReviewLocks(store, workRoot, files, user.login);
+      const message = reviewRangeStartedMessage(range);
+      const sent = await sendEditorLedger(workRoot, token, user, `校閲範囲：${range}`).catch((error: unknown) => {
+        noteFailure("校閲範囲の選択（作者へ知らせる）", error);
+        return { ok: false, text: "" };
+      });
+      await tell(`${message.headline}${message.note}` + (sent.ok ? "" : `\n\n${reviewRangeNotifyFailedMessage()}`));
+    } catch (error) {
+      noteFailure("校閲範囲の選択", error);
+      toast("校閲中にできませんでした");
+    } finally {
+      editorBusy = false;
+      pullHint(undefined);
+      workListCache?.cache.clear();
+      if (onWorkList() && !leaveGuard) render();
+    }
+  };
+  /*
+    6. 校閲終了・作者へ返却（設計書 13.4。本体の `features/finishReview.ts`）：本文が変わっていれば何もせずに止め、
+    自分の鍵を全部外して、台帳（提案・鍵・履歴）だけを送る
+  */
+  const finishEditorReview = async (): Promise<void> => {
+    if (pulling || editorBusy) return;
+    const token = await editorToken();
+    if (!token) return;
+    const workRoot = await pickEditorWork("返却する作品");
+    if (!workRoot) return;
+    const user = await editorUser(token);
+    if (!user) return toast("通信できないので、GitHub の名前を読めませんでした");
+    const outside = await ledgerOutsideChanges(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), workRoot).catch(() => [] as string[]);
+    if (outside.length > 0) return void tell(outsideLedgerText(outside));
+    const held = locksHeldBy(await readWorkLocks(store, workRoot), user.login);
+    const sure = await askChoice(
+      `校閲を終えて、置いた提案を作者へ返します。` + (held.length > 0 ? `校閲中の${describeLockRange(held)}は外します。` : "") + `本文は送りません。`,
+      "返却",
+      "やめる"
+    );
+    if (!sure) return;
+    editorBusy = true;
+    pullHint("作者へ返しています…");
+    try {
+      await releaseOwnLocks(store, workRoot, user.login);
+      const sent = await sendEditorLedger(workRoot, token, user, "校閲終了");
+      toast(sent.ok ? "作者へ返しました" : sent.text);
+    } catch (error) {
+      noteFailure("校閲終了・作者へ返却", error);
+      toast("返せませんでした");
+    } finally {
+      editorBusy = false;
+      pullHint(undefined);
+      workListCache?.cache.clear();
+      if (onWorkList() && !leaveGuard) render();
+    }
+  };
   root.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     if (target.closest("[data-editor-join]")) return void startEditorJoin();
@@ -1193,6 +1381,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const key = step.dataset.editorStep!;
     if (!EDITOR_READY_STEPS.has(key)) return toast("この手順はまだ作っていません");
     if (key === "receive") void receiveEditorWorks();
+    if (key === "range") void startEditorRange();
+    if (key === "return") void finishEditorReview();
   });
   // 全体同期の［中止］（2026-12-05 iPad で「同期しています…」のまま26分止まり、止める手が無かった。引継ぎ書 261章）。
   // いまの作品の受信・送信は途中で切らず（書きかけで止めない）、済んだ所で次へ進まない
@@ -1828,7 +2018,7 @@ async function readAllWriting(store: FileStore): Promise<WorkWriting[]> {
 }
 
 /** 編集者メニューで押せる手順（作った段のもの。設計書 13.7） */
-const EDITOR_READY_STEPS: ReadonlySet<string> = new Set(["receive"]);
+const EDITOR_READY_STEPS: ReadonlySet<string> = new Set(["receive", "range", "return"]);
 
 /** 作品を読み終えたら一覧を描く（読む間は空の枠のまま） */
 function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions, stillHere: () => boolean): void {

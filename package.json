@@ -17,7 +17,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test mdEpisode screens fieldCheck composed episode hardwareBack writeTab syncState seeingEditor localAi githubSignin widthTiers importWork fontDownload aiKeys paidConfirm aiAssignment compositionLine verticalGlyphs leftLine termTag compact lookChoice typoCheck rightRange orphanDrafts synopsis proposalBoard longPress bodyFont workLongPress proposalBadge episodeMore leftLongPress verticalInputCheck landscapeKeyboard writingStats appUpdate caretFlicker csp looks navInset noteBoard materials community issueReport aloudSettings unposted sinkTrackpad orientKeep verticalRepaint aiGray composingTerms rightTcy sinkTrial sinkDrag sinkLines workListCache colorScheme editorMode ijiDokun",
+    "e2e": "playwright test mdEpisode screens fieldCheck composed episode hardwareBack writeTab syncState seeingEditor localAi githubSignin widthTiers importWork fontDownload aiKeys paidConfirm aiAssignment compositionLine verticalGlyphs leftLine termTag compact lookChoice typoCheck rightRange orphanDrafts synopsis proposalBoard longPress bodyFont workLongPress proposalBadge episodeMore leftLongPress verticalInputCheck landscapeKeyboard writingStats appUpdate caretFlicker csp looks navInset noteBoard materials community issueReport aloudSettings unposted sinkTrackpad orientKeep verticalRepaint aiGray composingTerms rightTcy sinkTrial sinkDrag sinkLines workListCache colorScheme editorMode ijiDokun editorReview",
     "shots": "playwright test shots",
     "sync": "pnpm run build && cap sync android",
     "apk": "pnpm run sync && cd android && .\\gradlew.bat assembleDebug",
@@ -49,7 +49,7 @@
     "@capacitor/status-bar": "^8.0.4",
     "buffer": "^6.0.3",
     "isomorphic-git": "^1.45.0",
-    "novel-ai-assistant": "github:nonahisa/novel-ai-assistant#v1.14.0",
+    "novel-ai-assistant": "github:nonahisa/novel-ai-assistant#c060a8b79c37b8952590ba79064e8bbf3d400952",
     "path-browserify": "^1.0.1"
   },
   "pnpm": {

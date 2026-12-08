@@ -4,7 +4,8 @@ import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import type { FileStore } from "./fileStore";
 import { nextAction, type ApiFailureKind, type ApiFetch, type CommitIdentity } from "./githubCommitApi";
-import { pushWork } from "./workPush";
+import { collectChanges, pushWork } from "./workPush";
+import { changesOutsideLedger, LEDGER_DIRECTORY } from "../shared";
 import {
   applyConflictChoice,
   fetchRemoteHead,
@@ -295,6 +296,63 @@ export async function sendWork(
     case "failed":
       return { kind: "failed", reason: result.error.kind };
   }
+}
+
+/**
+ * **台帳だけを送る**（編集者メニューの「6. 校閲終了・作者へ返却」。設計書 13.4。本体の `features/finishReview.ts` と同じ決まり）。
+ *
+ * - 送る前に、作品の変わった道を全部見る。台帳（`.aiwriter/` の下と `.gitignore`）の外に変わった道があれば、**何も送らずに止める**
+ *   （見分けは本体の `changesOutsideLedger`。編集部は本文を書き換えない）
+ * - 送るのは台帳だけ（書庫の中の作品なら、その作品の台帳だけ）
+ */
+export async function sendLedger(
+  deps: SyncDeps & { author: CommitIdentity; message: string; fetcher?: ApiFetch; apiBase?: string; adopt?: (commit: string) => Promise<void> }
+): Promise<SyncOutcome | { kind: "outside_ledger"; files: string[] }> {
+  const { dir, prefix } = workRepo(deps.root, deps.base);
+  const inWork = (path: string) => !prefix || path.startsWith(prefix);
+  const relative = (path: string) => (prefix ? path.slice(prefix.length) : path);
+  const outside = await ledgerOutsideChanges(deps.fs, deps.root, deps.base);
+  if (outside.length > 0) return { kind: "outside_ledger", files: outside };
+  const target = await readRepoTarget(deps.fs, dir);
+  if (!target) return { kind: "no_remote" };
+  const inLedger = (path: string) => inWork(path) && changesOutsideLedger([relative(path)]).length === 0;
+  const result = await pushWork({
+    fs: deps.fs,
+    dir,
+    ...target,
+    token: deps.token,
+    message: deps.message,
+    author: deps.author,
+    touched: (await readTouched(deps.fs, dir)).filter(inLedger),
+    filter: inLedger,
+    fetcher: deps.fetcher,
+    apiBase: deps.apiBase,
+    adopt: deps.adopt,
+  });
+  switch (result.kind) {
+    case "pushed":
+      return { kind: "pushed", adopted: result.adopted };
+    case "nothing_to_push":
+      return { kind: "nothing_to_push" };
+    case "behind":
+      return { kind: "behind" };
+    case "failed":
+      return { kind: "failed", reason: result.error.kind };
+  }
+}
+
+/** 作品の中で、台帳（`.aiwriter/` と `.gitignore`）の外の変わった道（作品フォルダーからの道）。校閲終了の前に見る */
+export async function ledgerOutsideChanges(fs: GitFs, root: string, base = ""): Promise<string[]> {
+  const { dir, prefix } = workRepo(root, base);
+  const inWork = (path: string) => !prefix || path.startsWith(prefix);
+  const changed = (await collectChanges(fs, dir, await readTouched(fs, dir), inWork)).map((change) => (prefix ? change.path.slice(prefix.length) : change.path));
+  return changesOutsideLedger(changed);
+}
+
+/** 台帳の外が変わっていて送らなかったときの1行 */
+export function outsideLedgerText(files: readonly string[]): string {
+  const shown = files.slice(0, 3).join("、") + (files.length > 3 ? ` ほか${files.length - 3}件` : "");
+  return `本文など台帳（${LEDGER_DIRECTORY}）の外が変わっているので、何も送りませんでした（${shown}）。編集部は本文を書き換えません`;
 }
 
 /** 版の見出し（送る話の名前。3話より多ければ「ほかN話」） */

@@ -57,7 +57,9 @@ import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem,
 import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUnposted";
 import { classifyWorks, isEditorWork, readEditorMode, rememberEditorWork } from "../platform/editorWorkspace";
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
-import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeLockRange, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage } from "../shared";
+import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
+import { readEditorProposals } from "../platform/editorProposals";
+import { editorHeadline } from "./noteBoard";
 import { locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../platform/editorLedger";
 import { toStorePath } from "../platform/paths";
 import { renderEditorMenu } from "./editorMenu";
@@ -1373,6 +1375,43 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       if (onWorkList() && !leaveGuard) render();
     }
   };
+  /** 4. 修正提案・メモ：置き方の案内（置くのは原稿の画面の［…］。本体も原稿で選んで置く） */
+  const explainEditorPropose = async (): Promise<void> => {
+    const workRoot = await pickEditorWork("提案を置く作品");
+    if (!workRoot) return;
+    await tell(
+      "原稿で直したい字を選び、右上の［…］→［修正提案］を押すと、直した案と理由を作者への提案として置きます（本文は書き換えません）。" +
+        "選ばずに［…］→［メモ］を押すと、その行への意見を置きます。置いた提案は「6. 校閲終了・作者へ返却」で作者へ届きます。"
+    );
+    location.hash = `#/work/${encodeURIComponent(workRoot)}`;
+  };
+  /** 置いた提案（自分の）を新しい順に。作者の決定の印つき */
+  const ownProposals = async (workRoot: string, login: string): Promise<ProposalView[]> =>
+    (await readEditorProposals(store, workRoot)).filter((view) => view.proposer === login).sort((a, b) => b.time.localeCompare(a.time));
+  const proposalStatusLabel = (view: ProposalView): string =>
+    view.status === "pending" ? "未決" : view.status === "rejected" ? "見送り" : view.status === "read" || isOpinionOnly(view) ? "読まれた" : "採用";
+  const proposalLabel = (view: ProposalView): string => `${episodeNameOf(view.file)} ${view.line}行 ${editorHeadline(view)}（${proposalStatusLabel(view)}）`;
+  /*
+    5. 置いた提案の見直し・7. 作者の採否（設計書 13.4。本体の「置いた提案の一覧」「作者の採否」）：自分の提案を新しい順に並べ、
+    選ぶと本文のその話を開く。7. は頭に採否の数（本体の `describeDecisionCounts`）
+  */
+  const listEditorProposals = async (decisions: boolean): Promise<void> => {
+    const workRoot = await pickEditorWork(decisions ? "採否を見る作品" : "見直す作品");
+    if (!workRoot) return;
+    const login = readGithubUser(globalThis.localStorage)?.login;
+    if (!login) return toast("先に GitHub にサインインしてください");
+    const views = (await ownProposals(workRoot, login)).filter((view) => !decisions || view.status !== "pending");
+    if (views.length === 0) return toast(decisions ? "作者がまだ決めた提案はありません" : "まだ提案を置いていません");
+    const title = decisions ? `作者の採否：${describeDecisionCounts(summarizeDecisions(views))}` : `置いた提案：${views.length}件（新しい順）`;
+    const picked = await chooseFrom(
+      views.map((view, index) => ({ id: String(index), label: proposalLabel(view) })),
+      "閉じる",
+      title
+    );
+    if (picked === undefined) return;
+    const view = views[Number(picked)]!;
+    location.hash = episodeHash(workRoot, `${workRoot}/${view.file}`);
+  };
   root.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     if (target.closest("[data-editor-join]")) return void startEditorJoin();
@@ -1383,6 +1422,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (key === "receive") void receiveEditorWorks();
     if (key === "range") void startEditorRange();
     if (key === "return") void finishEditorReview();
+    if (key === "propose") void explainEditorPropose();
+    if (key === "review") void listEditorProposals(false);
+    if (key === "decisions") void listEditorProposals(true);
   });
   // 全体同期の［中止］（2026-12-05 iPad で「同期しています…」のまま26分止まり、止める手が無かった。引継ぎ書 261章）。
   // いまの作品の受信・送信は途中で切らず（書きかけで止めない）、済んだ所で次へ進まない
@@ -2018,7 +2060,7 @@ async function readAllWriting(store: FileStore): Promise<WorkWriting[]> {
 }
 
 /** 編集者メニューで押せる手順（作った段のもの。設計書 13.7） */
-const EDITOR_READY_STEPS: ReadonlySet<string> = new Set(["receive", "range", "return"]);
+const EDITOR_READY_STEPS: ReadonlySet<string> = new Set(["receive", "range", "propose", "review", "return", "decisions"]);
 
 /** 作品を読み終えたら一覧を描く（読む間は空の枠のまま） */
 function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions, stillHere: () => boolean): void {

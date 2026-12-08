@@ -36,7 +36,9 @@ import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./term
 import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
-import { readPendingEditorProposals } from "../platform/editorProposals";
+import { acceptedText, decideEditorProposal, handPlaceOf, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
+import { isOpinionOnlyAnswer, quoteHandTarget, type HandProposalKind } from "../shared";
+import { readGithubUser } from "./githubScreen";
 import { applyFindingToText, DEFAULT_MEMO_MARKERS, mergeReadingSpans, notationModeFor, parseMemos, postingSiteInfo, type MemoMarkers, type PostingSiteId, type ProposalView } from "../shared";
 import { watchPinchSize } from "./pinchSize";
 import { mountRangeGestures } from "./rangeGestures";
@@ -820,6 +822,8 @@ export function mountEpisodeScreen(
         { id: "export", label: "書き出し" },
         ...(posting.kind !== "none" ? [{ id: "posted", label: "投稿の印", off: writes }] : []),
         { id: "aloud", label: "読み上げ" },
+        // 編集部の作品では、本文に書かずに作者への提案として置く（4. 修正提案・メモ。設計書 13.4。本体の 5.6.1.1）
+        ...(writes ? [{ id: "handEdit", label: "修正提案" }, { id: "handMemo", label: "メモ" }] : []),
         ...(runAi
           ? [
               { id: "typo", label: "誤字脱字", off: writes || blocks.has("typo") },
@@ -829,6 +833,7 @@ export function mountEpisodeScreen(
             ]
           : []),
       ]).then((picked) => {
+        if (picked === "handEdit" || picked === "handMemo") return void placeHandFlow(picked === "handMemo" ? "memo" : "edit");
         if (writes && picked !== undefined && picked !== "export" && picked !== "aloud") return options.toast(EDITOR_BLOCKED_TEXT);
         if (picked === "newEpisode") newEpisode?.();
         if (picked === "newChapter") newChapter?.();
@@ -1179,6 +1184,27 @@ export function mountEpisodeScreen(
       writeProposals(globalThis.localStorage, withoutProposal(all, dismiss));
       return paintBoard();
     }
+    // 編集者の提案の採否（設計書 13.5）：決定の行を台帳に足す。［採る］は本文のその所を替えてから（本文が変わっていて見つからなければ替えずに訳）
+    const decide = target.closest<HTMLElement>("[data-editor-decide]");
+    if (decide && pane && options.workRoot && !readOnly) {
+      const status = decide.dataset.editorDecide as "accepted" | "rejected" | "read";
+      const proposal = editorProposals.find((item) => item.id === decide.dataset.editorProposal);
+      if (!proposal) return;
+      if (status === "accepted") {
+        const next = acceptedText(pane.value(), proposal);
+        if (!next) return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
+        pane.apply({ text: next.text, selStart: next.caret, selEnd: next.caret });
+      }
+      const author = readGithubUser(globalThis.localStorage)?.login ?? "作者";
+      void decideEditorProposal(store, options.workRoot, proposal.id, status, author)
+        .then(() => {
+          editorProposals = editorProposals.filter((item) => item.id !== proposal.id);
+          paintBoard();
+          options.toast(status === "accepted" ? "採りました" : status === "rejected" ? "見送りました" : "読んだ印を付けました");
+        })
+        .catch(() => options.toast("採否を書けませんでした"));
+      return;
+    }
     const accept = target.closest<HTMLElement>("[data-accept]")?.dataset.accept;
     if (!pane) return;
     const text = pane.value();
@@ -1443,6 +1469,56 @@ export function mountEpisodeScreen(
     void tellWithLink(result.message, { label: `${postingSiteInfo(chosen.site).label}の投稿ページを開く`, url: pageUrl });
   };
   /** 原稿のカーソルの行（1始まり）。原稿の欄がまだ無ければ undefined。合本のどの話かを決める（書き出しと同じ見方） */
+  /**
+   * 4. 修正提案・メモ（編集部の作品。本体の `features/handProposal.ts` と同じ順）：選んだ所を1行の中の範囲に整え →
+   * 直した案と理由（メモは意見）を訊き → 置く直前に保存されている本文と照らして → 台帳と編集履歴に1行ずつ足す。本文は書き換えない
+   */
+  const placeHandFlow = async (kind: HandProposalKind): Promise<void> => {
+    if (!pane || !options.workRoot || !path.startsWith(`${options.workRoot}/`)) return;
+    const place = handPlaceOf(pane.value(), pane.selection(), kind);
+    if (!place.ok) return void tell(place.reason);
+    const quoted = quoteHandTarget(place.target);
+    let suggestion = "";
+    let reason: string | undefined;
+    if (kind === "memo") {
+      reason = await askText(`「${quoted}」の行への意見・気づいたこと（本文には書かず、作者への提案として置きます）`, {
+        okLabel: "置く",
+        validate: (value) => (value.trim() === "" ? "作者へ伝えることを書いてください" : undefined),
+      });
+      if (reason === undefined) return;
+    } else {
+      const answer = await askText(`修正提案（1/2）：「${quoted}」をどう直すか。空にすると、意見だけを送ります`, { initial: place.target, okLabel: "次へ" });
+      if (answer === undefined) return;
+      suggestion = answer;
+      const opinionOnly = isOpinionOnlyAnswer(suggestion, place.target);
+      reason = await askText(
+        opinionOnly ? "修正提案（2/2）：作者へ伝える意見をひと言（修正案が無いので、必ず書いてください）" : "修正提案（2/2）：直す理由をひと言（空でも送れます）",
+        { okLabel: "置く", validate: (value) => (opinionOnly && value.trim() === "" ? "修正案が無いときは、意見を書いてください" : undefined) }
+      );
+      if (reason === undefined) return;
+    }
+    const editor = readGithubUser(globalThis.localStorage)?.login;
+    if (!editor) return void tell("提案に付ける名前が分かりません。［ほか］→［GitHub］でサインインしてから、もう一度押してください");
+    let saved: string;
+    try {
+      saved = (await readTextFile(store, path)).text.replace(/\r\n?/g, "\n");
+    } catch {
+      return void tell("本文を読み込めませんでした");
+    }
+    const result = await placeHandProposal({
+      store,
+      workRoot: options.workRoot,
+      file: path.slice(options.workRoot.length + 1),
+      savedText: saved,
+      place,
+      kind,
+      suggestion,
+      reason,
+      editor,
+    }).catch((error: unknown) => ({ ok: false as const, reason: error instanceof Error ? error.message : String(error) }));
+    if (!result.ok) return void tell(result.reason);
+    options.toast(`${place.line}行目に提案を置きました。「6. 校閲終了・作者へ返却」で作者へ届きます`);
+  };
   const caretLine = (): number | undefined => (pane ? pane.value().slice(0, pane.selection().start).split("\n").length : undefined);
   /**
    * ［…］→［投稿の印］（2026-11-29 作者「メニューを文章にしないで下さい」で［投稿しました］から改名）：投稿の台帳へ「投稿しました」の印を付ける（2026-11-28 作者の答え「付ける（ぶつかったら両方の印を残す）」。

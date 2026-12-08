@@ -285,7 +285,7 @@ export { postingSiteInfo, siteProfile, type PostingSiteId } from "novel-ai-assis
   編集者の提案と決定の突き合わせは本体と同じものを使う（`app/noteBoard.ts`・`platform/editorProposals.ts`）
 */
 export { parseMemos, type SceneMemo } from "novel-ai-assistant/src/core/sceneMemo";
-export { resolveProposals, type ProposalLine, type ProposalView } from "novel-ai-assistant/src/models/proposal";
+export { buildHandProposal, describeDecisionCounts, handProposalTarget, isOpinionOnly, locateProposal, resolveProposals, summarizeDecisions, type ProposalDecisionStatus, type ProposalLine, type ProposalView } from "novel-ai-assistant/src/models/proposal";
 // 設定資料の1件を本文から読み直す（本体の［AIで再読込］と同じ頼み・検算・反映。2026-11-22）
 export {
   MISATTRIBUTED_KEY,
@@ -412,3 +412,6 @@ export { EDITOR_STEP_DEFS } from "novel-ai-assistant/src/core/stepDefs";
 /** 編集部の台帳へ足す行（本体 1.14.7 で core へ移った。設計書 13.6。段 4-3〜） */
 export { appendJsonlBytes, jsonlText } from "novel-ai-assistant/src/core/jsonlAppend";
 export { reviewRangeNotifyFailedMessage, reviewRangeStartedMessage } from "novel-ai-assistant/src/core/reviewLockMessages";
+export { decisionLinesOf, parseProposalLines, proposalLinesOf } from "novel-ai-assistant/src/core/proposalLines";
+export { handProposalCategory, handProposalHistory, handSelectionOf, isOpinionOnlyAnswer, matchesSavedText, quoteHandTarget, type HandProposalKind } from "novel-ai-assistant/src/core/handProposalRules";
+export { editHistoryEntry } from "novel-ai-assistant/src/core/editHistoryFormat";

@@ -1731,6 +1731,8 @@ export function mountEpisodeScreen(
       }
       shown = session.text();
       pane.setText(shown);
+      // 板を開いたまま話を開くと、本文より先に板を描いて付箋が0件のまま残る（2026-12-09 iPad 0.9.1）。本文を入れたあとに描き直す
+      paintBoard();
       if (options.initialCaret !== undefined && options.initialCaret <= shown.length) pane.placeCaret(options.initialCaret);
       applyWorkTerms();
       history.clear();

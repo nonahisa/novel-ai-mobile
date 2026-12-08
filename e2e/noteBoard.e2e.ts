@@ -61,3 +61,15 @@ test("付箋・AI の指摘・編集者の提案を、本文の行の順に1列�
   await expect(rows).toHaveCount(5);
   await expect(rows.nth(4)).toContainText("手紙の差出人");
 });
+
+test("板を開いたままの覚えで話を開いても、付箋が並ぶ（本文を欄へ入れたあとに描き直す。2026-12-09 iPad 0.9.1 で空の枠）", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => localStorage.setItem("novelai.episodeBoard", "open"));
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("textarea#msEditor")).toHaveValue(BODY);
+  await expect(page.locator("#boardToggle")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#msBoardBody .note-memo")).toHaveCount(1);
+  await expect(page.locator("#msBoardBody .note-memo")).toContainText("確認：灯台の高さ");
+});

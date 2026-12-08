@@ -20,6 +20,7 @@ class CopyGitHub {
   created = false;
   invited: string[] = [];
   empty = true;
+  isPrivate = true;
   private get raw() {
     return this.gh as unknown as { flatten(tree: string): Promise<Map<string, string>>; buildTree(base: Map<string, string>, put: { path: string; bytes?: Uint8Array }[]): Promise<string> };
   }
@@ -48,6 +49,7 @@ class CopyGitHub {
       this.empty = false;
       return reply(201, {});
     }
+    if (init.method === "GET" && /^\/repos\/[^/]+\/[^/]+$/.test(path)) return reply(200, { private: this.isPrivate });
     const trees = /\/git\/trees\/([0-9a-f]+)$/.exec(path);
     if (init.method === "GET" && trees) {
       const flat = await this.raw.flatten(trees[1]!);
@@ -135,6 +137,35 @@ describe("編集部へ渡す", () => {
     expect(files["本文/第2話 灯.txt"]).toBe("二\n");
     expect(files["本文/第3話 霧笛.txt"]).toBeUndefined();
     expect(files[".aiwriter/proposals/proposals.jsonl"]).toBe(proposal);
+  });
+
+  it("原稿が作品の直下にある作品（設定は本文フォルダーのまま）：話の一覧の原稿を1件ずつ写し、目録に載せる。前回の目録にあって消した話は写しからも消す", async () => {
+    const copy = new CopyGitHub();
+    await copy.setup();
+    const store = await workStore({
+      ".aiwriter/config.json": JSON.stringify({ workTitle: "灯台守の手紙_確認用" }),
+      "第1話 手紙.txt": "一\n",
+      "第2話 灯.txt": "二\n",
+    });
+    expect((await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch })).ok).toBe(true);
+    let files = await copy.gh.files();
+    expect(files["第1話 手紙.txt"]).toBe("一\n");
+    expect(JSON.parse(files[".aiwriter/editor-share-manifest.json"]!).files.sort()).toEqual(["第1話 手紙.txt", "第2話 灯.txt"]);
+    await store.deleteFile(`${WORK}/第2話 灯.txt`);
+    expect((await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: false, fetcher: copy.fetch })).ok).toBe(true);
+    files = await copy.gh.files();
+    expect(files["第2話 灯.txt"]).toBeUndefined();
+    expect(JSON.parse(files[".aiwriter/editor-share-manifest.json"]!).files).toEqual(["第1話 手紙.txt"]);
+  });
+
+  it("覚えていた写しが公開になっていたら、本文を送らずに止める", async () => {
+    const copy = new CopyGitHub();
+    await copy.setup();
+    const store = await workStore({ "本文/第1話 手紙.txt": "一\n", ".aiwriter/editing.json": JSON.stringify({ remoteUrl: "https://github.com/sakka/x-editing.git", editorLogin: "henshu" }) });
+    copy.isPrivate = false;
+    expect(await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch })).toEqual({ ok: false, failure: { kind: "not_private" } });
+    expect(copy.created).toBe(false);
+    expect(copy.empty).toBe(true);
   });
 
   it("写しが無く、作らない（採否を返す）ときは止める", async () => {

@@ -234,6 +234,13 @@ export async function shareWithEditor(deps: ShareDeps): Promise<ShareResult> {
     await writeSite(store, workRoot, siteRecord, { remoteUrl: cloneUrl(ref), ...(site.editorLogin ? { editorLogin: site.editorLogin } : {}), ...(site.formerEditorLogin ? { formerEditorLogin: site.formerEditorLogin } : {}) });
   }
 
+  // 覚えていた写しへ送る前に、非公開かを確かめる（本体の `verifyKnownDestination`。editing.json は同期されるので、
+  // 書き換えられていても公開のリポジトリへ本文を送らない）
+  if (!created) {
+    const seen = await call(deps)("GET", repoPath(ref));
+    if (!seen.ok) return { ok: false, failure: seen.failure };
+    if ((seen.data as { private?: unknown } | undefined)?.private !== true) return { ok: false, failure: { kind: "not_private" } };
+  }
   let sent = false;
   let skipped = 0;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -323,7 +330,9 @@ export async function planShare(
   let skipped = 0;
 
   try {
-    const manuscriptAtRoot = layout.manuscript === workRoot;
+    // 原稿の置き場は、話の一覧と同じ決め方で（設定が `本文` でも原稿が直下にある作品がある。本体の `resolveManuscriptDir`）
+    const work = await scanWorkFolder(store, workRoot, deps.scanOptions);
+    const manuscriptAtRoot = work.manuscriptAtRoot === true || layout.manuscript === workRoot;
     const directories = replacedDirectories(rel(layout.manuscript) || ".", rel(layout.settings) || ".").filter((dir) => dir !== "." && !(manuscriptAtRoot && dir === "."));
     for (const directory of directories) {
       const local = (await listDeep(store, joinStorePath(workRoot, directory))).map(rel).filter((path) => !isInsideRecoveryDirectory(path));
@@ -347,7 +356,6 @@ export async function planShare(
     const previous = parseShareManifest(await readRemote(remote.get(MANIFEST_PATH)));
     let rootCopies: string[] = [];
     if (manuscriptAtRoot) {
-      const work = await scanWorkFolder(store, workRoot, deps.scanOptions);
       rootCopies = work.episodes.flatMap((episode) => {
         const path = toStorePath(episode.filePath);
         return path?.startsWith(`${workRoot}/`) ? [rel(path)] : [];

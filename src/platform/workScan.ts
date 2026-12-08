@@ -67,6 +67,8 @@ export interface ScannedWork {
   root: string;
   /** 題。作品の設定の `workTitle`、無ければフォルダーの名前 */
   title: string;
+  /** 原稿を作品の直下から拾ったか（本文フォルダーが無い・空など。本体の `resolveManuscriptDir` の答え）。編集部へ渡すときの写し方が変わる */
+  manuscriptAtRoot?: boolean;
   /** 作品の形式（プロットの `## 形式`）。書かれていなければ undefined */
   format?: WorkFormatKey;
   /** 話。並びは本体の `compareEpisodes` */
@@ -339,6 +341,7 @@ export async function scanWorkFolder(store: FileStore, root: string, options: Sc
     stats: { episodeCount, totals, conflictedCount },
     chapters,
     locks,
+    manuscriptAtRoot: targetLoc === rootLoc,
     ...(chapterError !== undefined ? { chapterError } : {}),
     ...(lastWrittenAt !== undefined ? { lastWrittenAt } : {}),
     ...(updatedAt !== undefined ? { updatedAt } : {}),

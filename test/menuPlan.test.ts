@@ -34,7 +34,7 @@ function bodyLabels(): Set<string> {
 
 describe("下のタブ（4.3）", () => {
   test("4つ：作品・書く・提案・ほか の順", () => {
-    expect(TABS.map((t) => t.label)).toEqual(["作品", "書く", "提案", "ほか"]);
+    expect(TABS.map((t) => t.label)).toEqual(["作品", "書く", "校正・メモ", "ほか"]);
   });
 
   test("作ってある項目は、知っている画面だけを開く", () => {

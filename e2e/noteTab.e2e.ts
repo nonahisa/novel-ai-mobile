@@ -1,0 +1,50 @@
+import { expect, test } from "@playwright/test";
+import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
+
+/**
+ * **下のタブ［校正・メモ］**（2026-12-08 作者の答え「下のタブも［校正・メモ］に揃える」。引継ぎ書 279章）。
+ * 横の板と同じ並び（付箋・AI の指摘・編集者の提案を本文の位置の順に1列）を話ごとに。電話の幅でも編集者の提案に採否を付けられる。
+ * 作品は作り物（`_確認用`）だけ
+ */
+const ROOT = "灯台守_確認用";
+const PATH = `${ROOT}/本文/第1話 手紙.txt`;
+const BODY = "姉から手紙がが届いた。\n霧が出た。\n// 確認：灯台の高さ\n";
+const LEDGER = `${ROOT}/.aiwriter/proposals/proposals.jsonl`;
+const editor = JSON.stringify({ kind: "proposal", id: "e1", time: "2026-12-08T05:00:00Z", proposer: "henshu", file: "本文/第1話 手紙.txt", line: 2, original: "霧が出た。", target: "霧", suggestion: "靄", reason: "季節に合わせて", category: "編集部の直し" });
+const ai = { root: ROOT, path: PATH, original: "姉から手紙がが届いた。", target: "がが", suggestion: "が", reason: "衍字", confidence: "high", line: 1, id: "a1" };
+
+test("タブの名前は［校正・メモ］。話ごとに、AI の指摘・編集者の提案・付箋を本文の行の順に1列", async ({ page }) => {
+  await page.addInitScript((list) => {
+    if (!sessionStorage.getItem("seeded")) {
+      localStorage.setItem("novelai.proposals.typo", JSON.stringify(list));
+      sessionStorage.setItem("seeded", "1");
+    }
+  }, [ai]);
+  await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: BODY, [LEDGER]: `${editor}\n` });
+  await expect(page.locator('#tabbar [data-tab="proposals"]')).toContainText("校正・メモ");
+  const group = page.locator(`.note-group[data-note-path="${PATH}"]`);
+  await expect(group.locator("h2")).toContainText("第1話 手紙・3件");
+  const rows = group.locator(".note-row");
+  expect(await rows.evaluateAll((els) => els.map((el) => `${(el as HTMLElement).dataset.noteKind}:${(el as HTMLElement).dataset.noteLine}`))).toEqual(["ai:1", "editor:2", "memo:3"]);
+});
+
+test("電話の幅でも、編集者の提案を［採る］と原稿のその所が替わり、決定の行が足される", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: BODY, [LEDGER]: `${editor}\n` });
+  await page.evaluate(() => localStorage.setItem("novelai.github.login", "sakka"));
+  const row = page.locator(".note-group .note-editor");
+  await expect(row).toContainText("「霧」→「靄」");
+  await row.locator('[data-editor-decide="accepted"]').click();
+  await expect(page.locator("#toast")).toHaveText("採りました");
+  expect(await readFakeFile(page, PATH)).toBe("姉から手紙がが届いた。\n靄が出た。\n// 確認：灯台の高さ\n");
+  const lines = (await readFakeFile(page, LEDGER)).trim().split("\n");
+  expect(JSON.parse(lines[1]!)).toMatchObject({ kind: "decision", proposalId: "e1", status: "accepted", decidedByLogin: "sakka" });
+  await expect(page.locator(".note-group .note-editor")).toHaveCount(0);
+});
+
+test("話の名前を押すと、その話を開く", async ({ page }) => {
+  await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: BODY, [LEDGER]: `${editor}\n` });
+  await page.locator(".note-group [data-note-open]").first().click();
+  await expect(page).toHaveURL(/#\/episode\//);
+  await expect(page.locator("#msEditor")).toHaveValue(BODY);
+});

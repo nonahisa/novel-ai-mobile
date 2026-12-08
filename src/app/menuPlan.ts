@@ -114,10 +114,11 @@ export const TABS: readonly PlannedTab[] = [
   },
   {
     id: "proposals",
-    label: "提案",
+    // 横の板と同じ［校正・メモ］（2026-12-08 作者の答え「下のタブも［校正・メモ］に揃える」。引継ぎ書 279章）
+    label: "校正・メモ",
     sections: [
       {
-        title: "提案",
+        title: "校正・メモ",
         items: [
           { label: "提案の一覧" },
           { label: "採る" },

@@ -58,7 +58,8 @@ import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUn
 import { classifyWorks, isEditorWork, readEditorMode, rememberEditorWork } from "../platform/editorWorkspace";
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
 import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
-import { placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
+import { acceptEditorProposalInFile, decideEditorProposal, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
+import { collectNoteGroups, renderNoteGroups } from "./noteTab";
 import { editorHeadline } from "./noteBoard";
 import { locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../platform/editorLedger";
 import { toStorePath } from "../platform/paths";
@@ -121,7 +122,7 @@ import { nativePostForm } from "../platform/githubDeviceFlow";
 import { applyLook, parseLook, readLook, renderLookSection, writeLook } from "./look";
 import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeSection, writeColorScheme } from "./colorScheme";
 import { syncStatusBar } from "../platform/statusBarStyle";
-import { PROPOSALS_CHANGED, readProposals, renderProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
+import { PROPOSALS_CHANGED, readProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
 import { episodeName, mountTypoRun } from "./typoScreen";
 import { mountSynopsisRun } from "./synopsisScreen";
 import { applyOutcomeText, applyProposal } from "../platform/applyProposal";
@@ -736,7 +737,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             : route.tab.id === "write"
               ? renderWriteLead(lastEpisodeInWorks(), recentEpisodesInWorks(), writtenEpisodesInWorks())
               : route.tab.id === "proposals"
-                ? `<div id="proposalsRoot">${renderTypoEntry(lastEpisodeInWorks())}<div id="proposalSlot">${renderProposals(readProposals(globalThis.localStorage))}</div></div>`
+                ? `<div id="proposalsRoot">${renderTypoEntry(lastEpisodeInWorks())}<div id="proposalSlot" aria-busy="true"></div></div>`
                 : undefined
         );
         if (route.tab.id === "proposals") wireProposals(screen, store, toast);
@@ -2657,10 +2658,29 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     for (const root of new Set(readProposals(globalThis.localStorage).map((item) => item.root))) if ((await isEditorWork(store, root)) === true) editorRootsSeen.add(root);
     labelEditorAccepts();
   })();
+  /*
+    ［校正・メモ］（2026-12-08 作者の答え「下のタブも［校正・メモ］に揃える」。`noteTab.ts`）：横の板と同じ並びを話ごとに。
+    描くのは読み終えてから（付箋は本文、編集者の提案は作品の台帳を読む）。描き直しが重なったら、新しいほうだけを描く
+  */
+  let paintSeq = 0;
+  const paint = async () => {
+    if (!slot) return;
+    const seq = ++paintSeq;
+    const groups = await collectNoteGroups(store, readProposals(globalThis.localStorage), lastEpisodeInWorks(), readEditorMode(globalThis.localStorage)).catch(() => []);
+    if (seq !== paintSeq || !slot.isConnected) return;
+    slot.innerHTML = renderNoteGroups(groups);
+    slot.removeAttribute("aria-busy");
+    // 編集部の作品：AI の指摘は［提案として置く］、編集者の提案（自分が置いたもの）に採否のボタンは出さない
+    for (const group of slot.querySelectorAll<HTMLElement>("[data-editor-work]")) {
+      editorRootsSeen.add(group.dataset.noteRoot!);
+      for (const actions of group.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
+    }
+    labelEditorAccepts();
+  };
+  void paint();
   const repaint = (list: TypoProposal[]) => {
     writeProposals(globalThis.localStorage, list);
-    if (slot) slot.innerHTML = renderProposals(list);
-    labelEditorAccepts();
+    void paint();
   };
   let busy = false;
   // 「AI で見る」の2つ：AI が使えなければ灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
@@ -2702,6 +2722,41 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     }
     if (ijidokunEntry?.dataset.ijidokunPath && ijidokunEntry.dataset.ijidokunRoot) {
       location.hash = ijiDokunHash(ijidokunEntry.dataset.ijidokunRoot, ijidokunEntry.dataset.ijidokunPath);
+      return;
+    }
+    const group = target.closest<HTMLElement>("[data-note-path]");
+    // 編集者の提案の採否（作者の作品だけ。設計書 13.5）：決定の行を足す。［採る］は原稿のファイルのその所を替えてから
+    const decide = target.closest<HTMLElement>("[data-editor-decide]");
+    if (decide && group && !group.dataset.editorWork) {
+      if (busy) return;
+      busy = true;
+      const root = group.dataset.noteRoot!;
+      const path = group.dataset.notePath!;
+      const status = decide.dataset.editorDecide as "accepted" | "rejected" | "read";
+      void (async () => {
+        const proposal = (await readEditorProposals(store, root)).find((view) => view.id === decide.dataset.editorProposal);
+        if (!proposal) return;
+        if (status === "accepted") {
+          const applied = await acceptEditorProposalInFile(store, path, proposal);
+          if (applied === "stale") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
+          if (applied === "failed") return toast("本文に書けませんでした");
+        }
+        await decideEditorProposal(store, root, proposal.id, status, readGithubUser(globalThis.localStorage)?.login);
+        toast(status === "accepted" ? "採りました" : status === "rejected" ? "見送りました" : "読んだ印を付けました");
+        await paint();
+      })()
+        .catch((error: unknown) => {
+          noteFailure("編集者の提案の採否", error);
+          toast("採否を書けませんでした");
+        })
+        .finally(() => {
+          busy = false;
+        });
+      return;
+    }
+    // 話の名前を押すと、その話を開く。付箋・提案の行（ボタン以外）を押しても開く
+    if (group && (target.closest("[data-note-open]") || (target.closest("[data-note-line]") && !target.closest("button")))) {
+      location.hash = episodeHash(group.dataset.noteRoot!, group.dataset.notePath!);
       return;
     }
     const dismiss = target.closest<HTMLElement>("[data-dismiss]")?.dataset.dismiss;

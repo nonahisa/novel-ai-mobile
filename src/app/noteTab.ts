@@ -1,0 +1,175 @@
+import { parseMemos, type ProposalView } from "../shared";
+import { readEditorProposals } from "../platform/editorProposals";
+import { classifyWorks } from "../platform/editorWorkspace";
+import type { FileStore } from "../platform/fileStore";
+import { readWorkMemoMarkers } from "../platform/memoMarkers";
+import { readTextFile } from "../platform/textFile";
+import { findWorkRoots } from "../platform/workScan";
+import { ICON_BACK, escapeHtml } from "./menuScreen";
+import { mergeNoteRows, renderNoteBoard, type NoteRow } from "./noteBoard";
+import type { TypoProposal } from "./typoProposals";
+
+/**
+ * **下のタブ［校正・メモ］**（2026-12-08 作者の答え「下のタブも［校正・メモ］に揃える」。母艦経由。引継ぎ書 279章）。
+ *
+ * 原稿の横の板の［校正・メモ］（`noteBoard.ts`）と同じ並びを、話ごとに束ねて出す：付箋（本文の `//` などの行）・AI の指摘・
+ * 編集者の提案を、本文の位置の順に1列（並べる部品は横の板と同じ `mergeNoteRows`・`renderNoteBoard`。片方だけ違う作りにしない）。
+ * 電話の幅では横の板が出ないので、編集者の提案の［採る］［見送る］［読んだ］もここで付けられる。
+ *
+ * - 出す話：最後に開いた話（付箋が無くても見出しだけ先に）・AI の指摘がある話・まだ決めていない編集者の提案がある話
+ * - 作品はいまのモードの作品だけ（作者モードは作者の作品、編集者モードは編集部の作品。2026-12-06 作者の答え）
+ * - 編集部の作品では、編集者の提案は自分が置いたものなので採否のボタンを出さない（`data-editor-work`）
+ */
+export interface NoteGroup {
+  root: string;
+  path: string;
+  name: string;
+  rows: NoteRow[];
+  editorWork: boolean;
+}
+
+const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.(txt|md)$/i, "");
+
+export async function collectNoteGroups(
+  store: FileStore,
+  ai: readonly TypoProposal[],
+  last: { root: string; path: string } | undefined,
+  editorMode: boolean
+): Promise<NoteGroup[]> {
+  const kinds = await classifyWorks(store, await findWorkRoots(store).catch(() => [] as string[]));
+  const roots = new Set(editorMode ? kinds.editor : kinds.author);
+  const editorRoots = new Set(kinds.editor);
+  const rootOf = (path: string) => [...roots].filter((root) => path.startsWith(`${root}/`)).sort((a, b) => b.length - a.length)[0];
+
+  const editorByPath = new Map<string, ProposalView[]>();
+  for (const root of roots) {
+    for (const view of await readEditorProposals(store, root)) {
+      if (view.status !== "pending") continue;
+      const path = `${root}/${view.file}`;
+      editorByPath.set(path, [...(editorByPath.get(path) ?? []), view]);
+    }
+  }
+  const aiByPath = new Map<string, TypoProposal[]>();
+  for (const item of ai) if (roots.has(item.root) || rootOf(item.path)) aiByPath.set(item.path, [...(aiByPath.get(item.path) ?? []), item]);
+
+  const paths = [...new Set([...(last && rootOf(last.path) ? [last.path] : []), ...aiByPath.keys(), ...editorByPath.keys()])];
+  const markersOf = new Map<string, Awaited<ReturnType<typeof readWorkMemoMarkers>> | undefined>();
+  const groups: NoteGroup[] = [];
+  for (const path of paths) {
+    const root = rootOf(path);
+    if (!root) continue;
+    if (!markersOf.has(root)) markersOf.set(root, await readWorkMemoMarkers(store, root).catch(() => undefined));
+    const markers = markersOf.get(root);
+    let memos: ReturnType<typeof parseMemos> = [];
+    if (markers) {
+      try {
+        memos = parseMemos((await readTextFile(store, path)).text.replace(/\r\n?/g, "\n"), path, markers).filter((memo) => !memo.unclosed);
+      } catch {
+        memos = [];
+      }
+    }
+    const rows = mergeNoteRows(memos, editorByPath.get(path) ?? [], aiByPath.get(path) ?? []);
+    if (rows.length === 0 && path !== last?.path) continue;
+    groups.push({ root, path, name: nameOf(path), rows, editorWork: editorRoots.has(root) });
+  }
+  return groups;
+}
+
+/** 話ごとの束。見出しは話の名前と件数。押せば話を開く（`data-note-open`） */
+export function renderNoteGroups(groups: readonly NoteGroup[]): string {
+  if (groups.length === 0) return `<div class="proposal-list"><div class="work-empty" aria-hidden="true"></div></div>`;
+  return groups
+    .map(
+      (group) =>
+        `<section class="menu-section proposal-group note-group" data-note-root="${escapeHtml(group.root)}" data-note-path="${escapeHtml(group.path)}"${group.editorWork ? ' data-editor-work="1"' : ""}>` +
+        `<h2><button type="button" class="note-open" data-note-open>${escapeHtml(`${group.name}・${group.rows.length}件`)}</button></h2>` +
+        renderNoteBoard(group.rows) +
+        `</section>`
+    )
+    .join("");
+}
+
+/**
+ * **電話の幅の［校正・メモ］：選んだ1件を全画面で**（2026-12-08 作者「モバイル版でチェックする時は、全画面パネルにして、項目を選ぶと
+ * 上半分に本文蛍光ペン状態、下に選択した指摘と選択肢ボタンを表示してください」「表示は絞ってください。なおスマホ版だけです」。母艦経由）。
+ *
+ * - 上半分：その話の本文。選んだ所（直す字。付箋は行ぜんたい）に蛍光ペン（`<mark class="note-focus-mark">`）。その行が見える所へ送る
+ * - 下半分：選んだ1件（横の板の行と同じ描き方。`renderNoteBoard` の1行）と、その種類のボタン（AI：［見送る］［採る］、編集者の提案：
+ *   ［見送る］［採る］か［読んだ］、付箋：［開く］）。ボタンは一覧と同じ印（`data-accept` など）なので、押した後の動きは一覧と同じ
+ * - 絞る：見出しの話の名前と［←］のほかは出さない
+ * - 本文は書き換えない（書き換えるのは［採る］を押したときだけ。一覧と同じ道）
+ */
+export function noteFocusRange(text: string, row: NoteRow): { line: number; start: number; end: number } {
+  const lines = text.split("\n");
+  const lineText = lines[row.line - 1] ?? "";
+  if (row.kind === "memo") return { line: row.line, start: 0, end: lineText.length };
+  const { original, target } = row.proposal;
+  const from = lineText.indexOf(original);
+  const inside = original.indexOf(target);
+  if (from < 0 || inside < 0) return { line: row.line, start: 0, end: lineText.length };
+  return { line: row.line, start: from + inside, end: from + inside + target.length };
+}
+
+export function renderNoteFocus(group: Pick<NoteGroup, "name" | "root" | "path" | "editorWork">, text: string, row: NoteRow): string {
+  const range = noteFocusRange(text, row);
+  const lines = text.split("\n");
+  const body = lines
+    .map((line, index) => {
+      const no = index + 1;
+      if (no !== range.line) return `<p class="note-focus-line">${escapeHtml(line) || "&nbsp;"}</p>`;
+      return (
+        `<p class="note-focus-line current" id="noteFocusCurrent">${escapeHtml(line.slice(0, range.start))}` +
+        `<mark class="note-focus-mark">${escapeHtml(line.slice(range.start, range.end))}</mark>${escapeHtml(line.slice(range.end))}</p>`
+      );
+    })
+    .join("");
+  const item = renderFocusItem(row);
+  return (
+    `<div class="note-focus" role="dialog" aria-modal="true" data-note-root="${escapeHtml(group.root)}" data-note-path="${escapeHtml(group.path)}"${group.editorWork ? ' data-editor-work="1"' : ""}>` +
+    `<header class="appbar note-focus-bar"><button type="button" class="appbar-back" data-note-focus-close aria-label="一覧へ戻る">${ICON_BACK}</button><h1 class="appbar-title">${escapeHtml(group.name)}</h1></header>` +
+    `<div class="note-focus-text">${body}</div>` +
+    `<div class="note-focus-item">${item}</div>` +
+    `</div>`
+  );
+}
+
+/**
+ * 全画面の下の1件（2026-12-08 作者の答え「種類の札と行を消し、直す前と後と理由だけ」）。場所は上半分の蛍光ペンで分かるので、
+ * 行の番号と種類の札（付箋・編集者の提案）は出さない。ボタンの印は一覧と同じ（押したあとの動きも同じ）
+ */
+function renderFocusItem(row: NoteRow): string {
+  const fix = (target: string, suggestion: string) =>
+    suggestion ? `<p class="proposal-fix"><span class="proposal-from">${escapeHtml(target)}</span> → <span class="proposal-to">${escapeHtml(suggestion)}</span></p>` : "";
+  const why = (text: string) => (text ? `<p class="proposal-why">${escapeHtml(text)}</p>` : "");
+  switch (row.kind) {
+    case "ai": {
+      const item = row.proposal;
+      const id = escapeHtml(item.id);
+      return (
+        `<ol class="proposal-list"><li class="note-row proposal" data-proposal="${id}" data-note-kind="ai">` +
+        fix(item.target, item.suggestion) +
+        why(`${item.reason}${item.explanation ? `：${item.explanation}` : ""}`) +
+        `<div class="proposal-actions"><button class="ghost" data-dismiss="${id}">見送る</button>${item.suggestion ? `<button data-accept="${id}">採る</button>` : ""}</div></li></ol>`
+      );
+    }
+    case "editor": {
+      const item = row.proposal;
+      const id = escapeHtml(item.id);
+      const actions = item.suggestion
+        ? `<button type="button" class="ghost" data-editor-decide="rejected" data-editor-proposal="${id}">見送る</button><button type="button" data-editor-decide="accepted" data-editor-proposal="${id}">採る</button>`
+        : `<button type="button" data-editor-decide="read" data-editor-proposal="${id}">読んだ</button>`;
+      return (
+        `<ol class="proposal-list"><li class="note-row note-editor" data-note-kind="editor">` +
+        (item.suggestion ? fix(item.target, item.suggestion) : "") +
+        why(item.reason) +
+        `<div class="proposal-actions">${actions}</div></li></ol>`
+      );
+    }
+    case "memo":
+      return (
+        `<ol class="proposal-list"><li class="note-row note-memo" data-note-kind="memo">` +
+        why([row.memo.tag, row.memo.text].filter(Boolean).join("　")) +
+        `<div class="proposal-actions"><button type="button" data-note-open>開く</button></div></li></ol>`
+      );
+  }
+}

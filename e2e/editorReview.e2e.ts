@@ -103,6 +103,8 @@ test("編集部：［提案］の画面の AI の指摘は［提案として置�
     if (!sessionStorage.getItem("seeded")) {
       localStorage.setItem("novelai.proposals.typo", JSON.stringify(list));
       localStorage.setItem("novelai.github.login", "henshu");
+      // ［校正・メモ］のタブは、いまのモードの作品だけを出す（0.9.1。編集部の作品は編集者モードで）
+      localStorage.setItem("novelai.editorMode", "on");
       sessionStorage.setItem("seeded", "1");
     }
   }, [finding]);

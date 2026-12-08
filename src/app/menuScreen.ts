@@ -34,7 +34,7 @@ export function itemButton(item: PlannedItem): string {
   絵（画面の見本「Android版 画面デザイン」と同じ線の絵。24 の枡に 2 の線）。
   見本どおり、作品は本を2冊、書くはペン、提案は吹き出し、ほかは点3つ
 */
-const ICON_BACK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>`;
+export const ICON_BACK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>`;
 export const TAB_ICONS: Readonly<Record<PlannedTab["id"], string>> = {
   works: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h6v14H4zM14 5h6v14h-6z"/></svg>`,
   write: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20l4-1 11-11-3-3L5 16z"/></svg>`,

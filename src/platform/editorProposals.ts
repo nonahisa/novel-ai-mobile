@@ -19,6 +19,7 @@ import {
 } from "../shared";
 import { appendLedger } from "./editorLedger";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
+import { readTextFile, writeTextFilePreservingFormat } from "./textFile";
 
 /**
  * **編集者の提案の台帳（`.aiwriter/proposals/proposals.jsonl`）**（設計書 13.4・13.5。段 4-4）。
@@ -177,4 +178,26 @@ export async function placeDetectedProposal(input: {
   await appendLedger(input.store, input.workRoot, EDIT_HISTORY_PATH, [
     editHistoryEntry({ time: now, actor: "editor", actorName: input.editor, action: `${category}の修正を提案した`, file, detail: `${line}行 「${target}」→「${suggestion}」`, editorLogin: input.editor }),
   ]);
+}
+
+/**
+ * 作者が［校正・メモ］のタブで編集者の提案を［採る］とき、原稿のファイルのその所だけを替える（開いていない話。AI の指摘の
+ * `applyProposal` と同じく、元の文字コード・改行で書き戻す）。本文が変わっていて見つからなければ書かない
+ */
+export async function acceptEditorProposalInFile(
+  store: FileStore,
+  path: string,
+  proposal: Pick<ProposalView, "line" | "original" | "target" | "suggestion">
+): Promise<"applied" | "stale" | "failed"> {
+  let content;
+  try {
+    content = await readTextFile(store, path);
+  } catch {
+    return "failed";
+  }
+  if (content.hasConflictMarkers) return "failed";
+  const next = acceptedText(content.text.replace(/\r\n?/g, "\n"), proposal);
+  if (!next) return "stale";
+  const written = await writeTextFilePreservingFormat(store, path, next.text, content, content.hash);
+  return written.ok ? "applied" : "failed";
 }

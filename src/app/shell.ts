@@ -9,7 +9,7 @@ import { SHARED_VERSION } from "../shared";
 import { CapacitorFileStore, onStoreChange } from "../platform/capacitorFileStore";
 import { createWorkListCache, type WorkListCache } from "../platform/workListCache";
 import type { FileStore } from "../platform/fileStore";
-import type { TextFileContent } from "../platform/textFile";
+import { readTextFile, type TextFileContent } from "../platform/textFile";
 import { mountCheckPage } from "./checkPage";
 import { editContextSupport, type Orientation } from "./editContextModel";
 import { mountEditContextPane, type EditContextPane } from "./editContextPane";
@@ -58,7 +58,8 @@ import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUn
 import { classifyWorks, isEditorWork, readEditorMode, readEditorShareEnabled, rememberEditorWork } from "../platform/editorWorkspace";
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
 import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
-import { EDITOR_PROPOSALS_PATH, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
+import { EDITOR_PROPOSALS_PATH, acceptEditorProposalInFile, decideEditorProposal, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
+import { collectNoteGroups, renderNoteFocus, renderNoteGroups, type NoteGroup } from "./noteTab";
 import { nextAction } from "../platform/githubCommitApi";
 import { copyRepoOf, mergeCopyLedgers, newProposalCount, readAuthorProposals, readCopyFile, readCopyLedgers, readEditingSite, unreturnedDecisionCount } from "../platform/editorCopy";
 import { shareFailureText, shareWithEditor } from "../platform/editorShare";
@@ -124,7 +125,7 @@ import { nativePostForm } from "../platform/githubDeviceFlow";
 import { applyLook, parseLook, readLook, renderLookSection, writeLook } from "./look";
 import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeSection, writeColorScheme } from "./colorScheme";
 import { syncStatusBar } from "../platform/statusBarStyle";
-import { PROPOSALS_CHANGED, readProposals, renderProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
+import { PROPOSALS_CHANGED, readProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
 import { episodeName, mountTypoRun } from "./typoScreen";
 import { mountSynopsisRun } from "./synopsisScreen";
 import { applyOutcomeText, applyProposal } from "../platform/applyProposal";
@@ -743,7 +744,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             : route.tab.id === "write"
               ? renderWriteLead(lastEpisodeInWorks(), recentEpisodesInWorks(), writtenEpisodesInWorks())
               : route.tab.id === "proposals"
-                ? `<div id="proposalsRoot">${renderTypoEntry(lastEpisodeInWorks())}<div id="proposalSlot">${renderProposals(readProposals(globalThis.localStorage))}</div></div>`
+                ? `<div id="proposalsRoot">${renderTypoEntry(lastEpisodeInWorks())}<div id="proposalSlot" aria-busy="true"></div></div>`
                 : undefined
         );
         if (route.tab.id === "proposals") wireProposals(screen, store, toast);
@@ -2803,10 +2804,32 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     for (const root of new Set(readProposals(globalThis.localStorage).map((item) => item.root))) if ((await isEditorWork(store, root)) === true) editorRootsSeen.add(root);
     labelEditorAccepts();
   })();
+  /*
+    ［校正・メモ］（2026-12-08 作者の答え「下のタブも［校正・メモ］に揃える」。`noteTab.ts`）：横の板と同じ並びを話ごとに。
+    描くのは読み終えてから（付箋は本文、編集者の提案は作品の台帳を読む）。描き直しが重なったら、新しいほうだけを描く
+  */
+  let paintSeq = 0;
+  /** いま描いている束（電話の幅で1件を選んだとき、全画面に出す行を引く） */
+  let shownGroups: NoteGroup[] = [];
+  const paint = async () => {
+    if (!slot) return;
+    const seq = ++paintSeq;
+    const groups = await collectNoteGroups(store, readProposals(globalThis.localStorage), lastEpisodeInWorks(), readEditorMode(globalThis.localStorage)).catch(() => []);
+    if (seq !== paintSeq || !slot.isConnected) return;
+    shownGroups = groups;
+    slot.innerHTML = renderNoteGroups(groups);
+    slot.removeAttribute("aria-busy");
+    // 編集部の作品：AI の指摘は［提案として置く］、編集者の提案（自分が置いたもの）に採否のボタンは出さない
+    for (const group of slot.querySelectorAll<HTMLElement>("[data-editor-work]")) {
+      editorRootsSeen.add(group.dataset.noteRoot!);
+      for (const actions of group.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
+    }
+    labelEditorAccepts();
+  };
+  void paint();
   const repaint = (list: TypoProposal[]) => {
     writeProposals(globalThis.localStorage, list);
-    if (slot) slot.innerHTML = renderProposals(list);
-    labelEditorAccepts();
+    void paint();
   };
   let busy = false;
   // 「AI で見る」の2つ：AI が使えなければ灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
@@ -2848,6 +2871,66 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     }
     if (ijidokunEntry?.dataset.ijidokunPath && ijidokunEntry.dataset.ijidokunRoot) {
       location.hash = ijiDokunHash(ijidokunEntry.dataset.ijidokunRoot, ijidokunEntry.dataset.ijidokunPath);
+      return;
+    }
+    // 電話の幅の全画面（`noteTab.ts` の `renderNoteFocus`）：［←］で閉じる。中のボタンを押したら、動いたあとで閉じる（一覧が描き直る）
+    const focus = target.closest<HTMLElement>(".note-focus");
+    if (target.closest("[data-note-focus-close]")) return void focus?.remove();
+    if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-editor-decide]")) queueMicrotask(() => focus.remove());
+    const group = target.closest<HTMLElement>("[data-note-path]");
+    // 電話の幅では、行を押すと全画面で1件を見る（上半分に本文の蛍光ペン、下半分にその1件とボタン。2026-12-08 作者の指定。スマホだけ）
+    const rowEl = target.closest<HTMLElement>(".note-row");
+    if (!focus && group && rowEl && !target.closest("button") && globalThis.matchMedia?.("(max-width: 599px)").matches) {
+      const index = [...group.querySelectorAll(".note-row")].indexOf(rowEl);
+      const shown = shownGroups.find((item) => item.path === group.dataset.notePath);
+      const row = shown?.rows[index];
+      if (!shown || !row) return;
+      void readTextFile(store, shown.path)
+        .then((content) => {
+          host.querySelector(".note-focus")?.remove();
+          host.insertAdjacentHTML("beforeend", renderNoteFocus(shown, content.text.replace(/\r\n?/g, "\n"), row));
+          const panel = host.querySelector<HTMLElement>(".note-focus")!;
+          if (shown.editorWork) {
+            for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
+            for (const button of panel.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
+          }
+          panel.querySelector("#noteFocusCurrent")?.scrollIntoView({ block: "center" });
+        })
+        .catch(() => toast("本文を読めませんでした"));
+      return;
+    }
+    // 編集者の提案の採否（作者の作品だけ。設計書 13.5）：決定の行を足す。［採る］は原稿のファイルのその所を替えてから
+    const decide = target.closest<HTMLElement>("[data-editor-decide]");
+    if (decide && group && !group.dataset.editorWork) {
+      if (busy) return;
+      busy = true;
+      const root = group.dataset.noteRoot!;
+      const path = group.dataset.notePath!;
+      const status = decide.dataset.editorDecide as "accepted" | "rejected" | "read";
+      void (async () => {
+        const proposal = (await readEditorProposals(store, root)).find((view) => view.id === decide.dataset.editorProposal);
+        if (!proposal) return;
+        if (status === "accepted") {
+          const applied = await acceptEditorProposalInFile(store, path, proposal);
+          if (applied === "stale") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
+          if (applied === "failed") return toast("本文に書けませんでした");
+        }
+        await decideEditorProposal(store, root, proposal.id, status, readGithubUser(globalThis.localStorage)?.login);
+        toast(status === "accepted" ? "採りました" : status === "rejected" ? "見送りました" : "読んだ印を付けました");
+        await paint();
+      })()
+        .catch((error: unknown) => {
+          noteFailure("編集者の提案の採否", error);
+          toast("採否を書けませんでした");
+        })
+        .finally(() => {
+          busy = false;
+        });
+      return;
+    }
+    // 話の名前を押すと、その話を開く。付箋・提案の行（ボタン以外）を押しても開く
+    if (group && (target.closest("[data-note-open]") || (target.closest("[data-note-line]") && !target.closest("button")))) {
+      location.hash = episodeHash(group.dataset.noteRoot!, group.dataset.notePath!);
       return;
     }
     const dismiss = target.closest<HTMLElement>("[data-dismiss]")?.dataset.dismiss;

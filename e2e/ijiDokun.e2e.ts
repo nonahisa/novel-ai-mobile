@@ -116,7 +116,9 @@ test.describe("異字同訓", () => {
     await expect(page.locator("#typoProgress")).toHaveText("指摘 0件");
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("米を【量る】");
-    expect(sent[0]).not.toContain("体重を");
+    // 「体重を」は使い分けの目安の文にも入るので、訊いた文（【】つき）で見る
+    expect(sent[0]).not.toContain("【計る】");
+    expect(sent[0]).not.toContain("姉は");
     expect(await readFakeFile(page, "灯台守_確認用/設定/iji_dokun_choices.json")).toBe(choices);
   });
 });

@@ -73,3 +73,17 @@ describe("採否を返す", () => {
     expect(unreturnedDecisionCount(`${proposal("e1")}\n${decision("accepted")}\n`, `${proposal("e1")}\n${decision("accepted")}\n`)).toBe(0);
   });
 });
+
+describe("隠しの仕切り（作者の答え「隠して入れておく」）", () => {
+  it("編集部へ渡すは既定で切ってある。入れたときだけ on", async () => {
+    const { readEditorShareEnabled, writeEditorShareEnabled } = await import("../src/platform/editorWorkspace");
+    const memory = new Map<string, string>();
+    const storage = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => void memory.set(key, value), removeItem: (key: string) => void memory.delete(key) };
+    expect(readEditorShareEnabled(storage)).toBe(false);
+    expect(readEditorShareEnabled(undefined)).toBe(false);
+    writeEditorShareEnabled(storage, true);
+    expect(readEditorShareEnabled(storage)).toBe(true);
+    writeEditorShareEnabled(storage, false);
+    expect(readEditorShareEnabled(storage)).toBe(false);
+  });
+});

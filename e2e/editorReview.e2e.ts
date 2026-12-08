@@ -137,3 +137,27 @@ test("編集部：何も選ばずに［…］→［メモ］で、その行へ�
   const ledger = JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim());
   expect(ledger).toMatchObject({ kind: "proposal", line: 1, target: "霧笛が鳴った。", suggestion: "", reason: "ここは良い", category: "編集部のメモ" });
 });
+
+// 2026-12-08 作者の答え「隠して入れておく」：本物の GitHub で試すまで、［編集部へ渡す］は会員に出さない（動作確認ページの 13. で入れたときだけ）
+test("作者の作品の長押しに［編集部へ渡す］は既定で出ない。隠しの仕切りを入れたときだけ出る", async ({ page }) => {
+  await openWithWorks(page, "#/works", FAKE_WORKS);
+  const card = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" });
+  await card.click({ button: "right" });
+  await expect(page.locator(".dialog-choices")).toHaveCount(1);
+  await expect(page.locator(".dialog-choices button", { hasText: "登録の解除" })).toHaveCount(1);
+  await expect(page.locator(".dialog-choices button", { hasText: "編集部へ渡す" })).toHaveCount(0);
+  await page.locator('.dialog-choices [data-answer="no"]').click();
+
+  await page.evaluate(() => localStorage.setItem("novelai.debug.editorShare", "on"));
+  await card.click({ button: "right" });
+  await expect(page.locator(".dialog-choices button", { hasText: "編集部へ渡す" })).toHaveCount(1);
+});
+
+test("動作確認ページの「13. 編集部へ渡す（試し）」で入れ・切りでき、既定は切ってある", async ({ page }) => {
+  await openWithWorks(page, "#/check", FAKE_WORKS);
+  await expect(page.locator("#editorShareResult")).toContainText("切ってあります");
+  await page.locator("#editorShareToggle").click();
+  expect(await page.evaluate(() => localStorage.getItem("novelai.debug.editorShare"))).toBe("on");
+  await page.locator("#editorShareToggle").click();
+  expect(await page.evaluate(() => localStorage.getItem("novelai.debug.editorShare"))).toBeNull();
+});

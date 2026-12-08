@@ -55,7 +55,7 @@ import { mountOrphanDrafts } from "./orphanDrafts";
 import { createDraftJournal, shouldRestore } from "./draftJournal";
 import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem, type ScanOptions, type ScannedWork, type WorkListItem } from "../platform/workScan";
 import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUnposted";
-import { classifyWorks, isEditorWork, readEditorMode, rememberEditorWork } from "../platform/editorWorkspace";
+import { classifyWorks, isEditorWork, readEditorMode, readEditorShareEnabled, rememberEditorWork } from "../platform/editorWorkspace";
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
 import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
 import { EDITOR_PROPOSALS_PATH, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
@@ -527,11 +527,12 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       { id: "series", label: "シリーズ", off: editor },
       { id: "settings", label: "作品の設定", off: editor },
       // 作者の作品を編集部へ渡す（設計書 13.5.1。段 4-6）。編集部として受け取った作品では出さない
-      ...(editor ? [] : [{ id: "share", label: "編集部へ渡す" }]),
+      // 本物の GitHub で試すまでは隠す（2026-12-08 作者の答え「隠して入れておく」。動作確認ページの 13. で入れたときだけ）
+      ...(editor || !readEditorShareEnabled(globalThis.localStorage) ? [] : [{ id: "share", label: "編集部へ渡す" }]),
       { id: "remove", label: "登録の解除" },
     ]).then(async (picked) => {
       if (editor && picked !== undefined && picked !== "remove") return toast(EDITOR_BLOCKED_TEXT);
-      if (picked === "share") return void shareToEditor(workRoot);
+      if (picked === "share" && readEditorShareEnabled(globalThis.localStorage)) return void shareToEditor(workRoot);
       if (picked === "series") return void linkSeries(workRoot);
       if (picked === "settings") {
         await openWorkSettings({ store, toast }, workRoot);
@@ -1273,6 +1274,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     「編集部の提案：N件［取り込み］」を出す。圏外・読めなければ出さない
   */
   async function showEditorCopyBanner(slot: HTMLElement, workRoot: string, stillHere: () => boolean): Promise<void> {
+    // 本物の GitHub で試すまでは隠す（写しを読みにも行かない）
+    if (!readEditorShareEnabled(globalThis.localStorage)) return;
     if ((await isEditorWork(store, workRoot)) !== false) return;
     const ref = copyRepoOf(await readEditingSite(store, workRoot));
     if (!ref) return;
@@ -1301,7 +1304,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   }
   root.addEventListener("click", (event) => {
     const workRoot = (event.target as HTMLElement).closest<HTMLElement>("[data-editor-return]")?.dataset.editorReturn;
-    if (!workRoot || pulling || editorBusy) return;
+    if (!workRoot || pulling || editorBusy || !readEditorShareEnabled(globalThis.localStorage)) return;
     void (async () => {
       const site = await readEditingSite(store, workRoot);
       if (!site.editorLogin) return toast("渡した相手の名前が分かりません。作品の長押し →［編集部へ渡す］で渡し直してください");
@@ -1311,7 +1314,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   root.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-editor-import]");
     const workRoot = button?.dataset.editorImport;
-    if (!button || !workRoot) return;
+    if (!button || !workRoot || !readEditorShareEnabled(globalThis.localStorage)) return;
     button.setAttribute("disabled", "");
     void (async () => {
       const token = await githubToken();

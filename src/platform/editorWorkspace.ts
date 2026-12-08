@@ -93,3 +93,27 @@ export async function classifyWorks(
     editor: roots.filter((_, index) => kinds[index] === true),
   };
 }
+
+/**
+ * **作者の側の「編集部へ渡す」（段 4-6）の隠しの仕切り**（2026-12-08 作者の答え「隠して入れておく」。母艦経由）。
+ * 本物の GitHub でリポジトリを作る・招くを一度通すまで、会員には［編集部へ渡す］・「編集部の提案：N件［取り込み］」・
+ * 「採否を編集部へ返す［返す］」を出さない。試しのときだけ、動作確認ページの「13. 編集部へ渡す（試し）」で入れる（端末ごと。同期しない）
+ */
+export const EDITOR_SHARE_DEBUG_KEY = "novelai.debug.editorShare";
+
+export function readEditorShareEnabled(storage: Pick<Storage, "getItem"> | undefined): boolean {
+  try {
+    return storage?.getItem(EDITOR_SHARE_DEBUG_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function writeEditorShareEnabled(storage: Pick<Storage, "setItem" | "removeItem"> | undefined, on: boolean): void {
+  try {
+    if (on) storage?.setItem(EDITOR_SHARE_DEBUG_KEY, "on");
+    else storage?.removeItem(EDITOR_SHARE_DEBUG_KEY);
+  } catch {
+    /* 覚えられなければ隠したまま */
+  }
+}

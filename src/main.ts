@@ -48,8 +48,10 @@ applyLook(document.documentElement, readLook(globalThis.localStorage));
 {
   const scheme = readColorScheme(globalThis.localStorage);
   applyColorScheme(document, scheme);
-  // 上の状態バーの字の色も合わせる（端末が暗くてアプリが明るいと、白い字が読めなかった。`platform/statusBarStyle.ts`）
+  // 上の状態バーと下の帯の印の色も合わせる（端末が暗くてアプリが明るいと、白い字が読めなかった。`platform/statusBarStyle.ts`）。
+  // 向きを替えると帯の高さが変わる（横では下の帯が横へ移る）ので、そのたびに合わせ直す
   syncStatusBar(scheme);
+  window.addEventListener("resize", () => syncStatusBar(readColorScheme(globalThis.localStorage)));
 }
 applyBodyFont(document.documentElement, readBodyFont(globalThis.localStorage));
 applyBodySize(document.documentElement, readBodySize(globalThis.localStorage));

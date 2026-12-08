@@ -114,3 +114,26 @@ test("編集部：［提案］の画面の AI の指摘は［提案として置�
   expect(JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim())).toMatchObject({ kind: "proposal", category: "誤字脱字", target: "灯台", suggestion: "燈台", proposer: "henshu" });
   expect(await readFakeFile(page, COPY_EPISODE)).toBe("霧笛が鳴った。\n姉は灯台へ登った。\n");
 });
+
+test("編集部：何も選ばずに［…］→［メモ］で、その行への意見だけを置く（修正案は空）", async ({ page }) => {
+  await openWithWorks(page, "#/works", COPY_WORKS);
+  await page.evaluate(() => {
+    localStorage.setItem("novelai.editorMode", "on");
+    localStorage.setItem("novelai.github.login", "henshu");
+  });
+  await page.evaluate(() => (location.hash = "#/other"));
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: COPY }).click();
+  await page.locator(".ep-list .ep").first().click();
+  const editor = page.locator("textarea#msEditor");
+  await expect(editor).toHaveAttribute("readonly", "");
+  await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 2));
+  await page.locator("#episodeMore").click();
+  await page.locator(".dialog-choices button", { hasText: "メモ" }).click();
+  await expect(page.locator(".dialog .dialog-message")).toContainText("「霧笛が鳴った。」の行への意見");
+  await page.locator("#dialogInput").fill("ここは良い");
+  await page.locator('.dialog [data-answer="yes"]').click();
+  await expect(page.locator("#toast")).toContainText("1行目に提案を置きました");
+  const ledger = JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim());
+  expect(ledger).toMatchObject({ kind: "proposal", line: 1, target: "霧笛が鳴った。", suggestion: "", reason: "ここは良い", category: "編集部のメモ" });
+});

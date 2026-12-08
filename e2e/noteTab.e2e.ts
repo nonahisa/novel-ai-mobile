@@ -48,3 +48,32 @@ test("話の名前を押すと、その話を開く", async ({ page }) => {
   await expect(page).toHaveURL(/#\/episode\//);
   await expect(page.locator("#msEditor")).toHaveValue(BODY);
 });
+
+// 2026-12-08 作者「モバイル版でチェックする時は、全画面パネルにして、項目を選ぶと上半分に本文蛍光ペン状態、下に選択した指摘と選択肢ボタンを表示してください」「スマホ版だけです」
+test("電話の幅：行を押すと全画面で、上に本文（選んだ字に蛍光ペン）、下にその1件とボタン。［採る］で直して一覧へ。［←］で閉じる", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: BODY, [LEDGER]: `${editor}\n` });
+  await page.evaluate(() => localStorage.setItem("novelai.github.login", "sakka"));
+  await page.locator(".note-group .note-editor .proposal-why").click();
+  const focus = page.locator(".note-focus");
+  await expect(focus).toBeVisible();
+  await expect(focus.locator(".note-focus-mark")).toHaveText("霧");
+  await expect(focus.locator(".note-focus-line.current")).toHaveText("霧が出た。");
+  await expect(focus.locator(".note-focus-item .note-editor")).toContainText("「霧」→「靄」");
+  await focus.locator("[data-note-focus-close]").click();
+  await expect(focus).toHaveCount(0);
+
+  await page.locator(".note-group .note-editor .proposal-why").click();
+  await page.locator('.note-focus [data-editor-decide="accepted"]').click();
+  await expect(page.locator("#toast")).toHaveText("採りました");
+  await expect(page.locator(".note-focus")).toHaveCount(0);
+  expect(await readFakeFile(page, PATH)).toBe("姉から手紙がが届いた。\n靄が出た。\n// 確認：灯台の高さ\n");
+});
+
+test("広い幅（iPad）では、行を押しても全画面にはせず、その話を開く（スマホだけの形）", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: BODY, [LEDGER]: `${editor}\n` });
+  await page.locator(".note-group .note-editor .proposal-why").click();
+  await expect(page.locator(".note-focus")).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/episode\//);
+});

@@ -9,7 +9,7 @@ import { SHARED_VERSION } from "../shared";
 import { CapacitorFileStore, onStoreChange } from "../platform/capacitorFileStore";
 import { createWorkListCache, type WorkListCache } from "../platform/workListCache";
 import type { FileStore } from "../platform/fileStore";
-import type { TextFileContent } from "../platform/textFile";
+import { readTextFile, type TextFileContent } from "../platform/textFile";
 import { mountCheckPage } from "./checkPage";
 import { editContextSupport, type Orientation } from "./editContextModel";
 import { mountEditContextPane, type EditContextPane } from "./editContextPane";
@@ -59,7 +59,7 @@ import { classifyWorks, isEditorWork, readEditorMode, rememberEditorWork } from 
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
 import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
 import { acceptEditorProposalInFile, decideEditorProposal, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
-import { collectNoteGroups, renderNoteGroups } from "./noteTab";
+import { collectNoteGroups, renderNoteFocus, renderNoteGroups, type NoteGroup } from "./noteTab";
 import { editorHeadline } from "./noteBoard";
 import { locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../platform/editorLedger";
 import { toStorePath } from "../platform/paths";
@@ -2663,11 +2663,14 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     描くのは読み終えてから（付箋は本文、編集者の提案は作品の台帳を読む）。描き直しが重なったら、新しいほうだけを描く
   */
   let paintSeq = 0;
+  /** いま描いている束（電話の幅で1件を選んだとき、全画面に出す行を引く） */
+  let shownGroups: NoteGroup[] = [];
   const paint = async () => {
     if (!slot) return;
     const seq = ++paintSeq;
     const groups = await collectNoteGroups(store, readProposals(globalThis.localStorage), lastEpisodeInWorks(), readEditorMode(globalThis.localStorage)).catch(() => []);
     if (seq !== paintSeq || !slot.isConnected) return;
+    shownGroups = groups;
     slot.innerHTML = renderNoteGroups(groups);
     slot.removeAttribute("aria-busy");
     // 編集部の作品：AI の指摘は［提案として置く］、編集者の提案（自分が置いたもの）に採否のボタンは出さない
@@ -2724,7 +2727,32 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       location.hash = ijiDokunHash(ijidokunEntry.dataset.ijidokunRoot, ijidokunEntry.dataset.ijidokunPath);
       return;
     }
+    // 電話の幅の全画面（`noteTab.ts` の `renderNoteFocus`）：［←］で閉じる。中のボタンを押したら、動いたあとで閉じる（一覧が描き直る）
+    const focus = target.closest<HTMLElement>(".note-focus");
+    if (target.closest("[data-note-focus-close]")) return void focus?.remove();
+    if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-editor-decide]")) queueMicrotask(() => focus.remove());
     const group = target.closest<HTMLElement>("[data-note-path]");
+    // 電話の幅では、行を押すと全画面で1件を見る（上半分に本文の蛍光ペン、下半分にその1件とボタン。2026-12-08 作者の指定。スマホだけ）
+    const rowEl = target.closest<HTMLElement>(".note-row");
+    if (!focus && group && rowEl && !target.closest("button") && globalThis.matchMedia?.("(max-width: 599px)").matches) {
+      const index = [...group.querySelectorAll(".note-row")].indexOf(rowEl);
+      const shown = shownGroups.find((item) => item.path === group.dataset.notePath);
+      const row = shown?.rows[index];
+      if (!shown || !row) return;
+      void readTextFile(store, shown.path)
+        .then((content) => {
+          host.querySelector(".note-focus")?.remove();
+          host.insertAdjacentHTML("beforeend", renderNoteFocus(shown, content.text.replace(/\r\n?/g, "\n"), row));
+          const panel = host.querySelector<HTMLElement>(".note-focus")!;
+          if (shown.editorWork) {
+            for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
+            for (const button of panel.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
+          }
+          panel.querySelector("#noteFocusCurrent")?.scrollIntoView({ block: "center" });
+        })
+        .catch(() => toast("本文を読めませんでした"));
+      return;
+    }
     // 編集者の提案の採否（作者の作品だけ。設計書 13.5）：決定の行を足す。［採る］は原稿のファイルのその所を替えてから
     const decide = target.closest<HTMLElement>("[data-editor-decide]");
     if (decide && group && !group.dataset.editorWork) {

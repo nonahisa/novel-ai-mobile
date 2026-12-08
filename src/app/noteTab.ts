@@ -5,7 +5,7 @@ import type { FileStore } from "../platform/fileStore";
 import { readWorkMemoMarkers } from "../platform/memoMarkers";
 import { readTextFile } from "../platform/textFile";
 import { findWorkRoots } from "../platform/workScan";
-import { escapeHtml } from "./menuScreen";
+import { ICON_BACK, escapeHtml } from "./menuScreen";
 import { mergeNoteRows, renderNoteBoard, type NoteRow } from "./noteBoard";
 import type { TypoProposal } from "./typoProposals";
 
@@ -87,4 +87,49 @@ export function renderNoteGroups(groups: readonly NoteGroup[]): string {
         `</section>`
     )
     .join("");
+}
+
+/**
+ * **電話の幅の［校正・メモ］：選んだ1件を全画面で**（2026-12-08 作者「モバイル版でチェックする時は、全画面パネルにして、項目を選ぶと
+ * 上半分に本文蛍光ペン状態、下に選択した指摘と選択肢ボタンを表示してください」「表示は絞ってください。なおスマホ版だけです」。母艦経由）。
+ *
+ * - 上半分：その話の本文。選んだ所（直す字。付箋は行ぜんたい）に蛍光ペン（`<mark class="note-focus-mark">`）。その行が見える所へ送る
+ * - 下半分：選んだ1件（横の板の行と同じ描き方。`renderNoteBoard` の1行）と、その種類のボタン（AI：［見送る］［採る］、編集者の提案：
+ *   ［見送る］［採る］か［読んだ］、付箋：［開く］）。ボタンは一覧と同じ印（`data-accept` など）なので、押した後の動きは一覧と同じ
+ * - 絞る：見出しの話の名前と［←］のほかは出さない
+ * - 本文は書き換えない（書き換えるのは［採る］を押したときだけ。一覧と同じ道）
+ */
+export function noteFocusRange(text: string, row: NoteRow): { line: number; start: number; end: number } {
+  const lines = text.split("\n");
+  const lineText = lines[row.line - 1] ?? "";
+  if (row.kind === "memo") return { line: row.line, start: 0, end: lineText.length };
+  const { original, target } = row.proposal;
+  const from = lineText.indexOf(original);
+  const inside = original.indexOf(target);
+  if (from < 0 || inside < 0) return { line: row.line, start: 0, end: lineText.length };
+  return { line: row.line, start: from + inside, end: from + inside + target.length };
+}
+
+export function renderNoteFocus(group: Pick<NoteGroup, "name" | "root" | "path" | "editorWork">, text: string, row: NoteRow): string {
+  const range = noteFocusRange(text, row);
+  const lines = text.split("\n");
+  const body = lines
+    .map((line, index) => {
+      const no = index + 1;
+      if (no !== range.line) return `<p class="note-focus-line">${escapeHtml(line) || "&nbsp;"}</p>`;
+      return (
+        `<p class="note-focus-line current" id="noteFocusCurrent">${escapeHtml(line.slice(0, range.start))}` +
+        `<mark class="note-focus-mark">${escapeHtml(line.slice(range.start, range.end))}</mark>${escapeHtml(line.slice(range.end))}</p>`
+      );
+    })
+    .join("");
+  const item = renderNoteBoard([row]);
+  const memoOpen = row.kind === "memo" ? `<div class="proposal-actions"><button type="button" data-note-open>開く</button></div>` : "";
+  return (
+    `<div class="note-focus" role="dialog" aria-modal="true" data-note-root="${escapeHtml(group.root)}" data-note-path="${escapeHtml(group.path)}"${group.editorWork ? ' data-editor-work="1"' : ""}>` +
+    `<header class="appbar note-focus-bar"><button type="button" class="appbar-back" data-note-focus-close aria-label="一覧へ戻る">${ICON_BACK}</button><h1 class="appbar-title">${escapeHtml(group.name)}</h1></header>` +
+    `<div class="note-focus-text">${body}</div>` +
+    `<div class="note-focus-item">${item}${memoOpen}</div>` +
+    `</div>`
+  );
 }

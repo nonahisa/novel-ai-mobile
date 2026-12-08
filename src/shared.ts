@@ -419,3 +419,5 @@ export { editHistoryEntry } from "novel-ai-assistant/src/core/editHistoryFormat"
 export { parseEditingSite, parseEditingSiteRecord, withEditingSite, editingSiteFileText, type EditingSite } from "novel-ai-assistant/src/core/editingSiteText";
 export { githubComRepoRef, type GithubRepoRef } from "novel-ai-assistant/src/core/githubRepoRef";
 export { pickIncomingEditorLines } from "novel-ai-assistant/src/core/editHistoryFormat";
+export { SHARED_FILES, replacedDirectories } from "novel-ai-assistant/src/core/editingRepo";
+export { editorLockedFiles, hasLockedUnder, isInsideRecoveryDirectory, isLockedFile, nextShareManifest, parseShareManifest, shareManifestText, splitPreviousManifest } from "novel-ai-assistant/src/core/editorShareRules";

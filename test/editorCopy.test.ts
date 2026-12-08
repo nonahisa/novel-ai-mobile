@@ -64,3 +64,12 @@ describe("取り込む", () => {
     expect(await mergeCopyLedgers(store, WORK, ledgers, "henshu")).toEqual({ proposals: 0, locks: 0, history: 0 });
   });
 });
+
+describe("採否を返す", () => {
+  it("作者の決定のうち写しにまだ無いものを数える", async () => {
+    const { unreturnedDecisionCount } = await import("../src/platform/editorCopy");
+    const decision = (status: string) => JSON.stringify({ kind: "decision", proposalId: "e1", time: "2026-12-08T06:00:00Z", decidedBy: "sakka", status, note: "" });
+    expect(unreturnedDecisionCount(`${proposal("e1")}\n${decision("accepted")}\n`, `${proposal("e1")}\n`)).toBe(1);
+    expect(unreturnedDecisionCount(`${proposal("e1")}\n${decision("accepted")}\n`, `${proposal("e1")}\n${decision("accepted")}\n`)).toBe(0);
+  });
+});

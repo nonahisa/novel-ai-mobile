@@ -60,7 +60,8 @@ import { joinAsEditor, joinResultText, readInvitations } from "../platform/edito
 import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
 import { EDITOR_PROPOSALS_PATH, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
 import { nextAction } from "../platform/githubCommitApi";
-import { copyRepoOf, mergeCopyLedgers, newProposalCount, readAuthorProposals, readCopyFile, readCopyLedgers, readEditingSite } from "../platform/editorCopy";
+import { copyRepoOf, mergeCopyLedgers, newProposalCount, readAuthorProposals, readCopyFile, readCopyLedgers, readEditingSite, unreturnedDecisionCount } from "../platform/editorCopy";
+import { shareFailureText, shareWithEditor } from "../platform/editorShare";
 import { editorHeadline } from "./noteBoard";
 import { locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../platform/editorLedger";
 import { toStorePath } from "../platform/paths";
@@ -525,9 +526,12 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       { id: "rename", label: "題の変更", off: editor },
       { id: "series", label: "シリーズ", off: editor },
       { id: "settings", label: "作品の設定", off: editor },
+      // 作者の作品を編集部へ渡す（設計書 13.5.1。段 4-6）。編集部として受け取った作品では出さない
+      ...(editor ? [] : [{ id: "share", label: "編集部へ渡す" }]),
       { id: "remove", label: "登録の解除" },
     ]).then(async (picked) => {
       if (editor && picked !== undefined && picked !== "remove") return toast(EDITOR_BLOCKED_TEXT);
+      if (picked === "share") return void shareToEditor(workRoot);
       if (picked === "series") return void linkSeries(workRoot);
       if (picked === "settings") {
         await openWorkSettings({ store, toast }, workRoot);
@@ -1191,6 +1195,78 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       pullHint(undefined);
     }
   };
+  /** 前に招いた編集部の人（全作品の editing.json から。本体の `collectEditorCandidates` と同じく、この作品を先に・大文字小文字を1つに） */
+  const editorCandidates = async (workRoot: string): Promise<string[]> => {
+    const roots = [workRoot, ...(await gitRepos()).filter((root) => root !== workRoot)];
+    const seen = new Map<string, string>();
+    for (const root of roots) {
+      const site = await readEditingSite(store, root);
+      for (const login of [site.formerEditorLogin, site.editorLogin]) {
+        if (login && /^[A-Za-z0-9-]+$/.test(login) && !seen.has(login.toLowerCase())) seen.set(login.toLowerCase(), login);
+      }
+    }
+    return [...seen.values()];
+  };
+  /** 渡す・採否を返す（同じ写しを送る。返すときは写しを作らない） */
+  const runShare = async (workRoot: string, editorLogin: string, allowCreate: boolean): Promise<void> => {
+    const token = await editorToken();
+    if (!token) return;
+    const user = await editorUser(token);
+    if (!user) return toast("通信できないので、GitHub の名前を読めませんでした");
+    editorBusy = true;
+    pullHint(allowCreate ? "編集部へ渡しています…" : "採否を編集部へ返しています…");
+    try {
+      const result = await shareWithEditor({ store, workRoot, token, author: githubIdentity(user.login, user.id), editorLogin, allowCreate, scanOptions });
+      if (!result.ok) return void tell(shareFailureText(result.failure));
+      const notes = [
+        allowCreate ? (result.sent ? "編集部へ渡しました" : "写しはもう最新です") : "採否を編集部へ返しました",
+        ...(result.skipped > 0 ? [`校閲中の${result.skipped}件は置き換えていません`] : []),
+        ...(result.invite === "invited" ? [`${editorLogin} さんへ招待を送りました（GitHub の通知から受けてもらいます）`] : []),
+        ...(result.invite && typeof result.invite === "object" ? [result.invite.failed] : []),
+      ];
+      await tell(`${notes.join("。")}。`);
+    } catch (error) {
+      noteFailure(allowCreate ? "編集部へ渡す" : "採否を返す", error);
+      toast(allowCreate ? "渡せませんでした" : "返せませんでした");
+    } finally {
+      editorBusy = false;
+      pullHint(undefined);
+      workListCache?.cache.touch(workRoot);
+      if (!leaveGuard) render();
+    }
+  };
+  /*
+    作品の長押し →［編集部へ渡す］（設計書 13.5.1）。初めては編集部の GitHub の名前を訊き（前に招いた人は候補に並ぶ）、
+    何をするかを出してから渡す。2回目からは同じ写しを置き換える
+  */
+  const shareToEditor = async (workRoot: string): Promise<void> => {
+    if (pulling || editorBusy) return;
+    const site = await readEditingSite(store, workRoot);
+    const title = await readWorkLayout(store, workRoot).then((layout) => layout.title).catch(() => workRoot);
+    let login = site.editorLogin;
+    if (!login) {
+      const candidates = await editorCandidates(workRoot);
+      const picked = candidates.length
+        ? await chooseFrom([...candidates.map((name) => ({ id: name, label: name })), { id: "__new", label: "名前を入れる" }], "やめる", "渡す相手（編集部の GitHub の名前）")
+        : "__new";
+      if (picked === undefined) return;
+      login =
+        picked === "__new"
+          ? (await askText("編集部の GitHub の名前", { okLabel: "次へ", validate: (value) => (/^[A-Za-z0-9-]+$/.test(value.trim()) ? undefined : "GitHub の名前（英数字と -）を入れてください") }))?.trim()
+          : picked;
+      if (!login) return;
+    }
+    const first = !copyRepoOf(site);
+    const sure = await askChoice(
+      first
+        ? `「${title}」を編集部（${login}）へ渡します。本文と設定資料を、渡す作品だけの非公開のリポジトリへ送り、招待を送ります。`
+        : `編集部（${login}）の写しを、いまの本文と設定資料で置き換えます。校閲中の話は置き換えません。`,
+      "渡す",
+      "やめる"
+    );
+    if (!sure) return;
+    await runShare(workRoot, login, true);
+  };
   /*
     作者の側：編集部の提案の取り込み（設計書 13.5.1。段 4-6）。話の一覧を開いたとき、作品に写し（`.aiwriter/editing.json` の
     `remoteUrl`）があれば、写しの提案の台帳だけを API で読み（リポジトリ全体は取らない）、まだ取り込んでいない提案があれば
@@ -1204,13 +1280,34 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (!token) return;
     const copy = await readCopyFile(ref, EDITOR_PROPOSALS_PATH, token);
     if (!copy.ok || !stillHere()) return;
-    const count = newProposalCount(await readAuthorProposals(store, workRoot), copy.text);
-    if (count === 0 || !stillHere()) return;
-    slot.insertAdjacentHTML(
-      "afterbegin",
-      `<p class="flag warn long editor-import">編集部の提案：${count}件<button type="button" class="ghost" data-editor-import="${escapeHtml(workRoot)}">取り込み</button></p>`
-    );
+    const mine = await readAuthorProposals(store, workRoot);
+    const count = newProposalCount(mine, copy.text);
+    if (!stillHere()) return;
+    if (count > 0) {
+      slot.insertAdjacentHTML(
+        "afterbegin",
+        `<p class="flag warn long editor-import">編集部の提案：${count}件<button type="button" class="ghost" data-editor-import="${escapeHtml(workRoot)}">取り込み</button></p>`
+      );
+      return;
+    }
+    // 採否を決め終えたら（未決が0件。本体の `shouldReturnDecisions`）、まだ写しに無い決定を返す
+    const unreturned = unreturnedDecisionCount(mine, copy.text);
+    if (unreturned > 0 && (await readEditorProposals(store, workRoot)).every((view) => view.status !== "pending") && stillHere()) {
+      slot.insertAdjacentHTML(
+        "afterbegin",
+        `<p class="flag warn long editor-import">採否を編集部へ返す：${unreturned}件<button type="button" class="ghost" data-editor-return="${escapeHtml(workRoot)}">返す</button></p>`
+      );
+    }
   }
+  root.addEventListener("click", (event) => {
+    const workRoot = (event.target as HTMLElement).closest<HTMLElement>("[data-editor-return]")?.dataset.editorReturn;
+    if (!workRoot || pulling || editorBusy) return;
+    void (async () => {
+      const site = await readEditingSite(store, workRoot);
+      if (!site.editorLogin) return toast("渡した相手の名前が分かりません。作品の長押し →［編集部へ渡す］で渡し直してください");
+      await runShare(workRoot, site.editorLogin, false);
+    })();
+  });
   root.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-editor-import]");
     const workRoot = button?.dataset.editorImport;

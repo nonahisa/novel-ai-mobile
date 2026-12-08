@@ -1,0 +1,147 @@
+import "../src/platform/bufferShim";
+import git from "isomorphic-git";
+import { describe, expect, it } from "vitest";
+import { MemoryFileStore } from "../src/platform/memoryFileStore";
+import { copyRepositoryName, shareWithEditor } from "../src/platform/editorShare";
+import { base64ToBytes, bytesToBase64 } from "../src/platform/capacitorFileStore";
+import type { ApiFetch } from "../src/platform/githubCommitApi";
+import { FakeGitHub, author } from "./support/fakeGitHub";
+
+/**
+ * 作者の側：編集部へ渡す（設計書 13.5.1。段 4-6。本体の `features/shareWithEditor.ts` と同じ写し）。
+ * GitHub は偽物（git の口は `FakeGitHub`、リポジトリを作る・招く・木と中身を読む・最初の版は下の包み）。作品は作り物だけ
+ */
+const WORK = "灯台守_確認用";
+const enc = (s: string) => new TextEncoder().encode(s);
+const lock = (file: string) => `${JSON.stringify({ kind: "acquire", file, holder: "henshu", holderKind: "editor", time: "2026-12-08T05:00:00.000Z", note: "校閲中" })}\n`;
+
+class CopyGitHub {
+  readonly gh = new FakeGitHub();
+  created = false;
+  invited: string[] = [];
+  empty = true;
+  private get raw() {
+    return this.gh as unknown as { flatten(tree: string): Promise<Map<string, string>>; buildTree(base: Map<string, string>, put: { path: string; bytes?: Uint8Array }[]): Promise<string> };
+  }
+  async setup(): Promise<void> {
+    await this.gh.fs.promises.mkdir(this.gh.dir);
+    await git.init({ fs: this.gh.fs, dir: this.gh.dir, defaultBranch: "main" });
+  }
+  readonly fetch: ApiFetch = async (url, init) => {
+    const path = decodeURIComponent(new URL(url).pathname);
+    const reply = (status: number, data: unknown = {}) => ({ status, json: async () => data });
+    const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+    if (init.method === "POST" && path === "/user/repos") {
+      this.created = true;
+      expect(body.private).toBe(true);
+      return reply(201, { name: body.name, private: true, owner: { login: "sakka" } });
+    }
+    if (init.method === "PUT" && path.includes("/collaborators/")) {
+      this.invited.push(path.split("/").pop()!);
+      return reply(201);
+    }
+    if (init.method === "GET" && path.includes("/git/ref/") && this.empty) return reply(409, { message: "Git Repository is empty." });
+    if (init.method === "PUT" && path.includes("/contents/")) {
+      const file = path.replace(/^.*\/contents\//, "");
+      const tree = await this.raw.buildTree(new Map(), [{ path: file, bytes: base64ToBytes(body.content as string) }]);
+      this.gh.head = await git.writeCommit({ fs: this.gh.fs, dir: this.gh.dir, commit: { message: `${body.message as string}\n`, tree, parent: [], author, committer: author } });
+      this.empty = false;
+      return reply(201, {});
+    }
+    const trees = /\/git\/trees\/([0-9a-f]+)$/.exec(path);
+    if (init.method === "GET" && trees) {
+      const flat = await this.raw.flatten(trees[1]!);
+      return reply(200, { tree: [...flat].map(([p, sha]) => ({ path: p, type: "blob", sha })) });
+    }
+    const blobs = /\/git\/blobs\/([0-9a-f]+)$/.exec(path);
+    if (init.method === "GET" && blobs) {
+      const { blob } = await git.readBlob({ fs: this.gh.fs, dir: this.gh.dir, oid: blobs[1]! });
+      return reply(200, { content: bytesToBase64(blob), encoding: "base64" });
+    }
+    return this.gh.fetch(url, init);
+  };
+}
+
+async function workStore(files: Record<string, string>): Promise<MemoryFileStore> {
+  const store = new MemoryFileStore();
+  for (const [path, text] of Object.entries(files)) store.putExternally(`${WORK}/${path}`, enc(text));
+  return store;
+}
+
+const base = {
+  token: "tkn",
+  author: { name: "sakka", email: "sakka@users.noreply.github.com" },
+  editorLogin: "henshu",
+  apiBase: "https://api.test",
+  now: new Date("2026-12-08T05:00:00Z"),
+};
+
+describe("写しの名前", () => {
+  it("英数字の題はその名前、日本語の題は novel-年月日。末尾は -editing", () => {
+    expect(copyRepositoryName("Lighthouse Letters", new Date("2026-12-08T05:00:00Z"))).toBe("lighthouse-letters-editing");
+    expect(copyRepositoryName("灯台守の手紙", new Date("2026-12-08T05:00:00Z"))).toBe("novel-20261208-editing");
+  });
+});
+
+describe("編集部へ渡す", () => {
+  it("初めて：非公開の写しを作り、本文・設定資料・共有のファイル・目録を送り、招いて、editing.json に覚える", async () => {
+    const copy = new CopyGitHub();
+    await copy.setup();
+    const store = await workStore({
+      ".aiwriter/config.json": JSON.stringify({ workTitle: "灯台守の手紙_確認用" }),
+      "本文/第1話 手紙.txt": "姉から手紙が届いた。\n",
+      "設定/characters.json": "{}\n",
+      "本文/.novelai-recovery/古い控え.txt": "控え\n",
+    });
+    const result = await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch });
+    expect(result).toMatchObject({ ok: true, sent: true, created: true, invite: "invited", ref: { owner: "sakka", repo: "novel-20261208-editing" } });
+    expect(copy.invited).toEqual(["henshu"]);
+    const files = await copy.gh.files();
+    expect(files["本文/第1話 手紙.txt"]).toBe("姉から手紙が届いた。\n");
+    expect(files["設定/characters.json"]).toBe("{}\n");
+    expect(files[".aiwriter/config.json"]).toContain("灯台守の手紙_確認用");
+    expect(Object.keys(files).some((path) => path.includes(".novelai-recovery"))).toBe(false);
+    expect(JSON.parse(files[".aiwriter/editor-share-manifest.json"]!)).toEqual({ files: [] });
+    const site = JSON.parse(new TextDecoder().decode(await store.readFile(`${WORK}/.aiwriter/editing.json`)));
+    expect(site).toEqual({ remoteUrl: "https://github.com/sakka/novel-20261208-editing.git", editorLogin: "henshu" });
+  });
+
+  it("2回目：同じ写しへ送り、作らず招かない。消した話は写しからも消し、校閲中の話は置き換えない。写しの提案は残し、作者の行を足す", async () => {
+    const copy = new CopyGitHub();
+    await copy.setup();
+    const store = await workStore({
+      ".aiwriter/config.json": JSON.stringify({ workTitle: "灯台守の手紙_確認用" }),
+      "本文/第1話 手紙.txt": "一\n",
+      "本文/第2話 灯.txt": "二\n",
+      "本文/第3話 霧笛.txt": "三\n",
+    });
+    expect((await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch })).ok).toBe(true);
+    copy.created = false;
+    copy.invited = [];
+    // 編集部が第2話を校閲中にし、提案を1件置いた
+    const proposal = `${JSON.stringify({ kind: "proposal", id: "e1", time: "t", proposer: "henshu", file: "本文/第2話 灯.txt", line: 1, original: "二", target: "二", suggestion: "弐", reason: "", category: "編集部の直し" })}\n`;
+    await copy.gh.commitFiles({ ".aiwriter/locks/locks.jsonl": lock("本文/第2話 灯.txt"), ".aiwriter/proposals/proposals.jsonl": proposal });
+    // 作者は第1話を書き換え、第2話も書き換え（校閲中なので送らない）、第3話を消した
+    store.putExternally(`${WORK}/本文/第1話 手紙.txt`, enc("一。書き足した\n"));
+    store.putExternally(`${WORK}/本文/第2話 灯.txt`, enc("二。作者が直した\n"));
+    await store.deleteFile(`${WORK}/本文/第3話 霧笛.txt`);
+    const result = await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: false, fetcher: copy.fetch });
+    expect(result).toMatchObject({ ok: true, sent: true, created: false, skipped: 1 });
+    expect(result.ok && result.invite).toBeFalsy();
+    expect(copy.created).toBe(false);
+    expect(copy.invited).toEqual([]);
+    const files = await copy.gh.files();
+    expect(files["本文/第1話 手紙.txt"]).toBe("一。書き足した\n");
+    expect(files["本文/第2話 灯.txt"]).toBe("二\n");
+    expect(files["本文/第3話 霧笛.txt"]).toBeUndefined();
+    expect(files[".aiwriter/proposals/proposals.jsonl"]).toBe(proposal);
+  });
+
+  it("写しが無く、作らない（採否を返す）ときは止める", async () => {
+    const copy = new CopyGitHub();
+    await copy.setup();
+    const store = await workStore({ "本文/第1話 手紙.txt": "一\n" });
+    expect(await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: false, fetcher: copy.fetch })).toEqual({ ok: false, failure: { kind: "no_copy" } });
+    expect(copy.created).toBe(false);
+  });
+});

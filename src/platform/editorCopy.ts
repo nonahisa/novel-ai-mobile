@@ -150,3 +150,10 @@ export async function mergeCopyLedgers(
   }
   return added;
 }
+
+/** 作者の台帳の決定のうち、写しにまだ無いもの（採否を返す件数）。同じ行かは提案の番号・状態・時刻で見る */
+export function unreturnedDecisionCount(authorProposals: string, copyProposals: string): number {
+  const keyOf = (line: { proposalId: string; status: string; time: string }) => `${line.proposalId}|${line.status}|${line.time}`;
+  const inCopy = new Set(parseProposalLines(copyProposals).flatMap((line) => (line.kind === "decision" ? [keyOf(line)] : [])));
+  return parseProposalLines(authorProposals).filter((line) => line.kind === "decision" && !inCopy.has(keyOf(line))).length;
+}

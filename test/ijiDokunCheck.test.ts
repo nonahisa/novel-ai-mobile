@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checkEpisodeIjiDokun, ijiDokunCallsOf, ijiDokunCandidatesOf } from "../src/platform/ijiDokunCheck";
+import { checkEpisodeIjiDokun, ijiDokunCallsOf, ijiDokunCandidatesOf, ijiDokunNarrowOf, readIjiDokunChoices } from "../src/platform/ijiDokunCheck";
+import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import type { ModelCall } from "../src/platform/typoCheck";
 import { DEFAULT_MEMO_MARKERS } from "../src/shared";
 
@@ -75,5 +76,28 @@ describe("異字同訓の指摘を［提案］へ", () => {
     expect(renderProposalItem(back[1]!)).toContain('data-kind="ijidokun"');
     const again = replaceEpisodeProposals(back, "灯台守_確認用", PATH, [], "ijidokun");
     expect(again.map(kindOf)).toEqual(["proofread"]);
+  });
+});
+
+describe("訊く語の絞り（本体 v1.13.0。設計書6.9.4）", () => {
+  const choice = { group: "hakaru", kanji: "計", reading: "はかる", decidedAt: "2026-12-07" };
+  it("作品の中で字が混ざっていない組は訊かない。混ざっているかは作品全体（ほかの話も）で数える", () => {
+    const alone = ijiDokunNarrowOf([TEXT], noMarkers, []);
+    expect(ijiDokunCandidatesOf({ text: TEXT, memoMarkers: noMarkers, narrow: alone })).toEqual([]);
+    const mixed = ijiDokunNarrowOf([TEXT, "米を量る。"], noMarkers, []);
+    expect(ijiDokunCandidatesOf({ text: TEXT, memoMarkers: noMarkers, narrow: mixed }).map((c) => c.kanji)).toEqual(["計"]);
+  });
+  it("パソコンで［この字で通す］と決めた組と字は、混ざっていても訊かない", () => {
+    const text = "　姉は体重を計る。\n　米を量る。\n";
+    const narrow = ijiDokunNarrowOf([text], noMarkers, [choice]);
+    expect(ijiDokunCandidatesOf({ text, memoMarkers: noMarkers, narrow }).map((c) => c.kanji)).toEqual(["量"]);
+  });
+  it("控えは無ければ「決めごとなし」、壊れていれば止める（作者の資料は書き換えない）", async () => {
+    const store = new MemoryFileStore();
+    expect(await readIjiDokunChoices(store, "灯台守_確認用/設定")).toEqual([]);
+    store.putExternally("灯台守_確認用/設定/iji_dokun_choices.json", new TextEncoder().encode(JSON.stringify({ schemaVersion: 1, choices: [choice] })));
+    expect((await readIjiDokunChoices(store, "灯台守_確認用/設定")).map((c) => c.kanji)).toEqual(["計"]);
+    store.putExternally("灯台守_確認用/設定/iji_dokun_choices.json", new TextEncoder().encode("{壊れた"));
+    await expect(readIjiDokunChoices(store, "灯台守_確認用/設定")).rejects.toThrow("iji_dokun_choices.json が読めません");
   });
 });

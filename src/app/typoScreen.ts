@@ -7,7 +7,7 @@ import type { SecretVault } from "../platform/secretVault";
 import { readTextFile } from "../platform/textFile";
 import { checkEpisodeTypos, typoCheckChunks, type ModelCall, type TypoCheckInput, type TypoCheckResult } from "../platform/typoCheck";
 import { checkEpisodeProofread, readKeepWords } from "../platform/proofreadCheck";
-import { checkEpisodeIjiDokun, ijiDokunCallsOf } from "../platform/ijiDokunCheck";
+import { checkEpisodeIjiDokun, ijiDokunCallsOf, ijiDokunNarrowOf, readIjiDokunChoices, type IjiDokunNarrow } from "../platform/ijiDokunCheck";
 import type { KeepWord } from "../shared";
 import { chooseAiForRun } from "./aiChoose";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
@@ -183,7 +183,9 @@ export function mountEpisodePicker(slot: HTMLElement, rows: readonly PickRow[], 
 export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void {
   const label = deps.check === "typo" ? "誤字脱字" : deps.check === "proofread" ? "推敲" : "異字同訓";
   /** AI へ頼む回数（誤字脱字・推敲は区切りの数。異字同訓は訊く文 20件ごとに1回） */
-  const callsFor = (input: TypoCheckInput): number => (deps.check === "ijidokun" ? ijiDokunCallsOf(input) : typoCheckChunks(input).length);
+  const callsFor = (input: TypoCheckInput): number => (deps.check === "ijidokun" ? ijiDokunCallsOf({ ...input, narrow: ijiNarrow }) : typoCheckChunks(input).length);
+  /** 異字同訓の訊く語の絞り（作品の全話から数える。本体 v1.13.0。`ijiDokunCheck.ts`） */
+  let ijiNarrow: IjiDokunNarrow | undefined;
   screen.innerHTML = `${renderAppBar(label, { back: true })}<div id="typoSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#typoSlot")!;
   const abort = new AbortController();
@@ -198,9 +200,11 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
     let keepWords: KeepWord[];
     let rows: PickRow[];
     let undecided = new Set<string>();
+    let settingsDir = "";
     try {
       const [layout, work] = await Promise.all([readWorkLayout(deps.store, deps.root), scanWorkFolder(deps.store, deps.root)]);
       memoMarkers = layout.memoMarkers;
+      settingsDir = layout.settings;
       const own = (await readWorkTerms(deps.store, layout.settings)).entries;
       const series = await readSeriesTerms(deps.store, deps.root).catch(() => []);
       properNouns = [...own, ...series].map((entry) => entry.text);
@@ -227,6 +231,21 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
       inputs.set(path, loaded);
       return loaded;
     };
+    if (deps.check === "ijidokun") {
+      // 字が混ざっているかは作品全体で数える（1話だけ走らせても同じ答え）。競合の話は数えない（本体と同じ）
+      try {
+        const fixedChoices = await readIjiDokunChoices(deps.store, settingsDir);
+        const texts: string[] = [];
+        for (const row of rows) {
+          if (row.conflicted) continue;
+          const loaded = await inputOf(row.path).catch(() => undefined);
+          if (loaded && !loaded.conflicted) texts.push(loaded.input.text);
+        }
+        ijiNarrow = ijiDokunNarrowOf(texts, memoMarkers, fixedChoices);
+      } catch (error) {
+        return fail(error);
+      }
+    }
     const settings = await deps.settings;
     // 使える AI（引継ぎ書 219章。`platform/usableAi.ts`）
     const usable = await loadUsableAis({ vault: deps.vault, machines: localMachinesOf(settings) });
@@ -296,7 +315,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
                 ? await checkEpisodeTypos(input, counted, stopRun.signal)
                 : deps.check === "proofread"
                   ? await checkEpisodeProofread({ path: input.path, text: input.text, memoMarkers: input.memoMarkers, keepWords }, counted, stopRun.signal)
-                  : await checkEpisodeIjiDokun({ path: input.path, text: input.text, memoMarkers: input.memoMarkers, keepWords }, counted, stopRun.signal);
+                  : await checkEpisodeIjiDokun({ path: input.path, text: input.text, memoMarkers: input.memoMarkers, keepWords, narrow: ijiNarrow }, counted, stopRun.signal);
             // 区切りを全部見終わる前に止めたなら、この話から走らせ直す（見られた区切りの指摘は足して残す）。
             // 最後の区切りを頼んでいるあいだに止めたのなら、この話は見終わっている
             const unfinished = stopRun.signal.aborted && result.calls < callsFor(input);
@@ -351,7 +370,9 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
       const problem = conflicted
         ? "競合が残っている話には AI を当てません"
         : calls === 0 && deps.check === "ijidokun"
-          ? "使い分けを確かめる語が本文にありません（AI は呼びません）"
+          ? loaded.some((item) => ijiDokunCallsOf(item.input) > 0)
+            ? "確かめる語は、どれも作品の中で同じ字に揃っているか、パソコンで「この字で通す」と決めた語です（AI は呼びません）"
+            : "使い分けを確かめる語が本文にありません（AI は呼びません）"
           : !choice || !provider
           ? `${label}に使う AI がまだありません`
           : undefined;

@@ -230,7 +230,8 @@ export {
 export { collectWorkStyle, buildStyleNote } from "novel-ai-assistant/src/core/workStyleFacts";
 export { isKeptWord, parseKeepWordSet, type KeepWord } from "novel-ai-assistant/src/models/keepWord";
 // 異字同訓（本体 v1.10.0。設計書6.9.4・P-55）：拾い出し・使い分けの表・頼みの文・検算は本体のまま（モバイル版は流れだけ）
-export { findIjiDokunCandidatesInFile, type IjiDokunCandidate } from "novel-ai-assistant/src/core/ijiDokunScan";
+export { findIjiDokunCandidatesInFile, mixedIjiDokunGroups, narrowIjiDokunCandidates, type IjiDokunCandidate } from "novel-ai-assistant/src/core/ijiDokunScan";
+export { parseIjiDokunChoiceSet, type IjiDokunChoice } from "novel-ai-assistant/src/models/ijiDokunChoice";
 export { ijiDokunGroupById } from "novel-ai-assistant/src/core/ijiDokunTable";
 export { ijiDokunFindingOf, parseIjiDokunAnswers, validateIjiDokunAnswers, type IjiDokunFinding } from "novel-ai-assistant/src/core/ijiDokunValidation";
 export {

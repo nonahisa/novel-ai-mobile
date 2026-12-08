@@ -7,7 +7,7 @@ import { decodeBytes, type TextFileContent } from "novel-ai-assistant/src/core/t
 import { FileExistsError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 import type { createGitFs } from "./gitFs";
 import { gitHttp } from "./gitHttp";
-import { POSTING_FILE } from "../shared";
+import { POSTING_FILE, mergeProposalJsonl } from "../shared";
 import { mergePostingLedgerTexts } from "./postingMark";
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
 import { collectChanges } from "./workPush";
@@ -55,6 +55,9 @@ import { collectChanges } from "./workPush";
  */
 
 type GitFs = ReturnType<typeof createGitFs>;
+
+/** 編集部の台帳（`.aiwriter/` の下。書庫の中の作品なら、その作品の `.aiwriter/`） */
+const EDITOR_LEDGER_PATH = /(^|\/)\.aiwriter\/(proposals\/proposals|locks\/locks|history\/edits)\.jsonl$/;
 
 /** 話ごとの分け方 */
 export type IncomingKind =
@@ -361,6 +364,17 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
  * 競合した投稿の台帳を、両方の印を残して合わせられるなら、合わせた中身を返す（何も書かない）。台帳でない・合わせられなければ undefined
  */
 async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Promise<string | undefined> {
+  // 編集部の台帳（提案・鍵・編集履歴。1行1件で足すだけ）は、両方の行を残して合わせる（本体の `mergeProposalJsonl`：あちらの行の
+  // うしろに、こちらにしか無い行を足す。行は消さない）。編集部と作者が同じ台帳に行を足しても、どちらかを選んで行が消えない（段 4-3〜）
+  if (EDITOR_LEDGER_PATH.test(entry.path) && entry.ours !== null && entry.theirs !== null) {
+    try {
+      const theirs = decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid: entry.theirs })).blob).text;
+      const ours = decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array)).text;
+      return mergeProposalJsonl(theirs, ours).text;
+    } catch {
+      return undefined;
+    }
+  }
   const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
   if (name !== POSTING_FILE || entry.base === null || entry.ours === null || entry.theirs === null) return undefined;
   try {

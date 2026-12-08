@@ -135,10 +135,11 @@ export async function decideEditorProposal(
   workRoot: string,
   proposalId: string,
   status: ProposalDecisionStatus,
-  author: string,
+  /** 作者の GitHub のログイン名（分からなければ省く。本体と同じく、無い行は名前なしで出る） */
+  author: string | undefined,
   now = new Date()
 ): Promise<void> {
-  await appendLedger(store, workRoot, EDITOR_PROPOSALS_PATH, decisionLinesOf([{ proposalId, time: now.toISOString(), decidedBy: author, decidedByLogin: author, status, note: "" }]));
+  await appendLedger(store, workRoot, EDITOR_PROPOSALS_PATH, decisionLinesOf([{ proposalId, time: now.toISOString(), decidedBy: author ?? "", ...(author ? { decidedByLogin: author } : {}), status, note: "" }]));
 }
 
 /** 作者が［採る］を押したときの本文（その行の中の直す所だけを替える）。本文が変わっていて見つからなければ undefined */

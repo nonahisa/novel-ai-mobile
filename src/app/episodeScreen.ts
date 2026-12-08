@@ -1160,6 +1160,8 @@ export function mountEpisodeScreen(
     boardBody.innerHTML = renderNoteBoard(mergeNoteRows(memos, editorProposals, ai));
     // 編集部の作品では、AI の指摘は本文に当てず提案として置く（ボタンの名前もそう言う）
     if (readOnly) for (const button of boardBody.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
+    // 編集者の提案の採否は作者の手（編集部の作品では出さない）
+    if (readOnly) for (const actions of boardBody.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
   };
   paintBoard();
   if (options.workRoot) {
@@ -1199,7 +1201,7 @@ export function mountEpisodeScreen(
         if (!next) return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
         pane.apply({ text: next.text, selStart: next.caret, selEnd: next.caret });
       }
-      const author = readGithubUser(globalThis.localStorage)?.login ?? "作者";
+      const author = readGithubUser(globalThis.localStorage)?.login;
       void decideEditorProposal(store, options.workRoot, proposal.id, status, author)
         .then(() => {
           editorProposals = editorProposals.filter((item) => item.id !== proposal.id);

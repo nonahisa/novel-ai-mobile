@@ -58,7 +58,9 @@ import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUn
 import { classifyWorks, isEditorWork, readEditorMode, rememberEditorWork } from "../platform/editorWorkspace";
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
 import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
-import { placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
+import { EDITOR_PROPOSALS_PATH, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
+import { nextAction } from "../platform/githubCommitApi";
+import { copyRepoOf, mergeCopyLedgers, newProposalCount, readAuthorProposals, readCopyFile, readCopyLedgers, readEditingSite } from "../platform/editorCopy";
 import { editorHeadline } from "./noteBoard";
 import { locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../platform/editorLedger";
 import { toStorePath } from "../platform/paths";
@@ -770,7 +772,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         return;
       case "work":
         lastTabHash = "#/works";
-        mountEpisodeList(screen, store, route.root, scanOptions, stillHere);
+        mountEpisodeList(screen, store, route.root, scanOptions, stillHere, (slot) => void showEditorCopyBanner(slot, route.root, stillHere));
         return;
       case "conflict":
         // ［←］は同期の画面へ
@@ -1189,6 +1191,49 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       pullHint(undefined);
     }
   };
+  /*
+    作者の側：編集部の提案の取り込み（設計書 13.5.1。段 4-6）。話の一覧を開いたとき、作品に写し（`.aiwriter/editing.json` の
+    `remoteUrl`）があれば、写しの提案の台帳だけを API で読み（リポジトリ全体は取らない）、まだ取り込んでいない提案があれば
+    「編集部の提案：N件［取り込み］」を出す。圏外・読めなければ出さない
+  */
+  async function showEditorCopyBanner(slot: HTMLElement, workRoot: string, stillHere: () => boolean): Promise<void> {
+    if ((await isEditorWork(store, workRoot)) !== false) return;
+    const ref = copyRepoOf(await readEditingSite(store, workRoot));
+    if (!ref) return;
+    const token = await githubToken();
+    if (!token) return;
+    const copy = await readCopyFile(ref, EDITOR_PROPOSALS_PATH, token);
+    if (!copy.ok || !stillHere()) return;
+    const count = newProposalCount(await readAuthorProposals(store, workRoot), copy.text);
+    if (count === 0 || !stillHere()) return;
+    slot.insertAdjacentHTML(
+      "afterbegin",
+      `<p class="flag warn long editor-import">編集部の提案：${count}件<button type="button" class="ghost" data-editor-import="${escapeHtml(workRoot)}">取り込み</button></p>`
+    );
+  }
+  root.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-editor-import]");
+    const workRoot = button?.dataset.editorImport;
+    if (!button || !workRoot) return;
+    button.setAttribute("disabled", "");
+    void (async () => {
+      const token = await githubToken();
+      const ref = copyRepoOf(await readEditingSite(store, workRoot));
+      if (!token || !ref) return toast("GitHub にサインインしていないので、取り込めません");
+      const read = await readCopyLedgers(ref, token);
+      if (!read.ok) return toast(read.kind === "offline" ? "通信できないので、取り込めませんでした" : nextAction(read.kind));
+      const site = await readEditingSite(store, workRoot);
+      const added = await mergeCopyLedgers(store, workRoot, read.ledgers, site.editorLogin);
+      toast(added.proposals > 0 ? `編集部の提案を取り込みました（${added.proposals}件）。原稿の［校正・メモ］に並びます` : "新しい提案はありません");
+      workListCache?.cache.touch(workRoot);
+      if (!leaveGuard) render();
+    })()
+      .catch((error: unknown) => {
+        noteFailure("編集部の提案の取り込み", error);
+        toast("取り込めませんでした");
+      })
+      .finally(() => button.removeAttribute("disabled"));
+  });
   const receiveEditorWorks = async (): Promise<void> => {
     if (pulling || editorBusy) return;
     pulling = true;
@@ -2170,7 +2215,7 @@ function worksTiming(line: string): void {
 }
 
 /** 話の一覧。題と字数は読み終えてから上のバーへ入れる（読む間はフォルダーの名前） */
-function mountEpisodeList(screen: HTMLElement, store: FileStore, root: string, options: ScanOptions, stillHere: () => boolean): void {
+function mountEpisodeList(screen: HTMLElement, store: FileStore, root: string, options: ScanOptions, stillHere: () => boolean, afterShown?: (slot: HTMLElement) => void): void {
   screen.innerHTML = `${renderAppBar(root, { back: true, subId: "workSummary" })}<div id="episodeSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#episodeSlot")!;
   const show = (html: string) => {
@@ -2184,6 +2229,7 @@ function mountEpisodeList(screen: HTMLElement, store: FileStore, root: string, o
       screen.querySelector<HTMLElement>(".appbar-title")!.firstChild!.textContent = work.title;
       screen.querySelector<HTMLElement>("#workSummary")!.textContent = workSummary(work);
       show(renderEpisodeList(work));
+      afterShown?.(slot);
       void fillEpisodeUnposted(slot, store, work, stillHere);
       void Promise.all([syncStateOf(store, root), undecidedCountOf(store, root)]).then(([state, undecided]) => {
         const flag = flagButtonHtml(state, root, undecided);

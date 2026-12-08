@@ -415,3 +415,7 @@ export { reviewRangeNotifyFailedMessage, reviewRangeStartedMessage } from "novel
 export { decisionLinesOf, parseProposalLines, proposalLinesOf } from "novel-ai-assistant/src/core/proposalLines";
 export { handProposalCategory, handProposalHistory, handSelectionOf, isOpinionOnlyAnswer, matchesSavedText, quoteHandTarget, type HandProposalKind } from "novel-ai-assistant/src/core/handProposalRules";
 export { editHistoryEntry } from "novel-ai-assistant/src/core/editHistoryFormat";
+/** 作者の側：編集用の写しとの行き来（設計書 13.5.1。段 4-6） */
+export { parseEditingSite, parseEditingSiteRecord, withEditingSite, editingSiteFileText, type EditingSite } from "novel-ai-assistant/src/core/editingSiteText";
+export { githubComRepoRef, type GithubRepoRef } from "novel-ai-assistant/src/core/githubRepoRef";
+export { pickIncomingEditorLines } from "novel-ai-assistant/src/core/editHistoryFormat";

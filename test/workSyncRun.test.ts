@@ -361,3 +361,16 @@ describe("台帳だけを送る（編集者メニューの「6. 校閲終了・�
     expect(gh.head).toBe(before);
   });
 });
+
+describe("台帳を両側が足したときの受信（編集部と作者が同じ .jsonl に行を足す。段 4-3〜）", () => {
+  test("手元と向こうが同じ台帳に別の行を足していても、受信で両方の行が残る", async () => {
+    const files = { ...start, ".aiwriter/proposals/proposals.jsonl": '{"kind":"proposal","id":"a"}\n' };
+    const { gh, fs, fetch, read } = await setup("https://github.com/sakka/toudai.git", 1_000, files);
+    await fs.promises.writeFile(`${DIR}/.aiwriter/proposals/proposals.jsonl`, utf8('{"kind":"proposal","id":"a"}\n{"kind":"decision","proposalId":"a"}\n'));
+    await gh.commitFiles({ ".aiwriter/proposals/proposals.jsonl": '{"kind":"proposal","id":"a"}\n{"kind":"proposal","id":"b"}\n' });
+    const outcome = await fetch();
+    const text = await read(".aiwriter/proposals/proposals.jsonl");
+    expect({ outcome: outcome.kind, text }).toEqual({ outcome: "fetched", text: expect.stringContaining('"id":"b"') });
+    expect(text).toContain('"proposalId":"a"');
+  });
+});

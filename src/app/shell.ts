@@ -1387,6 +1387,16 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     );
     location.hash = `#/work/${encodeURIComponent(workRoot)}`;
   };
+  /** 3. 機械による検出：走らせ方の案内（走らせるのは原稿の［…］か話の長押し。指摘は［提案として置く］で台帳へ） */
+  const explainEditorDetect = async (): Promise<void> => {
+    const workRoot = await pickEditorWork("検出をかける作品");
+    if (!workRoot) return;
+    await tell(
+      "話の一覧で話を長押しするか、原稿の右上の［…］から、誤字脱字・推敲・異字同訓を走らせます（AI はこの端末に登録した鍵で動きます）。" +
+        "指摘は［提案］のタブと原稿の［校正・メモ］に並び、［提案として置く］を押すと作者への提案になります（本文は書き換えません）。"
+    );
+    location.hash = `#/work/${encodeURIComponent(workRoot)}`;
+  };
   /** 置いた提案（自分の）を新しい順に。作者の決定の印つき */
   const ownProposals = async (workRoot: string, login: string): Promise<ProposalView[]> =>
     (await readEditorProposals(store, workRoot)).filter((view) => view.proposer === login).sort((a, b) => b.time.localeCompare(a.time));
@@ -1425,6 +1435,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (key === "range") void startEditorRange();
     if (key === "return") void finishEditorReview();
     if (key === "propose") void explainEditorPropose();
+    if (key === "detect") void explainEditorDetect();
     if (key === "review") void listEditorProposals(false);
     if (key === "decisions") void listEditorProposals(true);
   });
@@ -2062,7 +2073,7 @@ async function readAllWriting(store: FileStore): Promise<WorkWriting[]> {
 }
 
 /** 編集者メニューで押せる手順（作った段のもの。設計書 13.7） */
-const EDITOR_READY_STEPS: ReadonlySet<string> = new Set(["receive", "range", "propose", "review", "return", "decisions"]);
+const EDITOR_READY_STEPS: ReadonlySet<string> = new Set(["receive", "range", "detect", "propose", "review", "return", "decisions"]);
 
 /** 作品を読み終えたら一覧を描く（読む間は空の枠のまま） */
 function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions, stillHere: () => boolean): void {

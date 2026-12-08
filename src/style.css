@@ -1209,6 +1209,10 @@ a.menu-item {
   color: transparent;
   caret-color: var(--ink);
 }
+/* こちらの印を出しているあいだは、色の層の欄でもブラウザの印を隠す（上の決まりのほうが強く、色を付けると印が2本になった。0.8.1 で色を既定にした e2e で見つけた） */
+.ms-editor-wrap .ms-editor-over.own-caret-shown {
+  caret-color: transparent;
+}
 .ms-editor-wrap .ms-editor-over::selection {
   color: transparent;
   background: color-mix(in srgb, var(--ink) 22%, transparent);

@@ -515,19 +515,22 @@ export function readCompositionLine(): CompositionLine {
     return "left";
   }
 }
-/** 左の線の欄にも用語の色を付けるか（テスト中。既定は付けない。2026-11-17 作者の答え。引継ぎ書 87章） */
+/**
+ * 左の線の欄にも用語の色を付けるか（2026-11-17 作者の答え。引継ぎ書 87章）。**既定は付ける**（2026-12-08 作者の答え「付けるのを既定にする
+ * （テスト中を外す）」。引継ぎ書 278章）。覚えは「on」「off」。何も覚えていない人だけが新しい既定になり、［付ける］を選んでいた人（on）はそのまま。
+ * 0.8.0 までは［付けない］を選ぶと覚えを消していたので、その人は既定と見分けられず「付ける」になる（選び直せる）
+ */
 export const LEFT_LINE_TERM_COLORS_KEY = "novelai.leftLineTermColors";
 export function readLeftLineTermColors(): boolean {
   try {
-    return window.localStorage.getItem(LEFT_LINE_TERM_COLORS_KEY) === "on";
+    return window.localStorage.getItem(LEFT_LINE_TERM_COLORS_KEY) !== "off";
   } catch {
-    return false;
+    return true;
   }
 }
 export function writeLeftLineTermColors(on: boolean): void {
   try {
-    if (on) window.localStorage.setItem(LEFT_LINE_TERM_COLORS_KEY, "on");
-    else window.localStorage.removeItem(LEFT_LINE_TERM_COLORS_KEY);
+    window.localStorage.setItem(LEFT_LINE_TERM_COLORS_KEY, on ? "on" : "off");
   } catch {
     /* 覚えられなくても、いまの画面は替わる */
   }

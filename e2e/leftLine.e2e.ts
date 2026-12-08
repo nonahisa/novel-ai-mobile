@@ -24,7 +24,7 @@ async function openEpisode(page: Page, colors: boolean): Promise<void> {
   await page.addInitScript(
     ([key, on]) => {
       try {
-        if (on) window.localStorage.setItem(key as string, "on");
+        window.localStorage.setItem(key as string, on ? "on" : "off");
       } catch {
         /* 覚えられなくても試せる */
       }
@@ -61,7 +61,7 @@ async function caretAfterFirstLine(page: Page): Promise<void> {
 }
 
 for (const colors of [false, true]) {
-  test.describe(`左の線の欄の打ち方（用語の色 ${colors ? "付ける（テスト中）" : "付けない（既定）"}）`, () => {
+  test.describe(`左の線の欄の打ち方（用語の色 ${colors ? "付ける（既定）" : "付けない"}）`, () => {
     test.skip(({ browserName }) => browserName !== "chromium", "日本語入力は Chromium の CDP で起こす");
 
     test("日本語入力で変換して確定すると、確定した字だけが入り、保存される", async ({ page }) => {
@@ -101,10 +101,10 @@ for (const colors of [false, true]) {
   });
 }
 
-test.describe("左の線の欄の用語の色（テスト中）", () => {
+test.describe("左の線の欄の用語の色", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "日本語入力は Chromium の CDP で起こす");
 
-  test("既定は付けない（裏の層は無い）。設定 → 表示で［付ける（テスト中）］にすると、作品の人物に色が付き、本文は替わらない", async ({ page }) => {
+  test("［付けない］なら裏の層は無い。設定 → 表示で［付ける］にすると、作品の人物に色が付き、本文は替わらない", async ({ page }) => {
     await openEpisode(page, false);
     await expect(page.locator(".ms-backdrop")).toHaveCount(0);
     await page.evaluate(() => (location.hash = "#/display"));

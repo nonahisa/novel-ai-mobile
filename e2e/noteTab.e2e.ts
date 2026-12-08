@@ -59,7 +59,12 @@ test("電話の幅：行を押すと全画面で、上に本文（選んだ字�
   await expect(focus).toBeVisible();
   await expect(focus.locator(".note-focus-mark")).toHaveText("霧");
   await expect(focus.locator(".note-focus-line.current")).toHaveText("霧が出た。");
-  await expect(focus.locator(".note-focus-item .note-editor")).toContainText("「霧」→「靄」");
+  // 作者の答え「種類の札と行を消し、直す前と後と理由だけ」
+  const item = focus.locator(".note-focus-item .note-editor");
+  await expect(item.locator(".proposal-fix")).toHaveText("霧 → 靄");
+  await expect(item.locator(".proposal-why")).toHaveText("季節に合わせて");
+  await expect(item).not.toContainText("編集者の提案");
+  await expect(item).not.toContainText("2行");
   await focus.locator("[data-note-focus-close]").click();
   await expect(focus).toHaveCount(0);
 

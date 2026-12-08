@@ -123,13 +123,53 @@ export function renderNoteFocus(group: Pick<NoteGroup, "name" | "root" | "path" 
       );
     })
     .join("");
-  const item = renderNoteBoard([row]);
-  const memoOpen = row.kind === "memo" ? `<div class="proposal-actions"><button type="button" data-note-open>開く</button></div>` : "";
+  const item = renderFocusItem(row);
   return (
     `<div class="note-focus" role="dialog" aria-modal="true" data-note-root="${escapeHtml(group.root)}" data-note-path="${escapeHtml(group.path)}"${group.editorWork ? ' data-editor-work="1"' : ""}>` +
     `<header class="appbar note-focus-bar"><button type="button" class="appbar-back" data-note-focus-close aria-label="一覧へ戻る">${ICON_BACK}</button><h1 class="appbar-title">${escapeHtml(group.name)}</h1></header>` +
     `<div class="note-focus-text">${body}</div>` +
-    `<div class="note-focus-item">${item}${memoOpen}</div>` +
+    `<div class="note-focus-item">${item}</div>` +
     `</div>`
   );
+}
+
+/**
+ * 全画面の下の1件（2026-12-08 作者の答え「種類の札と行を消し、直す前と後と理由だけ」）。場所は上半分の蛍光ペンで分かるので、
+ * 行の番号と種類の札（付箋・編集者の提案）は出さない。ボタンの印は一覧と同じ（押したあとの動きも同じ）
+ */
+function renderFocusItem(row: NoteRow): string {
+  const fix = (target: string, suggestion: string) =>
+    suggestion ? `<p class="proposal-fix"><span class="proposal-from">${escapeHtml(target)}</span> → <span class="proposal-to">${escapeHtml(suggestion)}</span></p>` : "";
+  const why = (text: string) => (text ? `<p class="proposal-why">${escapeHtml(text)}</p>` : "");
+  switch (row.kind) {
+    case "ai": {
+      const item = row.proposal;
+      const id = escapeHtml(item.id);
+      return (
+        `<ol class="proposal-list"><li class="note-row proposal" data-proposal="${id}" data-note-kind="ai">` +
+        fix(item.target, item.suggestion) +
+        why(`${item.reason}${item.explanation ? `：${item.explanation}` : ""}`) +
+        `<div class="proposal-actions"><button class="ghost" data-dismiss="${id}">見送る</button>${item.suggestion ? `<button data-accept="${id}">採る</button>` : ""}</div></li></ol>`
+      );
+    }
+    case "editor": {
+      const item = row.proposal;
+      const id = escapeHtml(item.id);
+      const actions = item.suggestion
+        ? `<button type="button" class="ghost" data-editor-decide="rejected" data-editor-proposal="${id}">見送る</button><button type="button" data-editor-decide="accepted" data-editor-proposal="${id}">採る</button>`
+        : `<button type="button" data-editor-decide="read" data-editor-proposal="${id}">読んだ</button>`;
+      return (
+        `<ol class="proposal-list"><li class="note-row note-editor" data-note-kind="editor">` +
+        (item.suggestion ? fix(item.target, item.suggestion) : "") +
+        why(item.reason) +
+        `<div class="proposal-actions">${actions}</div></li></ol>`
+      );
+    }
+    case "memo":
+      return (
+        `<ol class="proposal-list"><li class="note-row note-memo" data-note-kind="memo">` +
+        why([row.memo.tag, row.memo.text].filter(Boolean).join("　")) +
+        `<div class="proposal-actions"><button type="button" data-note-open>開く</button></div></li></ol>`
+      );
+  }
 }

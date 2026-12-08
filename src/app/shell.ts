@@ -58,7 +58,7 @@ import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUn
 import { classifyWorks, isEditorWork, readEditorMode, rememberEditorWork } from "../platform/editorWorkspace";
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
 import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
-import { readEditorProposals } from "../platform/editorProposals";
+import { placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
 import { editorHeadline } from "./noteBoard";
 import { locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../platform/editorLedger";
 import { toStorePath } from "../platform/paths";
@@ -467,20 +467,22 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   watchLongPress(root, "[data-episode][data-root]", async (item) => {
     const workRoot = item.dataset.root!;
     const episode = item.dataset.episode!;
-    // 編集部の作品では、AI の結果を本文や台帳へ書く手を出さない（設計書 13.1。機械による検出は段 4-5 で提案として置く形にする）
-    if ((await isEditorWork(store, workRoot)) !== false) return toast(EDITOR_BLOCKED_TEXT);
+    // 編集部の作品では、検出（誤字脱字・推敲・異字同訓）は走らせてよい（指摘は提案として置く。3. 機械による検出）。
+    // あらすじは台帳へ書くので灰色にし、押すと訳（設計書 13.1）
+    const editorWork = (await isEditorWork(store, workRoot)) !== false;
     // AI が使えない機能は灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
     const blocks = await aiBlocksNow(["typo", "proofread", "ijidokun", "synopsis"]);
     // 校閲中の話なら、作者はいつでも鍵を外せる（設計書 13.5。本体の「編集者連携を解除」と同じ考え。外し忘れで作者が書けなくならない）
     const inWork = episode.startsWith(`${workRoot}/`) ? episode.slice(workRoot.length + 1) : undefined;
-    const lock = inWork ? lockOf(await readWorkLocks(store, workRoot), inWork) : undefined;
+    const lock = inWork && !editorWork ? lockOf(await readWorkLocks(store, workRoot), inWork) : undefined;
     void chooseFrom([
       ...(lock ? [{ id: "unlock", label: "校閲の鍵を外す" }] : []),
       { id: "typo", label: "誤字脱字", off: blocks.has("typo") },
       { id: "proofread", label: "推敲", off: blocks.has("proofread") },
       { id: "ijidokun", label: "異字同訓", off: blocks.has("ijidokun") },
-      { id: "synopsis", label: "あらすじ", off: blocks.has("synopsis") },
+      { id: "synopsis", label: "あらすじ", off: editorWork || blocks.has("synopsis") },
     ]).then(async (picked) => {
+      if (editorWork && picked === "synopsis") return toast(EDITOR_BLOCKED_TEXT);
       if (picked === "unlock" && inWork) {
         const sure = await askChoice(
           `${episodeName(episode)}の校閲中を外します。編集部が直している途中なら、編集部に一言伝えてから外してください。外したことは台帳に残り、次の同期で編集部にも届きます。`,
@@ -2631,9 +2633,23 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
   const host = screen.querySelector<HTMLElement>("#proposalsRoot");
   if (!host) return;
   const slot = host.querySelector<HTMLElement>("#proposalSlot");
+  /** 編集部の作品の指摘は、本文に当てず提案として置く（3. 機械による検出。設計書 13.4）。その作品の根 */
+  const editorRootsSeen = new Set<string>();
+  const labelEditorAccepts = () => {
+    if (!slot) return;
+    for (const button of slot.querySelectorAll<HTMLElement>("[data-accept]")) {
+      const item = readProposals(globalThis.localStorage).find((proposal) => proposal.id === button.dataset.accept);
+      if (item && editorRootsSeen.has(item.root)) button.textContent = "提案として置く";
+    }
+  };
+  void (async () => {
+    for (const root of new Set(readProposals(globalThis.localStorage).map((item) => item.root))) if ((await isEditorWork(store, root)) === true) editorRootsSeen.add(root);
+    labelEditorAccepts();
+  })();
   const repaint = (list: TypoProposal[]) => {
     writeProposals(globalThis.localStorage, list);
     if (slot) slot.innerHTML = renderProposals(list);
+    labelEditorAccepts();
   };
   let busy = false;
   // 「AI で見る」の2つ：AI が使えなければ灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
@@ -2685,12 +2701,26 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     // 修正案の無い指摘（推敲の語尾単調など）は当てない（当てると原文が消える）
     if (!proposal || !proposal.suggestion) return;
     busy = true;
-    const recorder = touchedRecorder(store);
-    void applyProposal(store, proposal, recorder)
-      .then((outcome) => {
+    // 押したときに、その作品が編集部の作品かを見分ける（読み終える前に押されても、編集部の本文に当てない）
+    void isEditorWork(store, proposal.root)
+      .then(async (kind) => {
+        if (kind !== false) {
+          editorRootsSeen.add(proposal.root);
+          if (kind === "unknown") return toast(EDITOR_BLOCKED_TEXT);
+          const editor = readGithubUser(globalThis.localStorage)?.login;
+          if (!editor) return toast("先に GitHub にサインインしてください（提案に付ける名前）");
+          await placeDetectedProposal({ store, workRoot: proposal.root, path: proposal.path, finding: proposal, kind: proposal.kind ?? "typo", editor });
+          toast("提案として置きました。「6. 校閲終了・作者へ返却」で作者へ届きます");
+          return repaint(withoutProposal(readProposals(globalThis.localStorage), accept));
+        }
+        const outcome = await applyProposal(store, proposal, touchedRecorder(store));
         toast(applyOutcomeText(outcome));
         // 当てた・当てられなくなった指摘は外す。書けなかった（外で変わった など）ときは残す
         if (outcome.kind === "applied" || outcome.kind === "stale") repaint(withoutProposal(readProposals(globalThis.localStorage), accept));
+      })
+      .catch((error: unknown) => {
+        noteFailure("提案の［採る］", error);
+        toast("書けませんでした。もう一度押してください");
       })
       .finally(() => {
         busy = false;

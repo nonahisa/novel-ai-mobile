@@ -10,6 +10,7 @@ import {
   locateProposal,
   matchesSavedText,
   parseProposalLines,
+  proposalId as bodyProposalId,
   proposalLinesOf,
   resolveProposals,
   type HandProposalKind,
@@ -148,4 +149,31 @@ export function acceptedText(text: string, proposal: Pick<ProposalView, "line" |
   const lineStart = lines.slice(0, proposal.line - 1).reduce((sum, row) => sum + row.length + 1, 0);
   const at = lineStart + located.at;
   return { text: text.slice(0, at) + proposal.suggestion + text.slice(at + proposal.target.length), caret: at + proposal.suggestion.length };
+}
+
+/** 検出（誤字脱字・推敲・異字同訓）の分類名（本体の提案パネルの分類と同じ字） */
+export const DETECTION_CATEGORY = { typo: "誤字脱字", proofread: "推敲", ijidokun: "異字同訓" } as const;
+
+/**
+ * 3. 機械による検出の指摘を、本文に当てずに提案として置く（編集部の作品。本体の提案パネルの `proposeIssue` と同じ形：
+ * 番号は本体の `proposalId`、編集履歴は「〇〇の修正を提案した」）。採るかは作者が決める
+ */
+export async function placeDetectedProposal(input: {
+  store: FileStore;
+  workRoot: string;
+  /** 置き場の根からの道 */
+  path: string;
+  finding: { line: number; original: string; target: string; suggestion: string; reason: string };
+  kind: keyof typeof DETECTION_CATEGORY;
+  editor: string;
+  now?: Date;
+}): Promise<void> {
+  const now = (input.now ?? new Date()).toISOString();
+  const file = input.path.startsWith(`${input.workRoot}/`) ? input.path.slice(input.workRoot.length + 1) : input.path;
+  const category = DETECTION_CATEGORY[input.kind];
+  const { line, original, target, suggestion, reason } = input.finding;
+  await appendLedger(input.store, input.workRoot, EDITOR_PROPOSALS_PATH, proposalLinesOf([{ id: bodyProposalId(file, line, target, suggestion), time: now, proposer: input.editor, file, line, original, target, suggestion, reason, category }]));
+  await appendLedger(input.store, input.workRoot, EDIT_HISTORY_PATH, [
+    editHistoryEntry({ time: now, actor: "editor", actorName: input.editor, action: `${category}の修正を提案した`, file, detail: `${line}行 「${target}」→「${suggestion}」`, editorLogin: input.editor }),
+  ]);
 }

@@ -36,7 +36,7 @@ import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./term
 import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
-import { acceptedText, decideEditorProposal, handPlaceOf, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
+import { acceptedText, decideEditorProposal, handPlaceOf, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
 import { isOpinionOnlyAnswer, quoteHandTarget, type HandProposalKind } from "../shared";
 import { readGithubUser } from "./githubScreen";
 import { applyFindingToText, DEFAULT_MEMO_MARKERS, mergeReadingSpans, notationModeFor, parseMemos, postingSiteInfo, type MemoMarkers, type PostingSiteId, type ProposalView } from "../shared";
@@ -826,15 +826,17 @@ export function mountEpisodeScreen(
         ...(writes ? [{ id: "handEdit", label: "修正提案" }, { id: "handMemo", label: "メモ" }] : []),
         ...(runAi
           ? [
-              { id: "typo", label: "誤字脱字", off: writes || blocks.has("typo") },
-              { id: "proofread", label: "推敲", off: writes || blocks.has("proofread") },
-              { id: "ijidokun", label: "異字同訓", off: writes || blocks.has("ijidokun") },
+              // 編集部の作品でも走らせられる（3. 機械による検出。指摘は本文に当てず、提案として置く。設計書 13.4）
+              { id: "typo", label: "誤字脱字", off: blocks.has("typo") },
+              { id: "proofread", label: "推敲", off: blocks.has("proofread") },
+              { id: "ijidokun", label: "異字同訓", off: blocks.has("ijidokun") },
               { id: "synopsis", label: "あらすじ", off: writes || blocks.has("synopsis") },
             ]
           : []),
       ]).then((picked) => {
         if (picked === "handEdit" || picked === "handMemo") return void placeHandFlow(picked === "handMemo" ? "memo" : "edit");
-        if (writes && picked !== undefined && picked !== "export" && picked !== "aloud") return options.toast(EDITOR_BLOCKED_TEXT);
+        const detection = picked === "typo" || picked === "proofread" || picked === "ijidokun";
+        if (writes && picked !== undefined && picked !== "export" && picked !== "aloud" && !detection) return options.toast(EDITOR_BLOCKED_TEXT);
         if (picked === "newEpisode") newEpisode?.();
         if (picked === "newChapter") newChapter?.();
         if (picked === "export") void exportForPosting();
@@ -1156,6 +1158,8 @@ export function mountEpisodeScreen(
     const memos = boardMarkers && pane ? parseMemos(pane.value(), path, boardMarkers).filter((memo) => !memo.unclosed) : [];
     const ai = readProposals(globalThis.localStorage).filter((item) => item.path === path);
     boardBody.innerHTML = renderNoteBoard(mergeNoteRows(memos, editorProposals, ai));
+    // 編集部の作品では、AI の指摘は本文に当てず提案として置く（ボタンの名前もそう言う）
+    if (readOnly) for (const button of boardBody.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
   };
   paintBoard();
   if (options.workRoot) {
@@ -1220,6 +1224,19 @@ export function mountEpisodeScreen(
     const proposal = all.find((item) => item.id === accept);
     if (!proposal) return;
     if (!proposal.suggestion) return;
+    // 編集部の作品では、本文に当てずに作者への提案として置く（3. 機械による検出。設計書 13.4）
+    if (readOnly && options.workRoot) {
+      const editor = readGithubUser(globalThis.localStorage)?.login;
+      if (!editor) return void tell("提案に付ける名前が分かりません。［ほか］→［GitHub］でサインインしてから、もう一度押してください");
+      void placeDetectedProposal({ store, workRoot: options.workRoot, path, finding: proposal, kind: proposal.kind ?? "typo", editor })
+        .then(() => {
+          writeProposals(globalThis.localStorage, withoutProposal(readProposals(globalThis.localStorage), proposal.id));
+          paintBoard();
+          options.toast("提案として置きました。「6. 校閲終了・作者へ返却」で作者へ届きます");
+        })
+        .catch(() => options.toast("提案を置けませんでした"));
+      return;
+    }
     const applied = applyFindingToText(text, proposal);
     writeProposals(globalThis.localStorage, withoutProposal(all, proposal.id));
     if (applied.kind !== "applied") {

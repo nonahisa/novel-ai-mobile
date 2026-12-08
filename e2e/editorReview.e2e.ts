@@ -96,3 +96,21 @@ test("作者：［校正・メモ］の編集者の提案を［採る］と本�
   const lines = (await readFakeFile(page, `${root}/.aiwriter/proposals/proposals.jsonl`)).trim().split("\n");
   expect(JSON.parse(lines[1]!)).toMatchObject({ kind: "decision", proposalId: "e1", status: "accepted", decidedByLogin: "sakka" });
 });
+
+test("編集部：［提案］の画面の AI の指摘は［提案として置く］で台帳へ。本文は書き換えない", async ({ page }) => {
+  const finding = { root: COPY, path: COPY_EPISODE, original: "姉は灯台へ登った。", target: "灯台", suggestion: "燈台", reason: "表記", confidence: "high", line: 2, id: "t1" };
+  await page.addInitScript((list) => {
+    if (!sessionStorage.getItem("seeded")) {
+      localStorage.setItem("novelai.proposals.typo", JSON.stringify(list));
+      localStorage.setItem("novelai.github.login", "henshu");
+      sessionStorage.setItem("seeded", "1");
+    }
+  }, [finding]);
+  await openWithWorks(page, "#/proposals", COPY_WORKS);
+  const accept = page.locator('[data-accept="t1"]');
+  await expect(accept).toHaveText("提案として置く");
+  await accept.click();
+  await expect(page.locator("#toast")).toContainText("提案として置きました");
+  expect(JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim())).toMatchObject({ kind: "proposal", category: "誤字脱字", target: "灯台", suggestion: "燈台", proposer: "henshu" });
+  expect(await readFakeFile(page, COPY_EPISODE)).toBe("霧笛が鳴った。\n姉は灯台へ登った。\n");
+});

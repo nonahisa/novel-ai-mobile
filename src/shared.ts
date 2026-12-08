@@ -285,7 +285,7 @@ export { postingSiteInfo, siteProfile, type PostingSiteId } from "novel-ai-assis
   編集者の提案と決定の突き合わせは本体と同じものを使う（`app/noteBoard.ts`・`platform/editorProposals.ts`）
 */
 export { parseMemos, type SceneMemo } from "novel-ai-assistant/src/core/sceneMemo";
-export { buildHandProposal, describeDecisionCounts, handProposalTarget, isOpinionOnly, locateProposal, resolveProposals, summarizeDecisions, type ProposalDecisionStatus, type ProposalLine, type ProposalView } from "novel-ai-assistant/src/models/proposal";
+export { buildHandProposal, describeDecisionCounts, handProposalTarget, isOpinionOnly, locateProposal, proposalId, resolveProposals, summarizeDecisions, type ProposalDecisionStatus, type ProposalLine, type ProposalView } from "novel-ai-assistant/src/models/proposal";
 // 設定資料の1件を本文から読み直す（本体の［AIで再読込］と同じ頼み・検算・反映。2026-11-22）
 export {
   MISATTRIBUTED_KEY,

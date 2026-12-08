@@ -80,3 +80,22 @@ describe("作者の採否", () => {
     expect((await readEditorProposals(store, WORK))[0]).toMatchObject({ status: "accepted" });
   });
 });
+
+describe("機械による検出を提案として置く（3.）", () => {
+  it("本文に当てず、分類つきの提案と「〇〇の修正を提案した」の履歴を足す", async () => {
+    const { placeDetectedProposal } = await import("../src/platform/editorProposals");
+    const store = new MemoryFileStore();
+    await placeDetectedProposal({
+      store,
+      workRoot: WORK,
+      path: `${WORK}/${FILE}`,
+      finding: { line: 2, original: "姉は灯台へ登った。", target: "灯台", suggestion: "燈台", reason: "表記" },
+      kind: "proofread",
+      editor: "henshu",
+      now: new Date("2026-12-08T05:00:00Z"),
+    });
+    const [view] = await readPendingEditorProposals(store, WORK, FILE);
+    expect(view).toMatchObject({ file: FILE, category: "推敲", proposer: "henshu", suggestion: "燈台" });
+    expect(JSON.parse((await read(store, EDIT_HISTORY_PATH)).trim())).toMatchObject({ action: "推敲の修正を提案した", detail: "2行 「灯台」→「燈台」" });
+  });
+});

@@ -9,6 +9,7 @@ import { Keyboard } from "@capacitor/keyboard";
 import { watchCompact } from "./app/compactMode";
 import { applyLook, readLook } from "./app/look";
 import { applyColorScheme, readColorScheme } from "./app/colorScheme";
+import { syncStatusBar } from "./platform/statusBarStyle";
 import { applyBodyFont, applyBodySize, readBodyFont, readBodySize } from "./app/bodyFont";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { startVoiceDump, waitForVoices } from "./app/voiceDump";
@@ -44,7 +45,12 @@ watchCompact(window, document.documentElement);
 // 見た目の案（設定 → 表示 → 見た目。端末ごとに覚える）
 applyLook(document.documentElement, readLook(globalThis.localStorage));
 // 明るさ（設定 → 表示 → 明るさ。端末の設定・明るい・暗い。`src/app/colorScheme.ts`）
-applyColorScheme(document, readColorScheme(globalThis.localStorage));
+{
+  const scheme = readColorScheme(globalThis.localStorage);
+  applyColorScheme(document, scheme);
+  // 上の状態バーの字の色も合わせる（端末が暗くてアプリが明るいと、白い字が読めなかった。`platform/statusBarStyle.ts`）
+  syncStatusBar(scheme);
+}
 applyBodyFont(document.documentElement, readBodyFont(globalThis.localStorage));
 applyBodySize(document.documentElement, readBodySize(globalThis.localStorage));
 /*

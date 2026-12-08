@@ -1,4 +1,4 @@
-import { readEditorMode, writeEditorMode } from "../platform/editorWorkspace";
+import { RELEASE_BUILD, readEditorMode, readEditorShareEnabled, writeEditorMode, writeEditorShareEnabled } from "../platform/editorWorkspace";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { AIError, SHARED_VERSION, fetchJson, postingNotationTextHash } from "../shared";
@@ -141,6 +141,13 @@ app.innerHTML = `
     <p class="note">入れると、［作品］には編集部の作品だけが並び、上に編集者メニューが出ます。作者の作品は、切ると元どおり並びます。会員に見える設定は、招待から作品を追加を作ってから置きます（設計書 13章）。</p>
     <button id="editorModeToggle">入れる</button>
     <pre id="editorModeResult" class="result"></pre>
+  </section>
+
+  <section class="card">
+    <h2>13. 編集部へ渡す（試し）</h2>
+    <p class="note">入れると、作者の作品の長押しに［編集部へ渡す］が出て、話の一覧に編集部の提案の［取り込み］と採否の［返す］が出ます。本物の GitHub にリポジトリを作り、招待を送ります。作品は「_確認用」、相手は試し専用の名前で試してください。</p>
+    <button id="editorShareToggle"${__RELEASE_BUILD__ ? " disabled" : ""}>入れる</button>
+    <pre id="editorShareResult" class="result"></pre>
   </section>
 `;
 
@@ -469,6 +476,28 @@ paintEditorMode();
 editorModeToggle.addEventListener("click", () => {
   writeEditorMode(window.localStorage, !readEditorMode(window.localStorage));
   paintEditorMode();
+});
+
+// 13. 編集部へ渡す（試し。段 4-6。2026-12-08 作者の答え「隠して入れておく」）
+const editorShareToggle = document.querySelector<HTMLButtonElement>("#editorShareToggle")!;
+const editorShareResult = document.querySelector<HTMLPreElement>("#editorShareResult")!;
+const paintEditorShare = () => {
+  // 配る版の組み立てでは使えない（会員が入れて本物の GitHub にリポジトリを作らないように。2026-12-08 作者の答え「会員には隠しておく」）
+  if (RELEASE_BUILD) {
+    editorShareResult.textContent = "配る版では使えません（試しの組み立てだけ）";
+    return;
+  }
+  const on = readEditorShareEnabled(window.localStorage);
+  editorShareToggle.textContent = on ? "切る" : "入れる";
+  editorShareResult.textContent = on ? "入っています（［編集部へ渡す］が出ます）" : "切ってあります（会員と同じく出ません）";
+};
+paintEditorShare();
+editorShareToggle.addEventListener("click", async () => {
+  if (RELEASE_BUILD) return;
+  const on = readEditorShareEnabled(window.localStorage);
+  if (!on && !(await askChoice("入れると、［編集部へ渡す］で本物の GitHub にリポジトリを作り、招待を送ります。作品は「_確認用」、相手は試し専用の名前で試してください。", "入れる", "やめる"))) return;
+  writeEditorShareEnabled(window.localStorage, !on);
+  paintEditorShare();
 });
 
 document.querySelector<HTMLButtonElement>("#clearTestWorks")!.addEventListener("click", async () => {

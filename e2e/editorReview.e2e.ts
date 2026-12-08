@@ -114,3 +114,58 @@ test("編集部：［提案］の画面の AI の指摘は［提案として置�
   expect(JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim())).toMatchObject({ kind: "proposal", category: "誤字脱字", target: "灯台", suggestion: "燈台", proposer: "henshu" });
   expect(await readFakeFile(page, COPY_EPISODE)).toBe("霧笛が鳴った。\n姉は灯台へ登った。\n");
 });
+
+test("編集部：何も選ばずに［…］→［メモ］で、その行への意見だけを置く（修正案は空）", async ({ page }) => {
+  await openWithWorks(page, "#/works", COPY_WORKS);
+  await page.evaluate(() => {
+    localStorage.setItem("novelai.editorMode", "on");
+    localStorage.setItem("novelai.github.login", "henshu");
+  });
+  await page.evaluate(() => (location.hash = "#/other"));
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: COPY }).click();
+  await page.locator(".ep-list .ep").first().click();
+  const editor = page.locator("textarea#msEditor");
+  await expect(editor).toHaveAttribute("readonly", "");
+  await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 2));
+  await page.locator("#episodeMore").click();
+  await page.locator(".dialog-choices button", { hasText: "メモ" }).click();
+  await expect(page.locator(".dialog .dialog-message")).toContainText("「霧笛が鳴った。」の行への意見");
+  await page.locator("#dialogInput").fill("ここは良い");
+  await page.locator('.dialog [data-answer="yes"]').click();
+  await expect(page.locator("#toast")).toContainText("1行目に提案を置きました");
+  const ledger = JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim());
+  expect(ledger).toMatchObject({ kind: "proposal", line: 1, target: "霧笛が鳴った。", suggestion: "", reason: "ここは良い", category: "編集部のメモ" });
+});
+
+// 2026-12-08 作者の答え「隠して入れておく」：本物の GitHub で試すまで、［編集部へ渡す］は会員に出さない（動作確認ページの 13. で入れたときだけ）
+test("作者の作品の長押しに［編集部へ渡す］は既定で出ない。隠しの仕切りを入れたときだけ出る", async ({ page }) => {
+  await openWithWorks(page, "#/works", FAKE_WORKS);
+  const card = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" });
+  await card.click({ button: "right" });
+  await expect(page.locator(".dialog-choices")).toHaveCount(1);
+  await expect(page.locator(".dialog-choices button", { hasText: "登録の解除" })).toHaveCount(1);
+  await expect(page.locator(".dialog-choices button", { hasText: "編集部へ渡す" })).toHaveCount(0);
+  await page.locator('.dialog-choices [data-answer="no"]').click();
+
+  await page.evaluate(() => localStorage.setItem("novelai.debug.editorShare", "on"));
+  await card.click({ button: "right" });
+  await expect(page.locator(".dialog-choices button", { hasText: "編集部へ渡す" })).toHaveCount(1);
+});
+
+test("動作確認ページの「13. 編集部へ渡す（試し）」で入れ・切りでき、既定は切ってある。入れるときは確かめる", async ({ page }) => {
+  await openWithWorks(page, "#/check", FAKE_WORKS);
+  await expect(page.locator("#editorShareResult")).toContainText("切ってあります");
+  await page.locator("#editorShareToggle").click();
+  // 入れる前に、本物の GitHub に作ることを確かめる窓（やめれば入らない）
+  const ask = page.locator(".dialog[role=alertdialog]");
+  await expect(ask.locator(".dialog-message")).toContainText("本物の GitHub にリポジトリを作り");
+  await ask.locator('[data-answer="no"]').click();
+  expect(await page.evaluate(() => localStorage.getItem("novelai.debug.editorShare"))).toBeNull();
+  await page.locator("#editorShareToggle").click();
+  await page.locator('.dialog[role=alertdialog] [data-answer="yes"]').click();
+  await expect(page.locator("#editorShareResult")).toContainText("入っています");
+  expect(await page.evaluate(() => localStorage.getItem("novelai.debug.editorShare"))).toBe("on");
+  await page.locator("#editorShareToggle").click();
+  expect(await page.evaluate(() => localStorage.getItem("novelai.debug.editorShare"))).toBeNull();
+});

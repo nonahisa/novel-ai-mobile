@@ -13,6 +13,7 @@ import {
   parseGitHubUrl,
   pushMessage,
   readRepoTarget,
+  sendLedger,
   sendWork,
 } from "../src/platform/workSyncRun";
 import { readWorkSync } from "../src/platform/workSync";
@@ -336,4 +337,40 @@ test("版の見出しは送る話の名前（3話より多ければ ほかN話�
   expect(pushMessage([])).toBe("モバイル版で書いた");
   expect(pushMessage(["灯台守_確認用/本文/第1話 手紙.txt"])).toBe("モバイル版で書いた：第1話 手紙");
   expect(pushMessage(["a/1.txt", "a/2.txt", "a/3.txt", "a/4.txt", "a/5.txt"])).toBe("モバイル版で書いた：1・2・3 ほか2話");
+});
+
+describe("台帳だけを送る（編集者メニューの「6. 校閲終了・作者へ返却」。設計書 13.4）", () => {
+  test("台帳（.aiwriter）だけが変わっていれば、それだけを送る", async () => {
+    const { gh, fs } = await setup("https://github.com/sakka/toudai.git");
+    await fs.promises.mkdir(`${DIR}/.aiwriter`).catch(() => undefined);
+    await fs.promises.mkdir(`${DIR}/.aiwriter/locks`).catch(() => undefined);
+    await fs.promises.writeFile(`${DIR}/.aiwriter/locks/locks.jsonl`, utf8('{"kind":"acquire"}\n'));
+    const outcome = await sendLedger({ fs, root: WORK, base: BASE, token: "tkn", author: githubIdentity("henshu", 99), message: "校閲終了", fetcher: gh.fetch, apiBase: "https://api.test" });
+    expect(outcome.kind).toBe("pushed");
+    expect((await gh.files())[".aiwriter/locks/locks.jsonl"]).toBe('{"kind":"acquire"}\n');
+  });
+
+  test("本文が変わっていれば、台帳も含めて何も送らずに止め、変わった道を返す", async () => {
+    const { gh, fs } = await setup("https://github.com/sakka/toudai.git");
+    const before = gh.head;
+    await fs.promises.mkdir(`${DIR}/.aiwriter`).catch(() => undefined);
+    await fs.promises.writeFile(`${DIR}/.aiwriter/note.jsonl`, utf8("{}\n"));
+    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("編集部が書き換えた\n"));
+    const outcome = await sendLedger({ fs, root: WORK, base: BASE, token: "tkn", author: githubIdentity("henshu", 99), message: "校閲終了", fetcher: gh.fetch, apiBase: "https://api.test" });
+    expect(outcome).toEqual({ kind: "outside_ledger", files: ["本文/第1話 手紙.txt"] });
+    expect(gh.head).toBe(before);
+  });
+});
+
+describe("台帳を両側が足したときの受信（編集部と作者が同じ .jsonl に行を足す。段 4-3〜）", () => {
+  test("手元と向こうが同じ台帳に別の行を足していても、受信で両方の行が残る", async () => {
+    const files = { ...start, ".aiwriter/proposals/proposals.jsonl": '{"kind":"proposal","id":"a"}\n' };
+    const { gh, fs, fetch, read } = await setup("https://github.com/sakka/toudai.git", 1_000, files);
+    await fs.promises.writeFile(`${DIR}/.aiwriter/proposals/proposals.jsonl`, utf8('{"kind":"proposal","id":"a"}\n{"kind":"decision","proposalId":"a"}\n'));
+    await gh.commitFiles({ ".aiwriter/proposals/proposals.jsonl": '{"kind":"proposal","id":"a"}\n{"kind":"proposal","id":"b"}\n' });
+    const outcome = await fetch();
+    const text = await read(".aiwriter/proposals/proposals.jsonl");
+    expect({ outcome: outcome.kind, text }).toEqual({ outcome: "fetched", text: expect.stringContaining('"id":"b"') });
+    expect(text).toContain('"proposalId":"a"');
+  });
 });

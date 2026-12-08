@@ -51,9 +51,15 @@ function renderRow(row: NoteRow): string {
     case "editor": {
       const headline = editorHeadline(row.proposal);
       const note = row.proposal.suggestion ? row.proposal.reason : "";
+      // 作者の採否（設計書 13.5。本体の 5.6.1.1）：直す案があれば［採る］［見送る］、意見だけなら［読んだ］。決定の行を台帳に足す
+      const id = escapeHtml(row.proposal.id);
+      const actions = row.proposal.suggestion
+        ? `<button type="button" class="ghost" data-editor-decide="rejected" data-editor-proposal="${id}">見送る</button><button type="button" data-editor-decide="accepted" data-editor-proposal="${id}">採る</button>`
+        : `<button type="button" data-editor-decide="read" data-editor-proposal="${id}">読んだ</button>`;
       return (
         `<li class="note-row note-editor"${attrs(row)}><p class="note-head"><span class="note-tag">編集者の提案</span>${escapeHtml(headline)}</p>` +
-        `<p class="proposal-why">${escapeHtml(`${row.line}行${note && note !== headline ? `・${note}` : ""}`)}</p></li>`
+        `<p class="proposal-why">${escapeHtml(`${row.line}行${note && note !== headline ? `・${note}` : ""}`)}</p>` +
+        `<div class="proposal-actions">${actions}</div></li>`
       );
     }
   }

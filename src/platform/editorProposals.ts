@@ -1,79 +1,180 @@
-import { resolveProposals, type ProposalLine, type ProposalView } from "../shared";
+import {
+  buildHandProposal,
+  decisionLinesOf,
+  decodeBytes,
+  editHistoryEntry,
+  handProposalCategory,
+  handProposalHistory,
+  handProposalTarget,
+  handSelectionOf,
+  locateProposal,
+  matchesSavedText,
+  parseProposalLines,
+  proposalId as bodyProposalId,
+  proposalLinesOf,
+  resolveProposals,
+  type HandProposalKind,
+  type ProposalDecisionStatus,
+  type ProposalView,
+} from "../shared";
+import { appendLedger } from "./editorLedger";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 
 /**
- * **編集者の提案（`.aiwriter/proposals/proposals.jsonl`）のうち、まだ決めていないものを読む**（横の板の「校正・メモ」。
- * 2026-11-20 夜 作者の答え。本体の設計書 6.96.5「編集者の提案も校正・メモへ」）。
+ * **編集者の提案の台帳（`.aiwriter/proposals/proposals.jsonl`）**（設計書 13.4・13.5。段 4-4）。
  *
- * - 台帳は本体が書く（1行1件。提案の行と、採った・見送った・読んだの行）。ここは読むだけで、書かない
- * - 行の読み方は本体の `core/proposalStore.ts` の `parseProposalLines` と同じ決まり（あちらは vscode に頼るので取り込めない）：
- *   読めない行・競合の印の行は捨て、読める行は残す。どこを直すか分からない提案（番号・ファイル・直す所が無い）は捨てる
- * - 提案と決定の突き合わせは本体の `resolveProposals` をそのまま使う（後から来た決定が勝つ）
+ * - 行の読み方・足す行の形は本体の部品（本体 1.14.7 で core へ移った `parseProposalLines`・`proposalLinesOf`・`decisionLinesOf`。
+ *   0.7.3 まではモバイル版に読み方の写しがあった）。提案と決定の突き合わせは本体の `resolveProposals`（後から来た決定が勝つ）
+ * - 編集部が置く提案（4. 修正提案・メモ）の決まりは本体の `core/handProposalRules.ts`：選んだ所の整え方・置く直前の本文との照らし・
+ *   意見だけの見分け・編集履歴の文
+ * - 作者の採否（採る・見送る・読んだ）は、提案を書き換えず決定の行を足す（本体の設計書 5.6.1.1）
+ * - 台帳は足すだけ
  */
-// 本体の `core/proposalStore.ts`（`.aiwriter/proposals/` の `proposals.jsonl`）と同じ置き場。0.1.142〜0.3.0 は `.aiwriter/proposals.jsonl` を
+// 本体の `core/proposalLines.ts`（`.aiwriter/proposals/` の `proposals.jsonl`）と同じ置き場。0.1.142〜0.3.0 は `.aiwriter/proposals.jsonl` を
 // 読んでいて、パソコンの編集部の提案が出ていなかった（2026-12-06。`test/editorProposalsPath.test.ts`）
 export const EDITOR_PROPOSALS_PATH = ".aiwriter/proposals/proposals.jsonl";
-
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
-
-function toLine(value: unknown): ProposalLine | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const record = value as Record<string, unknown>;
-  if (record.kind === "proposal") {
-    const id = text(record.id);
-    const file = text(record.file);
-    const target = text(record.target);
-    if (!id || !file || !target) return undefined;
-    return {
-      kind: "proposal",
-      id,
-      time: text(record.time),
-      proposer: text(record.proposer),
-      file,
-      line: typeof record.line === "number" ? record.line : 0,
-      original: text(record.original),
-      target,
-      suggestion: text(record.suggestion),
-      reason: text(record.reason),
-      category: text(record.category),
-    };
-  }
-  if (record.kind === "decision") {
-    const proposalId = text(record.proposalId);
-    const status = record.status;
-    if (!proposalId || (status !== "accepted" && status !== "rejected" && status !== "read")) return undefined;
-    return { kind: "decision", proposalId, time: text(record.time), decidedBy: text(record.decidedBy), status, note: text(record.note) };
-  }
-  return undefined;
-}
-
-export function parseEditorProposalLines(source: string): ProposalLine[] {
-  const lines: ProposalLine[] = [];
-  for (const raw of source.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || /^(<<<<<<<|=======|>>>>>>>)/.test(line)) continue;
-    try {
-      const parsed = toLine(JSON.parse(line));
-      if (parsed) lines.push(parsed);
-    } catch {
-      // 壊れた行は捨てる
-    }
-  }
-  return lines;
-}
+/** 編集履歴（本体の `core/editHistoryFormat.ts` の置き場） */
+export const EDIT_HISTORY_PATH = ".aiwriter/history/edits.jsonl";
 
 /** 台帳の中身から、`file`（作品フォルダーからの相対パス）のまだ決めていない提案を */
 export function pendingEditorProposals(source: string, file: string): ProposalView[] {
-  return resolveProposals(parseEditorProposalLines(source)).filter((view) => view.status === "pending" && view.file === file);
+  return resolveProposals(parseProposalLines(source)).filter((view) => view.status === "pending" && view.file === file);
 }
 
-/** 作品の台帳を読む。無ければ・読めなければ空（板に出ないだけ） */
-export async function readPendingEditorProposals(store: FileStore, workRoot: string, file: string): Promise<ProposalView[]> {
+/** 作品の台帳の提案を全部（決定と突き合わせたもの）。無ければ・読めなければ空 */
+export async function readEditorProposals(store: FileStore, workRoot: string): Promise<ProposalView[]> {
   try {
     const bytes = await store.readFile(joinStorePath(workRoot, EDITOR_PROPOSALS_PATH));
-    return pendingEditorProposals(new TextDecoder().decode(bytes), file);
+    return resolveProposals(parseProposalLines(decodeBytes(bytes).text));
   } catch (error) {
     if (error instanceof FileNotFoundError) return [];
     return [];
   }
+}
+
+/** 作品の台帳を読む。無ければ・読めなければ空（板に出ないだけ） */
+export async function readPendingEditorProposals(store: FileStore, workRoot: string, file: string): Promise<ProposalView[]> {
+  return (await readEditorProposals(store, workRoot)).filter((view) => view.status === "pending" && view.file === file);
+}
+
+/** 選んだ所（欄の本文の中の位置）を、提案にできる1行の中の範囲へ。できなければ訳 */
+export function handPlaceOf(
+  text: string,
+  selection: { start: number; end: number },
+  kind: HandProposalKind
+): { ok: true; line: number; start: number; end: number; empty: boolean; original: string; target: string } | { ok: false; reason: string } {
+  const lines = text.split("\n");
+  const position = (offset: number) => {
+    const before = text.slice(0, offset).split("\n");
+    return { line: before.length - 1, character: before[before.length - 1]!.length };
+  };
+  const from = position(Math.min(selection.start, selection.end));
+  const to = position(Math.max(selection.start, selection.end));
+  const selected = handSelectionOf(
+    { startLine: from.line, startCharacter: from.character, endLine: to.line, endCharacter: to.character },
+    (line) => (lines[line] ?? "").length,
+    kind
+  );
+  if (!selected.ok) {
+    return {
+      ok: false,
+      reason: selected.problem === "multiLine" ? "提案は1行の中で選んでください（行をまたいだ選択は置けません）" : "直したい所を本文で選んでから押してください",
+    };
+  }
+  const picked = handProposalTarget(lines[selected.line] ?? "", selected.start, selected.end);
+  if (!picked.ok) return { ok: false, reason: picked.reason };
+  return { ok: true, line: selected.line + 1, start: selected.start, end: selected.end, empty: selected.empty, original: picked.original, target: picked.target };
+}
+
+/**
+ * 提案を置く（4. 修正提案・メモ）。置く直前に保存されている本文と照らし、合わなければ置かない（本体と同じ。作者へ届くのはファイル）。
+ * 置いたら編集履歴にも1行足す（本体の `handProposalHistory`・`editHistoryEntry`）
+ */
+export async function placeHandProposal(input: {
+  store: FileStore;
+  workRoot: string;
+  /** 作品フォルダーからの道 */
+  file: string;
+  /** いま保存されている本文 */
+  savedText: string;
+  place: Extract<ReturnType<typeof handPlaceOf>, { ok: true }>;
+  kind: HandProposalKind;
+  suggestion: string;
+  reason: string;
+  /** 編集者の名前（GitHub のログイン名） */
+  editor: string;
+  now?: Date;
+}): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const now = input.now ?? new Date();
+  const built = buildHandProposal({
+    file: input.file,
+    line: input.place.line,
+    original: input.place.original,
+    target: input.place.target,
+    suggestion: input.suggestion,
+    reason: input.reason,
+    proposer: input.editor,
+    time: now.toISOString(),
+    category: handProposalCategory(input.kind),
+  });
+  if (!built.ok) return { ok: false, reason: built.reason };
+  if (!matchesSavedText(input.savedText, built.proposal, input.place)) {
+    return { ok: false, reason: "選んだ所が、保存されている本文と合いません。「1. 最新原稿の受け取り」で受け取り直してから、もう一度選んでください" };
+  }
+  await appendLedger(input.store, input.workRoot, EDITOR_PROPOSALS_PATH, proposalLinesOf([built.proposal]));
+  const history = handProposalHistory(input.kind, input.place.line, built.proposal);
+  await appendLedger(input.store, input.workRoot, EDIT_HISTORY_PATH, [
+    editHistoryEntry({ time: now.toISOString(), actor: "editor", actorName: input.editor, action: history.action, file: input.file, detail: history.detail, editorLogin: input.editor }),
+  ]);
+  return { ok: true };
+}
+
+/** 作者の採否を足す（提案は書き換えない。後から来た決定が勝つ） */
+export async function decideEditorProposal(
+  store: FileStore,
+  workRoot: string,
+  proposalId: string,
+  status: ProposalDecisionStatus,
+  /** 作者の GitHub のログイン名（分からなければ省く。本体と同じく、無い行は名前なしで出る） */
+  author: string | undefined,
+  now = new Date()
+): Promise<void> {
+  await appendLedger(store, workRoot, EDITOR_PROPOSALS_PATH, decisionLinesOf([{ proposalId, time: now.toISOString(), decidedBy: author ?? "", ...(author ? { decidedByLogin: author } : {}), status, note: "" }]));
+}
+
+/** 作者が［採る］を押したときの本文（その行の中の直す所だけを替える）。本文が変わっていて見つからなければ undefined */
+export function acceptedText(text: string, proposal: Pick<ProposalView, "line" | "original" | "target" | "suggestion">): { text: string; caret: number } | undefined {
+  const located = locateProposal(text, proposal);
+  if (located.kind !== "found") return undefined;
+  const lines = text.split("\n");
+  const lineStart = lines.slice(0, proposal.line - 1).reduce((sum, row) => sum + row.length + 1, 0);
+  const at = lineStart + located.at;
+  return { text: text.slice(0, at) + proposal.suggestion + text.slice(at + proposal.target.length), caret: at + proposal.suggestion.length };
+}
+
+/** 検出（誤字脱字・推敲・異字同訓）の分類名（本体の提案パネルの分類と同じ字） */
+export const DETECTION_CATEGORY = { typo: "誤字脱字", proofread: "推敲", ijidokun: "異字同訓" } as const;
+
+/**
+ * 3. 機械による検出の指摘を、本文に当てずに提案として置く（編集部の作品。本体の提案パネルの `proposeIssue` と同じ形：
+ * 番号は本体の `proposalId`、編集履歴は「〇〇の修正を提案した」）。採るかは作者が決める
+ */
+export async function placeDetectedProposal(input: {
+  store: FileStore;
+  workRoot: string;
+  /** 置き場の根からの道 */
+  path: string;
+  finding: { line: number; original: string; target: string; suggestion: string; reason: string };
+  kind: keyof typeof DETECTION_CATEGORY;
+  editor: string;
+  now?: Date;
+}): Promise<void> {
+  const now = (input.now ?? new Date()).toISOString();
+  const file = input.path.startsWith(`${input.workRoot}/`) ? input.path.slice(input.workRoot.length + 1) : input.path;
+  const category = DETECTION_CATEGORY[input.kind];
+  const { line, original, target, suggestion, reason } = input.finding;
+  await appendLedger(input.store, input.workRoot, EDITOR_PROPOSALS_PATH, proposalLinesOf([{ id: bodyProposalId(file, line, target, suggestion), time: now, proposer: input.editor, file, line, original, target, suggestion, reason, category }]));
+  await appendLedger(input.store, input.workRoot, EDIT_HISTORY_PATH, [
+    editHistoryEntry({ time: now, actor: "editor", actorName: input.editor, action: `${category}の修正を提案した`, file, detail: `${line}行 「${target}」→「${suggestion}」`, editorLogin: input.editor }),
+  ]);
 }

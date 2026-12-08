@@ -1,0 +1,116 @@
+import { expect, test } from "@playwright/test";
+import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
+
+/**
+ * **作者の側：校閲中の鍵を外す**（設計書 13.5。段 4-3）。作者はいつでも外せる（外し忘れで作者が書けなくならない）。
+ * 話の一覧で「校閲中」の話を長押し →［校閲の鍵を外す］→ 確かめ → 台帳に「外す」の行が足され、「校閲中」の札が消える。
+ * 作品は作り物（`_確認用`）だけ
+ */
+const LOCKS = "灯台守_確認用/.aiwriter/locks/locks.jsonl";
+const ACQUIRE = `${JSON.stringify({ kind: "acquire", file: "本文/第1話 手紙.txt", holder: "henshu", holderKind: "editor", time: "2026-12-08T05:00:00.000Z", note: "校閲中" })}\n`;
+
+test("校閲中の話を長押しすると［校閲の鍵を外す］があり、外すと台帳に行が足されて札が消える", async ({ page }) => {
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [LOCKS]: ACQUIRE });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  const first = page.locator(".ep-list .ep").first();
+  await expect(first).toContainText("校閲中");
+  await first.click({ button: "right" });
+  await page.locator(".dialog-choices button", { hasText: "校閲の鍵を外す" }).click();
+  const ask = page.locator(".dialog[role=alertdialog]");
+  await expect(ask.locator(".dialog-message")).toContainText("校閲中を外します");
+  await ask.locator('[data-answer="yes"]').click();
+  await expect(page.locator("#toast")).toHaveText("校閲中を外しました");
+  const lines = (await readFakeFile(page, LOCKS)).trim().split("\n");
+  expect(lines[0]).toBe(ACQUIRE.trim());
+  expect(JSON.parse(lines[1]!)).toMatchObject({ kind: "release", file: "本文/第1話 手紙.txt", holderKind: "author" });
+  await expect(page.locator(".ep-list .ep").first()).not.toContainText("校閲中");
+});
+
+test("校閲中でない話の長押しには［校閲の鍵を外す］を出さない", async ({ page }) => {
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [LOCKS]: ACQUIRE });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").nth(1).click({ button: "right" });
+  await expect(page.locator(".dialog-choices")).toHaveCount(1);
+  await expect(page.locator(".dialog-choices button", { hasText: "校閲の鍵を外す" })).toHaveCount(0);
+});
+
+/** 編集部の写し（招待から受け取った作品の代わりに、写しの印で編集部の作品にする） */
+const COPY = "霧笛の写し_確認用";
+const COPY_EPISODE = `${COPY}/本文/第1話 霧笛.txt`;
+const COPY_WORKS = {
+  ...FAKE_WORKS,
+  [`${COPY}/.aiwriter/config.json`]: JSON.stringify({ workTitle: COPY }),
+  [`${COPY}/.aiwriter/editor-share-manifest.json`]: "{}",
+  [COPY_EPISODE]: "霧笛が鳴った。\n姉は灯台へ登った。\n",
+};
+
+test("編集部：原稿で字を選び［…］→［修正提案］で、案と理由を訊いて台帳と編集履歴に置く。本文は書き換えない", async ({ page }) => {
+  await openWithWorks(page, "#/works", COPY_WORKS);
+  await page.evaluate(() => {
+    localStorage.setItem("novelai.editorMode", "on");
+    localStorage.setItem("novelai.github.login", "henshu");
+  });
+  await page.evaluate(() => (location.hash = "#/other"));
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: COPY }).click();
+  await page.locator(".ep-list .ep").first().click();
+  const editor = page.locator("textarea#msEditor");
+  await expect(editor).toHaveAttribute("readonly", "");
+  await editor.evaluate((el: HTMLTextAreaElement) => {
+    const at = el.value.indexOf("灯台");
+    el.setSelectionRange(at, at + 2);
+  });
+  await page.locator("#episodeMore").click();
+  await page.locator(".dialog-choices button", { hasText: "修正提案" }).click();
+  await expect(page.locator(".dialog .dialog-message")).toContainText("修正提案（1/2）");
+  await page.locator("#dialogInput").fill("燈台");
+  await page.locator('.dialog [data-answer="yes"]').click();
+  await expect(page.locator(".dialog .dialog-message")).toContainText("修正提案（2/2）");
+  await page.locator("#dialogInput").fill("旧字で");
+  await page.locator('.dialog [data-answer="yes"]').click();
+  await expect(page.locator("#toast")).toContainText("2行目に提案を置きました");
+  const ledger = JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim());
+  expect(ledger).toMatchObject({ kind: "proposal", proposer: "henshu", file: "本文/第1話 霧笛.txt", line: 2, target: "灯台", suggestion: "燈台", reason: "旧字で" });
+  expect(JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/history/edits.jsonl`)).trim())).toMatchObject({ actor: "editor", action: "修正を提案した" });
+  expect(await readFakeFile(page, COPY_EPISODE)).toBe("霧笛が鳴った。\n姉は灯台へ登った。\n");
+});
+
+test("作者：［校正・メモ］の編集者の提案を［採る］と本文のその所が替わり、決定の行が足される", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const root = "灯台守_確認用";
+  const path = `${root}/本文/第1話 手紙.txt`;
+  const proposal = { kind: "proposal", id: "e1", time: "2026-12-08T05:00:00Z", proposer: "henshu", file: "本文/第1話 手紙.txt", line: 1, original: "姉から手紙が届いた。", target: "姉", suggestion: "兄", reason: "人物表に合わせて", category: "編集部の直し" };
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [path]: "姉から手紙が届いた。\n", [`${root}/.aiwriter/proposals/proposals.jsonl`]: `${JSON.stringify(proposal)}\n` });
+  await page.evaluate(() => localStorage.setItem("novelai.github.login", "sakka"));
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  const editor = page.locator("textarea#msEditor");
+  await expect(editor).toHaveValue("姉から手紙が届いた。\n");
+  await page.locator("#boardToggle").click();
+  const row = page.locator("#msBoardBody .note-editor");
+  await expect(row).toContainText("「姉」→「兄」");
+  await row.locator('[data-editor-decide="accepted"]').click();
+  await expect(page.locator("#toast")).toHaveText("採りました");
+  await expect(editor).toHaveValue("兄から手紙が届いた。\n");
+  await expect(page.locator("#msBoardBody .note-editor")).toHaveCount(0);
+  const lines = (await readFakeFile(page, `${root}/.aiwriter/proposals/proposals.jsonl`)).trim().split("\n");
+  expect(JSON.parse(lines[1]!)).toMatchObject({ kind: "decision", proposalId: "e1", status: "accepted", decidedByLogin: "sakka" });
+});
+
+test("編集部：［提案］の画面の AI の指摘は［提案として置く］で台帳へ。本文は書き換えない", async ({ page }) => {
+  const finding = { root: COPY, path: COPY_EPISODE, original: "姉は灯台へ登った。", target: "灯台", suggestion: "燈台", reason: "表記", confidence: "high", line: 2, id: "t1" };
+  await page.addInitScript((list) => {
+    if (!sessionStorage.getItem("seeded")) {
+      localStorage.setItem("novelai.proposals.typo", JSON.stringify(list));
+      localStorage.setItem("novelai.github.login", "henshu");
+      sessionStorage.setItem("seeded", "1");
+    }
+  }, [finding]);
+  await openWithWorks(page, "#/proposals", COPY_WORKS);
+  const accept = page.locator('[data-accept="t1"]');
+  await expect(accept).toHaveText("提案として置く");
+  await accept.click();
+  await expect(page.locator("#toast")).toContainText("提案として置きました");
+  expect(JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim())).toMatchObject({ kind: "proposal", category: "誤字脱字", target: "灯台", suggestion: "燈台", proposer: "henshu" });
+  expect(await readFakeFile(page, COPY_EPISODE)).toBe("霧笛が鳴った。\n姉は灯台へ登った。\n");
+});

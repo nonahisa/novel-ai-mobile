@@ -169,13 +169,21 @@ export function tellWithLink(message: string, link: { label: string; url: string
 export function chooseFrom(
   /** `off`：灰色で出す（押すと選んだことになる。押した先で訳を知らせる。`aiReach.ts`） */
   options: readonly { id: string; label: string; planned?: boolean; off?: boolean }[],
-  cancelLabel = "やめる"
+  cancelLabel = "やめる",
+  /** 窓の頭に出す問い（何を選ぶのか。続けて2つ選ばせるときなど） */
+  title?: string
 ): Promise<string | undefined> {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div");
     backdrop.className = "dialog-backdrop";
     backdrop.innerHTML = `<div class="dialog dialog-choices" role="dialog" aria-modal="true"><div class="dialog-list"></div><div class="dialog-actions"><button type="button" data-answer="no"></button></div></div>`;
     const list = backdrop.querySelector<HTMLElement>(".dialog-list")!;
+    if (title) {
+      const head = document.createElement("p");
+      head.className = "dialog-message";
+      head.textContent = title;
+      list.before(head);
+    }
     for (const option of options) {
       const button = document.createElement("button");
       button.type = "button";

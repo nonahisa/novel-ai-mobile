@@ -7,13 +7,14 @@ import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
  * 鍵は作り物。作品は作り物（`_確認用`）だけ
  */
 const FIRST = "灯台守_確認用/本文/第1話 手紙.txt";
+const THIRD = "灯台守_確認用/本文/第3話 霧笛.txt";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
 
-async function setUpClaude(page: Page, body: string): Promise<void> {
+async function setUpClaude(page: Page, body: string, more: Record<string, string> = {}): Promise<void> {
   await page.route("https://api.anthropic.com/v1/models**", (route) =>
     route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ data: [{ id: "claude-a" }] }) })
   );
-  await openWithWorks(page, "#/ai", { ...FAKE_WORKS, [FIRST]: body });
+  await openWithWorks(page, "#/ai", { ...FAKE_WORKS, [FIRST]: body, ...more });
   await page.locator('[data-ai-set="claude"]').click();
   await page.locator("#dialogInput").fill("sk-ant-tukurimono-ijidokun");
   await page.locator('[data-answer="yes"]').click();
@@ -39,7 +40,8 @@ test.describe("異字同訓", () => {
       const answers = [{ id: 1, kanji: "量", quote: "体重を計る" }];
       return route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ answers }) }], stop_reason: "end_turn" }) });
     });
-    await setUpClaude(page, "　姉は体重を計る。\n　霧が出た。\n");
+    // 字が混ざっているかは作品全体で数える（本体 v1.13.0）：「量る」は別の話にだけある
+    await setUpClaude(page, "　姉は体重を計る。\n　霧が出た。\n", { [THIRD]: "霧が出た。米を量る。" });
 
     await page.locator('#tabbar [data-tab="proposals"]').click();
     await page.locator("[data-ijidokun-path]").click();
@@ -53,6 +55,7 @@ test.describe("異字同訓", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("体重を【計る】");
     expect(sent[0]).not.toContain("霧が出た");
+    expect(sent[0]).not.toContain("米を");
 
     await page.locator('[data-tab="proposals"]').last().click();
     const item = page.locator('.proposal[data-kind="ijidokun"]');
@@ -79,5 +82,43 @@ test.describe("異字同訓", () => {
     await expect(page.locator("#typoProblem")).toHaveText("使い分けを確かめる語が本文にありません（AI は呼びません）");
     await expect(page.locator("#typoRun")).toHaveCount(0);
     expect(calls).toBe(0);
+  });
+
+  // 本体 v1.13.0（設計書6.9.4）：作品の中でいつも同じ字で書いている語は訊かない（A）。パソコンで［この字で通す］と決めた字も訊かない（B）
+  test("作品の中で字が混ざっていない語は訊かず、訳を出す", async ({ page }) => {
+    let calls = 0;
+    await page.route("https://api.anthropic.com/v1/messages", (route) => {
+      calls++;
+      return route.fulfill({ headers: CORS, contentType: "application/json", body: "{}" });
+    });
+    await setUpClaude(page, "　姉は体重を計る。\n　霧が出た。\n");
+    await page.locator('#tabbar [data-tab="proposals"]').click();
+    await page.locator("[data-ijidokun-path]").click();
+    await expect(page.locator("#typoProblem")).toHaveText("確かめる語は、どれも作品の中で同じ字に揃っているか、パソコンで「この字で通す」と決めた語です（AI は呼びません）");
+    await expect(page.locator("#typoRun")).toHaveCount(0);
+    expect(calls).toBe(0);
+  });
+
+  test("パソコンで［この字で通す］と決めた字は訊かない（控えは読むだけ）", async ({ page }) => {
+    const sent: string[] = [];
+    await page.route("https://api.anthropic.com/v1/messages", (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ headers: CORS });
+      sent.push(JSON.stringify(route.request().postDataJSON()));
+      return route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ answers: [] }) }], stop_reason: "end_turn" }) });
+    });
+    const choices = JSON.stringify({ schemaVersion: 1, choices: [{ group: "hakaru", kanji: "計", reading: "はかる", decidedAt: "2026-12-07" }] });
+    await setUpClaude(page, "　姉は体重を計る。\n　米を量る。\n", { "灯台守_確認用/設定/iji_dokun_choices.json": choices });
+    await page.locator('#tabbar [data-tab="proposals"]').click();
+    await page.locator("[data-ijidokun-path]").click();
+    await expect(page.locator(".estimate")).toContainText("1 回");
+    await page.locator("#typoRun").click();
+    await page.locator('[data-answer="yes"]').click();
+    await expect(page.locator("#typoProgress")).toHaveText("指摘 0件");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("米を【量る】");
+    // 「体重を」は使い分けの目安の文にも入るので、訊いた文（【】つき）で見る
+    expect(sent[0]).not.toContain("【計る】");
+    expect(sent[0]).not.toContain("姉は");
+    expect(await readFakeFile(page, "灯台守_確認用/設定/iji_dokun_choices.json")).toBe(choices);
   });
 });

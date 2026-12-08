@@ -113,6 +113,7 @@ import { deviceSpeaker } from "../platform/speech";
 import { nativePostForm } from "../platform/githubDeviceFlow";
 import { applyLook, parseLook, readLook, renderLookSection, writeLook } from "./look";
 import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeSection, writeColorScheme } from "./colorScheme";
+import { syncStatusBar } from "../platform/statusBarStyle";
 import { PROPOSALS_CHANGED, readProposals, renderProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
 import { mountTypoRun } from "./typoScreen";
 import { mountSynopsisRun } from "./synopsisScreen";
@@ -2325,6 +2326,7 @@ function mountDisplayScreen(screen: HTMLElement, stillHere: () => boolean): void
     const scheme = parseColorScheme(choice.dataset.schemeChoice);
     writeColorScheme(globalThis.localStorage, scheme);
     applyColorScheme(document, scheme);
+    syncStatusBar(scheme);
     schemeSlot.innerHTML = renderColorSchemeSection(scheme);
   });
   lineSlot.addEventListener("click", (event) => {

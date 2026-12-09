@@ -13,7 +13,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 36分：告知の手順が5分30秒ほど待つ（同じ製品の続きの版をまとめるため）ので、6分延ばした
+    timeout-minutes: 36
     env:
       HAS_KEY: ${{ secrets.NOVELAI_KEYSTORE_BASE64 != '' }}
     steps:
@@ -82,3 +83,15 @@ jobs:
             "$RUNNER_TEMP/out/update.json" \
             --title "モバイル版 $version" \
             --notes-file "$RUNNER_TEMP/out/release-notes.md"
+      # #リリース告知 へウェブフックで出す（2026-12-09 夜 作者の決定。台本はボットのリポジトリ novel-ai-community-bot の
+      # dist/release-webhook.mjs を直さずに写したもの。全文はボットの docs/ウェブフックの告知.md のモバイル版の節）。
+      # CI が GITHUB_TOKEN で Release を作るので on: release は起きない。Release を作ったすぐあとに送る
+      - name: "リリース告知へ送る（送れなくても落とさない。案内BOT が控えで出す）"
+        if: env.HAS_KEY == 'true'
+        continue-on-error: true
+        run: node .github/scripts/release-webhook.mjs
+        env:
+          DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          RELEASE_PRODUCT: モバイル版
+          RELEASE_TAG: ${{ github.ref_name }}
+          GITHUB_TOKEN: ${{ github.token }}

@@ -304,8 +304,37 @@ export async function sendWork(
  * - 送る前に、作品の変わった道を全部見る。台帳（`.aiwriter/` の下と `.gitignore`）の外に変わった道があれば、**何も送らずに止める**
  *   （見分けは本体の `changesOutsideLedger`。編集部は本文を書き換えない）
  * - 送るのは台帳だけ（書庫の中の作品なら、その作品の台帳だけ）
+ * - **2. と 6. のあいだに受信が無くても続けて送れるように**（引継ぎ書 287章の不具合1）：送れたのに手元へ取り込めなかったら、
+ *   その場で `receive`（ふつうの受信）を1回する。向こうが先（`behind`）なら、受信してから1回だけ送り直す。
+ *   編集部の作品は送っていない台帳があるので自動の受信（早送りだけ）では取り込まれず、手元が遅れたままになっていた
  */
 export async function sendLedger(
+  deps: SyncDeps & {
+    author: CommitIdentity;
+    message: string;
+    fetcher?: ApiFetch;
+    apiBase?: string;
+    adopt?: (commit: string) => Promise<void>;
+    /** 受信（`fetchWork`。早送りに限らない。台帳の .jsonl は両側の行を残す）。省けば受信しない */
+    receive?: () => Promise<SyncOutcome>;
+  }
+): Promise<SyncOutcome | { kind: "outside_ledger"; files: string[] }> {
+  const { receive } = deps;
+  if (!receive) return sendLedgerOnce(deps);
+  const caughtUp = (outcome: SyncOutcome | undefined) => outcome?.kind === "fetched" || outcome?.kind === "up_to_date";
+  /** 送れたのに取り込めなかったら、受信して手元をそろえる */
+  const settle = async (outcome: Awaited<ReturnType<typeof sendLedgerOnce>>) => {
+    if (outcome.kind !== "pushed" || outcome.adopted) return outcome;
+    return { kind: "pushed" as const, adopted: caughtUp(await receive().catch(() => undefined)) };
+  };
+  const first = await sendLedgerOnce(deps);
+  if (first.kind !== "behind") return settle(first);
+  const received = await receive().catch(() => ({ kind: "failed", reason: "unknown" }) as SyncOutcome);
+  if (!caughtUp(received)) return received;
+  return settle(await sendLedgerOnce(deps));
+}
+
+async function sendLedgerOnce(
   deps: SyncDeps & { author: CommitIdentity; message: string; fetcher?: ApiFetch; apiBase?: string; adopt?: (commit: string) => Promise<void> }
 ): Promise<SyncOutcome | { kind: "outside_ledger"; files: string[] }> {
   const { dir, prefix } = workRepo(deps.root, deps.base);
@@ -331,6 +360,8 @@ export async function sendLedger(
   });
   switch (result.kind) {
     case "pushed":
+      // 手元の枝が送った版になったら、送った台帳の控えは要らない（sendWork と同じ）
+      if (result.adopted) await forgetTouched(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);
       return { kind: "pushed", adopted: result.adopted };
     case "nothing_to_push":
       return { kind: "nothing_to_push" };

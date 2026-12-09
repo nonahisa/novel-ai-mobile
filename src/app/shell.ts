@@ -1406,7 +1406,13 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     }
     return token;
   };
-  /** 台帳だけを送る（2. で範囲を知らせる・6. で返す）。送れたかを返す */
+  /** 編集部の作品の受信（早送りに限らない。台帳の .jsonl は両側の行を残す。編集者メニューの受け取りと同じ形） */
+  const receiveEditorWork = (workRoot: string, token: string): Promise<SyncOutcome> =>
+    fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root: workRoot, token, store }).then(afterIntegrated(store, workRoot));
+  /**
+   * 台帳だけを送る（2. で範囲を知らせる・6. で返す）。送れたかを返す。
+   * 送ったあと手元へ取り込めなければ、その場で受信する（2. と 6. のあいだに受信が無くても 6. が止まらない。引継ぎ書 287章の不具合1）
+   */
   const sendEditorLedger = async (workRoot: string, token: string, user: GithubUser, message: string): Promise<{ ok: boolean; text: string }> => {
     const outcome = await sendLedger({
       fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }),
@@ -1414,7 +1420,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       token,
       author: githubIdentity(user.login, user.id),
       message,
+      receive: () => receiveEditorWork(workRoot, token),
     });
+    if (outcome.kind === "pushed" && !outcome.adopted) noteFailure(`台帳の送信（${message}）`, "送れたが手元へ取り込めなかった", { 作品: workRoot });
     if (outcome.kind === "outside_ledger") return { ok: false, text: outsideLedgerText(outcome.files) };
     if (outcome.kind === "pushed" || outcome.kind === "nothing_to_push") return { ok: true, text: outcomeText(outcome) };
     return { ok: false, text: outcomeText(outcome) };
@@ -1514,12 +1522,19 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     editorBusy = true;
     pullHint("作者へ返しています…");
     try {
+      // 先に受け取る（手元が遅れていれば、鍵を外す前にそろえる。受け取れなければ何も書かずに止める）
+      const received = await receiveEditorWork(workRoot, token);
+      if (received.kind !== "fetched" && received.kind !== "up_to_date") {
+        await tell(`返せませんでした。先に GitHub から受け取れませんでした（${outcomeText(received)}）。`);
+        return;
+      }
       await releaseOwnLocks(store, workRoot, user.login);
       const sent = await sendEditorLedger(workRoot, token, user, "校閲終了");
-      toast(sent.ok ? "作者へ返しました" : sent.text);
+      // 大事な結果なので窓で出す（トーストは見逃す。287章の不具合3）
+      await tell(sent.ok ? "作者へ返しました。" : `返せませんでした。${sent.text}`);
     } catch (error) {
       noteFailure("校閲終了・作者へ返却", error);
-      toast("返せませんでした");
+      await tell("返せませんでした。");
     } finally {
       editorBusy = false;
       pullHint(undefined);

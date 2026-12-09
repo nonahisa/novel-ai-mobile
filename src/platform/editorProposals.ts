@@ -19,6 +19,7 @@ import {
 } from "../shared";
 import { appendLedger } from "./editorLedger";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
+import { acceptProposalCarrying, recordLineChange } from "./sameLine";
 import { readTextFile, writeTextFilePreservingFormat } from "./textFile";
 
 /**
@@ -187,8 +188,8 @@ export async function placeDetectedProposal(input: {
 export async function acceptEditorProposalInFile(
   store: FileStore,
   path: string,
-  proposal: Pick<ProposalView, "line" | "original" | "target" | "suggestion">
-): Promise<"applied" | "stale" | "failed"> {
+  proposal: Pick<ProposalView, "line" | "original" | "target" | "suggestion"> & { time?: string }
+): Promise<"applied" | "stale" | "overlap" | "failed"> {
   let content;
   try {
     content = await readTextFile(store, path);
@@ -196,8 +197,12 @@ export async function acceptEditorProposalInFile(
     return "failed";
   }
   if (content.hasConflictMarkers) return "failed";
-  const next = acceptedText(content.text.replace(/\r\n?/g, "\n"), proposal);
-  if (!next) return "stale";
+  // 同じ行の片方を先に採っていたら、控えから原文を付け替えて当てる（`sameLine.ts`。重なれば当てずに残す）
+  const next = acceptProposalCarrying(path, proposal, proposal.time, content.text.replace(/\r\n?/g, "\n"));
+  if (next.kind !== "applied") return next.kind;
   const written = await writeTextFilePreservingFormat(store, path, next.text, content, content.hash);
-  return written.ok ? "applied" : "failed";
+  if (!written.ok) return "failed";
+  // 控えるのは、書き込みが通ったあと
+  recordLineChange(path, next.change);
+  return "applied";
 }

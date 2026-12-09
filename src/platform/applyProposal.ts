@@ -1,6 +1,7 @@
-import { applyFindingToText, containsConflictMarkers } from "../shared";
+import { containsConflictMarkers } from "../shared";
 import type { FileStore } from "./fileStore";
 import { readTextFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
+import { SAME_LINE_OVERLAP_REASON, applyFindingCarrying, recordLineChange } from "./sameLine";
 import type { TypoFinding } from "./typoCheck";
 
 /**
@@ -13,6 +14,8 @@ import type { TypoFinding } from "./typoCheck";
 export type ApplyOutcome =
   | { kind: "applied" }
   | { kind: "stale" }
+  /** 同じ行の別の直しと重なる。当てずに残す（`sameLine.ts`） */
+  | { kind: "overlap" }
   | { kind: "conflict" }
   | { kind: "failed"; reason: WriteTextFailureReason | "read_failed"; detail?: string };
 
@@ -22,7 +25,7 @@ export type ApplyOutcome =
  */
 const backedUp = new Set<string>();
 
-export async function applyProposal(store: FileStore, finding: TypoFinding, beforeWrite?: (path: string) => Promise<void>): Promise<ApplyOutcome> {
+export async function applyProposal(store: FileStore, finding: TypoFinding & { at?: string }, beforeWrite?: (path: string) => Promise<void>): Promise<ApplyOutcome> {
   let content;
   try {
     content = await readTextFile(store, finding.path);
@@ -32,12 +35,15 @@ export async function applyProposal(store: FileStore, finding: TypoFinding, befo
   if (containsConflictMarkers(content.text)) return { kind: "conflict" };
   // 当てる部品は LF の本文で行を数える。書くときに元の改行へ戻す（`writeTextFilePreservingFormat`）
   const lf = content.text.replace(/\r\n?/g, "\n");
-  const applied = applyFindingToText(lf, finding);
-  if (applied.kind !== "applied") return { kind: "stale" };
+  // 同じ行の片方を先に採っていたら、控えから原文を付け替えて当てる（`sameLine.ts`。重なれば当てずに残す）
+  const applied = applyFindingCarrying(finding.path, finding, finding.at, lf);
+  if (applied.kind !== "applied") return applied;
   if (beforeWrite) await beforeWrite(finding.path);
   const written = await writeTextFilePreservingFormat(store, finding.path, applied.text, content, content.hash, { skipRecovery: backedUp.has(finding.path) });
   if (written.ok) backedUp.add(finding.path);
   if (!written.ok) return { kind: "failed", reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) };
+  // 控えるのは、書き込みが通ったあと
+  recordLineChange(finding.path, applied.change);
   return { kind: "applied" };
 }
 
@@ -48,6 +54,8 @@ export function applyOutcomeText(outcome: ApplyOutcome): string {
       return "本文を直しました";
     case "stale":
       return "本文が変わっていて、直す所が見つかりません。この指摘は外しました";
+    case "overlap":
+      return SAME_LINE_OVERLAP_REASON;
     case "conflict":
       return "競合が残っている話には当てません";
     case "failed":

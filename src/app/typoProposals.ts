@@ -22,6 +22,11 @@ export interface TypoProposal extends ProposalFinding {
   root: string;
   id: string;
   kind?: "proofread" | "ijidokun";
+  /**
+   * 指摘を覚えた時刻（ISO 8601。0.9.3 から）。同じ行の別の直しを先に採ったとき、これより後の控えだけをたどって原文を
+   * 付け替える（`platform/sameLine.ts`）。無い指摘（前に覚えたもの）は付け替えない
+   */
+  at?: string;
 }
 
 export function kindOf(item: Pick<TypoProposal, "kind">): ProposalKind {
@@ -32,8 +37,8 @@ export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target"
   return `${kind === "proofread" ? "推敲:" : kind === "ijidokun" ? "異字同訓:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}`;
 }
 
-function toProposal(finding: ProposalFinding, root: string, kind: ProposalKind): TypoProposal {
-  return { ...finding, root, id: proposalId(finding, kind), ...(kind === "typo" ? {} : { kind }) };
+function toProposal(finding: ProposalFinding, root: string, kind: ProposalKind, now: Date): TypoProposal {
+  return { ...finding, root, id: proposalId(finding, kind), ...(kind === "typo" ? {} : { kind }), at: now.toISOString() };
 }
 
 export function parseProposals(raw: string | null | undefined): TypoProposal[] {
@@ -48,6 +53,7 @@ export function parseProposals(raw: string | null | undefined): TypoProposal[] {
         ["root", "id", "path", "original", "target", "suggestion", "reason", "confidence"].every((key) => typeof (item as Record<string, unknown>)[key] === "string") &&
         Number.isInteger((item as Record<string, unknown>).line) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).explanation) &&
+        ["undefined", "string"].includes(typeof (item as Record<string, unknown>).at) &&
         [undefined, "proofread", "ijidokun"].includes((item as Record<string, unknown>).kind as string | undefined)
     );
   } catch {
@@ -64,13 +70,14 @@ export function replaceEpisodeProposals(
   root: string,
   path: string,
   findings: readonly ProposalFinding[],
-  kind: ProposalKind = "typo"
+  kind: ProposalKind = "typo",
+  now: Date = new Date()
 ): TypoProposal[] {
   const kept = list.filter((item) => item.path !== path || kindOf(item) !== kind);
   const seen = new Set<string>();
   const fresh: TypoProposal[] = [];
   for (const finding of findings) {
-    const proposal = toProposal(finding, root, kind);
+    const proposal = toProposal(finding, root, kind, now);
     if (seen.has(proposal.id)) continue;
     seen.add(proposal.id);
     fresh.push(proposal);
@@ -79,11 +86,11 @@ export function replaceEpisodeProposals(
 }
 
 /** 前の指摘を消さずに足す（同じ指摘は重ねない） */
-export function addProposals(list: readonly TypoProposal[], root: string, findings: readonly ProposalFinding[], kind: ProposalKind = "typo"): TypoProposal[] {
+export function addProposals(list: readonly TypoProposal[], root: string, findings: readonly ProposalFinding[], kind: ProposalKind = "typo", now: Date = new Date()): TypoProposal[] {
   const seen = new Set(list.map((item) => item.id));
   const out = [...list];
   for (const finding of findings) {
-    const proposal = toProposal(finding, root, kind);
+    const proposal = toProposal(finding, root, kind, now);
     if (seen.has(proposal.id)) continue;
     seen.add(proposal.id);
     out.push(proposal);

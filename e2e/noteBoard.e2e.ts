@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
+import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **横の板の「校正・メモ」**（2026-11-20 夜 作者の答え「本体と同じく位置の順に1列」。本体の設計書 6.40・6.96 の校正・メモパネル）。
@@ -73,3 +73,42 @@ test("板を開いたままの覚えで話を開いても、付箋が並ぶ（�
   await expect(page.locator("#msBoardBody .note-memo")).toHaveCount(1);
   await expect(page.locator("#msBoardBody .note-memo")).toContainText("確認：灯台の高さ");
 });
+
+// 2026-12-08 AQUOS の実機で見つかった「同じ行の2件」（引継ぎ書 281章・285章）を、原稿の板の道（iPad が通る）で見る。
+// 板は欄の本文に当て、欄へ入ったのを確かめてから控える（`sameLine.ts`）。欄の種類（左の線・右の線）で、入ったあとの本文が
+// 当てた形と一字でも違うと黙って控えないので、本物の欄を通して両方で見る。iPad の実機は右の線
+for (const line of ["left", "right"] as const) {
+  test(`板：同じ行の編集者の提案を採ったあと、AI の指摘も採れる（変換中の線：${line === "left" ? "左" : "右"}）`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const SAME = "姉から手紙がが届いた。\n霧が出た。\n";
+    const ledger = JSON.stringify({ kind: "proposal", id: "e-same", time: new Date(Date.now() - 60_000).toISOString(), proposer: "編集", file: "本文/第1話 手紙.txt", line: 1, original: "姉から手紙がが届いた。", target: "姉", suggestion: "兄", reason: "第2話では兄", category: "編集部の直し" });
+    await page.addInitScript(
+      ([item, which]) => {
+        if (!sessionStorage.getItem("seeded")) {
+          localStorage.setItem("novelai.proposals.typo", JSON.stringify([{ ...(item as object), at: new Date(Date.now() - 60_000).toISOString() }]));
+          localStorage.setItem("novelai.episodeBoard", "open");
+          if (which === "right") localStorage.setItem("novelai.compositionLine", "right");
+          sessionStorage.setItem("seeded", "1");
+        }
+      },
+      [ai({}), line] as const
+    );
+    await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: SAME, [`${ROOT}/.aiwriter/proposals/proposals.jsonl`]: `${ledger}\n` });
+    await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+    await page.locator(".ep-list .ep").first().click();
+    await expect(page.locator("#saveState")).toHaveText("保存済み");
+    const rows = page.locator("#msBoardBody .note-row");
+    await expect(rows).toHaveCount(2);
+
+    // 1件目：編集者の提案。欄へ入り、保存される
+    await page.locator('#msBoardBody [data-editor-decide="accepted"]').click();
+    await expect(page.locator("#toast")).toHaveText("採りました");
+    await expect.poll(() => readFakeFile(page, PATH), { timeout: 8000 }).toBe("兄から手紙がが届いた。\n霧が出た。\n");
+
+    // 2件目：同じ行の AI の指摘。行は「兄から…」に変わっているが、付け替えて当たる
+    await expect(rows).toHaveCount(1);
+    await page.locator("#msBoardBody [data-accept]").click();
+    await expect.poll(() => readFakeFile(page, PATH), { timeout: 8000 }).toBe("兄から手紙が届いた。\n霧が出た。\n");
+    await expect(rows).toHaveCount(0);
+  });
+}

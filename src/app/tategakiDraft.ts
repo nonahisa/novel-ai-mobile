@@ -135,6 +135,8 @@ export function saveFailureMessage(reason: WriteTextFailureReason | "cannot_enco
       return "この文字コードで表せない字があります。その字を直してから保存してください。";
     case "path_conflict":
       return "置き場の名前がほかのものと重なっています。保存を止めました。";
+    case "review_locked":
+      return "編集者が校閲中の話なので、書き込めません。書きかけは端末に残っています。";
   }
 }
 

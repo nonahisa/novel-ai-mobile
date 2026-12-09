@@ -171,3 +171,60 @@ test("動作確認ページの「13. 編集部へ渡す（試し）」で入れ�
   await page.locator("#editorShareToggle").click();
   expect(await page.evaluate(() => localStorage.getItem("novelai.debug.editorShare"))).toBeNull();
 });
+
+/**
+ * **作者の側：校閲中の話の関所**（本体の原稿エディターの帯と同じ。作者の裁定 2026-10-28「基本は書けなくする」・2026-11-07 帯の文。
+ * 引継ぎ書 286章）。開くと帯に誰がいつから校閲中かが出て、欄は読むだけ、板の［採る］は断る。外して開き直すと書ける
+ */
+test("作者：校閲中の話を開くと帯が出て読むだけ。板の［採る］は断る。鍵を外して開き直すと書ける", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const EPISODE = "灯台守_確認用/本文/第1話 手紙.txt";
+  const BODY = "姉から手紙がが届いた。\n霧が出た。\n";
+  await page.addInitScript((path) => {
+    if (!sessionStorage.getItem("seeded")) {
+      localStorage.setItem("novelai.proposals.typo", JSON.stringify([{ root: "灯台守_確認用", path, original: "姉から手紙がが届いた。", target: "がが", suggestion: "が", reason: "衍字", confidence: "high", line: 1, id: "a1" }]));
+      localStorage.setItem("novelai.episodeBoard", "open");
+      sessionStorage.setItem("seeded", "1");
+    }
+  }, EPISODE);
+  await openWithWorks(page, "#/works", {
+    ...FAKE_WORKS,
+    [EPISODE]: BODY,
+    [LOCKS]: ACQUIRE,
+    "灯台守_確認用/.aiwriter/editing.json": JSON.stringify({ editorLogin: "henshu" }),
+  });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  const banner = page.locator("#reviewLockBanner");
+  await expect(banner).toBeVisible();
+  // 時刻は端末の時計で書く（CI は UTC）。字の形は本体の文のまま
+  await expect(banner).toHaveText(/^この話は校閲中です（編集者 henshu・12月8日 \d{1,2}:00 から）。編集者が返すと書けます。$/);
+  const editor = page.locator("textarea#msEditor");
+  await expect(editor).toHaveValue(BODY);
+  await expect(editor).toHaveAttribute("readonly", "");
+  await expect(page.locator("#msTools")).toBeHidden();
+
+  await page.locator("#msBoardBody [data-accept]").click();
+  const ask = page.locator(".dialog[role=alertdialog]");
+  await expect(ask.locator(".dialog-message")).toContainText("は編集者が校閲中のため、書き込めません（編集者 henshu・12月8日");
+  await expect(ask.locator(".dialog-message")).toContainText("［校閲の鍵を外す］");
+  await ask.locator("button").first().click();
+  expect(await readFakeFile(page, EPISODE)).toBe(BODY);
+  // 指摘は残る
+  await expect(page.locator("#msBoardBody [data-accept]")).toHaveCount(1);
+
+  // 鍵を外して開き直すと書ける（帯は出ない）
+  await page.locator(".appbar-back").click();
+  const first = page.locator(".ep-list .ep").first();
+  await expect(first).toContainText("校閲中");
+  await first.click({ button: "right" });
+  await page.locator(".dialog-choices button", { hasText: "校閲の鍵を外す" }).click();
+  await page.locator('.dialog[role=alertdialog] [data-answer="yes"]').click();
+  await expect(page.locator("#toast")).toHaveText("校閲中を外しました");
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("textarea#msEditor")).toHaveValue(BODY);
+  await expect(page.locator("#reviewLockBanner")).toBeHidden();
+  await expect(page.locator("textarea#msEditor")).not.toHaveAttribute("readonly", "");
+  await page.locator("#msBoardBody [data-accept]").click();
+  await expect.poll(() => readFakeFile(page, EPISODE), { timeout: 8000 }).toBe("姉から手紙が届いた。\n霧が出た。\n");
+});

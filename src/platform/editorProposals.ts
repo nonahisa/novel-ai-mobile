@@ -189,7 +189,7 @@ export async function acceptEditorProposalInFile(
   store: FileStore,
   path: string,
   proposal: Pick<ProposalView, "line" | "original" | "target" | "suggestion"> & { time?: string }
-): Promise<"applied" | "stale" | "overlap" | "failed"> {
+): Promise<"applied" | "stale" | "overlap" | "failed" | { locked: string }> {
   let content;
   try {
     content = await readTextFile(store, path);
@@ -201,7 +201,8 @@ export async function acceptEditorProposalInFile(
   const next = acceptProposalCarrying(path, proposal, proposal.time, content.text.replace(/\r\n?/g, "\n"));
   if (next.kind !== "applied") return next.kind;
   const written = await writeTextFilePreservingFormat(store, path, next.text, content, content.hash);
-  if (!written.ok) return "failed";
+  // 編集者が校閲中の話（書き込み口の関所が断った）。決定の行は呼ぶ側が足さない
+  if (!written.ok) return written.reason === "review_locked" && written.detail !== undefined ? { locked: written.detail } : "failed";
   // 控えるのは、書き込みが通ったあと
   recordLineChange(path, next.change);
   return "applied";

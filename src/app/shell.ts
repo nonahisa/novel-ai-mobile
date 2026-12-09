@@ -9,7 +9,8 @@ import { SHARED_VERSION } from "../shared";
 import { CapacitorFileStore, onStoreChange } from "../platform/capacitorFileStore";
 import { createWorkListCache, type WorkListCache } from "../platform/workListCache";
 import type { FileStore } from "../platform/fileStore";
-import { readTextFile, type TextFileContent } from "../platform/textFile";
+import { readTextFile, setBodyWriteGuard, type TextFileContent } from "../platform/textFile";
+import { lockOfFile, reviewLockGuard } from "../platform/reviewLockGate";
 import { mountCheckPage } from "./checkPage";
 import { editContextSupport, type Orientation } from "./editContextModel";
 import { mountEditContextPane, type EditContextPane } from "./editContextPane";
@@ -57,7 +58,7 @@ import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem,
 import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUnposted";
 import { classifyWorks, isEditorWork, readEditorMode, readEditorShareEnabled, rememberEditorWork } from "../platform/editorWorkspace";
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
-import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, lockOf, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
+import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
 import { EDITOR_PROPOSALS_PATH, acceptEditorProposalInFile, decideEditorProposal, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
 import { collectNoteGroups, renderNoteFocus, renderNoteGroups, type NoteGroup } from "./noteTab";
 import { nextAction } from "../platform/githubCommitApi";
@@ -479,7 +480,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const blocks = await aiBlocksNow(["typo", "proofread", "ijidokun", "synopsis"]);
     // 校閲中の話なら、作者はいつでも鍵を外せる（設計書 13.5。本体の「編集者連携を解除」と同じ考え。外し忘れで作者が書けなくならない）
     const inWork = episode.startsWith(`${workRoot}/`) ? episode.slice(workRoot.length + 1) : undefined;
-    const lock = inWork && !editorWork ? lockOf(await readWorkLocks(store, workRoot), inWork) : undefined;
+    const lock = inWork && !editorWork ? lockOfFile(await readWorkLocks(store, workRoot), inWork) : undefined;
     void chooseFrom([
       ...(lock ? [{ id: "unlock", label: "校閲の鍵を外す" }] : []),
       { id: "typo", label: "誤字脱字", off: blocks.has("typo") },
@@ -1004,6 +1005,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         return;
     }
   };
+  // 編集者が校閲中の話は、作者は書かない（本体の書き込み口の関所と同じ。`reviewLockGate.ts`。引継ぎ書 286章）
+  setBodyWriteGuard(reviewLockGuard(store, () => readEditorMode(globalThis.localStorage)));
   window.addEventListener("hashchange", render);
   render();
   // 取り寄せてある明朝を使う（照らして合うときだけ。引継ぎ書 68章）
@@ -1434,7 +1437,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       const path = toStorePath(episode.filePath);
       if (!path?.startsWith(`${workRoot}/`) || episode.hasConflictMarkers) return [];
       const file = path.slice(workRoot.length + 1);
-      const lock = lockOf(locks, file);
+      const lock = lockOfFile(locks, file);
       return [{ file, name: episodeName(path), lockedByOther: !!lock && !(lock.holderKind === "editor" && lock.holder === user.login) }];
     });
     if (rows.length === 0) return toast("校閲できる話がありません");
@@ -2916,6 +2919,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
           if (applied === "stale") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
           // 同じ行の別の直しと重なる：当てずに残す（決定の行も足さない）
           if (applied === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
+          // 編集者が校閲中の話：書かず、決定の行も足さない（台帳に「採った」を残して編集部へ返さない）
+          if (typeof applied === "object") return void tell(applied.locked);
           if (applied === "failed") return toast("本文に書けませんでした");
         }
         await decideEditorProposal(store, root, proposal.id, status, readGithubUser(globalThis.localStorage)?.login);
@@ -2958,7 +2963,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
         }
         const outcome = await applyProposal(store, proposal, touchedRecorder(store));
         // 同じ行の別の直しと重なるときの理由は長いので、窓で出す（指摘は残す）
-        if (outcome.kind === "overlap") void tell(applyOutcomeText(outcome));
+        if (outcome.kind === "overlap" || (outcome.kind === "failed" && outcome.reason === "review_locked")) void tell(applyOutcomeText(outcome));
         else toast(applyOutcomeText(outcome));
         // 当てた・当てられなくなった指摘は外す。書けなかった（外で変わった など）・重なったときは残す
         if (outcome.kind === "applied" || outcome.kind === "stale") repaint(withoutProposal(readProposals(globalThis.localStorage), accept));

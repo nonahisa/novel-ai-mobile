@@ -78,7 +78,7 @@ async function setup(remoteUrl: string | null = "https://github.com/sakka/toudai
   const store = new GitFsFileStore(backend);
   const fetch = (extra: { fastForwardOnly?: boolean } = {}) => fetchWork({ ...deps, store, storeDir: `works/${WORK}`, fetchHead, ...extra });
   const read = async (path: string) => new TextDecoder().decode((await fs.promises.readFile(`${DIR}/${path}`)) as Uint8Array);
-  return { gh, fs, send, fetch, read, store };
+  return { gh, fs, send, fetch, read, store, copyCommit };
 }
 
 describe("送り先", () => {
@@ -359,6 +359,97 @@ describe("台帳だけを送る（編集者メニューの「6. 校閲終了・�
     const outcome = await sendLedger({ fs, root: WORK, base: BASE, token: "tkn", author: githubIdentity("henshu", 99), message: "校閲終了", fetcher: gh.fetch, apiBase: "https://api.test" });
     expect(outcome).toEqual({ kind: "outside_ledger", files: ["本文/第1話 手紙.txt"] });
     expect(gh.head).toBe(before);
+  });
+
+  /*
+    手順を通しで見る（引継ぎ書 287章の不具合1）：2. 校閲範囲の選択（鍵を取って台帳を送る）→ 4. 提案を置く → 6. 校閲終了・作者へ返却。
+    2. と 6. のあいだに受信は無い。2. のあと手元へ取り込めなかったときも、6. が GitHub に届くこと
+  */
+  describe("2. → 4. → 6. を続けて（あいだに受信を挟まない）", () => {
+    const LOCKS = ".aiwriter/locks/locks.jsonl";
+    const PROPOSALS = ".aiwriter/proposals/proposals.jsonl";
+    const acquire = '{"kind":"acquire","file":"本文/第1話 手紙.txt","holder":"henshu"}\n';
+    const release = '{"kind":"release","file":"本文/第1話 手紙.txt","holder":"henshu"}\n';
+    const proposal = '{"id":"p1","file":"本文/第1話 手紙.txt","before":"一","after":"壱"}\n';
+
+    async function walk(adoptOf: (copyCommit: (oid: string) => Promise<void>) => (commit: string) => Promise<void>, receiveAtSecond = true) {
+      const env = await setup("https://github.com/sakka/toudai.git");
+      const adopt = adoptOf(env.copyCommit);
+      const { fs } = env;
+      const write = async (path: string, s: string) => {
+        const parts = path.split("/");
+        for (let i = 1; i < parts.length; i++) await fs.promises.mkdir(`${DIR}/${parts.slice(0, i).join("/")}`).catch(() => undefined);
+        await fs.promises.writeFile(`${DIR}/${path}`, utf8(s));
+      };
+      // 受信は shell と同じく、早送りに限らない取り込み（台帳の .jsonl は両側の行を残す）
+      const ledger = (message: string, receive = true) =>
+        sendLedger({
+          fs,
+          root: WORK,
+          base: BASE,
+          token: "tkn",
+          author: githubIdentity("henshu", 99),
+          message,
+          fetcher: env.gh.fetch,
+          apiBase: "https://api.test",
+          adopt,
+          ...(receive ? { receive: () => env.fetch() } : {}),
+        });
+      // 2. 鍵を取って知らせる
+      await write(LOCKS, acquire);
+      const second = await ledger("校閲範囲：第1話", receiveAtSecond);
+      // 4. 提案を置く（台帳に1行）
+      await write(PROPOSALS, proposal);
+      // 6. 鍵を外して返す
+      await write(LOCKS, acquire + release);
+      const sixth = await ledger("校閲終了");
+      const head = await git.resolveRef({ fs, dir: DIR, ref: "HEAD" });
+      const sync = await readWorkSync(fs, WORK, BASE);
+      return { ...env, second, sixth, head, sync };
+    }
+
+    test("取り込めたとき：6. で提案と鍵を外した行が届く", async () => {
+      const { gh, second, sixth, head, sync } = await walk((copyCommit) => copyCommit);
+      expect(second).toEqual({ kind: "pushed", adopted: true });
+      expect(sixth).toEqual({ kind: "pushed", adopted: true });
+      expect(head).toBe(gh.head);
+      expect(sync).toEqual({ unsent: [], otherCount: 0 });
+      const files = await gh.files();
+      expect(files[LOCKS]).toBe(acquire + release);
+      expect(files[PROPOSALS]).toBe(proposal);
+    });
+
+    test("取り込めなかったとき（取得が失敗）：それでも 6. で提案と鍵を外した行が届く", async () => {
+      const { gh, second, sixth, head, sync } = await walk(() => async () => {
+        throw new Error("偽の取得の失敗");
+      });
+      // 送れたが取り込めなかった。その場で受信して手元をそろえる
+      expect(second.kind).toBe("pushed");
+      expect(sixth.kind).toBe("pushed");
+      // 6. のあと、手元の版は向こうと同じで、送っていない変更は無い（登録の解除を止めない。287章の不具合5）
+      expect(head).toBe(gh.head);
+      expect(sync).toEqual({ unsent: [], otherCount: 0 });
+      const files = await gh.files();
+      expect(files[LOCKS]).toBe(acquire + release);
+      expect(files[PROPOSALS]).toBe(proposal);
+    });
+
+    test("0.9.1 が残した形（2. のあと手元が1つ遅れたまま）から：6. は受信してから送り直して届く", async () => {
+      // 2. は受信の口を持たない前の作り。手元は1つ遅れ、台帳はステージされたまま（Mac のシミュレーターに残した形）
+      const { gh, second, sixth, head, sync } = await walk(
+        () => async () => {
+          throw new Error("偽の取得の失敗");
+        },
+        false
+      );
+      expect(second).toEqual({ kind: "pushed", adopted: false });
+      expect(sixth.kind).toBe("pushed");
+      expect(head).toBe(gh.head);
+      expect(sync).toEqual({ unsent: [], otherCount: 0 });
+      const files = await gh.files();
+      expect(files[LOCKS]).toBe(acquire + release);
+      expect(files[PROPOSALS]).toBe(proposal);
+    });
   });
 });
 

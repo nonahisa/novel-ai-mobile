@@ -7,12 +7,12 @@ import {
   isCollectedFile,
   checkWorkEpisodeNumbers,
   episodeUnit,
-  lockOf,
   postingSiteInfo,
   workEpisodeNumberMarks,
   type EpisodeFile,
   type PostingSiteId,
 } from "../shared";
+import { lockOfFile } from "../platform/reviewLockGate";
 import { fromStorePath, toStorePath } from "../platform/paths";
 import type { ScannedWork, WorkListItem } from "../platform/workScan";
 import type { WorkSyncState, WorkSyncView } from "../platform/workSync";
@@ -127,7 +127,7 @@ function episodeRow(episode: EpisodeFile, work: ScannedWork, duplicatedNumbers: 
     : `${formatCount(episode.counts.net)}字`;
   const storePath = toStorePath(episode.filePath);
   const inWork = storePath?.startsWith(`${work.root}/`) ? storePath.slice(work.root.length + 1) : undefined;
-  const lock = inWork ? lockOf(work.locks, inWork) : undefined;
+  const lock = inWork ? lockOfFile(work.locks, inWork) : undefined;
   const start = episode.chapterStart;
   const end = episode.chapterEnd ?? start;
   let duplicated = false;

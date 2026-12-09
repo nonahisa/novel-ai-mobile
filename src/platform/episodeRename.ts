@@ -13,7 +13,6 @@ import {
   containsConflictMarkers,
   detectJsonFileFormat,
   formatJsonForFile,
-  lockOf,
   normalizeEpisodePath,
   parseEpisodeFileName,
   readingDictionaryFileName,
@@ -25,6 +24,7 @@ import {
   renumberTimelineEpisodes,
   sanitizeFileName,
 } from "../shared";
+import { lockOfFile } from "./reviewLockGate";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import { ledgerShapeProblem } from "./ledgerShapeGate";
 import { readTextFile, writeTextFilePreservingFormat, type TextFileContent } from "./textFile";
@@ -184,7 +184,7 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
   }
   const relative = path.slice(root.length + 1);
   const newRelative = newPath.slice(root.length + 1);
-  if (lockOf(work.locks, relative)) return { ok: false, message: "校閲中の話なので、名前を変えません" };
+  if (lockOfFile(work.locks, relative)) return { ok: false, message: "校閲中の話なので、名前を変えません" };
 
   // 台帳を先に全部読む（1つでも書けないなら、名前を変えない）
   const settings = layout.settings;

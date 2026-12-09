@@ -65,6 +65,11 @@ export interface OpenEpisodeOptions {
    * 無ければ戻す（字を失わない側）
    */
   confirmRestore?: () => Promise<boolean>;
+  /**
+   * 書きかけの控えに触れない（編集者が校閲中の話。引継ぎ書 286章）。控えは戻さず・消さず・書かない（欄は読むだけなので、
+   * 書きかけは増えない）。外れてから開いたときに、今までどおり戻すかを決める
+   */
+  holdDraft?: boolean;
   /** 原稿を書く直前に呼ぶ（アプリが書いた話の控え） */
   beforeWrite?: (path: string) => Promise<void>;
 }
@@ -80,14 +85,15 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
 
   // 書きかけのもとになっている本文（開いたときは読んだ本文、保存が済むたびにその字）
   const base = { text: opened.text };
-  const journal = createDraftJournal(store, path, {
+  const realJournal = createDraftJournal(store, path, {
     base: () => base.text,
     ...(options.timer ? { timer: options.timer } : {}),
     ...(options.onJournalError ? { onError: options.onJournalError } : {}),
   });
+  const journal = options.holdDraft ? heldJournal(realJournal) : realJournal;
   let kept;
   try {
-    kept = await journal.readEntry();
+    kept = options.holdDraft ? undefined : await journal.readEntry();
   } catch (error) {
     options.onJournalError?.(error);
   }
@@ -103,6 +109,17 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   if (restored) autoSave.edit(kept!.text);
   else if (kept !== undefined) await journal.clear();
   return { ok: true, session: wrap(path, autoSave, journal, restored, base, options.visibility, options.background) };
+}
+
+/** 控えに書かず・消さない控え（読むのはそのまま） */
+function heldJournal(journal: DraftJournal): DraftJournal {
+  return {
+    note: () => undefined,
+    flush: async () => undefined,
+    read: () => journal.read(),
+    readEntry: () => journal.readEntry(),
+    clear: async () => undefined,
+  };
 }
 
 function wrap(

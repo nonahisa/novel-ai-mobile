@@ -14,7 +14,6 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 const ROOT = "灯台守_確認用";
 const FILE = "本文/第1話 手紙.txt";
-const PATH = `${ROOT}/${FILE}`;
 const BODY = "姉から手紙がが届いた。\n霧が出た。\n";
 const SINCE = "2026-12-09T09:30:00.000Z";
 const NOW = new Date("2026-12-09T12:00:00.000Z");

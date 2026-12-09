@@ -63,10 +63,16 @@ async function editorLoginOf(store: FileStore, workRoot: string): Promise<string
  * 「この話は校閲中です（編集者 kmizu・11月7日 18:30 から）。編集者が返すと書けます。」（本体の文のまま）
  */
 export async function reviewLockBannerFor(store: FileStore, workRoot: string, file: string, now: Date = new Date()): Promise<string | undefined> {
+  return (await reviewLockNoticeFor(store, workRoot, file, now))?.banner;
+}
+
+/** 帯の文と、欄へ入れる前に断るときの文（原稿の画面が開いたときに1回読む）。校閲中でなければ・読めなければ undefined */
+export async function reviewLockNoticeFor(store: FileStore, workRoot: string, file: string, now: Date = new Date()): Promise<{ banner: string; refusal: string } | undefined> {
   try {
     const lock = await editorLockOf(store, workRoot, file);
     if (!lock) return undefined;
-    return reviewLockBannerText({ ...optionalLogin(await editorLoginOf(store, workRoot)), since: lock.since }, now);
+    const input = { ...optionalLogin(await editorLoginOf(store, workRoot).catch(() => undefined)), since: lock.since };
+    return { banner: reviewLockBannerText(input, now), refusal: reviewLockRefusal(baseName(file), reviewLockDetail(input, now)) };
   } catch {
     return undefined;
   }

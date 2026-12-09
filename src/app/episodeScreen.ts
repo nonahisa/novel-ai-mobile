@@ -37,6 +37,7 @@ import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
 import { SAME_LINE_OVERLAP_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
+import { reviewLockNoticeFor } from "../platform/reviewLockGate";
 import { decideEditorProposal, handPlaceOf, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
 import { isOpinionOnlyAnswer, quoteHandTarget, type HandProposalKind } from "../shared";
 import { readGithubUser } from "./githubScreen";
@@ -747,6 +748,11 @@ export function mountEpisodeScreen(
 ): EpisodeLeaveGuard {
   /** 読むだけで開いたか（編集部の作品） */
   let readOnly = false;
+  /**
+   * 編集者が校閲中の話（作者の作品）。開いたときに1回読む。あれば帯を出し、欄を読むだけにし、欄へ入れる前に断る（`reviewLockGate.ts`。
+   * 本体の原稿エディターと同じ。引継ぎ書 286章）。`readOnly`（編集部の作品）とは別の印：あちらは［採る］を［提案として置く］に替える
+   */
+  let reviewLock: { banner: string; refusal: string } | undefined;
   let orientation = readOrientation();
   /** 押し口を押した時点で、欄で書いていたか（iOS は指を離すと欄から焦点が外れる） */
   let editorFocusedAtPress = false;
@@ -757,7 +763,7 @@ export function mountEpisodeScreen(
   // 原稿の欄は作り直さない（回転や分割画面で、書きかけ・カーソル・変換中の字を保つ。設計書 4.3・4.5）
   const sideOpen = readSideOpen();
   const boardOpen = readBoardOpen();
-  screen.innerHTML = `${renderAppBar(episodeScreenTitle(path), { back: true, subId: "saveState" })}<div class="ms-layout" id="msLayout" data-side="${sideOpen ? "open" : "closed"}" data-board="${boardOpen ? "open" : "closed"}"><aside class="ms-side" id="msSide" aria-label="話の一覧"></aside><aside class="ms-board" id="msBoard" aria-label="横の板"><div class="seg board-tabs" role="tablist"><button type="button" data-board-tab="proposals" aria-pressed="true">校正・メモ</button><button type="button" data-board-tab="term" aria-pressed="false">資料</button></div><div id="msBoardBody"></div><div id="msBoardTerm" hidden></div></aside><div class="ms-main"><div class="ms-host" id="msHost" aria-busy="true"></div><button type="button" class="term-tag" id="termTag" hidden></button>${renderToolStrip()}<div class="aloud-bar" id="aloudBar" role="status" hidden><p class="aloud-now" id="aloudNow"></p><button type="button" id="aloudFlag">⚑ 引っかかり</button><button type="button" id="aloudResume" hidden>続ける</button><button type="button" class="primary" id="aloudStop">止める</button></div></div></div><div class="term-sheet" id="termSheet" role="dialog" aria-labelledby="termSheetTitle" hidden><div class="term-sheet-head"><h2 id="termSheetTitle"></h2><button type="button" class="appbar-action" id="termSheetClose">閉じる</button></div><p id="termSheetSummary"></p><a class="term-sheet-open" id="termSheetOpen" hidden>資料を開く</a><ol class="term-hits" id="termSheetHits"></ol></div>`;
+  screen.innerHTML = `${renderAppBar(episodeScreenTitle(path), { back: true, subId: "saveState" })}<div class="ms-layout" id="msLayout" data-side="${sideOpen ? "open" : "closed"}" data-board="${boardOpen ? "open" : "closed"}"><aside class="ms-side" id="msSide" aria-label="話の一覧"></aside><aside class="ms-board" id="msBoard" aria-label="横の板"><div class="seg board-tabs" role="tablist"><button type="button" data-board-tab="proposals" aria-pressed="true">校正・メモ</button><button type="button" data-board-tab="term" aria-pressed="false">資料</button></div><div id="msBoardBody"></div><div id="msBoardTerm" hidden></div></aside><div class="ms-main"><p class="flag warn long review-lock" id="reviewLockBanner" role="status" hidden></p><div class="ms-host" id="msHost" aria-busy="true"></div><button type="button" class="term-tag" id="termTag" hidden></button>${renderToolStrip()}<div class="aloud-bar" id="aloudBar" role="status" hidden><p class="aloud-now" id="aloudNow"></p><button type="button" id="aloudFlag">⚑ 引っかかり</button><button type="button" id="aloudResume" hidden>続ける</button><button type="button" class="primary" id="aloudStop">止める</button></div></div></div><div class="term-sheet" id="termSheet" role="dialog" aria-labelledby="termSheetTitle" hidden><div class="term-sheet-head"><h2 id="termSheetTitle"></h2><button type="button" class="appbar-action" id="termSheetClose">閉じる</button></div><p id="termSheetSummary"></p><a class="term-sheet-open" id="termSheetOpen" hidden>資料を開く</a><ol class="term-hits" id="termSheetHits"></ol></div>`;
   // 上のバーの右に押し口を入れる。［一覧］は中・広い段だけ（CSS で出す）
   const sideToggle = document.createElement("button");
   sideToggle.className = "appbar-action ms-side-toggle";
@@ -1198,6 +1204,8 @@ export function mountEpisodeScreen(
     const decide = target.closest<HTMLElement>("[data-editor-decide]");
     if (decide && pane && options.workRoot && !readOnly) {
       const status = decide.dataset.editorDecide as "accepted" | "rejected" | "read";
+      // 校閲中の話：本文を替える［採る］は欄へ入れる前に断る（決定の行も足さない）。［見送る］［読んだ］は本文に触れない
+      if (status === "accepted" && reviewLock) return void tell(reviewLock.refusal);
       const proposal = editorProposals.find((item) => item.id === decide.dataset.editorProposal);
       if (!proposal) return;
       if (status === "accepted") {
@@ -1235,6 +1243,8 @@ export function mountEpisodeScreen(
     const proposal = all.find((item) => item.id === accept);
     if (!proposal) return;
     if (!proposal.suggestion) return;
+    // 校閲中の話：欄へ入れる前に断る（指摘は残す）
+    if (reviewLock && !readOnly) return void tell(reviewLock.refusal);
     // 編集部の作品では、本文に当てずに作者への提案として置く（3. 機械による検出。設計書 13.4）
     if (readOnly && options.workRoot) {
       const editor = readGithubUser(globalThis.localStorage)?.login;
@@ -1698,9 +1708,15 @@ export function mountEpisodeScreen(
   /** 話を開く（はじめと、外の変更と合わせて保存したあとの開き直し） */
   const startSession = async () => {
     readOnly = (await options.editorWork?.catch(() => true)) ?? false;
+    reviewLock = !readOnly && options.workRoot ? await reviewLockNoticeFor(store, options.workRoot, relPath) : undefined;
     if (destroyed || !options.stillHere()) return;
+    const lockBanner = screen.querySelector<HTMLElement>("#reviewLockBanner")!;
+    lockBanner.textContent = reviewLock?.banner ?? "";
+    lockBanner.hidden = reviewLock === undefined;
     return openEpisode(store, path, {
       confirmRestore,
+      // 校閲中は書きかけの控えに触れない（戻さず・消さず・訊かない。外れてから開いたときに今までどおり）
+      ...(reviewLock ? { holdDraft: true } : {}),
       background: appBackground,
       ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
     }).then((result) => {
@@ -1719,7 +1735,7 @@ export function mountEpisodeScreen(
       }
       session = result.session;
       // 編集部の作品は、いままでの欄を読むだけで開く（打つ・貼る・取り消しができない。設計書 13.1）
-      if (readOnly && !pane) {
+      if ((readOnly || reviewLock) && !pane) {
         pane = mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
         host.querySelector("textarea")?.setAttribute("readonly", "");
       }
@@ -1748,7 +1764,7 @@ export function mountEpisodeScreen(
       if (options.initialCaret !== undefined && options.initialCaret <= shown.length) pane.placeCaret(options.initialCaret);
       applyWorkTerms();
       history.clear();
-      strip.hidden = readOnly;
+      strip.hidden = readOnly || reviewLock !== undefined;
       if (readOnly) aloudFlag.hidden = true;
       refreshTools();
       showState(session.status());

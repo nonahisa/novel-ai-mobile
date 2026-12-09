@@ -104,3 +104,64 @@ describe("2回目からの受信は新しい分だけ（丸ごと取り直さな
     expect(gh.fetches.map((f) => f.depth)).toEqual([1, 1]);
   });
 });
+
+/*
+  送ったあとの取り込み（引継ぎ書 289章）。2026-12-09 夜、送った版が手元に入ったのは3分後の自動の受信だった。
+  送る前に聞いた枝の版の答えを端末が覚えていて（GitHub は max-age=60）、取り込みの聞き直しに古い版が返った見込み
+*/
+describe("送ったばかりの版を取り込む（枝の版を聞き直さない）", () => {
+  /** 枝の版を聞くと、いつも前の版を返す偽の通信（覚えた古い答え） */
+  const staleRef = (gh: FakeGitHub, old: string): typeof gh.fetch => async (url, init) => {
+    if (init.method === "GET" && decodeURIComponent(new URL(url).pathname).includes("/git/ref/")) {
+      return { status: 200, json: async () => ({ object: { sha: old } }) };
+    }
+    return gh.fetch(url, init);
+  };
+
+  test("古い答えが返る通信でも、送った版を渡せば取りに行き、手元に入る", async () => {
+    const { gh, fs } = await setup();
+    const old = gh.head;
+    const pushed = await gh.commitFiles({ "作品3_確認用/.aiwriter/locks.jsonl": "{}\n" });
+    const fetchWith = (knownHead?: string) =>
+      fetchIncrementally({
+        fs,
+        dir: DIR,
+        owner: "sakka",
+        repo: "novels",
+        branch: "main",
+        token: "tkn",
+        fetcher: staleRef(gh, old),
+        apiBase: "https://api.test",
+        gitFetch: (depth) => gh.serveFetch(fs, DIR, depth),
+        ...(knownHead ? { knownHead } : {}),
+      });
+    // 渡さないと、古い答えを信じて「もう持っている」と取りに行かない（前の不具合の形）
+    expect(await fetchWith()).toBe(old);
+    expect(gh.fetches).toEqual([]);
+    // 送った版を渡すと、取りに行って手元に入る
+    expect(await fetchWith(pushed)).toBe(pushed);
+    expect(gh.fetches.length).toBe(1);
+    expect((await git.readCommit({ fs, dir: DIR, oid: pushed })).oid).toBe(pushed);
+  });
+
+  test("GitHub への GET は端末に覚えさせない（cache: no-store）", async () => {
+    const { gh, fs } = await setup();
+    const seen: (string | undefined)[] = [];
+    await fetchIncrementally({
+      fs,
+      dir: DIR,
+      owner: "sakka",
+      repo: "novels",
+      branch: "main",
+      token: "tkn",
+      fetcher: (url, init) => {
+        seen.push(init.cache);
+        return gh.fetch(url, init);
+      },
+      apiBase: "https://api.test",
+      gitFetch: (depth) => gh.serveFetch(fs, DIR, depth),
+    });
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((cache) => cache === "no-store")).toBe(true);
+  });
+});

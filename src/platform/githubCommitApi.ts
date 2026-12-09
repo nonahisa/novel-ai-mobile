@@ -45,7 +45,7 @@ export interface ApiResponse {
 /** `fetch` に似た送受信。本物の `fetch` をそのまま渡せる */
 export type ApiFetch = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string }
+  init: { method: string; headers: Record<string, string>; body?: string; cache?: "no-store" }
 ) => Promise<ApiResponse>;
 
 export interface RepoRef {
@@ -160,6 +160,8 @@ class Api {
     try {
       response = await this.fetcher(`${this.base}${path}`, {
         method,
+        // 端末に覚えさせない（GitHub の答えは `max-age=60`。枝の版を古いまま読むと、送ったあとの取り込みを飛ばす。引継ぎ書 289章）
+        cache: "no-store",
         headers: {
           accept: "application/vnd.github+json",
           authorization: `Bearer ${this.token}`,

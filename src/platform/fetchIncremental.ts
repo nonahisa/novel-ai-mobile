@@ -32,6 +32,12 @@ export interface IncrementalFetchInput {
   apiBase?: string;
   /** 取得そのもの（`depth` が undefined なら深さなし）。端末では isomorphic-git の fetch、試験では偽の GitHub */
   gitFetch: (depth: number | undefined) => Promise<void>;
+  /**
+   * 向こうの枝の版がもう分かっているとき（送ったばかりの版）。枝の版を API で聞き直さない。
+   * 聞き直すと、送る前に聞いた同じ URL の答えを端末が覚えていて（GitHub の答えは `max-age=60`）古い版が返り、
+   * 「もう持っている」と取得を飛ばしていた（2026-12-09 夜 Mac の写しで、送った版が3分後の自動の受信まで手元に無かった。引継ぎ書 289章）
+   */
+  knownHead?: string;
 }
 
 const enc = encodeURIComponent;
@@ -42,6 +48,8 @@ async function apiGet(input: IncrementalFetchInput, path: string): Promise<unkno
   try {
     const response = await fetcher(`${input.apiBase ?? GITHUB_API}${path}`, {
       method: "GET",
+      // 端末に覚えさせない（枝の版は送るたびに変わる）
+      cache: "no-store",
       headers: { accept: "application/vnd.github+json", authorization: `Bearer ${input.token}`, "x-github-api-version": "2022-11-28" },
     });
     if (response.status !== 200) return undefined;
@@ -65,10 +73,13 @@ export async function fetchIncrementally(input: IncrementalFetchInput): Promise<
   const { fs, dir, branch } = input;
   const remoteRef = `refs/remotes/origin/${branch}`;
   const repoPath = `/repos/${enc(input.owner)}/${enc(input.repo)}`;
-  const refData = (await apiGet(input, `${repoPath}/git/ref/heads/${branch.split("/").map(enc).join("/")}`)) as
-    | { object?: { sha?: unknown } }
-    | undefined;
-  const remoteHead = typeof refData?.object?.sha === "string" ? refData.object.sha : undefined;
+  let remoteHead = input.knownHead;
+  if (!remoteHead) {
+    const refData = (await apiGet(input, `${repoPath}/git/ref/heads/${branch.split("/").map(enc).join("/")}`)) as
+      | { object?: { sha?: unknown } }
+      | undefined;
+    remoteHead = typeof refData?.object?.sha === "string" ? refData.object.sha : undefined;
+  }
 
   let depth: number | undefined = 1;
   if (remoteHead) {

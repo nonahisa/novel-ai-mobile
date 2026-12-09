@@ -123,8 +123,10 @@ export type WorkPushResult =
 /** 既定の取り込み：GitHub から浅く取得する（端末の通信の口。取得は文字の本文だけで足りる） */
 function fetchAdopt(input: WorkPushInput): (commit: string) => Promise<void> {
   // 送ったばかりの版は手元の版の子孫なので、新しい分だけを取る（丸ごと取り直さない。引継ぎ書 262章）
-  return async () => {
+  return async (commit) => {
     await fetchIncrementally({
+      // 送ったばかりの版を向こうの版とする（枝の版を聞き直すと、覚えた古い答えが返りうる。引継ぎ書 289章）
+      knownHead: commit,
       fs: input.fs,
       dir: input.dir,
       owner: input.owner,

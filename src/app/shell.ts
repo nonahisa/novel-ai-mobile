@@ -2916,6 +2916,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
           if (applied === "stale") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
           // 同じ行の別の直しと重なる：当てずに残す（決定の行も足さない）
           if (applied === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
+          // 編集者が校閲中の話：書かず、決定の行も足さない（台帳に「採った」を残して編集部へ返さない）
+          if (typeof applied === "object") return void tell(applied.locked);
           if (applied === "failed") return toast("本文に書けませんでした");
         }
         await decideEditorProposal(store, root, proposal.id, status, readGithubUser(globalThis.localStorage)?.login);
@@ -2958,7 +2960,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
         }
         const outcome = await applyProposal(store, proposal, touchedRecorder(store));
         // 同じ行の別の直しと重なるときの理由は長いので、窓で出す（指摘は残す）
-        if (outcome.kind === "overlap") void tell(applyOutcomeText(outcome));
+        if (outcome.kind === "overlap" || (outcome.kind === "failed" && outcome.reason === "review_locked")) void tell(applyOutcomeText(outcome));
         else toast(applyOutcomeText(outcome));
         // 当てた・当てられなくなった指摘は外す。書けなかった（外で変わった など）・重なったときは残す
         if (outcome.kind === "applied" || outcome.kind === "stale") repaint(withoutProposal(readProposals(globalThis.localStorage), accept));

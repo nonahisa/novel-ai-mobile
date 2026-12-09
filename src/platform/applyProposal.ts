@@ -59,6 +59,7 @@ export function applyOutcomeText(outcome: ApplyOutcome): string {
     case "conflict":
       return "競合が残っている話には当てません";
     case "failed":
+      if (outcome.reason === "review_locked" && outcome.detail !== undefined) return outcome.detail;
       return outcome.reason === "modified_externally" ? "読んだあとで本文が変わったので、当てませんでした" : "本文を書けませんでした";
   }
 }

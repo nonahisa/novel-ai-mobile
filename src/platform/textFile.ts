@@ -36,7 +36,8 @@ import { FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type Fil
  * 本体と違うところ：
  * - 「VS Code で開いていて保存していない」（`unsaved_changes`）の確かめは無い。モバイル版の
  *   原稿エディターは自分で書きかけを持つので、書く前に自分で保存を済ませる
- * - 校閲中の話の関所（`setBodyWriteGuard`）は、編集部（段4）を作るときに足す
+ * - 校閲中の話の関所（`setBodyWriteGuard`）は本体と同じ名前・同じ置き所（書き込みの頭）。中身はモバイル版の
+ *   `reviewLockGate.ts`（本体は `features/editorLockGuard.ts`）。関所が投げたら書かせる側へ倒す
  */
 
 export type { TextFileContent };
@@ -58,7 +59,9 @@ export type WriteTextFailureReason =
   | "modified_externally"
   | "path_conflict"
   | "conflict_markers"
-  | "encoding_error";
+  | "encoding_error"
+  /** 編集者が校閲中の話（`setBodyWriteGuard` が断った。`detail` に作者へ出す断りの文） */
+  | "review_locked";
 
 /**
  * 書けたときは、書いたバイト列のハッシュ（`hash`）を返す。次の保存の `expectedHash` に使う
@@ -68,6 +71,16 @@ export type WriteTextFailureReason =
 export type WriteTextFileResult =
   | { ok: true; hash: string; recoveryPath?: string }
   | { ok: false; reason: WriteTextFailureReason; detail?: string; recoveryPaths?: string[] };
+
+/**
+ * **本文を書く前の関所**（本体の `core/textFile.ts` の `setBodyWriteGuard` と同じ形）。断るなら作者へ出す文を返す。
+ * アプリを起こしたときに1回差し込む（`reviewLockGate.ts` の `reviewLockGuard`）。差し込まなければ何もしない
+ */
+export type BodyWriteGuard = (filePath: string) => Promise<string | undefined>;
+let bodyWriteGuard: BodyWriteGuard | undefined;
+export function setBodyWriteGuard(guard: BodyWriteGuard | undefined): void {
+  bodyWriteGuard = guard;
+}
 
 export async function readTextFile(store: FileStore, filePath: string): Promise<TextFileContent> {
   return decodeBytes(await store.readFile(filePath));
@@ -91,6 +104,9 @@ export async function writeTextFilePreservingFormat(
   options: { rewriteEol?: boolean; skipRecovery?: boolean } = {}
 ): Promise<WriteTextFileResult> {
   if (hasConflictMarkers(newText)) return { ok: false, reason: "conflict_markers" };
+  // 編集者が校閲中の話は書かない（本体と同じ）。関所が投げたら書かせる側へ倒す（作者の原稿を触れなくしない）
+  const refusal = await bodyWriteGuard?.(filePath).catch(() => undefined);
+  if (refusal !== undefined) return { ok: false, reason: "review_locked", detail: refusal };
 
   let current: Uint8Array;
   try {

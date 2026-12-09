@@ -40,6 +40,8 @@ export function applyFailureText(result: Extract<ApplyChoiceResult, { ok: false 
       return result.detail ?? "元の文字コードで書けない字があります";
     case "not_offered":
       return "この話では選べません";
+    case "review_locked":
+      return result.detail ?? "編集者が校閲中の話なので、書き込めません";
     default:
       return "書けませんでした。原稿は変えていません";
   }

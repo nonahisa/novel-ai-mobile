@@ -36,10 +36,11 @@ import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./term
 import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
-import { acceptedText, decideEditorProposal, handPlaceOf, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
+import { SAME_LINE_OVERLAP_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
+import { decideEditorProposal, handPlaceOf, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
 import { isOpinionOnlyAnswer, quoteHandTarget, type HandProposalKind } from "../shared";
 import { readGithubUser } from "./githubScreen";
-import { applyFindingToText, DEFAULT_MEMO_MARKERS, mergeReadingSpans, notationModeFor, parseMemos, postingSiteInfo, type MemoMarkers, type PostingSiteId, type ProposalView } from "../shared";
+import { DEFAULT_MEMO_MARKERS, mergeReadingSpans, notationModeFor, parseMemos, postingSiteInfo, type MemoMarkers, type PostingSiteId, type ProposalView } from "../shared";
 import { watchPinchSize } from "./pinchSize";
 import { mountRangeGestures } from "./rangeGestures";
 import { createTrialLog } from "./trialLogFile";
@@ -1200,9 +1201,14 @@ export function mountEpisodeScreen(
       const proposal = editorProposals.find((item) => item.id === decide.dataset.editorProposal);
       if (!proposal) return;
       if (status === "accepted") {
-        const next = acceptedText(pane.value(), proposal);
-        if (!next) return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
-        pane.apply({ text: next.text, selStart: next.caret, selEnd: next.caret });
+        // 同じ行の片方を先に採っていたら、控えから原文を付け替えて当てる（`sameLine.ts`。重なれば当てずに残す）
+        const next = acceptProposalCarrying(path, proposal, proposal.time, pane.value());
+        if (next.kind === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
+        if (next.kind !== "applied") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
+        const caret = next.offset + proposal.suggestion.length;
+        pane.apply({ text: next.text, selStart: caret, selEnd: caret });
+        // 控えるのは、欄へ入ったのを確かめてから
+        if (pane.value() === next.text) recordLineChange(path, next.change);
       }
       const author = readGithubUser(globalThis.localStorage)?.login;
       void decideEditorProposal(store, options.workRoot, proposal.id, status, author)
@@ -1242,14 +1248,20 @@ export function mountEpisodeScreen(
         .catch(() => options.toast("提案を置けませんでした"));
       return;
     }
-    const applied = applyFindingToText(text, proposal);
+    // 同じ行の片方を先に採っていたら、控えから原文を付け替えて当てる（`sameLine.ts`）
+    const applied = applyFindingCarrying(path, proposal, proposal.at, text);
+    // 同じ行の別の直しと重なる：当てずに残し、理由を出す（外さない）
+    if (applied.kind === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
     writeProposals(globalThis.localStorage, withoutProposal(all, proposal.id));
     if (applied.kind !== "applied") {
       options.toast("本文が変わっていて、直す所が見つかりません。この指摘は外しました");
       return paintBoard();
     }
-    const caret = applied.at + proposal.suggestion.length;
+    // 位置は全文の中の位置（前は行の中の位置をそのまま使っていて、2行目より下ではカーソルがずれていた）
+    const caret = applied.offset + proposal.suggestion.length;
     pane.apply({ text: applied.text, selStart: caret, selEnd: caret });
+    // 控えるのは、欄へ入ったのを確かめてから
+    if (pane.value() === applied.text) recordLineChange(path, applied.change);
     paintBoard();
   });
   strip.addEventListener("click", (event) => {

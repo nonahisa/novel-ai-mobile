@@ -82,3 +82,35 @@ test("広い幅（iPad）では、行を押しても全画面にはせず、そ�
   await expect(page.locator(".note-focus")).toHaveCount(0);
   await expect(page).toHaveURL(/#\/episode\//);
 });
+
+// 2026-12-08 AQUOS の実機：編集者の提案「姉→兄」を採ったら、同じ行の AI の指摘「がが→が」が「直す所が見つかりません」で外れ、本文に「がが」が残った。
+// 作者の答え「本体と合わせて直す」（本体 1.15.2 の `core/lineEditJournal.ts`。引継ぎ書 285章）
+test("電話の幅：同じ行の編集者の提案を採ったあと、AI の指摘も全画面から採れる（蛍光ペンは付け替えた原文の直す字）", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  const sameLine = JSON.stringify({ kind: "proposal", id: "e-same", time: new Date(Date.now() - 60_000).toISOString(), proposer: "henshu", file: "本文/第1話 手紙.txt", line: 1, original: "姉から手紙がが届いた。", target: "姉", suggestion: "兄", reason: "第2話では兄", category: "編集部の直し" });
+  await page.addInitScript((item) => {
+    if (!sessionStorage.getItem("seeded")) {
+      localStorage.setItem("novelai.proposals.typo", JSON.stringify([{ ...item, at: new Date(Date.now() - 60_000).toISOString() }]));
+      sessionStorage.setItem("seeded", "1");
+    }
+  }, ai);
+  await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: BODY, [LEDGER]: `${sameLine}\n` });
+  await page.evaluate(() => localStorage.setItem("novelai.github.login", "sakka"));
+
+  // 1件目：編集者の提案を全画面から採る
+  await page.locator(".note-group .note-editor .proposal-why").click();
+  await expect(page.locator(".note-focus .note-focus-mark")).toHaveText("姉");
+  await page.locator('.note-focus [data-editor-decide="accepted"]').click();
+  await expect(page.locator("#toast")).toHaveText("採りました");
+  expect(await readFakeFile(page, PATH)).toBe("兄から手紙がが届いた。\n霧が出た。\n// 確認：灯台の高さ\n");
+
+  // 2件目：同じ行の AI の指摘。行は「兄から…」に変わっているが、直す字「がが」に蛍光ペンが付き、採れる
+  await page.locator(".note-group .note-row.proposal .proposal-why").click();
+  const focus = page.locator(".note-focus");
+  await expect(focus.locator(".note-focus-line.current")).toHaveText("兄から手紙がが届いた。");
+  await expect(focus.locator(".note-focus-mark")).toHaveText("がが");
+  await focus.locator("[data-accept]").click();
+  await expect(page.locator("#toast")).toHaveText("本文を直しました");
+  expect(await readFakeFile(page, PATH)).toBe("兄から手紙が届いた。\n霧が出た。\n// 確認：灯台の高さ\n");
+  await expect(page.locator(".note-group .note-row.proposal")).toHaveCount(0);
+});

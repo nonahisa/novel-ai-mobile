@@ -1,0 +1,125 @@
+import { LineEditJournal, SAME_LINE_OVERLAP_REASON, applyFindingToText, carryAroundDetection, locateProposal, type LineEdit } from "../shared";
+
+/**
+ * **同じ行に指摘・提案が2件あるとき、片方を採っても、もう片方が当たるようにする**（2026-12-08 AQUOS の実機で見つかった。
+ * 作者の答え「本体と合わせて直す」。引継ぎ書 281章・285章。本体の設計書 6.96.5・`core/lineEditJournal.ts`）。
+ *
+ * 指摘も提案も、検知した日の原文（その行の文）を覚えている。同じ行の片方を採ると行が変わり、もう片方の原文は
+ * 本文から消える。そこで、当てた1行の書き換えを**アプリを起こしているあいだだけ**控え、原文が見つからないときに、
+ * 控えた書き換えの位置から計算して原文を付け替える（本体の部品。**探し直さない**）。
+ *
+ * - 付け替えるのは、控えの鎖が一続きで、最後の控えのあと誰もその行に手を入れていないときだけ（作者が手で直した行には当てない）
+ * - 2つの直しが重なる（直す字が書き換わった・前に同じ句ができた）ときは、当てずに残して理由を出す（`overlap`）
+ * - 時刻の無い AI の指摘（0.9.2 までに覚えたもの）は付け替えない（どの控えからたどってよいか決められない）。今までどおり外れる
+ * - 台帳（proposals.jsonl）と端末の覚えの原文は書き換えない。付け替えるのは当てる計算だけ
+ * - アプリを落として開き直すと控えは空になり、2件目は今までどおり外れる
+ *
+ * 入口は4つ（原稿の板の AI の指摘・編集者の提案、下のタブと電話の全画面の AI の指摘・編集者の提案）。控えは1つを分け合う
+ */
+export const lineEdits = new LineEditJournal();
+
+export { SAME_LINE_OVERLAP_REASON };
+
+/** 控えの鍵。iOS の置き場の名前は NFD のことがあり、台帳や覚えの道は NFC なので、そろえてから渡す（引継ぎ書 263章） */
+const keyOf = (path: string): string => path.normalize("NFC");
+
+/** 当てた1行の書き換え（書き込みが通ったあとに控える） */
+export interface LineChange {
+  /** 1始まりの行 */
+  line: number;
+  /** 書き換える前のその行 */
+  lineBefore: string;
+  edit: LineEdit;
+}
+
+export type SameLineOutcome =
+  /** 当てた。`offset` は全文の中で修正案を入れた位置 */
+  | { kind: "applied"; text: string; offset: number; change: LineChange }
+  /** 同じ行の別の直しと重なる。当てずに残す */
+  | { kind: "overlap" }
+  /** 本文が変わっていて、直す所が見つからない */
+  | { kind: "stale" };
+
+interface Replacement {
+  line: number;
+  original: string;
+  target: string;
+  suggestion: string;
+}
+
+function outcomeAt(text: string, item: Replacement, atInLine: number, appliedText: string): SameLineOutcome {
+  const lines = text.split("\n");
+  const lineBefore = lines[item.line - 1];
+  if (lineBefore === undefined) return { kind: "stale" };
+  const lineStart = lines.slice(0, item.line - 1).reduce((sum, row) => sum + row.length + 1, 0);
+  return {
+    kind: "applied",
+    text: appliedText,
+    offset: lineStart + atInLine,
+    change: { line: item.line, lineBefore, edit: { at: atInLine, removed: item.target, inserted: item.suggestion } },
+  };
+}
+
+/**
+ * AI の指摘を本文（LF の全文）へ当てる計算。当て方は本体の `applyFindingToText`、付け替えは本体の `carryAroundDetection`
+ * （本体の提案パネルの［適用］と同じ順）。
+ *
+ * @param time 指摘を覚えた時刻（ISO 8601）。無ければ付け替えない
+ */
+export function applyFindingCarrying(path: string, finding: Replacement, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): SameLineOutcome {
+  let applied = applyFindingToText(text, finding);
+  const query = { original: finding.original, target: finding.target, line: finding.line };
+  if (applied.kind === "originalMissing") {
+    if (time === undefined) return { kind: "stale" };
+    const carried = carryAroundDetection(journal, keyOf(path), query, time, text, false);
+    if (carried.kind === "broken") return { kind: "overlap" };
+    if (carried.kind !== "carried") return { kind: "stale" };
+    applied = applyFindingToText(text, { ...finding, original: carried.original });
+  } else if (applied.kind === "applied" && time !== undefined) {
+    // 原文はまだ在る：覚えたあとに同じ行を書き換えていて、前に同じ句ができ、当たる所がずれたなら止める
+    if (carryAroundDetection(journal, keyOf(path), query, time, text, true).kind === "broken") return { kind: "overlap" };
+  }
+  if (applied.kind !== "applied") return { kind: "stale" };
+  return outcomeAt(text, finding, applied.at, applied.text);
+}
+
+/**
+ * 編集者の提案を本文（LF の全文）へ当てる計算。照らし方は置く側と同じ本体の `locateProposal`（本体の `acceptProposal` と同じ順）。
+ *
+ * @param time 提案を出した時刻（台帳の `time`）
+ */
+export function acceptProposalCarrying(path: string, proposal: Replacement, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): SameLineOutcome {
+  let located = locateProposal(text, proposal);
+  const query = { original: proposal.original, target: proposal.target, line: proposal.line };
+  if (located.kind === "originalMissing" && time !== undefined) {
+    const carried = carryAroundDetection(journal, keyOf(path), query, time, text, false);
+    if (carried.kind === "broken") return { kind: "overlap" };
+    if (carried.kind === "carried") located = locateProposal(text, { ...proposal, original: carried.original });
+  } else if (located.kind === "found") {
+    // 時刻の無い提案も、絞らずに引く（偽の重なりが出ても断る側なので、原稿は壊れない。本体と同じ）
+    if (carryAroundDetection(journal, keyOf(path), query, time, text, true).kind === "broken") return { kind: "overlap" };
+  }
+  if (located.kind !== "found") return { kind: "stale" };
+  const lines = text.split("\n");
+  const lineBefore = lines[proposal.line - 1];
+  if (lineBefore === undefined) return { kind: "stale" };
+  const lineAfter = lineBefore.slice(0, located.at) + proposal.suggestion + lineBefore.slice(located.at + proposal.target.length);
+  const appliedText = [...lines.slice(0, proposal.line - 1), lineAfter, ...lines.slice(proposal.line)].join("\n");
+  return outcomeAt(text, proposal, located.at, appliedText);
+}
+
+/**
+ * 画面に出すときの原文（電話の全画面の蛍光ペン）。原文がその行にまだ在ればそのまま。消えていて、控えから付け替えられるなら
+ * 付け替えた原文。どちらでもなければ元の原文（呼ぶ側は、見つからなければ行ぜんたいに印を付ける）
+ */
+export function shownOriginal(path: string, item: { line: number; original: string; target: string }, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): string {
+  const lineText = text.split("\n")[item.line - 1] ?? "";
+  if (lineText.includes(item.original) || time === undefined) return item.original;
+  const carried = carryAroundDetection(journal, keyOf(path), { original: item.original, target: item.target, line: item.line }, time, text, false);
+  return carried.kind === "carried" ? carried.original : item.original;
+}
+
+/** 当てた書き換えを控える。**書き込み（欄へ入れる・ファイルへ書く）が通った直後に**呼ぶ */
+export function recordLineChange(path: string, change: LineChange, journal: LineEditJournal = lineEdits): void {
+  journal.record(keyOf(path), change.line, change.lineBefore, change.edit);
+}

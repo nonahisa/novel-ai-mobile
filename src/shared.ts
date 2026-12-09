@@ -210,7 +210,9 @@ export {
   TYPO_DICTIONARY_LIMIT,
 } from "novel-ai-assistant/src/prompts/typoCheck";
 export { parseTypoCheckResult, validateTypoIssues, looksArchaicText, type AcceptedTypoIssue } from "novel-ai-assistant/src/core/typoCheckValidation";
-export { applyFindingToText } from "novel-ai-assistant/src/core/findingApply";
+export { applyFindingToText, type LineEdit } from "novel-ai-assistant/src/core/findingApply";
+// 同じ行に指摘・提案が2件あるときの付け替え（本体 1.15.2。設計書 6.96.5。`platform/sameLine.ts` が呼ぶ）
+export { LineEditJournal, SAME_LINE_OVERLAP_REASON, carryAroundDetection } from "novel-ai-assistant/src/core/lineEditJournal";
 export { toOpenAIJsonSchema, toGeminiSchema } from "novel-ai-assistant/src/ai/jsonSchema";
 // 推敲（段2。2026-11-18）：頼みの文・スキーマ・答えの読み方と確かめ・作品の作法・直さない語
 export {

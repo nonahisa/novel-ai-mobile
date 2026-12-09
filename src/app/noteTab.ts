@@ -2,6 +2,7 @@ import { parseMemos, type ProposalView } from "../shared";
 import { readEditorProposals } from "../platform/editorProposals";
 import { classifyWorks } from "../platform/editorWorkspace";
 import type { FileStore } from "../platform/fileStore";
+import { shownOriginal } from "../platform/sameLine";
 import { readWorkMemoMarkers } from "../platform/memoMarkers";
 import { readTextFile } from "../platform/textFile";
 import { findWorkRoots } from "../platform/workScan";
@@ -99,11 +100,14 @@ export function renderNoteGroups(groups: readonly NoteGroup[]): string {
  * - 絞る：見出しの話の名前と［←］のほかは出さない
  * - 本文は書き換えない（書き換えるのは［採る］を押したときだけ。一覧と同じ道）
  */
-export function noteFocusRange(text: string, row: NoteRow): { line: number; start: number; end: number } {
+/** `path` を渡すと、同じ行の片方を先に採って原文が変わっていても、付け替えた原文で直す字を指す（`sameLine.ts`） */
+export function noteFocusRange(text: string, row: NoteRow, path?: string): { line: number; start: number; end: number } {
   const lines = text.split("\n");
   const lineText = lines[row.line - 1] ?? "";
   if (row.kind === "memo") return { line: row.line, start: 0, end: lineText.length };
-  const { original, target } = row.proposal;
+  const { target } = row.proposal;
+  const time = row.kind === "ai" ? row.proposal.at : row.proposal.time;
+  const original = path === undefined ? row.proposal.original : shownOriginal(path, { line: row.line, original: row.proposal.original, target }, time, text);
   const from = lineText.indexOf(original);
   const inside = original.indexOf(target);
   if (from < 0 || inside < 0) return { line: row.line, start: 0, end: lineText.length };
@@ -111,7 +115,7 @@ export function noteFocusRange(text: string, row: NoteRow): { line: number; star
 }
 
 export function renderNoteFocus(group: Pick<NoteGroup, "name" | "root" | "path" | "editorWork">, text: string, row: NoteRow): string {
-  const range = noteFocusRange(text, row);
+  const range = noteFocusRange(text, row, group.path);
   const lines = text.split("\n");
   const body = lines
     .map((line, index) => {

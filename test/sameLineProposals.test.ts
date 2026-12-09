@@ -88,6 +88,18 @@ describe("原稿を壊さない側の決まり", () => {
     expect(applyOutcomeText({ kind: "overlap" })).toBe(SAME_LINE_OVERLAP_REASON);
   });
 
+  // 4つの枝のうち、外れると別の字を書き換えるのはここだけ：原文は行に在るが、先に採った直しで前に同じ句ができている
+  it("原文がまだ在っても、先に採った直しで前に同じ句ができていたら、当てない（1つ目の「姉は」へ当てない）", async () => {
+    const TWO = "兄は来た。姉は言う。\n霧が出た。\n";
+    const { store, path, read } = await setup(TWO);
+    expect(await acceptEditorProposalInFile(store, path, editor("兄", "姉", "兄は来た。"))).toBe("applied");
+    expect(await read()).toBe("姉は来た。姉は言う。\n霧が出た。\n");
+    // 覚えたときの「姉は」は2つ目。いまは1つ目にも同じ句があり、最初に見つかるのは1つ目
+    expect(await applyProposal(store, ai(path, "姉", "妹", "姉は"))).toEqual({ kind: "overlap" });
+    expect(await acceptEditorProposalInFile(store, path, editor("姉", "妹", "姉は"))).toBe("overlap");
+    expect(await read()).toBe("姉は来た。姉は言う。\n霧が出た。\n");
+  });
+
   it("片方を採ったあと、作者が手でその行を直していたら、付け替えない（今までどおり外れる）", async () => {
     const { store, path, read } = await setup();
     expect(await acceptEditorProposalInFile(store, path, editor("姉", "兄"))).toBe("applied");

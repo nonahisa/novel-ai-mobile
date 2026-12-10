@@ -51,6 +51,8 @@ import { createWritingRecorder, type WritingRecorder } from "../platform/writing
 import { deviceId as readDeviceId } from "../platform/deviceSettings";
 import { readWorkSeries, seriesNeighbors, writeWorkSeries } from "../platform/workSeries";
 import { checkRemovable, removeWorkFolder } from "../platform/workRemove";
+import { buildUnsentExport, unsentExportName } from "../platform/editorWorkExport";
+import { placeTextFile } from "./placeTextFile";
 import { watchLongPress } from "./longPress";
 import { mountOrphanDrafts } from "./orphanDrafts";
 import { createDraftJournal, shouldRestore } from "./draftJournal";
@@ -554,19 +556,67 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       if (picked === "remove") {
         const backend = new CapacitorGitFsBackend();
         const check = await checkRemovable(store, createGitFs(backend), workRoot);
+        // 見分けられない作品（unknown）は編集部の作品とみなさない（作者の作品を、送っていないまま外さない）
+        if (!check.ok && check.unsentOnly && (await isEditorWork(store, workRoot)) === true) return void exportThenRemove(workRoot);
         if (!check.ok) return tell(check.reason);
         const title = await readWorkLayout(store, workRoot).then((layout) => layout.title).catch(() => workRoot);
         // 作者のデータを消すので、確かめの窓に残す（設計書 4.6）
         if (!(await askChoice(`「${title}」をこの端末から外します。端末の中のフォルダーは消え、元に戻せません。GitHub の置き場は消しません（取り寄せ直せます）`, "外す", "やめる"))) return;
-        await removeWorkFolder(backend, workRoot);
-        writeProposals(globalThis.localStorage, readProposals(globalThis.localStorage).filter((proposal) => proposal.root !== workRoot));
-        // 編集部として受け取った作品なら、その覚えも外す（「この作品の編集終了」。設計書 13.4）
-        if (editor) rememberEditorWork(globalThis.localStorage, workRoot, false);
+        await removeFromDevice(backend, workRoot, editor);
         toast("外しました");
         render();
       }
     });
   });
+
+  /** 端末の中のフォルダーと、この端末の覚えを消す（確かめてから呼ぶ） */
+  const removeFromDevice = async (backend: CapacitorGitFsBackend, workRoot: string, editor: boolean): Promise<void> => {
+    await removeWorkFolder(backend, workRoot);
+    writeProposals(globalThis.localStorage, readProposals(globalThis.localStorage).filter((proposal) => proposal.root !== workRoot));
+    // 編集部として受け取った作品なら、その覚えも外す（「この作品の編集終了」。設計書 13.4）
+    if (editor) rememberEditorWork(globalThis.localStorage, workRoot, false);
+  };
+  /**
+   * 編集部の作品：送っていない提案を書き出し、置けたのを確かめてから外す（2026-12-10 作者の答え。`editorWorkExport.ts`）。
+   * 書き出せない・書き出しをやめた・書き出したあとで中身が変わったときは、何も消さない
+   */
+  const exportThenRemove = async (workRoot: string): Promise<void> => {
+    const backend = new CapacitorGitFsBackend();
+    const title = await readWorkLayout(store, workRoot).then((layout) => layout.title).catch(() => workRoot);
+    let removing = false;
+    try {
+      const unsent = await buildUnsentExport(createGitFs(backend), workRoot, title);
+      if (unsent.kind === "refused") return void tell(unsent.reason);
+      if (unsent.kind === "none") return void tell("送っていない変更が無くなりました。もう一度［登録の解除］を押してください");
+      const what = unsent.proposals > 0 ? `送っていない提案・メモが ${unsent.proposals}件` : "送っていない記録";
+      const go = await askChoice(
+        `「${title}」には、${what}あります。送れるときは、先に「6. 校閲終了・作者へ返却」で返してください。送れないときは、ファイルに書き出してから外せます。`,
+        "書き出し",
+        "やめる"
+      );
+      if (!go) return;
+      const placed = await placeTextFile(unsentExportName(title, new Date()), unsent.body);
+      if (!placed.ok) return void tell(placed.cancelled ? "書き出しを終えていないので、外していません。" : "書き出せなかったので、外していません。");
+      const sure = await askChoice(
+        `書き出しました（${placed.where}）。「${title}」をこの端末から外します。端末の中のフォルダーは消え、元に戻せません。GitHub の置き場は消しません。`,
+        "外す",
+        "やめる"
+      );
+      if (!sure) return;
+      // 窓を出しているあいだに受信などで中身が変わっていたら、書き出していない物を消さない
+      const again = await buildUnsentExport(createGitFs(backend), workRoot, title);
+      if (again.kind !== "ready" || again.body !== unsent.body || busyRepos().includes(workRoot)) {
+        return void tell("書き出したあとで中身が変わったので、外していません。もう一度［登録の解除］を押してください");
+      }
+      removing = true;
+      await removeFromDevice(backend, workRoot, true);
+      toast("外しました");
+      render();
+    } catch (error) {
+      noteFailure("書き出してから外す", error, { 作品: workRoot });
+      void tell(removing ? "外している途中で止まりました。提案の書き出しは済んでいます。作品の一覧を見直してください。" : "書き出せなかったので、外していません。");
+    }
+  };
 
   /** 作品の長押し → シリーズ：隣の作品を選んでつなぐ・全部外して解く（本体の `features/setSeries.ts` と同じ流れ） */
   const linkSeries = async (workRoot: string): Promise<void> => {

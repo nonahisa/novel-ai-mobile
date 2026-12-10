@@ -44,7 +44,7 @@ export function copyRepoOf(site: EditingSite): GithubRepoRef | undefined {
 }
 
 /** 生の中身を読む送受信（本物の `fetch` をそのまま渡せる） */
-export type RawFetch = (url: string, init: { method: string; headers: Record<string, string> }) => Promise<{ status: number; text(): Promise<string> }>;
+export type RawFetch = (url: string, init: { method: string; headers: Record<string, string>; cache?: "no-store" }) => Promise<{ status: number; text(): Promise<string> }>;
 
 export type CopyReadResult = { ok: true; text: string } | { ok: false; kind: "offline" | "no_access" | "sign_in_again" | "unknown" };
 
@@ -61,6 +61,8 @@ export async function readCopyFile(
   try {
     response = await fetcher(url, {
       method: "GET",
+      // 端末に覚えさせない（GitHub の答えは `max-age=60`。届いたばかりの鍵・提案を読み落とす。引継ぎ書 289章）
+      cache: "no-store",
       headers: { Accept: "application/vnd.github.raw+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
     });
   } catch {

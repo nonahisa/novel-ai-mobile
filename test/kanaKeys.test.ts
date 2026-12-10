@@ -11,6 +11,7 @@ import {
   finishRomaji,
   flickDirection,
   markKana,
+  padKeys,
   pressToggle,
   readKeyboardPrefs,
   toKatakana,
@@ -31,6 +32,25 @@ describe("フリック", () => {
     const all = FLICK_KANA.flat();
     for (const kana of GOJUON) expect(all).toContain(kana);
     for (const key of [...FLICK_KANA, ...FLICK_SYMBOLS]) expect([0, 5]).toContain(key.length);
+  });
+});
+
+describe("字種", () => {
+  test("片仮名はかなと同じ置き場。英字は26字が全部打てる。どの字種も12キー", () => {
+    expect(padKeys("kata")[1]).toEqual(["カ", "キ", "ク", "ケ", "コ"]);
+    expect(padKeys("kata")[7]).toEqual(["ヤ", "「", "ユ", "」", "ヨ"]);
+    for (const letter of "abcdefghijklmnopqrstuvwxyz") expect(padKeys("latin").flat()).toContain(letter);
+    for (const digit of "0123456789") expect(padKeys("symbol").flat()).toContain(digit);
+    for (const type of ["kana", "kata", "latin", "symbol"] as const) {
+      expect(padKeys(type)).toHaveLength(12);
+      for (const key of padKeys(type)) expect([0, 5]).toContain(key.length);
+    }
+  });
+  test("片仮名にも゛・゜・小さい字が付く", () => {
+    expect(cycleKana("ハ")).toBe("バ");
+    expect(cycleKana("ツ")).toBe("ッ");
+    expect(markKana("カ", "voiced")).toBe("ガ");
+    expect(cycleKana("ン")).toBe("ン");
   });
 });
 
@@ -140,7 +160,8 @@ describe("両手で打つ", () => {
 
 test("覚えが壊れていれば既定（フリック・QWERTY・左右2つ）", () => {
   const read = (value: string | null) => readKeyboardPrefs({ getItem: () => value });
-  expect(read(null)).toEqual({ kind: "flick", layout: "qwerty", sides: "both" });
-  expect(read("{ 壊れ")).toEqual({ kind: "flick", layout: "qwerty", sides: "both" });
-  expect(read('{"kind":"keys","layout":"jis","sides":"upside"}')).toEqual({ kind: "keys", layout: "jis", sides: "both" });
+  const usual = { kind: "flick", layout: "qwerty", sides: "both", left: "kana", right: "kana" };
+  expect(read(null)).toEqual(usual);
+  expect(read("{ 壊れ")).toEqual(usual);
+  expect(read('{"kind":"keys","layout":"jis","sides":"upside","left":"symbol","right":"hangul"}')).toEqual({ ...usual, kind: "keys", layout: "jis", left: "symbol" });
 });

@@ -3065,3 +3065,34 @@ html:has(.pull-zone) body {
 .kb-rows > div > .ww {
   flex-grow: 3.2;
 }
+/* 字種キー：4つの字種を縦に並べ、いまのものを濃く出す。押しているあいだの字の札は、2字入るので横に広げる */
+.kb-key.kb-type {
+  flex-direction: column;
+  justify-content: space-evenly;
+  overflow: visible;
+}
+.kb-type span {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.2;
+}
+.kb-type span.now {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 600;
+}
+.kb-type .kb-pop {
+  position: static;
+}
+.kb-type .kb-pop i {
+  width: 48px;
+  font-size: 14px;
+}
+/* 左の端の鍵盤では、左へ出す札が画面の外へ出るので、上の段の左に置く */
+.kb-type .kb-pop .d1 {
+  right: auto;
+  left: 0;
+  top: calc(-2 * 48px - 4px);
+}

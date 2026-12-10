@@ -1,22 +1,25 @@
 import { chooseFrom } from "./dialog";
 import {
-  FLICK_KANA,
-  FLICK_SYMBOLS,
   GOJUU_ROWS,
   JIS_ROWS,
+  PAD_TYPES,
+  PAD_TYPE_LABEL,
   PressQueue,
   QWERTY_ROWS,
   cycleKana,
   finishRomaji,
   flickDirection,
   markKana,
+  padKeys,
   pressToggle,
   readKeyboardPrefs,
+  toHiragana,
   toKatakana,
   typeRomaji,
   writeKeyboardPrefs,
   type FlickDirection,
   type KeyboardPrefs,
+  type PadType,
   type ToggleState,
 } from "./kanaKeys";
 import { escapeHtml } from "./menuScreen";
@@ -28,6 +31,7 @@ import type { OwnKeyboardPane } from "./ownKeyboardPane";
  *
  * - 置き方は2つ：**帯**（原稿の下）と、**両脇**（横向きの12キー。左右の端に寄せ、真ん中は下まで原稿。案A）
  * - タブレットの12キーは設定で［左右2つ］［右だけ］［左だけ］。スマホはいつも1つ
+ * - **左右の12キーは、字種（かな・カナ・英字・数字）を別々に持つ**（作者の頼み 2026-12-10 夜）。字種キーを押すと次へ、動かす向きで直に選べる
  * - 変換のエンジンはまだ無い。候補には打ったかなと片仮名だけを出す
  * - 指は1本ずつ番号で追う（両手で同時に押せる）。入れる順は押した順（`PressQueue`）
  */
@@ -35,7 +39,10 @@ import type { OwnKeyboardPane } from "./ownKeyboardPane";
 /** この幅と高さがどちらも要る（スマホを横にしても、左右2つにはしない） */
 const TABLET_MIN = 600;
 
+/** 「キーボード」（ローマ字・五十音・JIS かな）の面。12キーの字種は左右が別々に持つ（`prefs.left`・`prefs.right`） */
 type Page = "kana" | "symbol" | "latin";
+/** 12キーの置き場。`board` は「キーボード」の形で［記号］を押したときの面 */
+type PadId = "left" | "right" | "board";
 type Act = "backspace" | "enter" | "space" | "cancel" | "left" | "right" | "cycle" | "voiced" | "semi" | "small" | "symbol" | "latin" | "kana" | "shift" | "settings" | "hide";
 
 export interface OwnKeyboard {
@@ -55,7 +62,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   let page: Page = "kana";
   let shown = true;
   /** 英字の大文字。1字打つと戻る */
-  let upper = false;
+  const upper: Record<PadId, boolean> = { left: false, right: false, board: false };
+  const typeOf = (id: PadId): PadType => (id === "board" ? "symbol" : prefs[id]);
   let toggle: ToggleState | undefined;
   /** 候補の何番目を選んでいるか（［空白］で進む） */
   let picked = 0;
@@ -64,13 +72,15 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
 
   const act = (name: Act, label: string, cls = "") => `<button type="button" tabindex="-1" class="kb-key sub ${cls}" data-act="${name}">${label}</button>`;
   const char = (ch: string, kind: "kana" | "letter" | "insert") => `<button type="button" tabindex="-1" class="kb-key" data-${kind}="${escapeHtml(ch)}">${escapeHtml(ch)}</button>`;
-  const pad = () => {
-    const symbols = page === "symbol";
+  const pad = (id: PadId) => {
+    const type = typeOf(id);
+    const keys = padKeys(type);
+    const typeKey = `<button type="button" tabindex="-1" class="kb-key sub two kb-type" data-type-key aria-label="字種（いま${PAD_TYPE_LABEL[type]}）">${PAD_TYPES.map((item) => `<span${item === type ? ' class="now"' : ""}>${PAD_TYPE_LABEL[item]}</span>`).join("")}</button>`;
     const left = [
       act("cancel", "取消"),
       prefs.kind === "toggle" ? act("right", "→") : act("left", "←"),
-      symbols ? act("kana", "かな") : act("symbol", "記号"),
-      act("latin", "英字"),
+      id === "board" ? act("kana", "かな", "two") : typeKey,
+      "",
     ];
     const right = [act("backspace", "⌫"), act("space", "空白"), act("enter", "改行", "go two")];
     let html = "";
@@ -78,26 +88,26 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       html += left[r];
       for (let c = 0; c < 3; c++) {
         const i = r * 3 + c;
-        const chars = (symbols ? FLICK_SYMBOLS : FLICK_KANA)[i]!;
+        const chars = keys[i]!.map((ch) => (type === "latin" && upper[id] ? ch.toUpperCase() : ch));
         if (chars.length === 0) {
-          html += act("cycle", "゛゜小");
+          html += type === "latin" ? act("shift", "⇧", upper[id] ? "held" : "") : act("cycle", "゛゜小");
           continue;
         }
-        const around = prefs.kind === "flick" || symbols ? chars.slice(1).map((ch, d) => (ch ? `<small class="d${d + 1}">${escapeHtml(ch)}</small>` : "")).join("") : "";
+        const around = prefs.kind === "flick" || type === "symbol" ? chars.slice(1).map((ch, d) => (ch ? `<small class="d${d + 1}">${escapeHtml(ch)}</small>` : "")).join("") : "";
         html += `<button type="button" tabindex="-1" class="kb-key" data-flick="${i}">${escapeHtml(chars[0]!)}${around}</button>`;
       }
       html += right[r] ?? "";
     }
-    return `<div class="kb-pad">${html}</div>`;
+    return `<div class="kb-pad" data-pad="${id}">${html}</div>`;
   };
   const bottom = (more: string) => `<div>${act(page === "kana" ? "symbol" : "kana", page === "kana" ? "記号" : "かな", "w")}${more}${act("enter", "改行", "w go")}</div>`;
   const space = act("space", "空白", "ww");
   const board = () => {
-    if (page === "symbol") return pad();
+    if (page === "symbol") return pad("board");
     if (page === "latin" || prefs.layout === "qwerty") {
       const latin = page === "latin";
-      const letters = (line: string) => [...line].map((ch) => char(latin && upper ? ch.toUpperCase() : ch, latin ? "insert" : "letter")).join("");
-      return `<div class="kb-rows"><div>${letters(QWERTY_ROWS[0]!)}</div><div>${letters(QWERTY_ROWS[1]!)}${char("ー", latin ? "insert" : "kana")}</div><div>${latin ? act("shift", "⇧", upper ? "w held" : "w") : act("latin", "英字", "w")}${letters(QWERTY_ROWS[2]!)}${act("backspace", "⌫", "w")}</div>${bottom(char("、", "insert") + space + char("。", "insert"))}</div>`;
+      const letters = (line: string) => [...line].map((ch) => char(latin && upper.board ? ch.toUpperCase() : ch, latin ? "insert" : "letter")).join("");
+      return `<div class="kb-rows"><div>${letters(QWERTY_ROWS[0]!)}</div><div>${letters(QWERTY_ROWS[1]!)}${char("ー", latin ? "insert" : "kana")}</div><div>${latin ? act("shift", "⇧", upper.board ? "w held" : "w") : act("latin", "英字", "w")}${letters(QWERTY_ROWS[2]!)}${act("backspace", "⌫", "w")}</div>${bottom(char("、", "insert") + space + char("。", "insert"))}</div>`;
     }
     const kana = (line: string) => [...line].map((ch) => (ch === "　" ? "<span></span>" : ch === "゛" ? act("voiced", ch) : ch === "゜" ? act("semi", ch) : char(ch, "kana"))).join("");
     if (prefs.layout === "gojuu") {
@@ -108,7 +118,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   };
   const candidates = () => {
     const kana = finishRomaji(pane.composition());
-    return kana === "" ? [] : [...new Set([kana, toKatakana(kana)])];
+    return kana === "" ? [] : [...new Set([kana, toHiragana(kana), toKatakana(kana)])];
   };
   const strip = () => `<div class="kb-strip"><div class="kb-cands"></div>${act("settings", "形")}${act("hide", "閉じる")}</div>`;
   const paintCandidates = () => {
@@ -121,7 +131,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
 
   const tablet = () => Math.min(window.innerWidth, window.innerHeight) >= TABLET_MIN;
   const render = () => {
-    const padKind = (prefs.kind !== "keys" && page !== "latin") || page === "symbol";
+    const padKind = prefs.kind !== "keys";
     const landscape = window.innerWidth > window.innerHeight;
     const sides = padKind && landscape;
     const two = padKind && tablet() && prefs.sides === "both";
@@ -130,9 +140,9 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     root.dataset.kb = !shown ? "off" : sides ? (two ? "both" : onLeft ? "left" : "right") : "band";
     // 両脇に置くときは、話の一覧と横の板をしまう（真ん中の原稿の幅を残す。閉じれば元に戻る）
     if (layout) layout.dataset.kbSides = shown && sides ? "on" : "off";
-    parts.left.innerHTML = shown && sides && onLeft ? strip() + pad() : "";
-    parts.right.innerHTML = shown && sides && onRight ? (two ? '<div class="kb-strip"></div>' : strip()) + pad() : "";
-    parts.band.innerHTML = !shown || sides ? "" : two ? `<div class="kb-two">${pad()}<div class="kb-mid">${strip()}</div>${pad()}</div>` : `${strip()}${padKind ? `<div class="kb-one ${onLeft ? "left" : "right"}">${pad()}</div>` : board()}`;
+    parts.left.innerHTML = shown && sides && onLeft ? strip() + pad("left") : "";
+    parts.right.innerHTML = shown && sides && onRight ? (two ? '<div class="kb-strip"></div>' : strip()) + pad("right") : "";
+    parts.band.innerHTML = !shown || sides ? "" : two ? `<div class="kb-two">${pad("left")}<div class="kb-mid">${strip()}</div>${pad("right")}</div>` : `${strip()}${padKind ? `<div class="kb-one ${onLeft ? "left" : "right"}">${pad(onLeft ? "left" : "right")}</div>` : board()}`;
     for (const part of Object.values(parts)) part.hidden = part.innerHTML === "";
     paintCandidates();
     root.style.setProperty("--kb-h", `${Math.ceil(parts.band.hidden ? 0 : parts.band.getBoundingClientRect().height)}px`);
@@ -140,7 +150,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
 
   /* ---------- 押したことを字に ---------- */
 
-  const type = (kana: string) => pane.compose(pane.composition() + kana);
+  const typeKana = (kana: string) => pane.compose(pane.composition() + kana);
   const last = (change: (ch: string) => string) => {
     const chars = [...pane.composition()];
     const ch = chars.pop();
@@ -151,7 +161,14 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     commit();
     pane.insert(text);
   };
-  const run = (name: Act): void => {
+  const setType = (id: "left" | "right", type: PadType) => {
+    commit();
+    prefs = { ...prefs, [id]: type };
+    upper[id] = false;
+    writeKeyboardPrefs(storage, prefs);
+    render();
+  };
+  const run = (name: Act, id: PadId): void => {
     const composing = pane.isComposing();
     switch (name) {
       case "backspace":
@@ -183,7 +200,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
         page = name;
         return render();
       case "shift":
-        upper = !upper;
+        upper[id] = !upper[id];
         return render();
       case "settings":
         return void openSettings();
@@ -235,36 +252,54 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const data = key.dataset;
     const before = toggle;
     toggle = undefined;
-    if (data.act !== undefined) return run(data.act as Act);
-    if (data.cand !== undefined) return pane.commit(candidates()[Number(data.cand)]);
-    if (data.insert !== undefined) {
-      put(data.insert);
-      if (upper) {
-        upper = false;
-        render();
-      }
-      return;
+    const id = (key.closest<HTMLElement>("[data-pad]")?.dataset.pad ?? "board") as PadId;
+    if (data.act !== undefined) return run(data.act as Act, id);
+    if (data.typeKey !== undefined) {
+      if (id === "board") return;
+      // 押すだけなら次の字種へ。動かせば、その向きの字種へ（左：かな・上：カナ・右：英字・下：数字）
+      const next = direction === 0 ? (PAD_TYPES.indexOf(prefs[id]) + 1) % PAD_TYPES.length : direction - 1;
+      return setType(id, PAD_TYPES[next]!);
     }
+    /** 字を1つそのまま入れる。大文字は1字だけで戻す */
+    const putOnce = (text: string) => {
+      put(text);
+      if (!upper[id]) return;
+      upper[id] = false;
+      render();
+    };
+    if (data.cand !== undefined) return pane.commit(candidates()[Number(data.cand)]);
+    if (data.insert !== undefined) return putOnce(data.insert);
     picked = 0;
     if (data.letter !== undefined) return pane.compose(typeRomaji(pane.composition(), data.letter));
-    if (data.kana !== undefined) return type(data.kana);
+    if (data.kana !== undefined) return typeKana(data.kana);
     if (data.flick === undefined) return;
     const i = Number(data.flick);
-    if (page === "symbol") {
-      const symbol = FLICK_SYMBOLS[i]![direction];
-      return symbol ? put(symbol) : undefined;
-    }
-    if (prefs.kind === "toggle") {
-      // 途中のかなが無くなっていれば（確定した・消した）、替える字が無いので新しく始める
-      const next = pressToggle(pane.isComposing() ? before : undefined, i, at);
-      if (next.replace) pane.compose([...pane.composition()].slice(0, -1).join("") + next.char);
-      else type(next.char);
+    const type = typeOf(id);
+    const chars = padKeys(type)[i]!.map((ch) => (type === "latin" && upper[id] ? ch.toUpperCase() : ch));
+    if (type === "latin" && prefs.kind === "toggle") {
+      // 英字は途中の字を持たずにそのまま入れるので、替えるときは前の1字を消して入れ直す
+      const next = pressToggle(before, i + 100 * (id === "left" ? 1 : 2), at, chars.join(""));
+      if (next.replace) pane.backspace();
+      pane.insert(next.char);
       toggle = next.state;
       return;
     }
-    const ch = FLICK_KANA[i]![direction];
+    if (type === "symbol" || type === "latin") {
+      const symbol = chars[direction];
+      return symbol ? putOnce(symbol) : undefined;
+    }
+    const kata = (ch: string) => (type === "kata" ? toKatakana(ch) : ch);
+    if (prefs.kind === "toggle") {
+      // 途中のかなが無くなっていれば（確定した・消した）、替える字が無いので新しく始める
+      const next = pressToggle(pane.isComposing() ? before : undefined, i, at);
+      if (next.replace) pane.compose([...pane.composition()].slice(0, -1).join("") + kata(next.char));
+      else typeKana(kata(next.char));
+      toggle = next.state;
+      return;
+    }
+    const ch = chars[direction];
     // 句読点と印は、かなの途中なら先に確定してから入れる
-    if (ch) /[ぁ-ゖー]/.test(ch) ? type(ch) : put(ch);
+    if (ch) /[ぁ-ゖァ-ヶー]/.test(ch) ? typeKana(ch) : put(ch);
   };
 
   /* ---------- 指 ---------- */
@@ -278,9 +313,11 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   };
   const showFlick = ({ key, direction }: Press) => {
     key.querySelector(".kb-pop")?.remove();
+    const id = (key.closest<HTMLElement>("[data-pad]")?.dataset.pad ?? "board") as PadId;
     const i = key.dataset.flick;
-    if (i === undefined || (prefs.kind === "toggle" && page !== "symbol")) return;
-    const chars = (page === "symbol" ? FLICK_SYMBOLS : FLICK_KANA)[Number(i)]!;
+    const typeKey = key.dataset.typeKey !== undefined;
+    if (!typeKey && (i === undefined || (prefs.kind === "toggle" && typeOf(id) !== "symbol"))) return;
+    const chars = typeKey ? ["", ...PAD_TYPES.map((type) => PAD_TYPE_LABEL[type])] : padKeys(typeOf(id))[Number(i)]!;
     key.insertAdjacentHTML("beforeend", `<span class="kb-pop">${chars.map((ch, d) => (ch && d > 0 ? `<i class="d${d}${d === direction ? " pick" : ""}">${escapeHtml(ch)}</i>` : "")).join("")}</span>`);
   };
   const release = (id: number): Press | undefined => {
@@ -309,7 +346,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     if (key.dataset.act === "backspace") {
       const again = () => {
         press.repeated = true;
-        run("backspace");
+        run("backspace", "board");
         repeat = window.setTimeout(again, 70);
       };
       repeat = window.setTimeout(again, 450);
@@ -317,7 +354,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   };
   const onMove = (event: PointerEvent) => {
     const press = presses.get(event.pointerId);
-    if (!press || press.key.dataset.flick === undefined) return;
+    if (!press || (press.key.dataset.flick === undefined && press.key.dataset.typeKey === undefined)) return;
     const direction = flickDirection(event.clientX - press.x, event.clientY - press.y);
     if (direction === press.direction) return;
     press.direction = direction;

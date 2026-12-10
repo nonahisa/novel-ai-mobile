@@ -10,7 +10,16 @@ export type KeysLayout = "qwerty" | "gojuu" | "jis";
 /** タブレットの12キーをどこに出すか（作者の答え「設定で選ぶ」） */
 export type KeyboardSides = "both" | "right" | "left";
 
+/** 12キーの字種（作者の頼み 2026-12-10 夜「左右のフリックは字種を切り替えられるように」）。左右の鍵盤が別々に持つ */
+export type PadType = "kana" | "kata" | "latin" | "symbol";
+/** 字種キーを押すたびに進む順。フリックの向き（左・上・右・下）でも、この順に直に選べる */
+export const PAD_TYPES: readonly PadType[] = ["kana", "kata", "latin", "symbol"];
+export const PAD_TYPE_LABEL: Readonly<Record<PadType, string>> = { kana: "かな", kata: "カナ", latin: "英字", symbol: "数字" };
+
 export interface KeyboardPrefs {
+  /** 左右の12キーの字種。1つだけ出すときは、出している側のもの */
+  left: PadType;
+  right: PadType;
   kind: KeyboardKind;
   layout: KeysLayout;
   sides: KeyboardSides;
@@ -52,6 +61,29 @@ export const FLICK_SYMBOLS: readonly string[][] = [
   ["、", "。", "？", "！", "…"],
 ];
 
+/** 英字の12キー。10番目は［⇧］、空の字の向きには何も入らない */
+export const FLICK_LATIN: readonly string[][] = [
+  ["@", "#", "/", "&", "_"],
+  ["a", "b", "c", "", ""],
+  ["d", "e", "f", "", ""],
+  ["g", "h", "i", "", ""],
+  ["j", "k", "l", "", ""],
+  ["m", "n", "o", "", ""],
+  ["p", "q", "r", "s", ""],
+  ["t", "u", "v", "", ""],
+  ["w", "x", "y", "z", ""],
+  [],
+  ["'", '"', "(", ")", "-"],
+  [".", ",", "?", "!", ":"],
+];
+
+/** その字種の12キーの字。片仮名は、かなと同じ置き場 */
+export function padKeys(type: PadType): readonly string[][] {
+  if (type === "latin") return FLICK_LATIN;
+  if (type === "symbol") return FLICK_SYMBOLS;
+  return type === "kata" ? FLICK_KANA.map((key) => key.map(toKatakana)) : FLICK_KANA;
+}
+
 /** トグル（同じキーを続けて押す）の順 */
 export const TOGGLE_KANA: readonly string[] = [
   "あいうえおぁぃぅぇぉ",
@@ -83,8 +115,8 @@ export interface ToggleState {
 }
 export const TOGGLE_WINDOW_MS = 1_200;
 
-export function pressToggle(state: ToggleState | undefined, key: number, now: number): { char: string; replace: boolean; state: ToggleState } {
-  const chars = [...TOGGLE_KANA[key]!];
+export function pressToggle(state: ToggleState | undefined, key: number, now: number, order: string = TOGGLE_KANA[key]!): { char: string; replace: boolean; state: ToggleState } {
+  const chars = [...order];
   const again = state !== undefined && state.key === key && now - state.at < TOGGLE_WINDOW_MS;
   const index = again ? (state.index + 1) % chars.length : 0;
   return { char: chars[index]!, replace: again, state: { key, index, at: now } };
@@ -102,6 +134,7 @@ const PLAIN: Record<string, string> = { ...invert(VOICED), ...invert(SEMI), ...i
 
 /** 濁点・半濁点・小さい字を付ける。もう付いていれば外す。付けられない字はそのまま */
 export function markKana(ch: string, mark: "voiced" | "semi" | "small"): string {
+  if (isKatakana(ch)) return toKatakana(markKana(toHiragana(ch), mark));
   const map = mark === "voiced" ? VOICED : mark === "semi" ? SEMI : SMALL;
   const plain = PLAIN[ch] ?? ch;
   if (map[plain] === undefined) return ch;
@@ -110,6 +143,7 @@ export function markKana(ch: string, mark: "voiced" | "semi" | "small"): string 
 
 /** ［゛゜小］：押すたびに、付けられるものを順に替える（は → ば → ぱ → は、つ → っ → づ → つ） */
 export function cycleKana(ch: string): string {
+  if (isKatakana(ch)) return toKatakana(cycleKana(toHiragana(ch)));
   const plain = PLAIN[ch] ?? ch;
   const ring = [plain, SMALL[plain], VOICED[plain], SEMI[plain]].filter((item): item is string => item !== undefined);
   return ring[(ring.indexOf(ch) + 1) % ring.length]!;
@@ -187,6 +221,11 @@ export function toKatakana(text: string): string {
   return text.replace(/[ぁ-ゖ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60));
 }
 
+export function toHiragana(text: string): string {
+  return text.replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+}
+const isKatakana = (ch: string): boolean => /^[ァ-ヶ]$/.test(ch);
+
 /* ---------- キーボードの並び ---------- */
 
 export const QWERTY_ROWS: readonly string[] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
@@ -253,6 +292,8 @@ export function readKeyboardPrefs(storage: Pick<Storage, "getItem"> | undefined)
     kind: oneOf(saved.kind, ["flick", "toggle", "keys"], "flick"),
     layout: oneOf(saved.layout, ["qwerty", "gojuu", "jis"], "qwerty"),
     sides: oneOf(saved.sides, ["both", "right", "left"], "both"),
+    left: oneOf(saved.left, PAD_TYPES, "kana"),
+    right: oneOf(saved.right, PAD_TYPES, "kana"),
   };
 }
 

@@ -8,7 +8,7 @@ import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
  */
 const PATH = "灯台守_確認用/本文/第1話 手紙.txt";
 const BODY = "姉から手紙が届いた。";
-type Prefs = { kind?: string; layout?: string; sides?: string };
+type Prefs = { kind?: string; layout?: string; sides?: string; left?: string; right?: string };
 
 async function open(page: Page, size: [number, number], prefs: Prefs = {}): Promise<void> {
   await page.setViewportSize({ width: size[0], height: size[1] });
@@ -141,6 +141,44 @@ test("iPad mini 横：両脇に12キーが2つ、真ん中は下まで原稿。�
   await expect(page.locator("#msSide")).toBeVisible();
   await page.locator("#msEditor").click();
   await expect(page.locator(".own-kb-right .kb-pad")).toBeVisible();
+});
+
+/** 字種キーを押す（動かせば、その向きの字種へ） */
+async function pressType(page: Page, part: string, dx = 0, dy = 0): Promise<void> {
+  const box = (await page.locator(`${part} [data-type-key]`).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  if (dx || dy) await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 3 });
+  await page.mouse.up();
+}
+
+test("左右の鍵盤は字種を別々に切り替えられる（作者の頼み 2026-12-10 夜）。開き直しても覚えている", async ({ page }) => {
+  await open(page, TABLET);
+  const now = (part: string) => page.locator(`${part} .kb-type .now`);
+  // 左だけを下へ動かして数字に。右はかなのまま
+  await pressType(page, ".own-kb-left", 0, 40);
+  await expect(now(".own-kb-left")).toHaveText("数字");
+  await expect(now(".own-kb-right")).toHaveText("かな");
+  await flick(page, 1, 0, 0, ".own-kb-right");
+  expect(await composing(page)).toBe("か");
+  // 左で数字を打つと、右の途中のかなは確定する
+  await flick(page, 2, 0, 0, ".own-kb-left");
+  expect(await composing(page)).toBe("");
+  // 右は押すたびに次へ：かな → カナ → 英字
+  await pressType(page, ".own-kb-right");
+  await expect(now(".own-kb-right")).toHaveText("カナ");
+  await flick(page, 5, 0, 0, ".own-kb-right");
+  await act(page, "cycle").click();
+  expect(await composing(page)).toBe("バ");
+  await pressType(page, ".own-kb-right");
+  await page.locator('.own-kb-right [data-act="shift"]').click();
+  await flick(page, 1, 0, 0, ".own-kb-right");
+  await flick(page, 1, -40, 0, ".own-kb-right");
+  expect(await shown(page)).toBe(`${BODY}か3バAb`);
+  await page.locator(".appbar-back").click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(now(".own-kb-left")).toHaveText("数字");
+  await expect(now(".own-kb-right")).toHaveText("英字");
 });
 
 test("両手：左の指を離す前に右の指で打っても、押した順に入る", async ({ page }) => {

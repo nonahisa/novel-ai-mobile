@@ -14,20 +14,21 @@ import { scanWorkFolder } from "./workScan";
  * - GitHub と結んでいない作品（git の置き場が無い）。外すと、どこにも残らない
  * - 送っていない話・送っていない変更がある
  * - 保存していない書きかけ（話の控え。`.novelai-drafts/`）がある
+ *   （**編集部として受け取った作品だけ**は、送っていない提案を書き出せたら外せる。2026-12-10 作者の答え。`editorWorkExport.ts`）
  * - 書庫の中の作品（1つのリポジトリに何作品か）。フォルダーを消すと、それ自体が送っていない変更になる
  * 外せるときは、確かめの窓（呼ぶ側）のあとでリポジトリのフォルダーごと消す。GitHub の置き場は触らない（取り寄せ直せる）
  */
 
 type GitFs = ReturnType<typeof createGitFs>;
 
-export type RemoveCheck = { ok: true } | { ok: false; reason: string };
+/** `unsentOnly`：送っていない変更（話のほか）だけが理由。編集部の作品なら、書き出してから外せる（`editorWorkExport.ts`） */
+export type RemoveCheck = { ok: true } | { ok: false; reason: string; unsentOnly?: boolean };
 
 export async function checkRemovable(store: FileStore, fs: GitFs, root: string, base = ""): Promise<RemoveCheck> {
   if (root.includes("/")) return { ok: false, reason: "書庫の中の作品は外せません（外すと、それが送っていない変更になります）" };
   const state = await readWorkSync(fs, root, base).catch(() => undefined);
   if (!state) return { ok: false, reason: "GitHub と結んでいない作品なので外せません（外すと、どこにも残りません）" };
   if (state.unsent.length > 0) return { ok: false, reason: `送っていない話が ${state.unsent.length} 話あるので外せません。先に送ってください` };
-  if (state.otherCount > 0) return { ok: false, reason: `送っていない変更が ${state.otherCount} つあるので外せません。先に送ってください` };
   try {
     for (const episode of (await scanWorkFolder(store, root)).episodes) {
       const path = toStorePath(episode.filePath);
@@ -42,6 +43,8 @@ export async function checkRemovable(store: FileStore, fs: GitFs, root: string, 
   } catch {
     return { ok: false, reason: "作品を読めないので外せません" };
   }
+  // 書きかけなど、ほかの理由を先に見る（これだけが理由のときだけ、書き出しの道がある）
+  if (state.otherCount > 0) return { ok: false, unsentOnly: true, reason: `送っていない変更が ${state.otherCount} つあるので外せません。先に送ってください` };
   return { ok: true };
 }
 

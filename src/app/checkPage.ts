@@ -14,6 +14,7 @@ import { askChoice } from "./dialog";
 import { pickTestWorkFolders } from "./testWorks";
 
 /** 動作確認ページを描く（開発用。下のタブの［ほか］→ ヘルプから開く） */
+import { OWN_KEYBOARD_KEY, wantsOwnKeyboard } from "./kanaKeys";
 import { SEEING_DEBUG_KEY, wantsSeeingPane } from "./seeingPane";
 export function mountCheckPage(app: HTMLElement): void {
 /**
@@ -148,6 +149,13 @@ app.innerHTML = `
     <p class="note">入れると、作者の作品の長押しに［編集部へ渡す］が出て、話の一覧に編集部の提案の［取り込み］と採否の［返す］が出ます。本物の GitHub にリポジトリを作り、招待を送ります。作品は「_確認用」、相手は試し専用の名前で試してください。</p>
     <button id="editorShareToggle"${__RELEASE_BUILD__ ? " disabled" : ""}>入れる</button>
     <pre id="editorShareResult" class="result"></pre>
+  </section>
+
+  <section class="card">
+    <h2>14. 自前のキーボード（作りかけ）</h2>
+    <p class="note">入れると、話を開いたときに端末のキーボードでなく、アプリのキーボード（フリック・トグル・ローマ字・五十音・JIS かな）で打ちます。漢字への変換はまだありません（かなと片仮名だけ）。作品は「_確認用」で試してください。形は、キーボードの［形］で選びます。</p>
+    <button id="ownKeyboardToggle">入れる</button>
+    <pre id="ownKeyboardResult" class="result"></pre>
   </section>
 `;
 
@@ -462,6 +470,26 @@ seeingToggle.addEventListener("click", () => {
     return;
   }
   paintSeeing();
+});
+
+// 14. 自前のキーボード（設計書 5.8・引継ぎ書 293章）：端末の覚え書き `novelai.debug.ownKeyboard` を入れる・切る
+const ownKeyboardToggle = document.querySelector<HTMLButtonElement>("#ownKeyboardToggle")!;
+const ownKeyboardResult = document.querySelector<HTMLPreElement>("#ownKeyboardResult")!;
+const paintOwnKeyboard = () => {
+  const on = wantsOwnKeyboard(window.localStorage);
+  ownKeyboardToggle.textContent = on ? "切る" : "入れる";
+  ownKeyboardResult.textContent = on ? "入っています（話を開き直すと、自前のキーボードで開きます）" : "切ってあります（端末のキーボードで開きます）";
+};
+paintOwnKeyboard();
+ownKeyboardToggle.addEventListener("click", () => {
+  try {
+    if (wantsOwnKeyboard(window.localStorage)) window.localStorage.removeItem(OWN_KEYBOARD_KEY);
+    else window.localStorage.setItem(OWN_KEYBOARD_KEY, "on");
+  } catch (error) {
+    ownKeyboardResult.textContent = `❌ 覚えられませんでした：${error instanceof Error ? error.message : String(error)}`;
+    return;
+  }
+  paintOwnKeyboard();
 });
 
 // 12. 編集者モード（設計書 13章。段 4-1 は隠し。会員に見える［ほか］→［設定］の切り替えは段 4-2 で置く）

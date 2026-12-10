@@ -203,7 +203,7 @@ export {
   AI への頼みの部品（本体の ai/*Provider.ts）は vscode に頼るので借りられない（`platform/typoCheck.ts` で写す）
 */
 export { withLineNumbers, locateChunkLine, type Chunk } from "novel-ai-assistant/src/core/chunker";
-export { chunksOfEpisodeFile } from "novel-ai-assistant/src/core/episodeChunks";
+export { chunksOfEpisodeFile, episodeBodySources } from "novel-ai-assistant/src/core/episodeChunks";
 export {
   buildTypoCheckPrompt,
   TYPO_CHECK_SCHEMA,
@@ -246,6 +246,11 @@ export {
   IJI_DOKUN_JUDGE_TEMPERATURE,
   type IjiDokunQuestion,
 } from "novel-ai-assistant/src/prompts/ijiDokunJudge";
+// 表記ゆれ検知（本体の設計書6.8.9。AI は使わない）：組の見つけ方・数え方は本体のまま（モバイル版は流れだけ。`platform/notationCheck.ts`）
+export { detectNotationVariants, dialogueOnlySurfaces, type NotationOccurrence, type NotationSource, type NotationVariantGroup } from "novel-ai-assistant/src/core/notationVariants";
+export { describeKoyobunReference } from "novel-ai-assistant/src/core/koyobunNotationTable";
+export { DIGIT_WIDTH_FULL, DIGIT_WIDTH_HALF, digitWidthReplacement, isDigitWidthTarget, isFullWidthDigit, isHalfWidthDigit } from "novel-ai-assistant/src/core/digitWidth";
+export { buildUniqueContext } from "novel-ai-assistant/src/core/uniqueContext";
 // 作者が足した項目の定義（`設定/custom_fields.json`。設定資料の1件に出す。2026-11-21）
 export { parseCustomFieldSet, fieldsFor, type CustomFieldDefinition, type CustomFieldSet } from "novel-ai-assistant/src/models/customField";
 // 各話あらすじ（段2。2026-11-18）：台帳の形・差し込み・頼みの文・答えの確かめ・本文の分け方とハッシュ

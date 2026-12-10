@@ -12,7 +12,7 @@ import type { TypoFinding } from "../platform/typoCheck";
 export const PROPOSALS_KEY = "novelai.proposals.typo";
 
 /** 提案の種類。無ければ誤字脱字（0.1.95 までに覚えた提案は誤字脱字だけ） */
-export type ProposalKind = "typo" | "proofread" | "ijidokun";
+export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation";
 
 /** 提案に並べる1件（誤字脱字・推敲。推敲は説明が付き、修正案が空のこともある） */
 export type ProposalFinding = TypoFinding & { explanation?: string };
@@ -21,7 +21,7 @@ export interface TypoProposal extends ProposalFinding {
   /** 作品（置き場の根から） */
   root: string;
   id: string;
-  kind?: "proofread" | "ijidokun";
+  kind?: "proofread" | "ijidokun" | "notation";
   /**
    * 指摘を覚えた時刻（ISO 8601。0.9.3 から）。同じ行の別の直しを先に採ったとき、これより後の控えだけをたどって原文を
    * 付け替える（`platform/sameLine.ts`）。無い指摘（前に覚えたもの）は付け替えない
@@ -30,10 +30,15 @@ export interface TypoProposal extends ProposalFinding {
 }
 
 export function kindOf(item: Pick<TypoProposal, "kind">): ProposalKind {
-  return item.kind === "proofread" || item.kind === "ijidokun" ? item.kind : "typo";
+  return item.kind ?? "typo";
 }
 
-export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target" | "suggestion">, kind: ProposalKind = "typo"): string {
+/**
+ * 表記ゆれは、同じ行に同じ語が何度も出る（「よい。よい。」）のがふつうなので、原文（その1か所だけを指す前後の字）も番号に入れる。
+ * 入れないと、同じ番号の2件目が重なりとして落ち、直し漏れになる
+ */
+export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target" | "suggestion"> & { original?: string }, kind: ProposalKind = "typo"): string {
+  if (kind === "notation") return `表記ゆれ:${finding.path}#${finding.line}#${finding.original ?? ""}#${finding.target}→${finding.suggestion}`;
   return `${kind === "proofread" ? "推敲:" : kind === "ijidokun" ? "異字同訓:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}`;
 }
 
@@ -54,7 +59,7 @@ export function parseProposals(raw: string | null | undefined): TypoProposal[] {
         Number.isInteger((item as Record<string, unknown>).line) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).explanation) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).at) &&
-        [undefined, "proofread", "ijidokun"].includes((item as Record<string, unknown>).kind as string | undefined)
+        [undefined, "proofread", "ijidokun", "notation"].includes((item as Record<string, unknown>).kind as string | undefined)
     );
   } catch {
     return [];
@@ -83,6 +88,20 @@ export function replaceEpisodeProposals(
     fresh.push(proposal);
   }
   return [...kept, ...fresh];
+}
+
+/**
+ * 作品全体を見る検知（表記ゆれ）を走らせ直したら、その作品の同じ種類の指摘を丸ごと入れ替える。話ごとに入れ替えると、
+ * もう揃った話に前の指摘が残る。ほかの作品と、ほかの種類の指摘は残す
+ */
+export function replaceWorkProposals(list: readonly TypoProposal[], root: string, findings: readonly ProposalFinding[], kind: ProposalKind, now: Date = new Date()): TypoProposal[] {
+  return addProposals(
+    list.filter((item) => item.root !== root || kindOf(item) !== kind),
+    root,
+    findings,
+    kind,
+    now
+  );
 }
 
 /** 前の指摘を消さずに足す（同じ指摘は重ねない） */

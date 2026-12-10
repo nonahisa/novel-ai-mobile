@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ja" data-look="washi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>表記ゆれの画面の案</title>
+<!--
+  表記ゆれ検知の画面の案（2026-12-11。引継ぎ書 300章）。絵だけで、押せない。
+  スマホの幅（360）。色と札の形はアプリの本物の見た目（src/style.css・looks.css の washi）を読む。本文は作り物。
+  `?only=<枠の id>` を付けると、その枠だけを出す（写真を撮るため）
+-->
+<link rel="stylesheet" href="../../src/style.css" />
+<link rel="stylesheet" href="../../src/looks.css" />
+<style>
+  :root { color-scheme: light; }
+  body { background: #cfc8ba; padding: 20px; }
+  .case { padding: 16px; }
+  .case { width: max-content; margin: 0 0 36px; }
+  .case > h2 { font-size: 18px; color: #2b2620; margin: 0 0 12px; }
+  .row { display: flex; gap: 20px; align-items: flex-start; }
+  .col > h3 { font-size: 14px; margin: 0 0 6px; color: #2b2620; }
+  .dev { width: 360px; height: 720px; position: relative; overflow: hidden; background: var(--paper); border: 1px solid #a79f8f; border-radius: 16px; }
+  .dev .in { padding: 0 12px; }
+  .dev .appbar { position: static; margin: 0 -12px 8px; }
+  .dev .foot { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 12px; background: var(--surface); border-top: 1px solid var(--line); }
+  .dev .foot .draft-actions { margin: 0; }
+  .dev .sect { font-size: 13px; font-weight: 700; letter-spacing: .08em; color: var(--muted); margin: 18px 4px 4px; }
+  .g { background: var(--surface); border-top: 1px solid var(--line); padding: 12px; margin: 0 -12px; }
+  .g:last-of-type { border-bottom: 1px solid var(--line); }
+  .ex { font-family: var(--font-ms); font-size: 15px; margin: 0; }
+  .ex + .ex { margin-top: 2px; }
+  .ex mark { background: var(--shu-soft); color: var(--shu); border-radius: 3px; padding: 0 2px; }
+  .seg { display: flex; gap: 6px; margin-top: 8px; }
+  .seg span { flex: 1; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 16px; background: var(--surface); text-align: center; line-height: 1.2; }
+  .seg span.off { flex: .8; font-size: 13px; color: var(--muted); }
+  .seg span.on { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 700; }
+  .seg small { font-size: 12px; opacity: .75; font-weight: 400; }
+  .tag { display: block; font-size: 10px; opacity: .8; font-weight: 400; }
+  .chk { display: flex; gap: 10px; align-items: center; }
+  .chk i { width: 22px; height: 22px; border: 2px solid var(--muted); border-radius: 5px; flex: none; }
+  .chk i.on { background: var(--accent); border-color: var(--accent); }
+  .chk b { font-size: 16px; } .chk small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .veil { position: absolute; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; }
+  .dlg { width: 300px; background: var(--surface); border-radius: 16px; padding: 16px; display: grid; gap: 8px; }
+  .dlg p { margin: 0 0 4px; font-weight: 700; }
+  .dlg span { min-height: 46px; border: 1px solid var(--line); border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+  .big { display: grid; gap: 8px; }
+  .big span { min-height: 52px; border: 1px solid var(--line); border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 18px; background: var(--surface); }
+  .big span.skip { font-size: 14px; color: var(--muted); min-height: 44px; }
+  .where { font-size: 12px; color: var(--muted); margin: 14px 0 4px; }
+  .dev .draft-actions button { font-weight: 700; }
+  .bulk { display: flex; align-items: center; gap: 8px; margin: 18px 4px 6px; font-size: 14px; font-weight: 700; }
+  .bulk button { margin-left: auto; min-height: 40px; padding: 4px 16px; }
+</style>
+</head>
+<body>
+
+<section class="case" id="shape">
+  <h2>揃える先の選び方</h2>
+  <div class="row">
+    <div class="col"><h3>案A　1枚で選ぶ</h3>
+      <div class="dev"><div class="in">
+        <header class="appbar"><span class="appbar-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7" /></svg></span><span class="appbar-title">表記ゆれ<small>灯台守の手紙・5組</small></span></header>
+        <div class="draft-actions"><button>どれも多いほうへ</button></div>
+        <div class="g"><p class="ex">今日は<mark>よい</mark>風だ。</p><div class="seg"><span class="off">直さない</span><span class="on">良い<small>12</small></span><span>よい<small>3</small></span></div></div>
+        <div class="g"><p class="ex">手紙を出す<mark>事</mark>にした。</p><div class="seg"><span class="off">直さない</span><span class="on"><span style="border:0;display:block;min-height:0;background:none">こと<small> 31</small><em class="tag" style="font-style:normal">公用文</em></span></span><span>事<small>4</small></span></div></div>
+        <div class="g"><p class="ex">「<mark>だいじょうぶ</mark>だよ」</p><div class="seg"><span class="off on">直さない</span><span>大丈夫<small>9</small></span><span style="font-size:13px"><span style="border:0;display:block;min-height:0;background:none;font-size:13px">だいじょうぶ<small> 2</small><em class="tag" style="font-style:normal">台詞だけ</em></span></span></div></div>
+        <div class="g"><p class="ex"><mark>3</mark>人で丘を登る。</p><div class="seg"><span class="off">直さない</span><span class="on">全角<small>18</small></span><span>半角<small>5</small></span></div></div>
+      </div><div class="foot"><div class="draft-actions"><button class="primary">12件を校正・メモへ</button></div></div></div>
+    </div>
+    <div class="col"><h3>案B　1組ずつ決める</h3>
+      <div class="dev"><div class="in">
+        <header class="appbar"><span class="appbar-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7" /></svg></span><span class="appbar-title">表記ゆれ<small>灯台守の手紙・1／5組</small></span></header>
+        <p class="where">良い・12</p>
+        <p class="ex"><mark>良い</mark>灯りだと思った。</p><p class="ex">それは<mark>良い</mark>考えだ。</p><p class="ex"><mark>良い</mark>夜だった。</p>
+        <p class="where">よい・3</p>
+        <p class="ex">今日は<mark>よい</mark>風だ。</p><p class="ex">もう帰っても<mark>よい</mark>。</p><p class="ex">「<mark>よい</mark>霧だね」</p>
+      </div><div class="foot"><div class="big"><span>良い<small>に揃える</small></span><span>よい<small>に揃える</small></span><span class="skip">直さない</span></div></div></div>
+    </div>
+    <div class="col"><h3>案C　パソコンと同じ順</h3>
+      <div class="dev"><div class="in">
+        <header class="appbar"><span class="appbar-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7" /></svg></span><span class="appbar-title">表記ゆれ<small>灯台守の手紙・5組</small></span></header>
+        <div class="g chk"><i class="on"></i><b>良い ↔ よい<small>良い 12・よい 3</small></b></div>
+        <div class="g chk"><i class="on"></i><b>こと ↔ 事<small>こと 31・事 4</small></b></div>
+        <div class="g chk"><i></i><b>大丈夫 ↔ だいじょうぶ<small>大丈夫 9・だいじょうぶ 2（台詞だけ）</small></b></div>
+        <div class="g chk"><i class="on"></i><b>半角の数字 ↔ 全角<small>半角 5・全角 18</small></b></div>
+        <div class="g chk"><i></i><b>すぐ ↔ 直ぐ<small>すぐ 7・直ぐ 1</small></b></div>
+      </div><div class="foot"><div class="draft-actions"><button class="primary">次へ</button></div></div>
+      <div class="veil"><div class="dlg"><p>3組の揃える先</p><span>どれも多いほうへ</span><span>1組ずつ決める</span><span>やめる</span></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="case" id="entry">
+  <h2>呼び出す場所</h2>
+  <div class="row">
+    <div class="col"><h3>案A　作品の長押し</h3>
+      <div class="dev" style="height:560px"><div class="in"><header class="appbar"><span class="appbar-title">作品</span></header>
+        <div class="g"><b>灯台守の手紙</b><br><small>12話・48,210字</small></div><div class="g"><b>霧の夜の客</b><br><small>3話・9,004字</small></div></div>
+        <div class="veil"><div class="dlg"><p>灯台守の手紙</p><span>題の変更</span><span>シリーズ</span><span>作品の設定</span><span style="border:2px solid var(--shu);font-weight:700">表記ゆれ</span><span>登録の解除</span></div></div></div>
+    </div>
+    <div class="col"><h3>案B　［校正・メモ］の頭</h3>
+      <div class="dev" style="height:560px"><div class="in"><header class="appbar"><span class="appbar-title">校正・メモ</span></header>
+        <section class="menu-section"><h2>AI で見る</h2><div class="menu-items"><button class="menu-item built">誤字脱字<span class="menu-note">第4話 霧</span></button><button class="menu-item built">推敲<span class="menu-note">第4話 霧</span></button><button class="menu-item built">異字同訓<span class="menu-note">第4話 霧</span></button></div></section>
+        <section class="menu-section"><h2>作品を見る</h2><div class="menu-items"><button class="menu-item built" style="outline:2px solid var(--shu);outline-offset:-2px">表記ゆれ<span class="menu-note">灯台守の手紙</span></button></div></section>
+        <section class="menu-section"><h2>第4話 霧・2件</h2></section></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="case" id="accept">
+  <h2>［校正・メモ］での採り方</h2>
+  <div class="row">
+    <div class="col"><h3>案A　組ごとにまとめて採れる</h3>
+      <div class="dev" style="height:560px"><div class="in"><header class="appbar"><span class="appbar-title">校正・メモ</span></header>
+        <div class="bulk">よい → 良い・3件<button>3件とも採る</button></div>
+        <div class="bulk">事 → こと・4件<button>4件とも採る</button></div>
+        <p class="sect">第1話 手紙・3件</p>
+        <ol class="proposal-list"><li class="proposal"><p class="proposal-line">今日は<mark>よい</mark>風だ。</p><p class="proposal-fix"><span class="proposal-from">よい</span> → <span class="proposal-to">良い</span></p><p class="proposal-why">12行・表記ゆれ</p><div class="proposal-actions"><button class="ghost">見送る</button><button>採る</button></div></li>
+        <li class="proposal"><p class="proposal-line">手紙を出す<mark>事</mark>にした。</p><p class="proposal-fix"><span class="proposal-from">事</span> → <span class="proposal-to">こと</span></p></li></ol></div></div>
+    </div>
+    <div class="col"><h3>案B　1件ずつだけ</h3>
+      <div class="dev" style="height:560px"><div class="in"><header class="appbar"><span class="appbar-title">校正・メモ</span></header>
+        <p class="sect">第1話 手紙・3件</p>
+        <ol class="proposal-list"><li class="proposal"><p class="proposal-line">今日は<mark>よい</mark>風だ。</p><p class="proposal-fix"><span class="proposal-from">よい</span> → <span class="proposal-to">良い</span></p><p class="proposal-why">12行・表記ゆれ</p><div class="proposal-actions"><button class="ghost">見送る</button><button>採る</button></div></li>
+        <li class="proposal"><p class="proposal-line">手紙を出す<mark>事</mark>にした。</p><p class="proposal-fix"><span class="proposal-from">事</span> → <span class="proposal-to">こと</span></p><p class="proposal-why">20行・表記ゆれ</p><div class="proposal-actions"><button class="ghost">見送る</button><button>採る</button></div></li></ol></div></div>
+    </div>
+  </div>
+</section>
+<script>
+  const only = new URLSearchParams(location.search).get("only");
+  if (only) for (const el of document.querySelectorAll(".case")) if (el.id !== only) el.remove();
+</script>
+</body>
+</html>

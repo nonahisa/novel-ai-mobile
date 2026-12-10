@@ -248,12 +248,22 @@ async function openWithCopy(page: Page): Promise<{ arrive: () => void; asked: st
   });
   await page.addInitScript(() => {
     localStorage.setItem("novelai.debug.editorShare", "on");
-    localStorage.setItem("novelai_github.token", JSON.stringify("gho_tukurimono_e2e_0000"));
+    (globalThis as { __novelaiTestGithubClientId?: string }).__novelaiTestGithubClientId = "Ov-e2e";
   });
-  await openWithWorks(page, "#/works", {
+  // ブラウザでは合言葉をメモリーにだけ持つので、偽のサインインを通し、そのあとは開き直さずに移る
+  const json = (body: object) => ({ headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route("https://github.com/login/device/code", (route) =>
+    route.fulfill(json({ device_code: "d".repeat(40), user_code: "WDJB-MJHT", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 1 }))
+  );
+  await page.route("https://github.com/login/oauth/access_token", (route) => route.fulfill(json({ access_token: "gho_tukurimono_e2e_0000", token_type: "bearer", scope: "repo" })));
+  await page.route("https://api.github.com/user", (route) => route.fulfill(json({ login: "sakka-kakuninyou", id: 4321 })));
+  await openWithWorks(page, "#/github", {
     ...FAKE_WORKS,
     "灯台守_確認用/.aiwriter/editing.json": JSON.stringify({ editorLogin: "henshu", remoteUrl: "https://github.com/sakka/novel-editing" }),
   });
+  await page.getByRole("button", { name: "サインイン" }).click();
+  await expect(page.locator(".gh-state")).toContainText("サインイン済み", { timeout: 10_000 });
+  await page.evaluate(() => (location.hash = "#/works"));
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
   await page.locator(".ep-list .ep").first().click();
   await expect(page.locator("textarea#msEditor")).toBeVisible();

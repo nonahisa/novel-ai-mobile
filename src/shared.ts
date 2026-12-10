@@ -413,6 +413,8 @@ export { workModeFromMarks, type FolderMarkState } from "novel-ai-assistant/src/
 export { EDITOR_STEP_DEFS } from "novel-ai-assistant/src/core/stepDefs";
 /** 編集部の台帳へ足す行（本体 1.14.7 で core へ移った。設計書 13.6。段 4-3〜） */
 export { appendJsonlBytes, jsonlText } from "novel-ai-assistant/src/core/jsonlAppend";
+// 話を開いたときに、編集者の鍵の台帳を取りに行くか（`platform/editorLockRefresh.ts`）
+export { LOCK_REFRESH_INTERVAL_MS, decideLockRefresh } from "novel-ai-assistant/src/core/lockRefreshPolicy";
 export { reviewLockBannerText, reviewLockDetail, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage } from "novel-ai-assistant/src/core/reviewLockMessages";
 export { decisionLinesOf, parseProposalLines, proposalLinesOf } from "novel-ai-assistant/src/core/proposalLines";
 export { handProposalCategory, handProposalHistory, handSelectionOf, isOpinionOnlyAnswer, matchesSavedText, quoteHandTarget, type HandProposalKind } from "novel-ai-assistant/src/core/handProposalRules";

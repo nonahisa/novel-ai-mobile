@@ -10,7 +10,8 @@ import { CapacitorFileStore, onStoreChange } from "../platform/capacitorFileStor
 import { createWorkListCache, type WorkListCache } from "../platform/workListCache";
 import type { FileStore } from "../platform/fileStore";
 import { readTextFile, setBodyWriteGuard, type TextFileContent } from "../platform/textFile";
-import { lockOfFile, reviewLockGuard } from "../platform/reviewLockGate";
+import { lockOfFile, reviewLockGuard, reviewLockNoticeFor } from "../platform/reviewLockGate";
+import { createEditorLockRefresher, isUnderReview } from "../platform/editorLockRefresh";
 import { mountCheckPage } from "./checkPage";
 import { editContextSupport, type Orientation } from "./editContextModel";
 import { mountEditContextPane, type EditContextPane } from "./editContextPane";
@@ -681,6 +682,37 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     }
   });
 
+  /** 話を開いたとき、編集者の鍵の台帳だけを写しへ取りに行く（作品ごとに5分に1回まで。`editorLockRefresh.ts`） */
+  const refreshEditorLocks = createEditorLockRefresher({
+    store,
+    editorMode: () => readEditorMode(globalThis.localStorage),
+    token: () => githubToken(),
+    onFailure: (workRoot, reason) => noteFailure("編集者の鍵の取り寄せ（手元の台帳のまま）", reason, { 作品: workRoot }),
+  });
+  /**
+   * 届いた鍵でこの話の状態が変わったら、開き直して帯と読むだけを出す（外れたときも）。打っている最中・保存がまだのときは
+   * 欄に触らない（変換中の字を失わない）。知らせだけを出し、保存は書き込み口の関所が止める
+   */
+  const refreshLocksForEpisode = async (workRoot: string, path: string, stillHere: () => boolean): Promise<void> => {
+    // 本物の GitHub で試すまでは隠す（写しを読みにも行かない。動作確認ページの 13.）
+    if (!readEditorShareEnabled(globalThis.localStorage) || busyRepos().includes(workRoot.split("/")[0]!)) return;
+    const file = path.slice(workRoot.length + 1);
+    const before = await isUnderReview(store, workRoot, file);
+    if ((await refreshEditorLocks(workRoot)) === 0) return;
+    workListCache?.cache.touch(workRoot);
+    const after = await isUnderReview(store, workRoot, file);
+    if (before === after || !stillHere()) return;
+    const typing = screen.querySelector("#msHost")?.contains(document.activeElement) ?? false;
+    if (!typing && !leaving && !leaveGuard?.isDirty()) {
+      // 同じ話を開き直す。保存済みなので、離れる前の保存は要らない（`render` は印を見て、すぐ下ろす。ふつうに呼ぶと
+      // 場所が変わらないので描き直されず、印だけが残って次に離れるときの保存を飛ばす）
+      leaveConfirmed = true;
+      render();
+      return;
+    }
+    if (after) toast((await reviewLockNoticeFor(store, workRoot, file))?.banner ?? "この話は校閲中です");
+  };
+
   let currentHash = location.hash;
   /** 原稿エディターで名前が出る行へ飛ぶとき、開いた先でカーソルを置く所 */
   let pendingCaret: { path: string; offset: number } | undefined;
@@ -885,6 +917,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           });
         }
         fillEpisodeSide(screen, store, route.root, route.path, scanOptions, stillHere);
+        void refreshLocksForEpisode(route.root, route.path, stillHere).catch((error: unknown) => noteFailure("編集者の鍵の取り寄せ", error));
         return;
       case "all":
         mountAllActions(screen);
@@ -1283,7 +1316,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       await tell(`${notes.join("。")}。`);
     } catch (error) {
       noteFailure(allowCreate ? "編集部へ渡す" : "採否を返す", error);
-      toast(allowCreate ? "渡せませんでした" : "返せませんでした");
+      void tell(allowCreate ? "渡せませんでした。" : "返せませんでした。");
     } finally {
       editorBusy = false;
       pullHint(undefined);
@@ -1379,13 +1412,14 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       if (!read.ok) return toast(read.kind === "offline" ? "通信できないので、取り込めませんでした" : nextAction(read.kind));
       const site = await readEditingSite(store, workRoot);
       const added = await mergeCopyLedgers(store, workRoot, read.ledgers, site.editorLogin);
-      toast(added.proposals > 0 ? `編集部の提案を取り込みました（${added.proposals}件）。原稿の［校正・メモ］に並びます` : "新しい提案はありません");
+      // 大事な結果なので窓で出す（トーストは見逃す。287章の3）
+      void tell(added.proposals > 0 ? `編集部の提案を取り込みました（${added.proposals}件）。原稿の［校正・メモ］に並びます。` : "新しい提案はありません。");
       workListCache?.cache.touch(workRoot);
       if (!leaveGuard) render();
     })()
       .catch((error: unknown) => {
         noteFailure("編集部の提案の取り込み", error);
-        toast("取り込めませんでした");
+        void tell("取り込めませんでした。");
       })
       .finally(() => button.removeAttribute("disabled"));
   });

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
 
 /**
@@ -227,4 +227,73 @@ test("作者：校閲中の話を開くと帯が出て読むだけ。板の［�
   await expect(page.locator("textarea#msEditor")).not.toHaveAttribute("readonly", "");
   await page.locator("#msBoardBody [data-accept]").click();
   await expect.poll(() => readFakeFile(page, EPISODE), { timeout: 8000 }).toBe("姉から手紙が届いた。\n霧が出た。\n");
+});
+
+/**
+ * **作者の側：話を開いたときに、編集者の鍵だけが写しから届く**（本体の作者の裁定 2026-11-07。`editorLockRefresh.ts`。引継ぎ書 290章）。
+ * GitHub は偽物（答えを返す時を試験が決める）。合言葉も作り物。動作確認ページの 13. の奥なので、切り替えを入れて見る
+ */
+async function openWithCopy(page: Page): Promise<{ arrive: () => void; asked: string[] }> {
+  let arrive = () => undefined as void;
+  const gate = new Promise<void>((resolve) => (arrive = resolve));
+  const asked: string[] = [];
+  const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "accept, authorization, x-github-api-version, cache-control, pragma" };
+  await page.route("https://api.github.com/repos/sakka/novel-editing/contents/**", async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = new URL(route.request().url()).pathname;
+    asked.push(path.replace(/^.*\/contents\//, ""));
+    if (!path.endsWith("/locks.jsonl")) return route.fulfill({ status: 404, headers, body: "" });
+    await gate;
+    return route.fulfill({ status: 200, headers, contentType: "text/plain", body: ACQUIRE });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("novelai.debug.editorShare", "on");
+    (globalThis as { __novelaiTestGithubClientId?: string }).__novelaiTestGithubClientId = "Ov-e2e";
+  });
+  // ブラウザでは合言葉をメモリーにだけ持つので、偽のサインインを通し、そのあとは開き直さずに移る
+  const json = (body: object) => ({ headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route("https://github.com/login/device/code", (route) =>
+    route.fulfill(json({ device_code: "d".repeat(40), user_code: "WDJB-MJHT", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 1 }))
+  );
+  await page.route("https://github.com/login/oauth/access_token", (route) => route.fulfill(json({ access_token: "gho_tukurimono_e2e_0000", token_type: "bearer", scope: "repo" })));
+  await page.route("https://api.github.com/user", (route) => route.fulfill(json({ login: "sakka-kakuninyou", id: 4321 })));
+  await openWithWorks(page, "#/github", {
+    ...FAKE_WORKS,
+    "灯台守_確認用/.aiwriter/editing.json": JSON.stringify({ editorLogin: "henshu", remoteUrl: "https://github.com/sakka/novel-editing" }),
+  });
+  await page.getByRole("button", { name: "サインイン" }).click();
+  await expect(page.locator(".gh-state")).toContainText("サインイン済み", { timeout: 10_000 });
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("textarea#msEditor")).toBeVisible();
+  await expect(page.locator("#reviewLockBanner")).toBeHidden();
+  await expect.poll(() => asked.filter((path) => path.endsWith("locks.jsonl")).length).toBe(1);
+  return { arrive, asked };
+}
+
+test("作者：開いたあとに編集者の鍵が届くと、［取り込み］を押さなくても帯が出て読むだけになる", async ({ page }) => {
+  const { arrive, asked } = await openWithCopy(page);
+  arrive();
+  await expect(page.locator("#reviewLockBanner")).toBeVisible();
+  await expect(page.locator("#reviewLockBanner")).toContainText("この話は校閲中です（編集者 henshu");
+  await expect(page.locator("textarea#msEditor")).toHaveAttribute("readonly", "");
+  // 開き直しで、もう一度は聞きに行かない（同じ作品は5分に1回まで）
+  expect(asked.filter((path) => path.endsWith("locks.jsonl")).length).toBe(1);
+  // 話の一覧へ戻れて、「校閲中」の札が出る
+  await page.locator(".appbar-back").click();
+  await expect(page.locator(".ep-list .ep").first()).toContainText("校閲中");
+});
+
+test("作者：打っている最中に編集者の鍵が届いても、欄と打った字はそのまま。知らせだけが出る", async ({ page }) => {
+  const { arrive } = await openWithCopy(page);
+  const editor = page.locator("textarea#msEditor");
+  await editor.click();
+  await page.keyboard.type("neko");
+  const typed = await editor.inputValue();
+  expect(typed).toContain("neko");
+  arrive();
+  await expect(page.locator("#toast")).toContainText("この話は校閲中です（編集者 henshu");
+  await expect(editor).toHaveValue(typed);
+  await expect(editor).toBeFocused();
 });

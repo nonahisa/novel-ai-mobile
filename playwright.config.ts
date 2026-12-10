@@ -45,6 +45,13 @@ export default defineConfig({
   */
   workers: process.env.CI ? 3 : undefined,
   reporter: [["list"]],
+  /*
+    手元では、画面に出るのを 15 秒まで待つ（既定は 5 秒）。作者のデスクトップ PC の Edge では、混むと、ブラウザの置き場
+    （IndexedDB）の読みが 3〜9 秒まとめて返らないことがあり、先に走る aiGray がときどき落ちていた（2026-12-11 に測った。
+    引継ぎ書 295章）。読みは必ず返り、そのあとは正しく動く。端末のアプリは IndexedDB を使わない（Android・iOS のファイル）。
+    CI とノートPC では起きないので、CI は 5 秒のまま。画面が本当に出るのが遅くなったら、CI で落ちて分かる
+  */
+  expect: { timeout: process.env.CI ? 5_000 : 15_000 },
   use: {
     baseURL: `http://localhost:${PORT}`,
     channel,

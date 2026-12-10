@@ -157,6 +157,29 @@ export function acceptProposalCarrying(path: string, placed: PlacedProposal, tim
 }
 
 /**
+ * 編集者の提案を、画面のどこに示すか（電話の全画面の蛍光ペン。2026-12-11 作者の答え「替わる行を光らせる」。引継ぎ書 299章）。
+ * ［採る］と同じ計算の答えを使う（別に探すと、光る所と替わる所がずれる）。
+ * - 採れば替わる：その行の、替わる字
+ * - 意見だけの提案：その行の、選ばれた字（その行に無ければ行ぜんたい）
+ * - 同じ行の別の直しと重なる：行ぜんたい
+ * - 行が見つからない・作品の設定が読めない：undefined（どこも光らせない）
+ */
+export function proposalPlaceShown(path: string, proposal: PlacedProposal, time: string | undefined, text: string, markers: AcceptMarkers, journal: LineEditJournal = lineEdits): { line: number; start: number; end: number } | undefined {
+  const outcome = proposal.suggestion === "" ? undefined : acceptProposalCarrying(path, proposal, time, text, markers, journal);
+  if (outcome?.kind === "applied") return { line: outcome.change.line, start: outcome.change.edit.at, end: outcome.change.edit.at + proposal.target.length };
+  if (outcome !== undefined && outcome.kind !== "overlap") return undefined;
+  const line = lineToCheck(path, proposal, time, text, markers, journal);
+  if (typeof line !== "number") return undefined;
+  const lineText = text.split("\n")[line - 1];
+  if (lineText === undefined) return undefined;
+  // 意見だけの提案は替える字が無いので、選ばれた字がその行に在ればそこを示す
+  const from = lineText.indexOf(proposal.original);
+  const inside = proposal.original.indexOf(proposal.target);
+  if (outcome === undefined && proposal.target !== "" && from >= 0 && inside >= 0) return { line, start: from + inside, end: from + inside + proposal.target.length };
+  return { line, start: 0, end: lineText.length };
+}
+
+/**
  * 画面に出すときの原文（電話の全画面の蛍光ペン）。原文がその行にまだ在ればそのまま。消えていて、控えから付け替えられるなら
  * 付け替えた原文。どちらでもなければ元の原文（呼ぶ側は、見つからなければ行ぜんたいに印を付ける）
  */

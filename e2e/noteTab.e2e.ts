@@ -114,3 +114,23 @@ test("電話の幅：同じ行の編集者の提案を採ったあと、AI の�
   expect(await readFakeFile(page, PATH)).toBe("兄から手紙が届いた。\n霧が出た。\n// 確認：灯台の高さ\n");
   await expect(page.locator(".note-group .note-row.proposal")).toHaveCount(0);
 });
+
+// 2026-12-11 作者の答え「替わる行を光らせる」（引継ぎ書 299章）。前は台帳の行（別の行）が光り、［採る］では正しい行が替わっていた
+test("電話の幅：上にメモが足されてずれた提案は、［採る］で替わる行が光る。行が見つからない提案は、どこも光らない", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  const shifted = { kind: "proposal", id: "e-shift", time: "2026-12-10T05:00:00Z", proposer: "henshu", file: "本文/第1話 手紙.txt", line: 2, original: "姉は笑った。", target: "姉", suggestion: "兄", reason: "前の話では兄", category: "編集部の直し", lineText: "姉は笑った。", bodyLine: 1, bodyLineAt: 1 };
+  const gone = { ...shifted, id: "e-gone", line: 3, original: "弟は泣いた。", target: "弟", suggestion: "妹", reason: "弟はいない", lineText: "弟は泣いた。", bodyLine: 2, bodyLineAt: 2 };
+  await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: "// あとで直す\n姉の灯台。\n姉は笑った。\n", [LEDGER]: `${JSON.stringify(shifted)}\n${JSON.stringify(gone)}\n` });
+  const focus = page.locator(".note-focus");
+  await page.locator(".note-group .note-editor", { hasText: "弟はいない" }).locator(".proposal-why").click();
+  await expect(focus.locator(".note-focus-text")).toContainText("姉は笑った。");
+  await expect(focus.locator(".note-focus-mark")).toHaveCount(0);
+  await focus.locator("[data-note-focus-close]").click();
+
+  await page.locator(".note-group .note-editor", { hasText: "前の話では兄" }).locator(".proposal-why").click();
+  await expect(focus.locator(".note-focus-line.current")).toHaveText("姉は笑った。");
+  await expect(focus.locator(".note-focus-mark")).toHaveText("姉");
+  await focus.locator('[data-editor-decide="accepted"]').click();
+  await expect(page.locator("#toast")).toHaveText("採りました");
+  expect(await readFakeFile(page, PATH)).toBe("// あとで直す\n姉の灯台。\n兄は笑った。\n");
+});

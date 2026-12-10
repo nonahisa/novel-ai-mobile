@@ -2,7 +2,7 @@ import { parseMemos, type ProposalView } from "../shared";
 import { readEditorProposals } from "../platform/editorProposals";
 import { classifyWorks } from "../platform/editorWorkspace";
 import type { FileStore } from "../platform/fileStore";
-import { shownOriginal } from "../platform/sameLine";
+import { proposalPlaceShown, shownOriginal, type AcceptMarkers } from "../platform/sameLine";
 import { readWorkMemoMarkers } from "../platform/memoMarkers";
 import { readTextFile } from "../platform/textFile";
 import { findWorkRoots } from "../platform/workScan";
@@ -100,27 +100,32 @@ export function renderNoteGroups(groups: readonly NoteGroup[]): string {
  * - 絞る：見出しの話の名前と［←］のほかは出さない
  * - 本文は書き換えない（書き換えるのは［採る］を押したときだけ。一覧と同じ道）
  */
-/** `path` を渡すと、同じ行の片方を先に採って原文が変わっていても、付け替えた原文で直す字を指す（`sameLine.ts`） */
-export function noteFocusRange(text: string, row: NoteRow, path?: string): { line: number; start: number; end: number } {
+/**
+ * `path` を渡すと、同じ行の片方を先に採って原文が変わっていても、付け替えた原文で直す字を指す（`sameLine.ts`）。
+ * 編集者の提案は、［採る］で替わる所を指す。行が見つからなければ undefined（どこも光らせない）
+ *
+ * @param markers その作品のメモの印（［採る］と同じもの。`acceptMarkersFor`）
+ */
+export function noteFocusRange(text: string, row: NoteRow, path: string, markers: AcceptMarkers): { line: number; start: number; end: number } | undefined {
+  if (row.kind === "editor") return proposalPlaceShown(path, row.proposal, row.proposal.time, text, markers);
   const lines = text.split("\n");
   const lineText = lines[row.line - 1] ?? "";
   if (row.kind === "memo") return { line: row.line, start: 0, end: lineText.length };
   const { target } = row.proposal;
-  const time = row.kind === "ai" ? row.proposal.at : row.proposal.time;
-  const original = path === undefined ? row.proposal.original : shownOriginal(path, { line: row.line, original: row.proposal.original, target }, time, text);
+  const original = shownOriginal(path, { line: row.line, original: row.proposal.original, target }, row.proposal.at, text);
   const from = lineText.indexOf(original);
   const inside = original.indexOf(target);
   if (from < 0 || inside < 0) return { line: row.line, start: 0, end: lineText.length };
   return { line: row.line, start: from + inside, end: from + inside + target.length };
 }
 
-export function renderNoteFocus(group: Pick<NoteGroup, "name" | "root" | "path" | "editorWork">, text: string, row: NoteRow): string {
-  const range = noteFocusRange(text, row, group.path);
+export function renderNoteFocus(group: Pick<NoteGroup, "name" | "root" | "path" | "editorWork">, text: string, row: NoteRow, markers: AcceptMarkers): string {
+  const range = noteFocusRange(text, row, group.path, markers);
   const lines = text.split("\n");
   const body = lines
     .map((line, index) => {
       const no = index + 1;
-      if (no !== range.line) return `<p class="note-focus-line">${escapeHtml(line) || "&nbsp;"}</p>`;
+      if (no !== range?.line) return `<p class="note-focus-line">${escapeHtml(line) || "&nbsp;"}</p>`;
       return (
         `<p class="note-focus-line current" id="noteFocusCurrent">${escapeHtml(line.slice(0, range.start))}` +
         `<mark class="note-focus-mark">${escapeHtml(line.slice(range.start, range.end))}</mark>${escapeHtml(line.slice(range.end))}</p>`

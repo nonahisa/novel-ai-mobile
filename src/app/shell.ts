@@ -62,7 +62,7 @@ import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUn
 import { classifyWorks, isEditorWork, readEditorMode, readEditorShareEnabled, rememberEditorWork } from "../platform/editorWorkspace";
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
 import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
-import { EDITOR_PROPOSALS_PATH, acceptEditorProposalInFile, decideEditorProposal, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
+import { EDITOR_PROPOSALS_PATH, acceptEditorProposalInFile, acceptMarkersFor, decideEditorProposal, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
 import { collectNoteGroups, renderNoteFocus, renderNoteGroups, type NoteGroup } from "./noteTab";
 import { nextAction } from "../platform/githubCommitApi";
 import { copyRepoOf, mergeCopyLedgers, newProposalCount, readAuthorProposals, readCopyFile, readCopyLedgers, readEditingSite, unreturnedDecisionCount } from "../platform/editorCopy";
@@ -2991,10 +2991,11 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       const shown = shownGroups.find((item) => item.path === group.dataset.notePath);
       const row = shown?.rows[index];
       if (!shown || !row) return;
-      void readTextFile(store, shown.path)
-        .then((content) => {
+      // 編集者の提案は、［採る］と同じメモの印で行を決めて光らせる
+      void Promise.all([readTextFile(store, shown.path), row.kind === "editor" ? acceptMarkersFor(store, shown.root, row.proposal) : ("unreadable" as const)])
+        .then(([content, markers]) => {
           host.querySelector(".note-focus")?.remove();
-          host.insertAdjacentHTML("beforeend", renderNoteFocus(shown, content.text.replace(/\r\n?/g, "\n"), row));
+          host.insertAdjacentHTML("beforeend", renderNoteFocus(shown, content.text.replace(/\r\n?/g, "\n"), row, markers));
           const panel = host.querySelector<HTMLElement>(".note-focus")!;
           if (shown.editorWork) {
             for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();

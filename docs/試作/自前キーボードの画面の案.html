@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>自前キーボードの画面の案</title>
+<!--
+  自前のキーボードの画面の案（2026-12-10 夜 作者の決定。設計書 5.8）。絵だけで、打てない。
+  寸法は実寸（CSS px）：スマホ 360×720、iPad mini 横 1133×744・縦 744×1133。色はアプリの washi の見た目と同じ。
+  本文は作り物。`?only=<枠の id>` を付けると、その枠だけを出す（写真を撮るため）
+-->
+<style>
+  :root {
+    --paper: #f6f1e7; --surface: #fffcf5; --sunk: #f3ede1; --ink: #2b2620; --muted: #665d52; --line: #e2d9c8;
+    --accent: #34507f; --accent-soft: #e6e3d6; --shu: #b5442c; --shu-soft: #f6e3da; --select: #d9d3bf;
+    --key: #fffcf5; --key-sub: #e9e1d0; --board: #ded5c3;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #cfc8ba; color: var(--ink); font-family: "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", sans-serif; padding: 24px; }
+  .case { margin: 0 0 40px; width: max-content; }
+  .case > h2 { font-size: 17px; margin: 0 0 10px; }
+  .dev { background: var(--surface); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; position: relative; border: 1px solid #a79f8f; }
+  .stack b { background: var(--accent); color: #fff; }
+  .stack span { background: var(--key); }
+  .bar { height: 44px; flex: none; background: var(--sunk); display: flex; align-items: center; gap: 12px; padding: 0 14px; font-size: 15px; }
+  .bar b { font-family: "Yu Mincho", serif; font-size: 17px; font-weight: 600; }
+  .bar span { margin-left: auto; font-size: 13px; color: var(--accent); }
+  .page { flex: 1; min-height: 0; min-width: 0; padding: 14px 16px; writing-mode: vertical-rl; font-size: 16px; line-height: 1.8; overflow: hidden; }
+  .page u { text-decoration-color: var(--accent); text-underline-position: left; }
+  .page i { display: inline-block; width: 18px; height: 2px; background: var(--shu); }
+  .tools { height: 38px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--sunk); border-top: 1px solid var(--line); font-size: 13px; color: var(--accent); overflow: hidden; }
+  .tools span { padding: 6px 8px; white-space: nowrap; }
+  .kb { flex: none; background: var(--board); padding: 6px; }
+  .cands { display: flex; gap: 6px; height: 40px; align-items: center; overflow: hidden; margin-bottom: 6px; }
+  .cands b, .cands span { background: var(--key); border-radius: 7px; padding: 6px 12px; font-size: 16px; font-weight: 400; white-space: nowrap; }
+  .cands b { background: var(--accent); color: #fff; }
+  .stack { display: flex; flex-direction: column; gap: 5px; }
+  .stack b, .stack span { border-radius: 7px; padding: 8px 12px; font-size: 17px; font-weight: 400; }
+  .pad { display: grid; gap: 5px; grid-template-columns: 0.78fr 1fr 1fr 1fr 0.78fr; grid-auto-rows: var(--h, 50px); position: relative; }
+  .k { background: var(--key); border-radius: 7px; display: flex; align-items: center; justify-content: center; font-size: 21px; position: relative; min-width: 0; box-shadow: 0 1px 0 #b7ad99; }
+  .k.s { background: var(--key-sub); font-size: 13px; color: var(--muted); }
+  .k.go { background: var(--accent); color: #fff; }
+  .k.two { grid-row: span 2; }
+  .k small { position: absolute; font-size: 10px; color: var(--muted); }
+  .k small:nth-of-type(1) { left: 5px; top: 50%; transform: translateY(-50%); }
+  .k small:nth-of-type(2) { top: 2px; }
+  .k small:nth-of-type(3) { right: 5px; top: 50%; transform: translateY(-50%); }
+  .k small:nth-of-type(4) { bottom: 2px; }
+  .k.on { background: var(--shu); color: #fff; }
+  .k.on small { visibility: hidden; }
+  .pop { position: absolute; z-index: 3; width: 46px; height: 46px; border-radius: 9px; background: var(--shu-soft); border: 1px solid var(--shu); display: flex; align-items: center; justify-content: center; font-size: 21px; color: var(--ink); }
+  .pop.pick { background: var(--shu); color: #fff; }
+  .pop.l { right: calc(100% + 4px); } .pop.r { left: calc(100% + 4px); } .pop.u { bottom: calc(100% + 4px); } .pop.d { top: calc(100% + 4px); }
+  .tap { position: absolute; z-index: 3; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%); display: flex; background: var(--surface); border: 1px solid var(--shu); border-radius: 9px; overflow: hidden; }
+  .tap span { width: 32px; height: 38px; display: flex; align-items: center; justify-content: center; color: var(--ink); font-size: 18px; }
+  .tap span.pick { background: var(--shu); color: #fff; }
+  .rows { display: flex; flex-direction: column; gap: 6px; }
+  .rows > div { display: flex; gap: 5px; justify-content: center; }
+  .rows .k { height: 44px; flex: 1; font-size: 18px; }
+  .rows .w { flex: 1.6; } .rows .ww { flex: 4; }
+  .gojuu { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; }
+  .gojuu .k { height: 42px; font-size: 18px; }
+  .gojuu .k.s { font-size: 11px; white-space: nowrap; }
+  .gojuu .none { visibility: hidden; }
+  .row { display: flex; flex: 1; min-height: 0; }
+  .side { width: 300px; flex: none; background: var(--board); display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; padding: 8px; }
+  .side .top { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 8px; }
+  .side h3 { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .card { background: var(--surface); border-radius: 9px; padding: 12px; font-size: 14px; line-height: 1.7; }
+  .band { display: grid; gap: 10px; align-items: end; }
+  .size { position: absolute; background: rgba(43, 38, 32, 0.82); color: #fff; border-radius: 6px; font-size: 13px; padding: 4px 9px; z-index: 5; writing-mode: horizontal-tb; }
+</style>
+</head>
+<body>
+<script>
+  const TEXT =
+    "　霧が港へ下りてくると、灯台の硝子は乳色に曇った。<br>　姉は油の缶を提げて、百二十段の階段を数えながらのぼった。途中で一度だけ足を止め、窓の外を見た。船の灯りは、まだ見えない。<br>「今夜は、来ると思う」<br>　弟の声が下から届いた。姉は返事のかわりに、缶の取っ手を二度鳴らした。<br>　のぼりきると、<u>かぜ</u><i></i>";
+  const ROWS = [["あ", "いうえお"], ["か", "きくけこ"], ["さ", "しすせそ"], ["た", "ちつてと"], ["な", "にぬねの"], ["は", "ひふへほ"], ["ま", "みむめも"], ["や", "（ゆ）よ"], ["ら", "りるれろ"], ["゛゜小", ""], ["わ", "をんー〜"], ["、", "。？！…"]];
+  const LEFT = ["取消", "←", "記号", "英数"];
+  const RIGHT = [["⌫", ""], ["空白", ""], ["改行", "go two"]];
+  /** 12キー。show: "flick"（周りに字を薄く出す）・"toggle"（出さない）。press は押しているキー */
+  function pad(show, press, popup, h) {
+    const key = ([c, around], i) => {
+      const small = show === "flick" && around ? [...around].slice(0, 4).map((x) => `<small>${x}</small>`).join("") : "";
+      return `<div class="k${c.length > 1 ? " s" : ""}${press === i ? " on" : ""}">${c}${small}${press === i ? popup : ""}</div>`;
+    };
+    let html = "";
+    for (let r = 0; r < 4; r++) {
+      html += `<div class="k s">${LEFT[r]}</div>`;
+      for (let c = 0; c < 3; c++) html += key(ROWS[r * 3 + c], r * 3 + c);
+      if (RIGHT[r]) html += `<div class="k s ${RIGHT[r][1]}">${RIGHT[r][0]}</div>`;
+    }
+    return `<div class="pad" style="--h:${h}px">${html}</div>`;
+  }
+  const flickPop = (l, u, r, d, pick) => `<div class="pop l${pick === "l" ? " pick" : ""}">${l}</div><div class="pop u${pick === "u" ? " pick" : ""}">${u}</div><div class="pop r${pick === "r" ? " pick" : ""}">${r}</div><div class="pop d${pick === "d" ? " pick" : ""}">${d}</div>`;
+  const tapPop = `<div class="tap"><span>か</span><span>き</span><span class="pick">く</span><span>け</span><span>こ</span></div>`;
+  const bar = `<div class="bar">←<b>第3話 霧笛</b><span>横で書く</span></div>`;
+  const tools = `<div class="tools"><span>取り消し</span><span>やり直し</span><span>ルビ</span><span>傍点</span><span>「」</span><span>――</span><span>……</span></div>`;
+  const CANDS = ["風", "風邪", "かぜ", "カゼ", "風が", "風の"];
+  const cands = `<div class="cands">${CANDS.map((c, i) => (i ? `<span>${c}</span>` : `<b>${c}</b>`)).join("")}</div>`;
+  const stack = (n) => `<div class="stack">${CANDS.slice(0, n).map((c, i) => (i ? `<span>${c}</span>` : `<b>${c}</b>`)).join("")}</div>`;
+  const keys = (line) => line.map((k) => (Array.isArray(k) ? `<div class="k s ${k[1]}">${k[0]}</div>` : `<div class="k">${k}</div>`)).join("");
+  const qwerty = `<div class="rows"><div>${keys([..."qwertyuiop"])}</div><div>${keys([..."asdfghjkl", "ー"])}</div><div>${keys([["⇧", "w"], ..."zxcvbnm", ["⌫", "w"]])}</div><div>${keys([["記号", "w"], "、", ["空白・変換", "ww"], "。", ["改行", "w go"]])}</div></div>`;
+  const GOJUU = ["わらやまはなたさかあ", "　り　みひにちしきい", "をるゆむふぬつすくう", "　れ　めへねてせけえ", "んろよもほのとそこお"];
+  const SIDE = [["⌫", ""], ["゛゜", ""], ["小", ""], ["空白", ""], ["改行", "go"]];
+  const gojuu = `<div class="gojuu">${GOJUU.map((line, r) => [...line].map((c) => (c === "　" ? `<div class="k none"></div>` : `<div class="k">${c}</div>`)).join("") + `<div class="k s ${SIDE[r][1]}">${SIDE[r][0]}</div>`).join("")}</div>`;
+  const phone = (id, title, board) => `<section class="case" id="${id}"><h2>${title}</h2><div class="dev" style="width:360px;height:720px">${bar}<div class="page">${TEXT}</div>${tools}<div class="kb">${cands}${board}</div></div></section>`;
+
+  const html = [
+    phone("p1", "スマホ：フリック", pad("flick", 4 - 3, flickPop("き", "く", "け", "こ", "u"), 50)),
+    phone("p2", "スマホ：トグル（同じキーを続けて押す）", pad("toggle", 1, tapPop, 50)),
+    phone("p3", "スマホ：キーボード（ローマ字）", qwerty),
+    phone("p4", "スマホ：キーボード（五十音）", gojuu),
+    `<section class="case" id="t1"><h2>iPad mini 横・案A：左右の端に寄せ、真ん中は下まで原稿</h2><div class="dev" style="width:1133px;height:744px">${bar}
+      <div class="row">
+        <div class="side"><div class="top" style="justify-content:flex-end"><h3>変換の候補</h3>${stack(6)}</div>${pad("flick", -1, "", 56)}</div>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column"><div class="page" data-measure>${TEXT}</div>${tools}</div>
+        <div class="side"><div class="top"><h3>資料</h3><div class="card"><b>姉</b><br>灯台守の家の長女。夜の番を受け持つ。</div></div>${pad("flick", 1, flickPop("き", "く", "け", "こ", "u"), 56)}</div>
+      </div></div></section>`,
+    `<section class="case" id="t2"><h2>iPad mini 横・案B：下いっぱいの帯に左右2つ、真ん中に候補</h2><div class="dev" style="width:1133px;height:744px">${bar}<div class="page" data-measure>${TEXT}</div>${tools}
+      <div class="kb"><div class="band" style="grid-template-columns:300px 1fr 300px">${pad("flick", -1, "", 56)}<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;align-self:stretch;align-content:start">${CANDS.map((c, i) => `<div class="stack">${i ? `<span>${c}</span>` : `<b>${c}</b>`}</div>`).join("")}</div>${pad("flick", 1, flickPop("き", "く", "け", "こ", "u"), 56)}</div></div></div></section>`,
+    `<section class="case" id="t3"><h2>iPad mini 縦：下の帯に左右2つ</h2><div class="dev" style="width:744px;height:1133px">${bar}<div class="page" data-measure>${TEXT}</div>${tools}
+      <div class="kb"><div class="band" style="grid-template-columns:270px 1fr 270px">${pad("flick", -1, "", 56)}<div style="align-self:stretch">${stack(5)}</div>${pad("flick", 1, flickPop("き", "く", "け", "こ", "u"), 56)}</div></div></div></section>`,
+  ];
+  const only = new URLSearchParams(location.search).get("only");
+  document.body.innerHTML = html.filter((h) => !only || h.includes(`id="${only}"`)).join("");
+  // 原稿の欄の大きさを、描いた結果から測って出す
+  for (const page of document.querySelectorAll("[data-measure]")) {
+    const box = page.getBoundingClientRect();
+    const dev = page.closest(".dev").getBoundingClientRect();
+    const tag = document.createElement("div");
+    tag.className = "size";
+    tag.textContent = `原稿の欄 ${Math.round(box.width)}×${Math.round(box.height)}`;
+    tag.style.left = `${box.left - dev.left + 12}px`;
+    tag.style.top = `${box.top - dev.top + 12}px`;
+    page.closest(".dev").append(tag);
+  }
+</script>
+</body>
+</html>

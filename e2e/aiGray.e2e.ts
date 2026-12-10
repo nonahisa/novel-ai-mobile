@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { installColdProbe, readColdProbe, round, waits } from "./support/coldProbe";
 import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
 
 /**
@@ -16,6 +18,33 @@ import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
 const NONE_TYPO = "誤字脱字の検知に使う AI がありません。";
 const OFFLINE_TYPO = "圏外なので、誤字脱字の検知に使う AI（Claude）に届きません。";
+
+// 調べ専用（引継ぎ書 295章）：落ちたときに、止まっている所を残す
+test.beforeEach(({ page }) => installColdProbe(page));
+test.afterEach(async ({ page }, info) => {
+  // COLD_SELFTEST：落ちていなくても残す（記録の仕込みが動くかを先に見る）
+  if (info.status === info.expectedStatus && !process.env.COLD_SELFTEST) return;
+  const at = await readColdProbe(page).catch((error: unknown) => ({ unreadable: String(error).slice(0, 200) }));
+  let later: unknown;
+  // 5秒を過ぎてから出るのか、いつまでも出ないのかを見分ける
+  if (!("unreadable" in at)) {
+    await page.waitForTimeout(10_000).catch(() => undefined);
+    later = await readColdProbe(page).then((cold) => ({ hash: cold.hash, host: cold.host, busy: cold.busy, editor: cold.editor, dialog: cold.dialog, errors: cold.errors, seen: cold.seen })).catch(() => undefined);
+  }
+  const record = {
+    title: info.title.slice(0, 40),
+    project: info.project.name,
+    worker: info.workerIndex,
+    error: info.error?.message?.slice(0, 300),
+    ...("unreadable" in at
+      ? at
+      : { at: { ...at, idb: undefined, now: round(at.now), maxFrameGap: round(at.maxFrameGap), calls: at.idb.length, last: waits(at.idb, at.now).slice(-12), pending: waits(at.idb, at.now).filter((call) => "pending" in call) }, later }),
+  };
+  mkdirSync("cold-start-record", { recursive: true });
+  appendFileSync("cold-start-record/aiGray-stuck.txt", `${JSON.stringify(record)}
+`);
+  console.log(`STUCK ${JSON.stringify(record)}`);
+});
 
 async function setUpClaude(page: Page): Promise<void> {
   await page.route("https://api.anthropic.com/v1/models**", (route) =>

@@ -3096,3 +3096,19 @@ html:has(.pull-zone) body {
   left: 0;
   top: calc(-2 * 48px - 4px);
 }
+.kb-strip > .kb-key {
+  flex: none;
+  min-width: 56px;
+  min-height: 36px;
+  padding: 0 10px;
+}
+/* スマホを横にしたとき：キーが低いので、薄い字は出さない（押しているあいだの札で見える） */
+@media (max-height: 480px) {
+  .kb-pad .kb-key small {
+    display: none;
+  }
+  .kb-type span {
+    font-size: 10px;
+    line-height: 1.1;
+  }
+}

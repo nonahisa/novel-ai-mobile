@@ -138,14 +138,16 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const onLeft = two || (padKind && tablet() && prefs.sides === "left");
     const onRight = two || !onLeft;
     root.dataset.kb = !shown ? "off" : sides ? (two ? "both" : onLeft ? "left" : "right") : "band";
-    // 両脇に置くときは、話の一覧と横の板をしまう（真ん中の原稿の幅を残す。閉じれば元に戻る）
-    if (layout) layout.dataset.kbSides = shown && sides ? "on" : "off";
+    // 両脇に置くとき・左右2つを並べるときは、話の一覧と横の板をしまう（原稿と鍵盤の幅を残す。閉じれば元に戻る）
+    if (layout) layout.dataset.kbSides = shown && (sides || two) ? "on" : "off";
     parts.left.innerHTML = shown && sides && onLeft ? strip() + pad("left") : "";
     parts.right.innerHTML = shown && sides && onRight ? (two ? '<div class="kb-strip"></div>' : strip()) + pad("right") : "";
     parts.band.innerHTML = !shown || sides ? "" : two ? `<div class="kb-two">${pad("left")}<div class="kb-mid">${strip()}</div>${pad("right")}</div>` : `${strip()}${padKind ? `<div class="kb-one ${onLeft ? "left" : "right"}">${pad(onLeft ? "left" : "right")}</div>` : board()}`;
     for (const part of Object.values(parts)) part.hidden = part.innerHTML === "";
     paintCandidates();
     root.style.setProperty("--kb-h", `${Math.ceil(parts.band.hidden ? 0 : parts.band.getBoundingClientRect().height)}px`);
+    // 欄の大きさが変わったので、カーソルの行を見える所へ送り直す
+    pane.reveal();
   };
 
   /* ---------- 押したことを字に ---------- */

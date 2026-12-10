@@ -28,6 +28,8 @@ export interface OwnKeyboardPane extends EditContextPane {
   backspace(): void;
   newline(): void;
   move(step: -1 | 1): void;
+  /** 欄の大きさが変わったあと、カーソルの行を見える所へ送る */
+  reveal(): void;
   /** 途中のかなが変わった・欄に焦点が来たときに呼ぶ所 */
   onState(listener: () => void): void;
 }
@@ -135,7 +137,13 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
     e.preventDefault();
   };
   const onBlur = () => commit();
-  const onFocus = () => tell();
+  const reveal = () => {
+    if (document.activeElement === element) revealCaret(element.querySelector(".caret"), element);
+  };
+  const onFocus = () => {
+    reveal();
+    tell();
+  };
   element.addEventListener("pointerdown", onPointerDown);
   element.addEventListener("keydown", onKeyDown);
   element.addEventListener("blur", onBlur);
@@ -184,6 +192,7 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
     backspace: () => edit("backspace"),
     newline: () => edit("newline"),
     move: step,
+    reveal,
     onState: (listener) => void listeners.push(listener),
     destroy() {
       element.removeEventListener("pointerdown", onPointerDown);

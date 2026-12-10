@@ -203,7 +203,7 @@ test("スマホの縦・横、iPad の縦でも、鍵盤と原稿の欄が画面
     await page.setViewportSize({ width, height });
     const board = page.locator(".own-kb:visible").first();
     await expect(board).toBeVisible();
-    await expect.poll(async () => { const b = (await board.boundingBox())!; return b.y + b.height <= height + 1 && b.x >= 0 && b.x + b.width <= width + 1; }).toBe(true);
+    await expect.poll(async () => { const b = await board.boundingBox(); return b !== null && b.y + b.height <= height + 1 && b.x >= 0 && b.x + b.width <= width + 1; }).toBe(true);
     const editor = (await page.locator("#msEditor").boundingBox())!;
     expect(editor.height).toBeGreaterThan(90);
     expect(editor.width).toBeGreaterThan(200);

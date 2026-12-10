@@ -17,7 +17,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test aaColdStart --project=phone-light --repeat-each=15",
+    "e2e": "playwright test aaColdStart --project=phone-light --repeat-each=60 --workers=10 && node scripts/cold-start-summary.mjs",
     "shots": "playwright test shots",
     "sync": "pnpm run build && cap sync android",
     "apk": "pnpm run sync && cd android && .\\gradlew.bat assembleDebug",

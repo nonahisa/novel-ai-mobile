@@ -25,13 +25,11 @@ interface Cold {
 
 const RECORD = "cold-start-record";
 const SLOW_MS = 5_000;
-/** この働き手（起こしたブラウザ）で何件目か。働き手が変わると読み直されて 0 に戻る */
-let nth = 0;
+// `--repeat-each` は1回ごとにブラウザを起こし直すので、「ブラウザの何件目か」では見分けられない。始めた時刻を残し、まとめの台本が走り始めからの順番で数える
 
 test("話を開くまでの時間", async ({ page, browser }, info) => {
   test.setTimeout(120_000);
-  nth += 1;
-  const order = nth;
+  const startedAt = Date.now();
   await page.addInitScript(() => {
     const cold: Cold = { idb: [], seen: {}, longTasks: [], maxFrameGap: 0 };
     (window as unknown as { __cold: Cold }).__cold = cold;
@@ -127,7 +125,8 @@ test("話を開くまでの時間", async ({ page, browser }, info) => {
   const record = {
     run: process.env.COLD_RUN ?? "run",
     worker: info.workerIndex,
-    nth: order,
+    startedAt,
+    workers: info.config.workers,
     browser: browser.version(),
     steps,
     total: Object.values(steps).reduce((sum, ms) => sum + ms, 0),
@@ -143,6 +142,5 @@ test("話を開くまでの時間", async ({ page, browser }, info) => {
   };
   mkdirSync(RECORD, { recursive: true });
   appendFileSync(`${RECORD}/${record.run}-w${info.workerIndex}.jsonl`, `${JSON.stringify(record)}\n`);
-  // CI では記録のファイルを持ち帰らないので、最初の2件と遅い件を画面にも出す
-  if (order <= 2 || stuck || failure) console.log(`COLD ${JSON.stringify(record)}`);
+  if (stuck || failure) console.log(`COLD ${JSON.stringify(record)}`);
 });

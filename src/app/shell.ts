@@ -133,7 +133,7 @@ import { PROPOSALS_CHANGED, readProposals, renderTypoEntry, withoutProposal, wri
 import { episodeName, mountTypoRun } from "./typoScreen";
 import { mountSynopsisRun } from "./synopsisScreen";
 import { applyOutcomeText, applyProposal } from "../platform/applyProposal";
-import { SAME_LINE_OVERLAP_REASON } from "../platform/sameLine";
+import { CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON } from "../platform/sameLine";
 import { readLastEpisode, readRecentEpisodes, readWrittenEpisodes, rememberLastEpisode, rememberWrittenEpisode, renderWriteLead, type LastEpisode, type TimedEpisode } from "./lastEpisode";
 
 /**
@@ -3014,10 +3014,12 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
         const proposal = (await readEditorProposals(store, root)).find((view) => view.id === decide.dataset.editorProposal);
         if (!proposal) return;
         if (status === "accepted") {
-          const applied = await acceptEditorProposalInFile(store, path, proposal);
+          const applied = await acceptEditorProposalInFile(store, path, proposal, root);
           if (applied === "stale") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
           // 同じ行の別の直しと重なる：当てずに残す（決定の行も足さない）
           if (applied === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
+          // 作品の設定が壊れていて、提案の行を確かめられない（本文が変わったとは言わない）
+          if (applied === "config") return void tell(CONFIG_UNREADABLE_REASON);
           // 編集者が校閲中の話：書かず、決定の行も足さない（台帳に「採った」を残して編集部へ返さない）
           if (typeof applied === "object") return void tell(applied.locked);
           if (applied === "failed") return toast("本文に書けませんでした");

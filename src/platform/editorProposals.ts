@@ -1,4 +1,5 @@
 import {
+  arrivalLineOf,
   buildHandProposal,
   decisionLinesOf,
   decodeBytes,
@@ -19,7 +20,8 @@ import {
 } from "../shared";
 import { appendLedger } from "./editorLedger";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
-import { acceptProposalCarrying, recordLineChange } from "./sameLine";
+import { readWorkMemoMarkers } from "./memoMarkers";
+import { acceptProposalCarrying, recordLineChange, type AcceptMarkers, type PlacedProposal } from "./sameLine";
 import { readTextFile, writeTextFilePreservingFormat } from "./textFile";
 
 /**
@@ -108,7 +110,10 @@ export async function placeHandProposal(input: {
   now?: Date;
 }): Promise<{ ok: true } | { ok: false; reason: string }> {
   const now = input.now ?? new Date();
+  // 届いたときの行の文と、その上のメモでない行の数（本体 1.15.8。印が読めなければ数は持たせない）
+  const markers = await readWorkMemoMarkers(input.store, input.workRoot).catch(() => undefined);
   const built = buildHandProposal({
+    ...arrivalLineOf(input.savedText, input.place.line, markers),
     file: input.file,
     line: input.place.line,
     original: input.place.original,
@@ -154,6 +159,28 @@ export function acceptedText(text: string, proposal: Pick<ProposalView, "line" |
   return { text: text.slice(0, at) + proposal.suggestion + text.slice(at + proposal.target.length), caret: at + proposal.suggestion.length };
 }
 
+/** ［採る］のときの、作品のメモの印。行の文の無い古い提案では設定を読まない（印は使われない。設定が壊れていても採れる） */
+export async function acceptMarkersFor(store: FileStore, workRoot: string, proposal: Pick<PlacedProposal, "lineText">): Promise<AcceptMarkers> {
+  if (proposal.lineText === undefined) return "unreadable";
+  return readWorkMemoMarkers(store, workRoot).catch(() => "unreadable" as const);
+}
+
+/**
+ * 検出の指摘を提案として置くときの、届いたときの行の手がかり（本体の提案パネルの `savedLineOf` と同じ）。保存してある本文が
+ * 読めない・その行に原文が無い（検出のあとで本文が変わった）ときは持たせない（違う文を持たせると、採る側がその文の行を探しに行く）
+ */
+async function savedLineOf(store: FileStore, workRoot: string, path: string, line: number, original: string): Promise<ReturnType<typeof arrivalLineOf>> {
+  let text: string;
+  try {
+    text = (await readTextFile(store, path)).text.replace(/\r\n?/g, "\n");
+  } catch {
+    return {};
+  }
+  const lineText = text.split("\n")[line - 1];
+  if (lineText === undefined || original === "" || !lineText.includes(original)) return {};
+  return arrivalLineOf(text, line, await readWorkMemoMarkers(store, workRoot).catch(() => undefined));
+}
+
 /** 検出（誤字脱字・推敲・異字同訓）の分類名（本体の提案パネルの分類と同じ字） */
 export const DETECTION_CATEGORY = { typo: "誤字脱字", proofread: "推敲", ijidokun: "異字同訓" } as const;
 
@@ -175,7 +202,8 @@ export async function placeDetectedProposal(input: {
   const file = input.path.startsWith(`${input.workRoot}/`) ? input.path.slice(input.workRoot.length + 1) : input.path;
   const category = DETECTION_CATEGORY[input.kind];
   const { line, original, target, suggestion, reason } = input.finding;
-  await appendLedger(input.store, input.workRoot, EDITOR_PROPOSALS_PATH, proposalLinesOf([{ id: bodyProposalId(file, line, target, suggestion), time: now, proposer: input.editor, file, line, original, target, suggestion, reason, category }]));
+  const arrival = await savedLineOf(input.store, input.workRoot, input.path, line, original);
+  await appendLedger(input.store, input.workRoot, EDITOR_PROPOSALS_PATH, proposalLinesOf([{ id: bodyProposalId(file, line, target, suggestion), time: now, proposer: input.editor, file, line, original, target, suggestion, reason, category, ...arrival }]));
   await appendLedger(input.store, input.workRoot, EDIT_HISTORY_PATH, [
     editHistoryEntry({ time: now, actor: "editor", actorName: input.editor, action: `${category}の修正を提案した`, file, detail: `${line}行 「${target}」→「${suggestion}」`, editorLogin: input.editor }),
   ]);
@@ -188,8 +216,9 @@ export async function placeDetectedProposal(input: {
 export async function acceptEditorProposalInFile(
   store: FileStore,
   path: string,
-  proposal: Pick<ProposalView, "line" | "original" | "target" | "suggestion"> & { time?: string }
-): Promise<"applied" | "stale" | "overlap" | "failed" | { locked: string }> {
+  proposal: PlacedProposal & { time?: string },
+  workRoot: string
+): Promise<"applied" | "stale" | "overlap" | "config" | "failed" | { locked: string }> {
   let content;
   try {
     content = await readTextFile(store, path);
@@ -198,7 +227,10 @@ export async function acceptEditorProposalInFile(
   }
   if (content.hasConflictMarkers) return "failed";
   // 同じ行の片方を先に採っていたら、控えから原文を付け替えて当てる（`sameLine.ts`。重なれば当てずに残す）
-  const next = acceptProposalCarrying(path, proposal, proposal.time, content.text.replace(/\r\n?/g, "\n"));
+  // 届いたときの行の文があれば、その行を探して当てる。決まらなければ当てない
+  const markers = await acceptMarkersFor(store, workRoot, proposal);
+  const next = acceptProposalCarrying(path, proposal, proposal.time, content.text.replace(/\r\n?/g, "\n"), markers);
+  if (next.kind === "configUnreadable") return "config";
   if (next.kind !== "applied") return next.kind;
   const written = await writeTextFilePreservingFormat(store, path, next.text, content, content.hash);
   // 編集者が校閲中の話（書き込み口の関所が断った）。決定の行は呼ぶ側が足さない

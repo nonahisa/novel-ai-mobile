@@ -297,3 +297,67 @@ test("作者：打っている最中に編集者の鍵が届いても、欄と�
   await expect(editor).toHaveValue(typed);
   await expect(editor).toBeFocused();
 });
+
+/**
+ * **作者：届いたあとに上へメモの行を足しても、提案は正しい行に当たる**（本体 1.15.8・統合 #128。引継ぎ書 292章）。
+ * 決まりの細かい形は単体（`test/proposalArrivalLine.test.ts`）。ここでは原稿の画面の板から押して、欄の字まで見る
+ */
+async function openShifted(page: Page, body: string): Promise<void> {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const root = "灯台守_確認用";
+  const proposal = { kind: "proposal", id: "e1", time: "2026-12-08T05:00:00Z", proposer: "henshu", file: "本文/第1話 手紙.txt", line: 2, original: "姉は笑った。", target: "姉", suggestion: "兄", reason: "", category: "編集部の直し", lineText: "姉は笑った。", bodyLine: 1, bodyLineAt: 1 };
+  await openWithWorks(page, "#/works", {
+    ...FAKE_WORKS,
+    [`${root}/.aiwriter/config.json`]: JSON.stringify({ workTitle: "灯台守の手紙_確認用" }),
+    [`${root}/本文/第1話 手紙.txt`]: body,
+    [`${root}/.aiwriter/proposals/proposals.jsonl`]: `${JSON.stringify(proposal)}\n`,
+  });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("textarea#msEditor")).toHaveValue(body);
+  await page.locator("#boardToggle").click();
+  await expect(page.locator("#msBoardBody .note-editor")).toHaveCount(1);
+}
+const pressAccept = (page: Page) => page.locator('#msBoardBody .note-editor [data-editor-decide="accepted"]').click();
+/** 話を開いているあいだに、同期などで作品の設定が壊れたことにする（はじめから壊れた作品は、一覧で訳が出て話を開けない） */
+async function breakConfig(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("Disc", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const store = db.transaction(["FileStorage"], "readwrite").objectStore("FileStorage");
+    const path = "/DATA/works/灯台守_確認用/.aiwriter/config.json";
+    await new Promise<void>((resolve, reject) => {
+      const get = store.get(path);
+      get.onerror = () => reject(get.error);
+      get.onsuccess = () => {
+        const put = store.put({ ...(get.result as object), content: btoa(JSON.stringify({ memoMarkers: "percent" })) });
+        put.onsuccess = () => resolve();
+        put.onerror = () => reject(put.error);
+      };
+    });
+    db.close();
+  });
+}
+
+test("作者：届いたあとに上へメモを足してずれた提案を［採る］と、同じ字のある別の行でなく、届いたときの行が替わる", async ({ page }) => {
+  // 2行目（台帳の行）には、同じ「姉」のある別の行が来ている
+  await openShifted(page, "// あとで直す\n姉の灯台。\n姉は笑った。\n");
+  await pressAccept(page);
+  await expect(page.locator("#toast")).toHaveText("採りました");
+  await expect(page.locator("textarea#msEditor")).toHaveValue("// あとで直す\n姉の灯台。\n兄は笑った。\n");
+  await expect(page.locator("#msBoardBody .note-editor")).toHaveCount(0);
+});
+
+test("作者：作品の設定が読めないときは［採る］を断り、設定のせいだと知らせる。本文も提案もそのまま", async ({ page }) => {
+  const body = "霧が出た。\n姉は笑った。\n";
+  await openShifted(page, body);
+  await breakConfig(page);
+  await pressAccept(page);
+  await expect(page.locator(".dialog .dialog-message")).toContainText("作品の設定ファイル（.aiwriter/config.json）が読めない");
+  await page.locator(".dialog [data-answer]").first().click();
+  await expect(page.locator("textarea#msEditor")).toHaveValue(body);
+  await expect(page.locator("#msBoardBody .note-editor")).toHaveCount(1);
+});

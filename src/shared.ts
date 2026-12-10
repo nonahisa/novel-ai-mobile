@@ -416,6 +416,8 @@ export { appendJsonlBytes, jsonlText } from "novel-ai-assistant/src/core/jsonlAp
 // 話を開いたときに、編集者の鍵の台帳を取りに行くか（`platform/editorLockRefresh.ts`）
 export { LOCK_REFRESH_INTERVAL_MS, decideLockRefresh } from "novel-ai-assistant/src/core/lockRefreshPolicy";
 export { reviewLockBannerText, reviewLockDetail, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage } from "novel-ai-assistant/src/core/reviewLockMessages";
+// 編集者の提案を、届いたときの行の文で探す（本体 1.15.8。設計書 6.96.5。`platform/sameLine.ts`・`platform/editorProposals.ts` が呼ぶ）
+export { arrivalLineOf, locateProposalLine, proposalLineNeedsLookup } from "novel-ai-assistant/src/core/proposalLineShift";
 export { decisionLinesOf, parseProposalLines, proposalLinesOf } from "novel-ai-assistant/src/core/proposalLines";
 export { handProposalCategory, handProposalHistory, handSelectionOf, isOpinionOnlyAnswer, matchesSavedText, quoteHandTarget, type HandProposalKind } from "novel-ai-assistant/src/core/handProposalRules";
 export { editHistoryEntry } from "novel-ai-assistant/src/core/editHistoryFormat";

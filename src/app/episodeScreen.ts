@@ -36,9 +36,9 @@ import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./term
 import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
-import { SAME_LINE_OVERLAP_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
+import { CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
 import { reviewLockNoticeFor } from "../platform/reviewLockGate";
-import { decideEditorProposal, handPlaceOf, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
+import { acceptMarkersFor, decideEditorProposal, handPlaceOf, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
 import { isOpinionOnlyAnswer, quoteHandTarget, type HandProposalKind } from "../shared";
 import { readGithubUser } from "./githubScreen";
 import { DEFAULT_MEMO_MARKERS, mergeReadingSpans, notationModeFor, parseMemos, postingSiteInfo, type MemoMarkers, type PostingSiteId, type ProposalView } from "../shared";
@@ -1192,6 +1192,8 @@ export function mountEpisodeScreen(
     window.clearTimeout(boardRepaint);
     boardRepaint = window.setTimeout(paintBoard, 300);
   };
+  /** 編集者の提案の採否を書いているあいだ（続けて押しても、2度当てない） */
+  let deciding = false;
   boardBody.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     const all = readProposals(globalThis.localStorage);
@@ -1207,25 +1209,35 @@ export function mountEpisodeScreen(
       // 校閲中の話：本文を替える［採る］は欄へ入れる前に断る（決定の行も足さない）。［見送る］［読んだ］は本文に触れない
       if (status === "accepted" && reviewLock) return void tell(reviewLock.refusal);
       const proposal = editorProposals.find((item) => item.id === decide.dataset.editorProposal);
-      if (!proposal) return;
-      if (status === "accepted") {
-        // 同じ行の片方を先に採っていたら、控えから原文を付け替えて当てる（`sameLine.ts`。重なれば当てずに残す）
-        const next = acceptProposalCarrying(path, proposal, proposal.time, pane.value());
-        if (next.kind === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
-        if (next.kind !== "applied") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
-        const caret = next.offset + proposal.suggestion.length;
-        pane.apply({ text: next.text, selStart: caret, selEnd: caret });
-        // 控えるのは、欄へ入ったのを確かめてから
-        if (pane.value() === next.text) recordLineChange(path, next.change);
-      }
-      const author = readGithubUser(globalThis.localStorage)?.login;
-      void decideEditorProposal(store, options.workRoot, proposal.id, status, author)
-        .then(() => {
-          editorProposals = editorProposals.filter((item) => item.id !== proposal.id);
-          paintBoard();
-          options.toast(status === "accepted" ? "採りました" : status === "rejected" ? "見送りました" : "読んだ印を付けました");
-        })
-        .catch(() => options.toast("採否を書けませんでした"));
+      if (!proposal || deciding) return;
+      const workRoot = options.workRoot;
+      deciding = true;
+      void (async () => {
+        if (status === "accepted") {
+          // 作品のメモの印を読み終えてから、そのときの本文で計算する（読むあいだに打った字を失わない）
+          const markers = await acceptMarkersFor(store, workRoot, proposal);
+          if (destroyed || !pane) return;
+          if (reviewLock) return void tell(reviewLock.refusal);
+          // 届いたときの行を探して当てる。同じ行の片方を先に採っていたら、控えから原文を付け替える（`sameLine.ts`。重なれば当てずに残す）
+          const next = acceptProposalCarrying(path, proposal, proposal.time, pane.value(), markers);
+          if (next.kind === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
+          if (next.kind === "configUnreadable") return void tell(CONFIG_UNREADABLE_REASON);
+          if (next.kind !== "applied") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
+          const caret = next.offset + proposal.suggestion.length;
+          pane.apply({ text: next.text, selStart: caret, selEnd: caret });
+          // 控えるのは、欄へ入ったのを確かめてから
+          if (pane.value() === next.text) recordLineChange(path, next.change);
+        }
+        const author = readGithubUser(globalThis.localStorage)?.login;
+        await decideEditorProposal(store, workRoot, proposal.id, status, author);
+        editorProposals = editorProposals.filter((item) => item.id !== proposal.id);
+        paintBoard();
+        options.toast(status === "accepted" ? "採りました" : status === "rejected" ? "見送りました" : "読んだ印を付けました");
+      })()
+        .catch(() => options.toast("採否を書けませんでした"))
+        .finally(() => {
+          deciding = false;
+        });
       return;
     }
     const accept = target.closest<HTMLElement>("[data-accept]")?.dataset.accept;

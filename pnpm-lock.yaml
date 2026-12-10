@@ -50,8 +50,8 @@ importers:
         specifier: ^1.45.0
         version: 1.45.0
       novel-ai-assistant:
-        specifier: github:nonahisa/novel-ai-assistant#v1.16.0
-        version: https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/70a6d10a3009a51d711254b60fc89e29d4a4b4cf
+        specifier: github:nonahisa/novel-ai-assistant#v1.17.0
+        version: https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/57c7412f513f669117e379bf85b8ae844bca9e13
       path-browserify:
         specifier: ^1.0.1
         version: 1.0.1
@@ -808,9 +808,9 @@ packages:
     engines: {node: '>=16.0.0'}
     hasBin: true
 
-  novel-ai-assistant@https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/70a6d10a3009a51d711254b60fc89e29d4a4b4cf:
-    resolution: {gitHosted: true, integrity: sha512-D1iD0Ame6I3nNJgznECxbrtYYbw18apvzn7ETaQxkVaqGS2WoO6G/rHCThCCJ4qIUuctP2IpefGJ9zMIFymaBg==, tarball: https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/70a6d10a3009a51d711254b60fc89e29d4a4b4cf}
-    version: 1.16.0
+  novel-ai-assistant@https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/57c7412f513f669117e379bf85b8ae844bca9e13:
+    resolution: {gitHosted: true, integrity: sha512-xUrOBfPy6CipeUFQ0SNbkWjAsnMM3DFD8XxAzYoz0DX1yRpe4i4K+DI4d7CfITC4ImSzSdy7H5Eu3TXUyOy/TA==, tarball: https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/57c7412f513f669117e379bf85b8ae844bca9e13}
+    version: 1.17.0
     engines: {vscode: ^1.90.0}
 
   obug@2.1.4:
@@ -1852,7 +1852,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  novel-ai-assistant@https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/70a6d10a3009a51d711254b60fc89e29d4a4b4cf:
+  novel-ai-assistant@https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/57c7412f513f669117e379bf85b8ae844bca9e13:
     dependencies:
       '@breezystack/lamejs': 1.2.7
       '@vscode-elements/elements': 2.5.1(@vscode/codicons@0.0.45)

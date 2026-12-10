@@ -14,7 +14,7 @@ import { ACTION_TREE, COMMUNITY_DISCORD_URL, isItemShownInActionList, type Actio
 
 /** 開ける画面 */
 /** `proposals` は［提案］のタブ（頭に、最後に開いた話の誤字脱字の入口がある） */
-export type ScreenId = "tategaki" | "check" | "allActions" | "github" | "import" | "display" | "licenses" | "ai" | "drafts" | "proposals" | "stats" | "update" | "materials" | "issueReport" | "aloud" | "editorMode";
+export type ScreenId = "works" | "tategaki" | "check" | "allActions" | "github" | "import" | "display" | "licenses" | "ai" | "drafts" | "proposals" | "stats" | "update" | "materials" | "issueReport" | "aloud" | "editorMode";
 
 /**
  * 外の決まった URL を端末のブラウザで開く項目（画面を持たない）。開く先は ここの1つずつだけで、作品や原稿は送らない。
@@ -234,7 +234,7 @@ export const PLACES: Readonly<Record<string, string>> = {
   新作構想: "［ほか］→ プロット",
   "作品執筆/相談・助言": "上のバーの［…］・「AI に相談」",
   "作品執筆/原稿整備": "［書く］の上のバーの［…］",
-  自己校正: "話を長押し → AI を走らせる（結果は［提案］）",
+  自己校正: "話を長押し → AI を走らせる（結果は［校正・メモ］）",
   資料管理: "［ほか］→ 設定資料",
   投稿脱稿: "［ほか］→ 書き出し・広報",
   環境設定: "［ほか］→ 設定",
@@ -242,7 +242,24 @@ export const PLACES: Readonly<Record<string, string>> = {
   ヘルプ: "［ほか］→ ヘルプ",
 };
 
-/** 本体の操作のうち、モバイル版で作ってあるもの（名前 → 開く画面） */
+/**
+ * 操作ごとの置き場。分類の置き場（`PLACES`）では、どこを押すかまで分からないもの。動くものは、いまの画面の釦の名前で書く
+ * （2026-12-11 作者の指摘：動くのに「未」と出ていた。引継ぎ書 298章）
+ */
+export const ACTION_PLACES: Readonly<Record<string, string>> = {
+  作品名変更: "作品を長押し → 題の変更",
+  シリーズ連結: "作品を長押し → シリーズ",
+  "形式・ジャンル": "作品を長押し → 作品の設定 → 形式・ジャンル",
+  作品の種類: "作品を長押し → 作品の設定 → 作品の種類",
+  メモの印: "作品を長押し → 作品の設定 → メモの印",
+  本文起点: "［作品］の［＋］→ 新規作成",
+  GitHubから追加: "［作品］の［＋］→ GitHub から追加",
+  "保存・同期": "［作品］の［全体同期］",
+  各話あらすじ: "話を長押し → あらすじ",
+  設定資料集閲覧: "［ほか］→ 設定資料",
+};
+
+/** 本体の操作のうち、モバイル版で作ってあるもの（名前 → 開く画面）。`works` は、開いたあと置き場を知らせる */
 export const BUILT_ACTIONS: Readonly<Record<string, ScreenId>> = {
   バージョン確認: "check",
   AI設定: "ai",
@@ -252,6 +269,16 @@ export const BUILT_ACTIONS: Readonly<Record<string, ScreenId>> = {
   異字同訓: "proposals",
   執筆統計: "stats",
   障害報告用の記録: "issueReport",
+  作品名変更: "works",
+  シリーズ連結: "works",
+  "形式・ジャンル": "works",
+  作品の種類: "works",
+  メモの印: "works",
+  本文起点: "works",
+  GitHubから追加: "import",
+  "保存・同期": "works",
+  各話あらすじ: "works",
+  設定資料集閲覧: "materials",
 };
 
 /** 本体の操作のうち、外の URL を開くもの（名前 → `LINKS`） */
@@ -284,7 +311,7 @@ export function buildActionList(tree: readonly ActionGroup[] = ACTION_TREE): Act
       section,
       detail: item.detail.trim(),
       usesAI: item.usesAI === true,
-      place: placeOf(group, section),
+      place: ACTION_PLACES[item.label] ?? placeOf(group, section),
       built: BUILT_ACTIONS[item.label],
       link: LINK_ACTIONS[item.label],
     });

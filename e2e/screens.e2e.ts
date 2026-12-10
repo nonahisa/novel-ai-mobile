@@ -159,6 +159,25 @@ test.describe("上のバーと下のタブ（見本の並び）", () => {
     await expect(page.locator("#actionSearch")).toHaveAttribute("placeholder", "探す");
   });
 
+  test("すべての機能：別の場所で動くものを押すと、その画面へ移って、どこを押すかを知らせる", async ({ page }) => {
+    await open(page, "#/all");
+    const row = (label: string) => page.locator("#actionRows .menu-item", { hasText: label });
+    await expect(row("作品名変更")).not.toContainText("未");
+    await row("作品名変更").click();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/works");
+    await expect(page.locator("#toast")).toHaveClass("toast shown");
+    await expect(page.locator("#toast")).toHaveText("作品を長押し → 題の変更");
+    await page.goto("/#/all");
+    await row("設定資料集閲覧").click();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/materials");
+    // まだ無いものは、今までどおり灰色で、押しても移らない
+    await page.goto("/#/all");
+    await expect(row("矛盾検知")).toContainText("未");
+    await row("矛盾検知").click({ force: true });
+    await expect(page.locator("#toast")).toContainText("まだ作っていません");
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/all");
+  });
+
   test("［戻る］は丸い押し口（44×44）で、押すと開いていたタブへ戻る", async ({ page }) => {
     await open(page, "#/other");
     await page.goto("/#/all");

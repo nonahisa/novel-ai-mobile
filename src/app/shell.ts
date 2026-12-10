@@ -306,7 +306,7 @@ export function parseRoute(hash: string): Route {
   return { kind: "tab", tab: TABS.find((tab) => tab.id === name) ?? TABS[0] };
 }
 
-const SCREEN_HASH = { tategaki: "#/tategaki", check: "#/check", allActions: "#/all", github: "#/github", import: "#/import", display: "#/display", licenses: "#/licenses", stats: "#/stats", materials: "#/materials", ai: "#/ai", drafts: "#/drafts", proposals: "#/proposals", update: "#/update", issueReport: "#/issueReport", aloud: "#/aloud", editorMode: "#/editorMode" } as const satisfies Record<ScreenId, string>;
+const SCREEN_HASH = { works: "#/works", tategaki: "#/tategaki", check: "#/check", allActions: "#/all", github: "#/github", import: "#/import", display: "#/display", licenses: "#/licenses", stats: "#/stats", materials: "#/materials", ai: "#/ai", drafts: "#/drafts", proposals: "#/proposals", update: "#/update", issueReport: "#/issueReport", aloud: "#/aloud", editorMode: "#/editorMode" } as const satisfies Record<ScreenId, string>;
 // ↑ 画面を足したら、ここにも足す（足し忘れると型の検査が止める。押しても行き先が無く、作品一覧に戻っていた）
 
 /**
@@ -664,6 +664,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     }
     if (target.dataset.planned) return toast(target.dataset.planned);
     if (target.dataset.screen) {
+      const guide = target.dataset.guide;
+      // 画面を描き替えると前の知らせは消えるので、描いたあとに出す
+      if (guide) window.addEventListener("hashchange", () => toast(guide), { once: true });
       location.hash = SCREEN_HASH[target.dataset.screen as keyof typeof SCREEN_HASH];
       return;
     }

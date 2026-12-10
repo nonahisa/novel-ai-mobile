@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ACTION_TREE } from "../src/shared";
 import {
+  ACTION_PLACES,
   BUILT_ACTIONS,
   LINK_ACTIONS,
   HIDDEN_ON_MOBILE,
@@ -111,6 +112,18 @@ describe("すべての機能（4.4.1 の3段目）", () => {
     for (const [label, link] of Object.entries(LINK_ACTIONS)) expect(list.find((e) => e.label === label)?.link).toBe(link);
     expect(html.match(/data-link=/g)).toHaveLength(Object.keys(LINK_ACTIONS).length);
     expect(html.match(/data-planned=/g)).toHaveLength(list.length - Object.keys(BUILT_ACTIONS).length - Object.keys(LINK_ACTIONS).length);
+  });
+
+  test("別の場所で動く操作は「未」にせず、どこを押すかを出す（2026-12-11 作者の指摘）", () => {
+    for (const [label, place] of Object.entries(ACTION_PLACES)) {
+      const entry = list.find((e) => e.label === label);
+      expect(entry?.place, label).toBe(place);
+      expect(entry?.built, label).toBeDefined();
+    }
+    // 作品の一覧へ移るものは、移った先で知らせる字を持つ
+    const html = renderActionRows(list);
+    expect(html.match(/data-guide=/g)).toHaveLength(Object.values(BUILT_ACTIONS).filter((screen) => screen === "works").length);
+    expect(html).toContain('data-guide="作品を長押し → 題の変更"');
   });
 
   test("検索：2〜3文字で絞れる・空白で区切ると全部を含む行・全角英数字も当たる", () => {

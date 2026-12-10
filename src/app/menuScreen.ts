@@ -99,7 +99,9 @@ export function renderActionRows(entries: readonly ActionEntry[]): string {
     if (entry.link) {
       html += linkItem(entry.link, `${escapeHtml(entry.label)}${ai}${place}`);
     } else if (entry.built) {
-      html += `<button class="menu-item built" data-screen="${entry.built}">${escapeHtml(entry.label)}${ai}${place}</button>`;
+      // 作品の一覧へ移るものは、そこで何を押すかを移ったあとに知らせる
+      const guide = entry.built === "works" ? ` data-guide="${escapeHtml(entry.place)}"` : "";
+      html += `<button class="menu-item built" data-screen="${entry.built}"${guide}>${escapeHtml(entry.label)}${ai}${place}</button>`;
     } else {
       const tell = `${NOT_BUILT_MESSAGE}。置く予定の所：${entry.place}`;
       html += `<button class="menu-item planned" aria-disabled="true" data-planned="${escapeHtml(tell)}">${escapeHtml(entry.label)}${ai}<span class="menu-badge">未</span>${place}</button>`;

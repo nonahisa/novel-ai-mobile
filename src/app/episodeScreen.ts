@@ -38,6 +38,9 @@ import { readProposals, withoutProposal, writeProposals } from "./typoProposals"
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
 import { CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
 import { reviewLockNoticeFor } from "../platform/reviewLockGate";
+import { wantsOwnKeyboard } from "./kanaKeys";
+import { mountOwnKeyboard } from "./ownKeyboard";
+import { mountOwnKeyboardPane } from "./ownKeyboardPane";
 import { acceptMarkersFor, decideEditorProposal, handPlaceOf, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
 import { isOpinionOnlyAnswer, quoteHandTarget, type HandProposalKind } from "../shared";
 import { readGithubUser } from "./githubScreen";
@@ -555,7 +558,9 @@ function mountRightLinePane(
   orientation: WritingOrientation,
   onChange: (text: string, kind: "type" | "other") => void,
   /** 範囲の近くの帯の押し口（［ルビ］［傍点］［資料を見る］。設計書 4.4.1） */
-  onBand?: (id: BandId) => void
+  onBand?: (id: BandId) => void,
+  /** 端末のキーボードを使わず、自前のキーボードで打つ（試し。設計書 5.8。`ownKeyboard.ts`） */
+  own = false
 ): WritingPane {
   const element = document.createElement("div");
   element.className = `ms-editor ms-editor-right ${orientation}`;
@@ -592,9 +597,11 @@ function mountRightLinePane(
   log(`原稿エディター 右の線（${support.ok ? "EditContext" : "受け口"}の作り）`);
   // 受け口の行（キー・変換・選び）も同じ記録へ書く。打った字は伏せる（2026-12-04。0.2.49 の Mac の記録で、
   // 原稿の画面の行が「範囲」しか出ず、字が消えた順を追えなかった。引継ぎ書 248章。`sinkLogRedact.ts`）
-  const pane = support.ok
+  const ownPane = own ? mountOwnKeyboardPane(element, "", orientation, (text) => onChange(text, "type")) : undefined;
+  const keyboard = ownPane ? mountOwnKeyboard(host.parentElement!, ownPane, globalThis.localStorage) : undefined;
+  const pane = ownPane ?? (support.ok
     ? mountEditContextPane(element, "", orientation, (text) => onChange(text, "type"))
-    : mountImeSinkPane(element, "", orientation, (text) => onChange(text, "type"), (line) => log(redactSinkLog(line)), readSinkTrial());
+    : mountImeSinkPane(element, "", orientation, (text) => onChange(text, "type"), (line) => log(redactSinkLog(line)), readSinkTrial()));
   const stopGestures = mountRangeGestures({
     element,
     host,
@@ -662,6 +669,7 @@ function mountRightLinePane(
       element.removeEventListener("pointerdown", onPressStart, true);
       stopGestures();
       void logFile.flush();
+      keyboard?.destroy();
       pane.destroy();
       element.remove();
     },
@@ -1761,8 +1769,8 @@ export function mountEpisodeScreen(
             // iPad は縦書き・横書きともカーソルの印をずれた所に描くので、こちらで描く（試しの画面と同じ。試しは novelai.debug.ownCaret）
             ownCaret: Capacitor.getPlatform() === "ios" || globalThis.localStorage?.getItem("novelai.debug.ownCaret") === "on",
           })
-        : readCompositionLine() === "right"
-          ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id))
+        : wantsOwnKeyboard(globalThis.localStorage) || readCompositionLine() === "right"
+          ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), wantsOwnKeyboard(globalThis.localStorage))
           : mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
       // 前に縦書きの入力が崩れた端末なら、開いたときに一度だけ知らせる（勝手に横へは開かない。設計書 5.3）
       if (!remindedVerticalBroken && readCompositionLine() !== "right" && orientation === "vertical" && rememberedBroken(window.localStorage, navigator.userAgent)) {

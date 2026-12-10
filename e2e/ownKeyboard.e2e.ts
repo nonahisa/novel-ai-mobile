@@ -1,0 +1,207 @@
+import { expect, test, type Page } from "@playwright/test";
+import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
+
+/**
+ * **自前のキーボード**（試し。設計書 5.8・引継ぎ書 293章。作者の決定 2026-12-10 夜：フリック・トグル・キーボードの3種、タブレットの
+ * フリックは左右2つで両手で打てる）。字の決まりの細かい所は単体（`test/kanaKeys.test.ts`）。ここでは鍵盤を押して、欄の字と
+ * 保存された本文まで見る。作品は作り物（`_確認用`）だけ
+ */
+const PATH = "灯台守_確認用/本文/第1話 手紙.txt";
+const BODY = "姉から手紙が届いた。";
+type Prefs = { kind?: string; layout?: string; sides?: string };
+
+async function open(page: Page, size: [number, number], prefs: Prefs = {}): Promise<void> {
+  await page.setViewportSize({ width: size[0], height: size[1] });
+  await page.addInitScript((saved) => {
+    if (sessionStorage.getItem("seeded")) return;
+    localStorage.setItem("novelai.debug.ownKeyboard", "on");
+    localStorage.setItem("novelai.ownKeyboard.prefs", JSON.stringify(saved));
+    sessionStorage.setItem("seeded", "1");
+  }, prefs);
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("#msEditor")).toHaveAttribute("data-keyboard", "own");
+  // カーソルは本文の末。欄に焦点を当てる（字は動かさない）
+  await page.locator("#msEditor").focus();
+}
+const PHONE: [number, number] = [360, 740];
+const TABLET: [number, number] = [1133, 744];
+
+/** 欄に出ている字（カーソルの印の見えない字は除く） */
+const shown = (page: Page) => page.locator("#msEditor").evaluate((el) => (el.textContent ?? "").replaceAll("​", ""));
+const composing = (page: Page) => page.locator("#msEditor .comp").evaluateAll((all) => all.map((el) => el.textContent).join(""));
+const key = (page: Page, text: string, part = ".own-kb") => page.locator(`${part} .kb-key[data-kana="${text}"], ${part} .kb-key[data-letter="${text}"], ${part} .kb-key[data-insert="${text}"]`).first();
+const act = (page: Page, name: string) => page.locator(`.own-kb [data-act="${name}"]`).first();
+
+/** 12キーの `index` 番目を押して、その向きへ動かして離す */
+async function flick(page: Page, index: number, dx = 0, dy = 0, part = ".own-kb"): Promise<void> {
+  const box = (await page.locator(`${part} [data-flick="${index}"]`).first().boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  if (dx || dy) await page.mouse.move(x + dx, y + dy, { steps: 3 });
+  await page.mouse.up();
+}
+
+test("フリック：か → ぜ と打つと線の付いた「かぜ」になり、［確定］で本文に入って保存される。欄の焦点は外れない", async ({ page }) => {
+  await open(page, PHONE);
+  await flick(page, 1);
+  await flick(page, 2, 40, 0);
+  expect(await composing(page)).toBe("かせ");
+  await act(page, "cycle").click();
+  expect(await composing(page)).toBe("かぜ");
+  await expect(act(page, "enter")).toHaveText("確定");
+  await expect(page.locator(".kb-cand")).toHaveText(["かぜ", "カゼ"]);
+  await act(page, "enter").click();
+  expect(await composing(page)).toBe("");
+  expect(await shown(page)).toBe(`${BODY}かぜ`);
+  await expect(page.locator("#msEditor")).toBeFocused();
+  await expect(act(page, "enter")).toHaveText("改行");
+  await expect.poll(() => readFakeFile(page, PATH), { timeout: 8000 }).toBe(`${BODY}かぜ`);
+});
+
+test("フリックの向き4つと、記号・空白・1字消し・改行", async ({ page }) => {
+  await open(page, PHONE);
+  for (const [dx, dy] of [[-40, 0], [0, -40], [40, 0], [0, 40]] as const) await flick(page, 0, dx, dy);
+  expect(await composing(page)).toBe("いうえお");
+  await act(page, "backspace").click();
+  expect(await composing(page)).toBe("いうえ");
+  // 途中のかなは、句読点を打つと確定する
+  await flick(page, 11, -40, 0);
+  expect(await composing(page)).toBe("");
+  await act(page, "space").click();
+  await act(page, "enter").click();
+  expect(await shown(page)).toBe(`${BODY}いうえ。　\n`);
+  await act(page, "backspace").click();
+  await act(page, "backspace").click();
+  expect(await shown(page)).toBe(`${BODY}いうえ。`);
+});
+
+test("トグル：同じキーを続けて押すと替わる。［→］で、同じキーの字を続けて打てる", async ({ page }) => {
+  await open(page, PHONE, { kind: "toggle" });
+  await flick(page, 1);
+  await flick(page, 1);
+  await flick(page, 1);
+  expect(await composing(page)).toBe("く");
+  await flick(page, 0);
+  await act(page, "right").click();
+  await flick(page, 0);
+  expect(await composing(page)).toBe("くああ");
+});
+
+test("ローマ字：打つそばからかなになり、［空白］で片仮名を選んで確定できる", async ({ page }) => {
+  await open(page, PHONE, { kind: "keys", layout: "qwerty" });
+  for (const letter of "kitte") await key(page, letter).click();
+  expect(await composing(page)).toBe("きって");
+  await act(page, "space").click();
+  await act(page, "enter").click();
+  expect(await shown(page)).toBe(`${BODY}キッテ`);
+});
+
+test("五十音と JIS かな：かなをそのまま打ち、濁点が付く。並びは［形］で選べて、開き直しても覚えている", async ({ page }) => {
+  await open(page, PHONE, { kind: "keys", layout: "gojuu" });
+  await key(page, "か").click();
+  await act(page, "cycle").click();
+  expect(await composing(page)).toBe("が");
+  await act(page, "settings").click();
+  await page.locator(".dialog-choices button", { hasText: "JIS かな" }).click();
+  // 窓を開くと欄から離れるので、途中のかなは確定している
+  expect(await shown(page)).toBe(`${BODY}が`);
+  await key(page, "は").click();
+  await act(page, "semi").click();
+  await key(page, "つ").click();
+  await act(page, "small").click();
+  expect(await composing(page)).toBe("ぱっ");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("novelai.ownKeyboard.prefs")!))).toMatchObject({ kind: "keys", layout: "jis" });
+});
+
+test("iPad mini 横：両脇に12キーが2つ、真ん中は下まで原稿。右だけにすると1つになり、閉じると一覧が戻る", async ({ page }) => {
+  await open(page, TABLET);
+  await expect(page.locator(".own-kb-left .kb-pad")).toBeVisible();
+  await expect(page.locator(".own-kb-right .kb-pad")).toBeVisible();
+  await expect(page.locator("#msSide")).toBeHidden();
+  const editor = (await page.locator("#msEditor").boundingBox())!;
+  const left = (await page.locator(".own-kb-left").boundingBox())!;
+  const right = (await page.locator(".own-kb-right").boundingBox())!;
+  expect(editor.x).toBeGreaterThanOrEqual(left.x + left.width);
+  expect(editor.x + editor.width).toBeLessThanOrEqual(right.x + 1);
+  expect(editor.height).toBeGreaterThan(560);
+  // 鍵盤の下の端が画面に収まっている
+  expect(right.y + right.height).toBeLessThanOrEqual(TABLET[1]);
+  await flick(page, 1, 0, 0, ".own-kb-left");
+  await flick(page, 2, 40, 0, ".own-kb-right");
+  expect(await composing(page)).toBe("かせ");
+  await act(page, "settings").click();
+  await page.locator(".dialog-choices button", { hasText: "12キーを右だけ" }).click();
+  await expect(page.locator(".own-kb-left")).toBeHidden();
+  await expect(page.locator(".own-kb-right .kb-pad")).toBeVisible();
+  await act(page, "hide").click();
+  await expect(page.locator(".own-kb-right")).toBeHidden();
+  await expect(page.locator("#msSide")).toBeVisible();
+  await page.locator("#msEditor").click();
+  await expect(page.locator(".own-kb-right .kb-pad")).toBeVisible();
+});
+
+test("両手：左の指を離す前に右の指で打っても、押した順に入る", async ({ page }) => {
+  await open(page, TABLET);
+  await page.evaluate(() => {
+    const send = (part: string, index: number, type: string, id: number) => {
+      const el = document.querySelector(`${part} [data-flick="${index}"]`)!;
+      const box = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", bubbles: true, cancelable: true, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 }));
+    };
+    send(".own-kb-left", 1, "pointerdown", 11);
+    send(".own-kb-right", 2, "pointerdown", 12);
+    send(".own-kb-right", 2, "pointerup", 12);
+    send(".own-kb-left", 1, "pointerup", 11);
+  });
+  expect(await composing(page)).toBe("かさ");
+});
+
+test("スマホの縦・横、iPad の縦でも、鍵盤と原稿の欄が画面に収まる", async ({ page }) => {
+  await open(page, PHONE);
+  for (const [width, height] of [PHONE, [740, 360], [744, 1133]] as const) {
+    await page.setViewportSize({ width, height });
+    const board = page.locator(".own-kb:visible").first();
+    await expect(board).toBeVisible();
+    await expect.poll(async () => { const b = (await board.boundingBox())!; return b.y + b.height <= height + 1 && b.x >= 0 && b.x + b.width <= width + 1; }).toBe(true);
+    const editor = (await page.locator("#msEditor").boundingBox())!;
+    expect(editor.height).toBeGreaterThan(90);
+    expect(editor.width).toBeGreaterThan(200);
+  }
+});
+
+test("道具帯の［取り消し］で、打った字が戻る", async ({ page }) => {
+  await open(page, PHONE);
+  await flick(page, 1);
+  await act(page, "enter").click();
+  expect(await shown(page)).toBe(`${BODY}か`);
+  await page.locator('#msTools [data-tool="undo"]').click();
+  expect(await shown(page)).toBe(BODY);
+});
+
+test("⌫ の長押しは続けて消え、離したときに余分に消えない。動作確認ページの 14. で入れ・切りできる", async ({ page }) => {
+  await open(page, PHONE);
+  const box = (await act(page, "backspace").boundingBox())!;
+  await page.mouse.move(box.x + 10, box.y + 10);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  const held = (await shown(page)).length;
+  expect(held).toBeLessThan(BODY.length);
+  await page.mouse.up();
+  const after = (await shown(page)).length;
+  expect(held - after).toBeLessThanOrEqual(1);
+  await page.waitForTimeout(300);
+  expect((await shown(page)).length).toBe(after);
+
+  await page.evaluate(() => (location.hash = "#/check"));
+  await expect(page.locator("#ownKeyboardToggle")).toHaveText("切る");
+  await page.locator("#ownKeyboardToggle").click();
+  await expect(page.locator("#ownKeyboardResult")).toContainText("切ってあります");
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("textarea#msEditor")).toBeVisible();
+  await expect(page.locator(".own-kb")).toHaveCount(0);
+});

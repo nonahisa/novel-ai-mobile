@@ -300,7 +300,11 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     presses.set(event.pointerId, press);
     queue.down(event.pointerId);
     key.classList.add("on");
-    key.setPointerCapture?.(event.pointerId);
+    try {
+      key.setPointerCapture(event.pointerId);
+    } catch {
+      /* もう離れた指。動きを追えないだけ */
+    }
     showFlick(press);
     if (key.dataset.act === "backspace") {
       const again = () => {

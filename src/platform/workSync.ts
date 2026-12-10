@@ -14,6 +14,7 @@ import {
   acceptManuscriptEntry,
   decodeBytes,
   isKnownNonManuscript,
+  isPreviousVersionsPath,
   isWorkInfoFile,
   resolveManuscriptDirAsync,
   type EntryKind,
@@ -66,8 +67,8 @@ export function workRepo(root: string, base = ""): { dir: string; prefix: string
   return { dir: `${base}/${repo}`, prefix: rest.length > 0 ? `${rest.join("/")}/` : "" };
 }
 
-/** 作品の設定を読めないとき（壊れている など）の決まり。前の決まりのまま、`.txt` を話に数える */
-const looksLikeStory = (path: string) => /\.txt$/i.test(path);
+/** 作品の設定を読めないとき（壊れている など）の決まり。前の決まりのまま、`.txt` を話に数える（変換前の写しは外す。道は作品のフォルダーから） */
+const looksLikeStory = (path: string) => /\.txt$/i.test(path) && !isPreviousVersionsPath(path);
 
 /**
  * このファイル（置き場の根からの道）が話の一覧に並ぶ原稿か。決め方は `workScan.ts` の `scanWorkFolder` と同じ
@@ -78,7 +79,7 @@ export async function episodeMatcher(fs: GitFs, root: string, base = ""): Promis
   const layout = await readLayout(fs, gitPath(normalizeStorePath(`${root}/${AIWRITER_DIR}/${CONFIG_FILE}`)), root);
   const rootLoc = fromStorePath(root);
   const settingsLoc = fromStorePath(layout.settings);
-  const accept = acceptManuscriptEntry(settingsLoc);
+  const accept = acceptManuscriptEntry(settingsLoc, rootLoc);
   const kind = async (location: string): Promise<EntryKind | "missing"> => {
     const path = toStorePath(location);
     if (path === undefined) return "missing";
@@ -181,7 +182,7 @@ export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<
     if (!isEpisodeFileName(path)) return false;
     matcher ??= episodeMatcher(fs, root, base).catch(() => undefined);
     const match = await matcher;
-    return match ? match(`${repoName}/${path}`, deleted) : looksLikeStory(path);
+    return match ? match(`${repoName}/${path}`, deleted) : looksLikeStory(path.slice(prefix.length));
   };
   for (const change of changes) {
     if (!(await isStory(change.path, "deleted" in change && change.deleted))) {

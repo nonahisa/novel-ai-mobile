@@ -145,6 +145,43 @@ describe("1作品を読む（本体の走査と同じ決まり）", () => {
   });
 });
 
+/** 統合の「台本の書式への変換」が残す写し。名前から話数が読めるので、外さないと同じ話が2つ並ぶ（統合 1.16.0） */
+describe("作品の直下の「以前のバージョン」は話に数えない", () => {
+  const COPY = "以前のバージョン/第1話 出会い（変換前 2026-12-10 0812）.txt";
+  // 作者が写しの名前を付け替えても、直下のフォルダーの中なら話ではない
+  const RENAMED = "以前のバージョン/第1話 出会い 元の形.txt";
+
+  for (const [shape, episode] of [
+    ["本文フォルダーのある作品", "本文/第1話 出会い.txt"],
+    ["原稿を直下に置く作品", "第1話 出会い.txt"],
+  ] as const) {
+    test(`${shape}：話も字数も、写しが無いときと同じ`, async () => {
+      const before = await scanWorkFolder(put(new MemoryFileStore(), work(WORK, { [episode]: "太郎「やあ」" })), WORK);
+      for (const folder of ["以前のバージョン", "以前のバージョン".normalize("NFD")]) {
+        const copies = { [COPY.replace("以前のバージョン", folder)]: "太郎：やあ", [RENAMED.replace("以前のバージョン", folder)]: "太郎：やあ" };
+        const after = await scanWorkFolder(put(new MemoryFileStore(), work(WORK, { [episode]: "太郎「やあ」", ...copies })), WORK);
+        expect(after.episodes.map((e) => e.fileName)).toEqual(["第1話 出会い.txt"]);
+        expect(after.stats).toEqual(before.stats);
+        expect(after.manuscriptAtRoot).toBe(before.manuscriptAtRoot);
+      }
+    });
+  }
+
+  test("本文が空で、直下に写ししか無い作品を、原稿を直下に置く作品と取り違えない", async () => {
+    const store = put(new MemoryFileStore(), work(WORK, { [COPY]: "太郎：やあ", [RENAMED]: "太郎：やあ" }));
+    await store.createDirectory(`${WORK}/本文`);
+    const scanned = await scanWorkFolder(store, WORK);
+    expect(scanned.episodes).toEqual([]);
+    expect(scanned.manuscriptAtRoot).toBe(false);
+  });
+
+  test("本文フォルダーの中にある同じ名前の章の話は、今までどおり並ぶ。書庫の中の作品の写しも数えない", async () => {
+    const root = "書庫_確認用/港_確認用";
+    const store = put(new MemoryFileStore(), work(root, { "本文/第1話 出会い.txt": "一", "本文/以前のバージョン/第2話 帰り道.txt": "二", [COPY]: "写し", [RENAMED]: "写し" }));
+    expect((await scanWorkFolder(store, root)).episodes.map((e) => e.fileName)).toEqual(["第1話 出会い.txt", "第2話 帰り道.txt"]);
+  });
+});
+
 describe("壊れた設定は、その作品だけ止める（本体と同じ）", () => {
   test("作品の設定が JSON でない・メモの印が壊れている・本文の置き場が外を指す", async () => {
     const store = put(new MemoryFileStore(), {

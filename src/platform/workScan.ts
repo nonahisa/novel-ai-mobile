@@ -220,7 +220,7 @@ export async function scanWorkFolder(store: FileStore, root: string, options: Sc
   const layout = await readWorkLayout(store, root);
   const rootLoc = fromStorePath(root);
   const settingsLoc = fromStorePath(layout.settings);
-  const accept = acceptManuscriptEntry(settingsLoc);
+  const accept = acceptManuscriptEntry(settingsLoc, rootLoc);
   const targetLoc = await resolveManuscriptDirAsync(
     { root: rootLoc, manuscript: fromStorePath(layout.manuscript), settings: settingsLoc },
     {

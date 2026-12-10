@@ -105,6 +105,8 @@ export {
   type EntryKind,
   type Listing,
 } from "novel-ai-assistant/src/core/manuscriptFolderRule";
+// 台本の書式への変換の前の写し（作品の直下の「以前のバージョン」。統合 1.16.0）。話に数えない
+export { isPreviousVersionsPath } from "novel-ai-assistant/src/core/previousVersions";
 export { nextChapterNumber, nextDatedName, nextUntitledName, parseEpisodeFileName, sanitizeFileName } from "novel-ai-assistant/src/core/episodeParser";
 /*
   話の名前を変えたとき、パスで話を指す台帳を付け替える決まり（本体 1.0.38〜。`core/episodeRenumber.ts` が vscode を読まなくなった。

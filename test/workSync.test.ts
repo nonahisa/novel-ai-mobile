@@ -100,6 +100,31 @@ describe("作品の同期の状態", () => {
   });
 });
 
+/** 統合の「台本の書式への変換」が残す写し。送るのは止めない（「ほかの変更」に数える）が、話には数えない（統合 1.16.0） */
+describe("作品の直下の「以前のバージョン」は、送っていない話に数えない", () => {
+  const COPY = "以前のバージョン/第1話（変換前 2026-12-10 0812）.txt";
+  const RENAMED = "以前のバージョン/第1話 元の形.txt";
+
+  for (const [shape, episode, config] of [
+    ["本文フォルダーのある作品", "本文/第1話.txt", "{}"],
+    ["原稿を直下に置く作品", "第1話.txt", "{}"],
+    ["作品の設定が壊れていて読めない作品", "本文/第1話.txt", "{"],
+  ] as const) {
+    test(shape, async () => {
+      for (const [repoName, prefix] of [["灯台守_確認用", ""], ["書庫_確認用", "港_確認用/"]] as const) {
+        const fs = await repo(repoName, { [`${prefix}${episode}`]: "一\n", [`${prefix}.aiwriter/config.json`]: config });
+        const root = `${repoName}/${prefix}`.replace(/\/$/, "");
+        await write(fs, `${root}/${episode}`, "一。変換した\n");
+        await write(fs, `${root}/${COPY}`, "一\n");
+        await write(fs, `${root}/${RENAMED}`, "一\n");
+        const state = await readWorkSync(fs, root, BASE);
+        expect(state!.unsent.map((f) => f.path)).toEqual([`${root}/${episode}`]);
+        expect(state!.otherCount).toBe(2);
+      }
+    });
+  }
+});
+
 describe("同期の状態の印", () => {
   test("送っていない話の数・ほかの変更だけ・同期済み・git で持っていなければ出さない", () => {
     const file = { path: "灯台守_確認用/本文/第1話.txt", deleted: false };

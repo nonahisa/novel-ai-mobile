@@ -58,6 +58,7 @@
   .rows > div { display: flex; gap: 5px; justify-content: center; }
   .rows .k { height: 44px; flex: 1; font-size: 18px; }
   .rows .w { flex: 1.6; } .rows .ww { flex: 4; }
+  .jis > div { gap: 3px; } .jis .k { height: var(--rh); font-size: 17px; }
   .gojuu { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; }
   .gojuu .k { height: 42px; font-size: 18px; }
   .gojuu .k.s { font-size: 11px; white-space: nowrap; }
@@ -104,6 +105,9 @@
   const GOJUU = ["わらやまはなたさかあ", "　り　みひにちしきい", "をるゆむふぬつすくう", "　れ　めへねてせけえ", "んろよもほのとそこお"];
   const SIDE = [["⌫", ""], ["゛゜", ""], ["小", ""], ["空白", ""], ["改行", "go"]];
   const gojuu = `<div class="gojuu">${GOJUU.map((line, r) => [...line].map((c) => (c === "　" ? `<div class="k none"></div>` : `<div class="k">${c}</div>`)).join("") + `<div class="k s ${SIDE[r][1]}">${SIDE[r][0]}</div>`).join("")}</div>`;
+  // JIS かな（パソコンのキーボードに刻んであるかなの並び）。スマホは幅が足りないので「ー」を下の段へ移す
+  const JIS = ["ぬふあうえおやゆよわほへ", "たていすかんなにらせ゛゜", "ちとしはきくまのりれけむ", "つさそひこみもねるめろ"];
+  const jis = (wide, h) => `<div class="rows jis" style="--rh:${h}px"><div>${keys([...JIS[0], ...(wide ? ["ー", ["⌫", "w"]] : [])])}</div><div>${keys([...JIS[1]])}</div><div>${keys([...JIS[2]])}</div><div>${keys([["小", ""], ...JIS[3]])}</div><div>${keys([["記号", "w"], ...(wide ? [] : ["ー"]), "、", ["空白・変換", "ww"], "。", ...(wide ? [] : [["⌫", "w"]]), ["改行", "w go"]])}</div></div>`;
   const phone = (id, title, board) => `<section class="case" id="${id}"><h2>${title}</h2><div class="dev" style="width:360px;height:720px">${bar}<div class="page">${TEXT}</div>${tools}<div class="kb">${cands}${board}</div></div></section>`;
 
   const html = [
@@ -111,6 +115,8 @@
     phone("p2", "スマホ：トグル（同じキーを続けて押す）", pad("toggle", 1, tapPop, 50)),
     phone("p3", "スマホ：キーボード（ローマ字）", qwerty),
     phone("p4", "スマホ：キーボード（五十音）", gojuu),
+    phone("p5", "スマホ：キーボード（JIS かな）", jis(false, 42)),
+    `<section class="case" id="t4"><h2>iPad mini 横：キーボード（JIS かな）</h2><div class="dev" style="width:1133px;height:744px">${bar}<div class="page" data-measure>${TEXT}</div>${tools}<div class="kb">${cands}${jis(true, 50)}</div></div></section>`,
     `<section class="case" id="t1"><h2>iPad mini 横・案A：左右の端に寄せ、真ん中は下まで原稿</h2><div class="dev" style="width:1133px;height:744px">${bar}
       <div class="row">
         <div class="side"><div class="top" style="justify-content:flex-end"><h3>変換の候補</h3>${stack(6)}</div>${pad("flick", -1, "", 56)}</div>

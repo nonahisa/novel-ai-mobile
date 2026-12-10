@@ -121,7 +121,7 @@ describe("［採る］の道（下のタブ・電話の全画面）", () => {
   it("編集者の提案は断られたら当てず、決定の行を足さない（台帳に「採った」を残さない）", async () => {
     const { store, path, read } = await setup({ locks: [lockLine()] });
     setBodyWriteGuard(reviewLockGuard(store, () => false));
-    const applied = await acceptEditorProposalInFile(store, path, { line: 1, original: "姉から手紙がが届いた。", target: "姉", suggestion: "兄" });
+    const applied = await acceptEditorProposalInFile(store, path, { line: 1, original: "姉から手紙がが届いた。", target: "姉", suggestion: "兄" }, "灯台守_確認用");
     expect(applied).toMatchObject({ locked: expect.stringContaining("校閲中のため、書き込めません") });
     expect(await read()).toBe(BODY);
     await expect(store.readFile(`${ROOT}/${EDITOR_PROPOSALS_PATH}`)).rejects.toThrow();

@@ -1,4 +1,14 @@
-import { LineEditJournal, SAME_LINE_OVERLAP_REASON, applyFindingToText, carryAroundDetection, locateProposal, type LineEdit } from "../shared";
+import {
+  LineEditJournal,
+  SAME_LINE_OVERLAP_REASON,
+  applyFindingToText,
+  carryAroundDetection,
+  locateProposal,
+  locateProposalLine,
+  proposalLineNeedsLookup,
+  type LineEdit,
+  type MemoMarkers,
+} from "../shared";
 
 /**
  * **同じ行に指摘・提案が2件あるとき、片方を採っても、もう片方が当たるようにする**（2026-12-08 AQUOS の実機で見つかった。
@@ -83,12 +93,50 @@ export function applyFindingCarrying(path: string, finding: Replacement, time: s
   return outcomeAt(text, finding, applied.at, applied.text);
 }
 
+/** 台帳の提案。届いたときの行の手がかり（本体 1.15.8〜。古い提案には無い） */
+export interface PlacedProposal extends Replacement {
+  lineText?: string;
+  bodyLine?: number;
+  bodyLineAt?: number;
+}
+
+/** 作品のメモの印。読めなかった（作品の設定が壊れている）ときは "unreadable" */
+export type AcceptMarkers = MemoMarkers | "unreadable";
+
+/** 設定ファイルが読めないので当てられない（作者の決定 2026-12-10「設定が読めないときは断る」） */
+export type AcceptOutcome = SameLineOutcome | { kind: "configUnreadable" };
+
+/** 設定ファイルが読めずに断ったときの知らせ（本体の `reviewProposals.ts` と同じ文） */
+export const CONFIG_UNREADABLE_REASON =
+  "作品の設定ファイル（.aiwriter/config.json）が読めないため、この提案を採れませんでした。設定ファイルを直してから、もう一度［採る］を押してください。";
+
+/**
+ * 提案をどの行で照らすか（本体の `reviewProposals.ts` の `lookupProposalLine` と同じ決まり。探し方は本体の `locateProposalLine`）。
+ * メモの印が読めないときの決まりは core に無いので、ここに同じものを置く：数を持つ提案は断り、数を持たない提案は、提案の行が
+ * 行の文と一字違わず同じときだけ台帳の行で照らす
+ */
+function lineToCheck(path: string, proposal: PlacedProposal, time: string | undefined, text: string, markers: AcceptMarkers, journal: LineEditJournal): number | "refuse" | "configUnreadable" {
+  if (!proposalLineNeedsLookup(text, proposal)) return proposal.line;
+  if (markers === "unreadable") {
+    if (proposal.bodyLineAt !== undefined || proposal.bodyLine !== undefined) return "configUnreadable";
+    return text.split("\n")[proposal.line - 1] === proposal.lineText ? proposal.line : "configUnreadable";
+  }
+  const found = locateProposalLine(text, { ...proposal, ...(time !== undefined ? { time } : {}) }, markers, journal, keyOf(path));
+  return found.kind === "refuse" ? "refuse" : found.kind === "moved" ? found.line : proposal.line;
+}
+
 /**
  * 編集者の提案を本文（LF の全文）へ当てる計算。照らし方は置く側と同じ本体の `locateProposal`（本体の `acceptProposal` と同じ順）。
+ * 届いたときの行の文があれば、先にその行を探す。移した先の行で照らし、当て、控える。決まらなければ当てない（別の行を書き換えない）
  *
  * @param time 提案を出した時刻（台帳の `time`）
+ * @param markers その作品のメモの印（置く側と同じ印で数える）
  */
-export function acceptProposalCarrying(path: string, proposal: Replacement, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): SameLineOutcome {
+export function acceptProposalCarrying(path: string, placed: PlacedProposal, time: string | undefined, text: string, markers: AcceptMarkers, journal: LineEditJournal = lineEdits): AcceptOutcome {
+  const line = lineToCheck(path, placed, time, text, markers, journal);
+  if (line === "configUnreadable") return { kind: "configUnreadable" };
+  if (line === "refuse") return { kind: "stale" };
+  const proposal = { ...placed, line };
   let located = locateProposal(text, proposal);
   const query = { original: proposal.original, target: proposal.target, line: proposal.line };
   if (located.kind === "originalMissing" && time !== undefined) {

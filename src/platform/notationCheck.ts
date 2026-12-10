@@ -164,7 +164,7 @@ export function notationFixCount(group: NotationVariantGroup, keep: string): num
 }
 
 export interface NotationFindings {
-  findings: (TypoFinding & { explanation?: string })[];
+  findings: (TypoFinding & { explanation?: string; group: string; lineText: string })[];
   /** 同じ行に同じ語が続いていて、その1か所だけを指せなかった数（ほかを直してから、もう一度走らせれば出る） */
   unplaced: number;
 }
@@ -179,7 +179,8 @@ export function notationFindings(groups: readonly NotationVariantGroup[], choice
     const keep = choices.get(group.key);
     const chosen = keep === undefined ? undefined : notationOptions(group).find((option) => option.keep === keep);
     if (keep === undefined || !chosen) continue;
-    const explanation = `「${chosen.label}」に揃える。` + (group.reference ? describeKoyobunReference(group.reference) : "");
+    const explanation = group.reference ? describeKoyobunReference(group.reference) : undefined;
+    const label = groupLabel(group, chosen);
     for (const form of group.forms) {
       const suggestion = replacementFor(group, form.surface, keep);
       if (suggestion === undefined) continue;
@@ -189,11 +190,17 @@ export function notationFindings(groups: readonly NotationVariantGroup[], choice
           result.unplaced++;
           continue;
         }
-        result.findings.push({ path: occurrence.filePath, line: occurrence.line, original, target: form.surface, suggestion, reason: "表記ゆれ", explanation, confidence: "medium" });
+        result.findings.push({ path: occurrence.filePath, line: occurrence.line, original, target: form.surface, suggestion, reason: "表記ゆれ", ...(explanation ? { explanation } : {}), confidence: "medium", group: label, lineText: occurrence.lineText });
       }
     }
   }
   return result;
+}
+
+/** 組の名前（［校正・メモ］の頭でまとめて採る行）。「よい → 良い」 */
+function groupLabel(group: NotationVariantGroup, chosen: NotationOption): string {
+  const others = notationOptions(group).filter((option) => option.keep !== chosen.keep).map((option) => option.label);
+  return group.kind === "digit_width" ? `${others.join("・")}の数字 → ${chosen.label}` : `${others.join("・")} → ${chosen.label}`;
 }
 
 /** 前後に足す字の数の上限（本体の `buildUniqueContext` と同じ） */

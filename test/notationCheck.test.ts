@@ -67,7 +67,7 @@ describe("表記ゆれ検知", () => {
     expect(notationFindings(groups, new Map()).findings).toEqual([]);
     const { findings } = notationFindings(groups, new Map([[groups[0]!.key, "良い"]]));
     expect(findings).toEqual([expect.objectContaining({ path: first, line: 3, target: "よい", suggestion: "良い", reason: "表記ゆれ" })]);
-    expect(findings[0]!.explanation).toContain("「良い」に揃える");
+    expect(findings[0]).toMatchObject({ group: "よい → 良い", lineText: "　よい霧だ。" });
     expect(await applyProposal(store, findings[0]!)).toEqual({ kind: "applied" });
     expect(await read(store, first)).toBe("　霧が出た。\r\n　良い風だ。\r\n　良い霧だ。\r\n　良い夜だ。\r\n");
   });

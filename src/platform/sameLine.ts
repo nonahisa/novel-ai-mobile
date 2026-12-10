@@ -190,7 +190,14 @@ export function shownOriginal(path: string, item: { line: number; original: stri
   return carried.kind === "carried" ? carried.original : item.original;
 }
 
+let follower: ((path: string, change: LineChange) => void) | undefined;
+/** アプリの中で1行を替えるたびに知らせる先（端末に覚えた指摘の「見つけたときの行の文」を追って直す。`typoProposals.ts`） */
+export function setLineChangeFollower(next: ((path: string, change: LineChange) => void) | undefined): void {
+  follower = next;
+}
+
 /** 当てた書き換えを控える。**書き込み（欄へ入れる・ファイルへ書く）が通った直後に**呼ぶ */
 export function recordLineChange(path: string, change: LineChange, journal: LineEditJournal = lineEdits): void {
   journal.record(keyOf(path), change.line, change.lineBefore, change.edit);
+  follower?.(path, change);
 }

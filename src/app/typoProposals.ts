@@ -14,8 +14,11 @@ export const PROPOSALS_KEY = "novelai.proposals.typo";
 /** 提案の種類。無ければ誤字脱字（0.1.95 までに覚えた提案は誤字脱字だけ） */
 export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation";
 
-/** 提案に並べる1件（誤字脱字・推敲。推敲は説明が付き、修正案が空のこともある） */
-export type ProposalFinding = TypoFinding & { explanation?: string };
+/**
+ * 提案に並べる1件（誤字脱字・推敲。推敲は説明が付き、修正案が空のこともある）。
+ * 表記ゆれは、まとめて採るための `group`（「よい → 良い」）と、見つけたときの行の文 `lineText` を持つ（`platform/applyBulk.ts`）
+ */
+export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string };
 
 export interface TypoProposal extends ProposalFinding {
   /** 作品（置き場の根から） */
@@ -58,7 +61,7 @@ export function parseProposals(raw: string | null | undefined): TypoProposal[] {
         ["root", "id", "path", "original", "target", "suggestion", "reason", "confidence"].every((key) => typeof (item as Record<string, unknown>)[key] === "string") &&
         Number.isInteger((item as Record<string, unknown>).line) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).explanation) &&
-        ["undefined", "string"].includes(typeof (item as Record<string, unknown>).at) &&
+        ["at", "group", "lineText"].every((key) => ["undefined", "string"].includes(typeof (item as Record<string, unknown>)[key])) &&
         [undefined, "proofread", "ijidokun", "notation"].includes((item as Record<string, unknown>).kind as string | undefined)
     );
   } catch {
@@ -117,6 +120,15 @@ export function addProposals(list: readonly TypoProposal[], root: string, findin
   return out;
 }
 
+/**
+ * アプリの中で1行を替えたら、同じ行に残った指摘の `lineText` も替えたあとの文にする（`sameLine.ts` の `setLineChangeFollower`）。
+ * 直さないと、まとめて採るときに「行が変わっている」として残る。作者が手で直した行は追わない（残すのが正しい）
+ */
+export function followLineText(list: readonly TypoProposal[], path: string, line: number, before: string, after: string): TypoProposal[] {
+  const key = path.normalize("NFC");
+  return list.map((item) => (item.lineText === before && item.line === line && item.path.normalize("NFC") === key ? { ...item, lineText: after } : item));
+}
+
 export function withoutProposal(list: readonly TypoProposal[], id: string): TypoProposal[] {
   return list.filter((item) => item.id !== id);
 }
@@ -164,7 +176,7 @@ export function renderProposalItem(item: TypoProposal, rowAttrs = "", rowClass =
     (item.suggestion
       ? `<p class="proposal-fix"><span class="proposal-from">${escapeHtml(item.target)}</span> → <span class="proposal-to">${escapeHtml(item.suggestion)}</span></p>`
       : "") +
-    `<p class="proposal-why">${escapeHtml(`${item.line}行・${kindOf(item) === "proofread" ? "推敲・" : ""}${item.reason}${item.explanation ? `：${item.explanation}` : ""}`)}</p>` +
+    `<p class="proposal-why">${escapeHtml(`${item.line}行・${kindOf(item) === "proofread" ? "推敲・" : ""}${item.reason}${item.explanation && kindOf(item) !== "notation" ? `：${item.explanation}` : ""}`)}</p>` +
     `<div class="proposal-actions"><button class="ghost" data-dismiss="${escapeHtml(item.id)}">見送る</button>${item.suggestion ? `<button data-accept="${escapeHtml(item.id)}">採る</button>` : ""}</div>` +
     `</li>`
   );

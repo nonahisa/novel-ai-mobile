@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja" data-look="washi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>単話プロットの画面の案</title>
+<!-- 単話プロットを見る・書く画面の案（2026-12-12。「校正の残り」の、単話プロットの検査の前に要る画面）。絵だけで、押せない。
+  中身はパソコン版と同じ3つの節（視点・この話の目標・展開）。置き場も同じ 設定/episode-plots/第N話.md。本文は作り物。
+  末尾に #phone か #tablet を付けると、その段だけを出す（写真を撮るため） -->
+<link rel="stylesheet" href="../../src/style.css" />
+<link rel="stylesheet" href="../../src/looks.css" />
+<style>
+  :root { color-scheme: light; }
+  body { background: #cfc8ba; padding: 16px; margin: 0; max-width: none; width: max-content; }
+  .row { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 20px; }
+  .col > h3 { font-size: 16px; margin: 0 0 8px; color: #2b2620; }
+  .dev { width: 360px; height: 720px; position: relative; overflow: hidden; background: var(--paper); border: 1px solid #a79f8f; border-radius: 16px; display: flex; flex-direction: column; }
+  .dev.wide { width: 1133px; height: 744px; }
+  .dev .appbar { position: static; margin: 0; flex: none; }
+  .appbar .saved { margin-left: auto; font-size: 12px; color: var(--muted); padding-right: 12px; }
+  .in { padding: 12px 16px; flex: 1; min-height: 0; overflow: hidden; }
+  .in h4, .side h4 { font-size: 13px; color: var(--muted); letter-spacing: .1em; margin: 14px 0 6px; font-weight: 500; }
+  .in h4:first-child, .side h4:first-child { margin-top: 0; }
+  .box { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 10px 14px; font-size: 16px; line-height: 1.7; }
+  .box p { margin: 0; }
+  .box ol, .side ol { margin: 0; padding: 0 0 0 1.4em; }
+  .box li, .side li { margin: 0 0 8px; }
+  .mono { font-size: 15px; line-height: 1.8; white-space: pre-wrap; height: 590px; overflow: hidden; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 16px 16px; flex: none; }
+  .two button { min-height: 48px; }
+  .ms { writing-mode: vertical-rl; font-family: var(--font-ms); font-size: 18px; line-height: 1.9; padding: 16px; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: var(--surface); }
+  .ms p { margin: 0; }
+  .sheet { border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; background: var(--paper); box-shadow: 0 -6px 18px rgb(0 0 0 / .12); padding: 8px 16px 16px; flex: none; height: 300px; overflow: hidden; }
+  .grip { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 8px; }
+  .side { width: 360px; border-left: 1px solid var(--line); background: var(--paper); padding: 12px 16px; overflow: hidden; font-size: 15px; line-height: 1.7; flex: none; }
+  .side p { margin: 0; }
+  .tabs { display: flex; gap: 6px; margin: 0 0 14px; }
+  .tabs span { flex: 1; text-align: center; padding: 10px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13px; }
+  .tabs .now { background: var(--accent); color: var(--surface); font-weight: 700; }
+  .body { display: flex; flex: 1; min-height: 0; }
+</style>
+</head>
+<body>
+<script>
+  const BACK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>`;
+  const bar = (title, saved = "") => `<header class="appbar"><span class="appbar-back">${BACK}</span><span class="appbar-title">${title}</span>${saved ? `<span class="saved">${saved}</span>` : ""}</header>`;
+  const VIEW = "千晴の一人称。灯台守は外から見えるままに書く";
+  const GOAL = "千晴が、手紙の差出人を疑い始める";
+  const ITEMS = ["霧の夜、灯台へ手紙が届く", "灯台守は、差出人に心当たりがないと言う", "千晴は、封の蝋の紋に見覚えがある", "油の量が、昨日より減っている"];
+  const ol = `<ol>${ITEMS.map((item) => `<li>${item}</li>`).join("")}</ol>`;
+  const three = `<h4>視点</h4><div class="box"><p>${VIEW}</p></div><h4>この話の目標</h4><div class="box"><p>${GOAL}</p></div><h4>展開</h4><div class="box">${ol}</div>`;
+  const read = `<h4>視点</h4><p>${VIEW}</p><h4>この話の目標</h4><p>${GOAL}</p><h4>展開</h4>${ol}`;
+  const raw = `# 第4話「霧の夜」の単話プロット\n\n## 視点\n${VIEW}\n\n## この話の目標\n${GOAL}\n\n## 展開（箇条書き）\n${ITEMS.map((item) => `- ${item}`).join("\n")}`;
+  const text = `<p>　霧が出た。</p><p>　千晴は灯台の扉を押し、濡れた手紙を灯りにかざした。封の蝋には、見慣れない紋があった。</p><p>「心当たりはないな」</p><p>　灯台守はそう言って、油の缶を持ち上げた。思ったより軽い。</p><p>　千晴は黙って紋を見た。どこかで見たことがある。</p>`;
+  const dev = (title, inner, wide) => `<div class="col"><h3>${title}</h3><div class="dev${wide ? " wide" : ""}">${inner}</div></div>`;
+  const phone = `<div class="row">` +
+    dev("案1　3つの欄に書く", bar("第4話の単話プロット", "保存しました") + `<div class="in">${three}</div>`) +
+    dev("案2　1枚の文書のまま書く", bar("第4話の単話プロット", "保存しました") + `<div class="in"><div class="box mono">${raw}</div></div>`) +
+    dev("書きながら見る（両案とも同じ）", bar("第4話 霧の夜", "保存しました") + `<div class="ms">${text}</div><div class="sheet"><div class="grip"></div>${read}</div>`) +
+    `</div>`;
+  const tablet = `<div class="row">` +
+    dev("iPad の横：横の板で見る（両案とも同じ）", bar("第4話 霧の夜", "保存しました") + `<div class="body"><div class="ms">${text}</div><div class="side"><div class="tabs"><span>校正・メモ</span><span>資料</span><span class="now">単話プロット</span></div>${read}</div></div>`, true) +
+    `</div>`;
+  const only = location.hash.slice(1);
+  document.body.innerHTML = (only === "tablet" ? "" : phone) + (only === "phone" ? "" : tablet);
+</script>
+</body>
+</html>

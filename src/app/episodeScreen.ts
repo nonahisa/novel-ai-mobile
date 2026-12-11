@@ -743,7 +743,7 @@ export function mountEpisodeScreen(
     /** 開いたらカーソルを置く所（`openEpisodeAt` で来たとき） */
     initialCaret?: number;
     /** この話で AI を走らせる画面へ（上のバーの［…］。設計書 4.4「上のバーの［…］：… AI を走らせる」） */
-    runAi?: (kind: "typo" | "proofread" | "ijidokun" | "deviation" | "contradiction" | "foreshadow" | "synopsis") => void;
+    runAi?: (kind: "typo" | "proofread" | "ijidokun" | "deviation" | "contradiction" | "foreshadow" | "resolution" | "synopsis") => void;
     /** AI が使えない訳（使えない機能だけ）。［…］の AI の3つを灰色にし、押すと訳を出す（`aiReach.ts`） */
     aiBlocks?: (actions: readonly AiAction[]) => Promise<Map<AiAction, AiBlock>>;
     /** この作品に新しい話を作って開く（上のバーの［…］→ 新しい話。設計書 4.4） */
@@ -837,7 +837,7 @@ export function mountEpisodeScreen(
       // ［投稿の印］は投稿先を登録した作品でだけ出す（2026-11-29 作者の答え「投稿先の登録が無い作品では出さない」）。
       // 台帳が読めない・壊れているときは出す（押すと訳を知らせる）
       const posting = options.workRoot ? await readPostingMark(store, options.workRoot, path, caretLine()).catch(() => ({ kind: "blocked" as const })) : { kind: "none" as const };
-      const blocks = runAi && options.aiBlocks ? await options.aiBlocks(["typo", "proofread", "ijidokun", "deviation", "contradiction", "foreshadow", "synopsis"]).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
+      const blocks = runAi && options.aiBlocks ? await options.aiBlocks(["typo", "proofread", "ijidokun", "deviation", "contradiction", "foreshadow", "resolution", "synopsis"]).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
       if (destroyed) return;
       // 編集部の作品では、本文や作品のファイルを書き換える項目を灰色にし、押すと訳を出す（消さない。設計書 13.1。本体の EDITOR_ALLOWED の考え）
       const writes = readOnly;
@@ -858,19 +858,20 @@ export function mountEpisodeScreen(
               { id: "deviation", label: "プロット逸脱", off: blocks.has("deviation") },
               { id: "contradiction", label: "矛盾検知", off: blocks.has("contradiction") },
               { id: "foreshadow", label: "伏線検知", off: blocks.has("foreshadow") },
+              { id: "resolution", label: "伏線回収確認", off: blocks.has("resolution") },
               { id: "synopsis", label: "あらすじ", off: writes || blocks.has("synopsis") },
             ]
           : []),
       ]).then((picked) => {
         if (picked === "handEdit" || picked === "handMemo") return void placeHandFlow(picked === "handMemo" ? "memo" : "edit");
-        const detection = picked === "typo" || picked === "proofread" || picked === "ijidokun" || picked === "deviation" || picked === "contradiction" || picked === "foreshadow";
+        const detection = picked === "typo" || picked === "proofread" || picked === "ijidokun" || picked === "deviation" || picked === "contradiction" || picked === "foreshadow" || picked === "resolution";
         if (writes && picked !== undefined && picked !== "export" && picked !== "aloud" && !detection) return options.toast(EDITOR_BLOCKED_TEXT);
         if (picked === "newEpisode") newEpisode?.();
         if (picked === "newChapter") newChapter?.();
         if (picked === "export") void exportForPosting();
         if (picked === "posted") void markPostedFlow();
         if (picked === "aloud") void startAloud();
-        if (picked === "typo" || picked === "proofread" || picked === "ijidokun" || picked === "deviation" || picked === "contradiction" || picked === "foreshadow" || picked === "synopsis") {
+        if (picked === "typo" || picked === "proofread" || picked === "ijidokun" || picked === "deviation" || picked === "contradiction" || picked === "foreshadow" || picked === "resolution" || picked === "synopsis") {
           // 灰色なら、その場でもう一度確かめ、使えればそのまま始める（`aiReach.ts`）
           if (blocks.has(picked) && options.aiBlocks) {
             const check = options.aiBlocks;

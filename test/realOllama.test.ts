@@ -7,6 +7,8 @@ import { checkEpisodeTypos } from "../src/platform/typoCheck";
 import { checkEpisodeDeviation, deviationTypesFor } from "../src/platform/deviationCheck";
 import { checkEpisodeContradictions, contradictionCapabilityFor, readContradictionGround } from "../src/platform/contradictionCheck";
 import { checkEpisodeForeshadows } from "../src/platform/foreshadowCheck";
+import { checkEpisodeResolutions } from "../src/platform/foreshadowResolve";
+import { emptyForeshadow } from "novel-ai-assistant/src/models/foreshadow";
 import { ollamaContextWindow } from "../src/platform/localCallers";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { emptyCharacter } from "novel-ai-assistant/src/models/character";
@@ -151,6 +153,22 @@ describe.skipIf(!REAL)("本物の Ollama（作り物の本文）", () => {
       const started = Date.now();
       const result = await checkEpisodeForeshadows({ path: `作り物_確認用/本文/${name}.txt`, text: lines.join("\n"), chapter: { chapterStart: 2, chapterEnd: 2 }, memoMarkers: DEFAULT_MEMO_MARKERS, properNouns: [] }, name, [], call);
       console.log(JSON.stringify({ model: MODEL, name, seconds: Math.round((Date.now() - started) / 1000), shown: typoResultText(result, undefined, "候補"), findings: result.findings.map((f) => [f.line, f.reason, f.explanation, f.original]) }));
+      expect(result.failures).toEqual([]);
+    }
+  }, 900_000);
+
+  // 伏線回収確認（引継ぎ書 313章）：2つの伏線のうち1つだけを回収する話と、どちらも回収しない話。当たり外れは合否にしない
+  it("伏線回収確認を、回収する話としない話で送り、答えを読める", async () => {
+    const call = ollamaCaller({ kind: "ollama", url: BASE }, MODEL, fetcher);
+    const open = [
+      { ...emptyForeshadow("foreshadow_001", "名前の書かれた切符"), note: "父が誰かを待っていたらしい", plantedChapter: 2, plantedQuote: "手帳のあいだから、知らない名前の書かれた切符が落ちた" },
+      { ...emptyForeshadow("foreshadow_002", "開かない扉"), note: "奥に何かがある", plantedChapter: 2, plantedQuote: "奥の扉だけは、どの鍵でも開かなかった" },
+    ];
+    const resolves = [...ON_PLOT, "　切符の名前は、父の妹のものだった。父は毎晩、その人の乗った船を待って灯りをともしていたのだ。"];
+    for (const [name, lines] of [["第4話 切符", resolves], ["第5話 菓子屋", OFF_PLOT]] as const) {
+      const started = Date.now();
+      const result = await checkEpisodeResolutions({ path: `作り物_確認用/本文/${name}.txt`, text: lines.join("\n"), chapter: { chapterStart: 4, chapterEnd: 4 }, memoMarkers: DEFAULT_MEMO_MARKERS, properNouns: [] }, name, open, new Set(), call);
+      console.log(JSON.stringify({ model: MODEL, name, seconds: Math.round((Date.now() - started) / 1000), shown: typoResultText(result, "本文や伏線", "候補"), findings: result.findings.map((f) => [f.line, f.reason, f.explanation, f.original]) }));
       expect(result.failures).toEqual([]);
     }
   }, 900_000);

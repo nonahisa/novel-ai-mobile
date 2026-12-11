@@ -19,6 +19,7 @@ import {
   type ContradictionResult,
 } from "../platform/contradictionCheck";
 import { checkEpisodeForeshadows, type ForeshadowResult } from "../platform/foreshadowCheck";
+import { checkEpisodeResolutions, openForeshadows, resolutionSendsOf, type ResolutionFinding } from "../platform/foreshadowResolve";
 import { knownForeshadows, readForeshadowLedger, type ForeshadowLedger } from "../platform/foreshadowStore";
 import { formatChapterLabel, type EpisodeFile, type KeepWord } from "../shared";
 import { chooseAiForRun } from "./aiChoose";
@@ -39,8 +40,8 @@ import { addProposals, readProposals, replaceEpisodeProposals, writeProposals } 
  */
 
 export interface TypoRunDeps {
-  /** 誤字脱字か推敲か異字同訓かプロット逸脱か矛盾検知か伏線検知か（見積もり・確認・走らせ方は同じ。頼む文と指摘の種類が違う） */
-  check: "typo" | "proofread" | "ijidokun" | "deviation" | "contradiction" | "foreshadow";
+  /** 誤字脱字か推敲か異字同訓かプロット逸脱か矛盾検知か伏線検知か伏線回収確認か（見積もり・確認・走らせ方は同じ。頼む文と指摘の種類が違う） */
+  check: "typo" | "proofread" | "ijidokun" | "deviation" | "contradiction" | "foreshadow" | "resolution";
   /**
    * 同期で競合したまま、まだ［こちら］［あちら］［両方残す］を選んでいない話（置き場の中の場所）。設計書 6章「選ぶまで、
    * その話には AI を当てない」。競合の印〈<<<<<<<〉が本文に無くても、選ぶまでは当てない。省けば無い
@@ -125,6 +126,18 @@ export function foreshadowNotes(counts: { duplicates: number; unreadable: number
     (counts.duplicates > 0 ? `。もう登録してあるか、同じものの ${counts.duplicates}件は出していません` : "") +
     (counts.unreadable > 0 ? `。登録してある伏線のうち ${counts.unreadable}件は読めないので、同じものが候補に出ることがあります` : "")
   );
+}
+
+/** 伏線回収確認で、照らす伏線が無くて走らせない訳。在れば undefined。「無い」と「在るのに読めない」を分ける */
+export function resolutionProblem(ledger: ForeshadowLedger, open: number, calls: number): string | undefined {
+  if (ledger.records.length === 0)
+    return ledger.errors.length > 0
+      ? `登録してある伏線 ${ledger.errors.length}件が、どれも読めません。パソコンで直し、同期してください（AI は呼びません）`
+      : "登録してある伏線がまだありません。パソコンの「伏線検知」で登録し、同期してください（AI は呼びません）";
+  const unreadable = ledger.errors.length > 0 ? `。ほかに ${ledger.errors.length}件は読めません` : "";
+  if (open === 0) return `まだ回収していない伏線がありません${unreadable}（AI は呼びません）`;
+  if (calls === 0) return `選んだ話までに張った、まだ回収していない伏線がありません${unreadable}（AI は呼びません）`;
+  return undefined;
 }
 
 export function episodeName(path: string): string {
@@ -222,21 +235,26 @@ export function mountEpisodePicker(slot: HTMLElement, rows: readonly PickRow[], 
 }
 
 export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void {
-  const label = { typo: "誤字脱字", proofread: "推敲", ijidokun: "異字同訓", deviation: "プロット逸脱", contradiction: "矛盾検知", foreshadow: "伏線検知" }[deps.check];
+  const label = { typo: "誤字脱字", proofread: "推敲", ijidokun: "異字同訓", deviation: "プロット逸脱", contradiction: "矛盾検知", foreshadow: "伏線検知", resolution: "伏線回収確認" }[deps.check];
   /** AI へ頼む回数（誤字脱字・推敲は区切りの数。異字同訓は訊く文 20件ごとに1回） */
   const callsFor = (input: TypoCheckInput): number => {
     if (deps.check === "ijidokun") return ijiDokunCallsOf({ ...input, narrow: ijiNarrow });
     if (deps.check === "deviation") return deviationSourcesOf(deviationInput(input)).length;
     // 矛盾検知：区切りごとに1回か2回。指摘1件ごとの確かめは、走らせるまで分からないので入れない
     if (deps.check === "contradiction") return contradictionPlan(input).calls;
+    // 伏線回収確認：掛ける伏線のある区切りだけ送る
+    if (deps.check === "resolution") return resolutionSendsOf(withChapter(input), open()).length;
     return typoCheckChunks(input).length;
   };
   /** 異字同訓の訊く語の絞り（作品の全話から数える。本体 v1.13.0。`ijiDokunCheck.ts`） */
   let ijiNarrow: IjiDokunNarrow | undefined;
   /** プロット逸脱：照らすプロットとあらすじ（無ければ走らせない）・話の一覧の1件（見出しと話数） */
   let ground: DeviationGround | undefined;
-  /** 伏線検知：もう登録してある伏線（同じものを出さない） */
+  /** 伏線検知：もう登録してある伏線（同じものを出さない）。伏線回収確認：照らす伏線 */
   let ledger: ForeshadowLedger | undefined;
+  const open = () => openForeshadows(ledger?.records ?? []);
+  /** 裏に回って止めた続きで、止める前の話に回収の候補が出た伏線（1つの伏線に回収は1つ） */
+  let resolvedBefore: string[] = [];
   /** 矛盾検知：照らす設定資料と前の話の材料（無ければ走らせない） */
   let settingGround: ContradictionGround | undefined;
   const contradictionInput = (input: TypoCheckInput): ContradictionInput => {
@@ -265,6 +283,8 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
     episode: episodeOf.get(input.path) ?? ({ fileName: input.path.slice(input.path.lastIndexOf("/") + 1), chapterStart: null, chapterEnd: null, kind: "不明" } as EpisodeFile),
     format,
   });
+  /** 話の一覧の話数を添える（台帳に書く話数と、伏線を張った話との前後に使う） */
+  const withChapter = (input: TypoCheckInput): TypoCheckInput => ({ ...input, chapter: deviationInput(input).episode });
   screen.innerHTML = `${renderAppBar(label, { back: true })}<div id="typoSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#typoSlot")!;
   const abort = new AbortController();
@@ -290,7 +310,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
       keepWords = await readKeepWords(deps.store, layout.settings);
       format = work.format;
       if (deps.check === "deviation") ground = await readDeviationGround(deps.store, layout.settings);
-      if (deps.check === "foreshadow") ledger = await readForeshadowLedger(deps.store, layout.settings);
+      if (deps.check === "foreshadow" || deps.check === "resolution") ledger = await readForeshadowLedger(deps.store, layout.settings);
       if (deps.check === "contradiction") settingGround = await readContradictionGround(deps.store, deps.root);
       undecided = new Set(await (deps.undecidedConflicts?.() ?? Promise.resolve<readonly string[]>([])).catch((): readonly string[] => []));
       rows = work.episodes.flatMap((episode) => {
@@ -335,8 +355,8 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
     const usable = await loadUsableAis({ vault: deps.vault, machines: localMachinesOf(settings) });
     const { assignments, defaultChoice } = readAiChoices(settings);
     // その回だけ替えられる（見積もりの AI の行を押す。設定は変えない）
-    // 異字同訓は推敲の AI を借りる（本体の `checkIjiDokun` と同じ）
-    let choice = decideFeatureAI(deps.check === "ijidokun" ? "proofread" : deps.check, assignments, defaultChoice, (id) => usable.has(id)).choice;
+    // 異字同訓は推敲の AI を借りる（本体の `checkIjiDokun` と同じ）。伏線回収確認は伏線検知と同じ割り当て（本体と同じ）
+    let choice = decideFeatureAI(deps.check === "ijidokun" ? "proofread" : deps.check === "resolution" ? "foreshadow" : deps.check, assignments, defaultChoice, (id) => usable.has(id)).choice;
     let provider = choice ? usable.entry(choice.provider) : undefined;
     let selected: string[] = [deps.path];
 
@@ -358,7 +378,10 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
             `本文 約${chars.toLocaleString("ja-JP")}字（${list.length}話）` +
             // プロットは話の数だけ繰り返し送る。1回ぶんの字数と、毎回送ることを言う
             (ground ? `・プロット 約${ground.plot.length.toLocaleString("ja-JP")}字（1回ごと）${ground.synopses.length > 0 ? "・前後の話のあらすじ" : ""}` : "") +
-            (ledger && ledger.records.length > 0 ? `・登録してある伏線の名前 ${Math.min(ledger.records.length, 60)}件` : "") +
+            (deps.check === "resolution"
+              ? `・まだ回収していない伏線 ${new Set(list.flatMap((input) => resolutionSendsOf(withChapter(input), open()).flatMap((send) => send.targets.map((target) => target.id)))).size}件の名前と説明と張った所`
+              : "") +
+            (deps.check === "foreshadow" && ledger && ledger.records.length > 0 ? `・登録してある伏線の名前 ${Math.min(ledger.records.length, 60)}件` : "") +
             // 設定資料と前の話も送る。本文より多くなることがあるので、頼みの文も入れた全部の字数を言う
             (settingGround
               ? `・本文に出てくる設定資料・前の話のあらすじと場面。全部で約${list.reduce((sum, input) => sum + contradictionPlan(input).chars, 0).toLocaleString("ja-JP")}字。指摘が出たら、1件ごとに前後の数行をもう1回送って確かめる`
@@ -376,6 +399,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
       const capability = settingGround ? contradictionCapabilityFor(chosenProvider.id, chosen.model, await usable.contextWindow(chosenProvider.id, chosen.model)) : undefined;
       const notes = { withdrawn: 0, unverified: 0, unmatched: 0, badSettings: settingGround?.errors.length ?? 0, skippedEpisodes: settingGround?.skippedEpisodes.length ?? 0 };
       let duplicates = 0;
+      const resolved = new Set(resolvedBefore);
       let done = 0;
       /** 進みの分母。矛盾検知は、指摘の数だけ確かめの回が増える */
       let planned = calls;
@@ -421,12 +445,14 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
                 ? // 台帳は話ごとに読み直さない。前の話で見つけた候補は、まだ台帳に無いので足して渡す（同じものを二度出さない）
                   await checkEpisodeForeshadows(
                     // 張った話数を台帳に書くので、話の一覧の話数を渡す
-                    { ...input, chapter: contradictionInput(input).episode },
+                    withChapter(input),
                     contradictionInput(input).label,
                     [...knownForeshadows(ledger!), ...total.findings.map((finding) => ({ label: finding.reason, plantedQuote: finding.original }))],
                     counted,
                     stopRun.signal
                   )
+                : deps.check === "resolution"
+                ? await checkEpisodeResolutions(withChapter(input), contradictionInput(input).label, open(), resolved, counted, stopRun.signal)
                 : deps.check === "typo"
                 ? await checkEpisodeTypos(input, counted, stopRun.signal)
                 : deps.check === "proofread"
@@ -441,7 +467,11 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
             notes.withdrawn += result.withdrawn ?? 0;
             notes.unverified += result.unverified ?? 0;
             notes.unmatched += result.unmatched ?? 0;
-            if (unfinished) interrupted = Math.min(interrupted, index);
+            if (unfinished) {
+              interrupted = Math.min(interrupted, index);
+              // この話は走らせ直すので、この話で見つけた分は「もう見つかった」に数えない（数えると、走らせ直したときに消える）
+              for (const finding of result.findings as ResolutionFinding[]) if (finding.resolution) resolved.delete(finding.resolution.id);
+            }
             // 話ごとに、すぐ［提案］へ書く（途中で止めても、見られた話の指摘は残る。払った分を捨てない）。
             // 前の指摘はこの話の同じ種類だけ入れ替える。途中で画面を離れたら、前の指摘は消さずに足すだけ
             const before = readProposals(globalThis.localStorage);
@@ -465,6 +495,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
       if (paused && interrupted < list.length) {
         // 残りの話だけを選び直して、見積もりから（払う前にもう一度確かめる）
         selected = list.slice(interrupted).map((input) => input.path);
+        resolvedBefore = [...resolved];
         return showEstimate(`裏に回したので「${episodeName(list[interrupted]!.path)}」の途中で止めました。続きを走らせますか`);
       }
       for (const failure of total.failures) {
@@ -474,7 +505,8 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
           使用中のAI: `${chosenProvider.displayName} / ${chosen.model}`,
         });
       }
-      progress.textContent = typoResultText(total, deps.check === "deviation" ? "本文やプロット" : settingGround ? "本文や設定資料" : undefined, ledger ? "候補" : undefined) + (ground?.trimmedNote ? `。${ground.trimmedNote}` : "") + (settingGround ? contradictionNotes(notes) : "") + (ledger ? foreshadowNotes({ duplicates, unreadable: ledger.errors.length }) : "");
+      progress.textContent = typoResultText(total, deps.check === "deviation" ? "本文やプロット" : settingGround ? "本文や設定資料" : deps.check === "resolution" ? "本文や伏線" : undefined, ledger ? "候補" : undefined) + (ground?.trimmedNote ? `。${ground.trimmedNote}` : "") + (settingGround ? contradictionNotes(notes) : "") + (deps.check === "foreshadow" && ledger ? foreshadowNotes({ duplicates, unreadable: ledger.errors.length }) : "") +
+        (deps.check === "resolution" && ledger && ledger.errors.length > 0 ? `。登録してある伏線のうち ${ledger.errors.length}件は読めないので、照らしていません` : "");
       slot.querySelector<HTMLElement>("#typoAfter")!.innerHTML = `<div class="menu-items"><button class="menu-item built" data-tab="proposals">提案の一覧</button></div>`;
     };
 
@@ -501,6 +533,8 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
           ? loaded.some((item) => ijiDokunCallsOf(item.input) > 0)
             ? "確かめる語は、どれも作品の中で同じ字に揃っているか、パソコンで「この字で通す」と決めた語です（AI は呼びません）"
             : "使い分けを確かめる語が本文にありません（AI は呼びません）"
+          : deps.check === "resolution" && resolutionProblem(ledger!, open().length, calls)
+          ? resolutionProblem(ledger!, open().length, calls)
           : !choice || !provider
           ? `${label}に使う AI がまだありません`
           : undefined;
@@ -536,6 +570,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
     const showPicker = () =>
       mountEpisodePicker(slot, rows, selected, (picked) => {
         selected = picked;
+        resolvedBefore = [];
         void showEstimate();
       });
 

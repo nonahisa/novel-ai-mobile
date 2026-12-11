@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { emptyForeshadow } from "novel-ai-assistant/src/models/foreshadow";
 import { checkEpisodeResolutions, openForeshadows, resolutionSendsOf } from "../src/platform/foreshadowResolve";
 import { resolveForeshadow } from "../src/platform/foreshadowStore";
+import { resolutionProblem } from "../src/app/typoScreen";
+import { addProposals, foreshadowButton, parseProposals, renderProposalItem } from "../src/app/typoProposals";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import type { ModelCall, TypoCheckInput } from "../src/platform/typoCheck";
 import { DEFAULT_MEMO_MARKERS, type Foreshadow } from "../src/shared";
@@ -121,5 +123,33 @@ describe("台帳の1件を回収済みにする", () => {
     const result = await resolveForeshadow(store, SETTINGS, DRAFT, { beforeWrite: async (path) => store.putExternally(path, encode(arrived)) });
     expect(result).toMatchObject({ kind: "refused" });
     expect(await read(store)).toMatchObject({ status: "open", authorNotes: "パソコンで直した" });
+  });
+});
+
+describe("画面に出す形", () => {
+  it("［回収済み］は閉じている。覚え直しても書く中身が残り、形の崩れた候補は読まない", async () => {
+    const result = await checkEpisodeResolutions(input(), "第5話", [record()], new Set(), answer([item()]));
+    const saved = parseProposals(JSON.stringify(addProposals([], "灯台守_確認用", result.findings, "resolution")));
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.resolution).toEqual(DRAFT);
+    const html = renderProposalItem(saved[0]!);
+    expect(html).not.toContain("data-foreshadow");
+    expect(html).not.toContain("data-accept");
+    expect(html).toContain("2行・伏線の回収・銀の懐中時計：持ち主が明かされた");
+    expect(foreshadowButton(saved[0]!, true)).toContain("回収済み");
+    expect(parseProposals(JSON.stringify([{ ...saved[0], resolution: { ...DRAFT, id: 1 } }]))).toEqual([]);
+  });
+  it("1つの文が2つの伏線を回収していても、片方を落とさない", async () => {
+    const two = [record(), record({ id: "foreshadow_002", label: "開かない扉" })];
+    const result = await checkEpisodeResolutions(input(), "第5話", two, new Set(), answer([item(), item({ id: "foreshadow_002" })]));
+    expect(addProposals([], "灯台守_確認用", result.findings, "resolution").map((entry) => entry.resolution?.id)).toEqual(["foreshadow_001", "foreshadow_002"]);
+  });
+  it("走らせない訳は、無い・読めない・未回収が無い・まだ張っていない、を分ける", () => {
+    const broken = [{ path: FILE, message: "壊れ" }] as never;
+    expect(resolutionProblem({ records: [], errors: [] }, 0, 0)).toContain("まだありません");
+    expect(resolutionProblem({ records: [], errors: broken }, 0, 0)).toContain("どれも読めません");
+    expect(resolutionProblem({ records: [record({ status: "resolved" })], errors: broken }, 0, 0)).toContain("ほかに 1件は読めません");
+    expect(resolutionProblem({ records: [record()], errors: [] }, 1, 0)).toContain("選んだ話までに張った");
+    expect(resolutionProblem({ records: [record()], errors: [] }, 1, 1)).toBeUndefined();
   });
 });

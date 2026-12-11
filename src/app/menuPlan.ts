@@ -77,6 +77,7 @@ export const TABS: readonly PlannedTab[] = [
           { label: "プロット逸脱", action: "プロット逸脱検知" },
           { label: "矛盾検知", action: "矛盾検知" },
           { label: "伏線検知", action: "伏線検知" },
+          { label: "伏線回収確認", action: "伏線回収確認" },
           { label: "あらすじ", action: "各話あらすじ" },
         ],
       },
@@ -263,6 +264,7 @@ export const ACTION_PLACES: Readonly<Record<string, string>> = {
   表記ゆれ検知: "作品を長押し → 表記ゆれ",
   矛盾検知: "話を長押し → 矛盾検知",
   伏線検知: "話を長押し → 伏線検知",
+  伏線回収確認: "話を長押し → 伏線回収確認",
 };
 
 /** 本体の操作のうち、モバイル版で作ってあるもの（名前 → 開く画面）。`works` は、開いたあと置き場を知らせる */
@@ -289,6 +291,7 @@ export const BUILT_ACTIONS: Readonly<Record<string, ScreenId>> = {
   表記ゆれ検知: "works",
   矛盾検知: "works",
   伏線検知: "works",
+  伏線回収確認: "works",
 };
 
 /** 本体の操作のうち、外の URL を開くもの（名前 → `LINKS`） */

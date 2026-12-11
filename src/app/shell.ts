@@ -400,7 +400,7 @@ export function ijiDokunHash(root: string, path: string): string {
 }
 
 /** AI で1話を見る画面の種類（`#/typo/`・`#/proofread/`・`#/ijidokun/`） */
-export const CHECK_KINDS = ["typo", "proofread", "ijidokun", "deviation", "contradiction", "foreshadow"] as const;
+export const CHECK_KINDS = ["typo", "proofread", "ijidokun", "deviation", "contradiction", "foreshadow", "resolution"] as const;
 export type CheckKind = (typeof CHECK_KINDS)[number];
 const isCheckKind = (value: string | undefined): value is CheckKind => (CHECK_KINDS as readonly (string | undefined)[]).includes(value);
 
@@ -514,6 +514,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       { id: "deviation", label: "プロット逸脱", off: blocks.has("deviation") },
       { id: "contradiction", label: "矛盾検知", off: blocks.has("contradiction") },
       { id: "foreshadow", label: "伏線検知", off: blocks.has("foreshadow") },
+      { id: "resolution", label: "伏線回収確認", off: blocks.has("resolution") },
       { id: "synopsis", label: "あらすじ", off: editorWork || blocks.has("synopsis") },
     ]).then(async (picked) => {
       if (editorWork && picked === "synopsis") return toast(EDITOR_BLOCKED_TEXT);

@@ -47,6 +47,8 @@ import { planChapter, saveChapter } from "./newChapter";
 import { applyBodyFont, applyBodySize, DEFAULT_BODY_SIZE, parseBodyFont, readBodyFont, readBodySize, renderBodyFontSection, renderBodySizeSection, steppedBodySize, updateBodySizeSection, writeBodyFont, writeBodySize } from "./bodyFont";
 import { renameWork } from "../platform/workRename";
 import { openWorkSettings } from "./workSettingsMenu";
+import { mountNotation } from "./notationScreen";
+import { acceptBulk, bulkGroupsOf, followBulkRecords, readBulkRecords, renderBulkRows, undoBulk, type BulkGroup } from "./bulkAccept";
 import { followRenameOnDevice } from "./episodeRenameFollow";
 import { createWritingRecorder, type WritingRecorder } from "../platform/writingStatsRecord";
 import { deviceId as readDeviceId } from "../platform/deviceSettings";
@@ -129,11 +131,12 @@ import { nativePostForm } from "../platform/githubDeviceFlow";
 import { applyLook, parseLook, readLook, renderLookSection, writeLook } from "./look";
 import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeSection, writeColorScheme } from "./colorScheme";
 import { syncStatusBar } from "../platform/statusBarStyle";
-import { PROPOSALS_CHANGED, readProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
+import { PROPOSALS_CHANGED, followLineText, readProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
 import { episodeName, mountTypoRun } from "./typoScreen";
 import { mountSynopsisRun } from "./synopsisScreen";
 import { applyOutcomeText, applyProposal } from "../platform/applyProposal";
-import { CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON } from "../platform/sameLine";
+import { CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, setLineChangeFollower } from "../platform/sameLine";
+import { lineAfter } from "../platform/applyBulk";
 import { readLastEpisode, readRecentEpisodes, readWrittenEpisodes, rememberLastEpisode, rememberWrittenEpisode, renderWriteLead, type LastEpisode, type TimedEpisode } from "./lastEpisode";
 
 /**
@@ -143,6 +146,7 @@ import { readLastEpisode, readRecentEpisodes, readWrittenEpisodes, rememberLastE
  *
  * | `#/works` ほか | 下のタブの画面（`menuPlan.ts` の `TABS`）。［作品］の頭に作品一覧（A） |
  * | `#/work/<作品>` | 話の一覧（B）。下のタブは出したまま、［←］で作品一覧へ |
+ * | `#/notation/<作品>` | 表記ゆれ（作品の全話の書き方の揃っていない組を選ぶ。`notationScreen.ts`） |
  * | `#/episode/<作品>/<作品の中の場所>` | 原稿エディター（C）。下のタブを隠し、［←］で話の一覧へ |
  * | `#/all` | すべての機能（検索欄つきの一覧） |
  * | `#/tategaki` | 縦書きの試し |
@@ -170,6 +174,8 @@ type Route =
   | { kind: "episode"; root: string; path: string }
   /** AI で1話を見る（誤字脱字・推敲）。見積もり → 有料の確認 → 指摘は［提案］へ */
   | { kind: "typo"; check: CheckKind; root: string; path: string }
+  /** 表記ゆれ（作品の長押し・［校正・メモ］の頭。作品の全話。AI は使わない） */
+  | { kind: "notation"; root: string }
   /** 各話あらすじ（話の長押し → あらすじ。台帳へ書く） */
   | { kind: "synopsis"; root: string; path: string }
   | { kind: "all" }
@@ -285,6 +291,15 @@ export function parseRoute(hash: string): Route {
     }
     return { kind: "tab", tab: TABS[0] };
   }
+  if (name.startsWith("notation/")) {
+    try {
+      const root = decodeURIComponent(name.slice("notation/".length));
+      if (isWorkRoot(root)) return { kind: "notation", root };
+    } catch {
+      /* 読めない名前は作品一覧へ */
+    }
+    return { kind: "tab", tab: TABS[0] };
+  }
   if (name.startsWith("sync/")) {
     try {
       const root = decodeURIComponent(name.slice("sync/".length));
@@ -352,6 +367,11 @@ export function conflictHash(root: string, path: string): string {
 /** 作品の同期の画面（G）を開く場所 */
 export function syncHash(root: string): string {
   return `#/sync/${encodeURIComponent(root)}`;
+}
+
+/** 表記ゆれを見る画面（作品の全話） */
+export function notationHash(root: string): string {
+  return `#/notation/${encodeURIComponent(root)}`;
 }
 
 /** 話を原稿エディターで開く場所。`path` は置き場の根から（`root` の中） */
@@ -532,6 +552,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       { id: "rename", label: "題の変更", off: editor },
       { id: "series", label: "シリーズ", off: editor },
       { id: "settings", label: "作品の設定", off: editor },
+      // 作品の全話を見る（2026-12-11 作者の答え「両方に置く」）。結果は本文に当てるので、編集部の作品では灰色
+      { id: "notation", label: "表記ゆれ", off: editor },
       // 作者の作品を編集部へ渡す（設計書 13.5.1。段 4-6）。編集部として受け取った作品では出さない
       // 本物の GitHub で試すまでは隠す（2026-12-08 作者の答え「隠して入れておく」。動作確認ページの 13. で入れたときだけ）
       ...(editor || !readEditorShareEnabled(globalThis.localStorage) ? [] : [{ id: "share", label: "編集部へ渡す" }]),
@@ -540,6 +562,10 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       if (editor && picked !== undefined && picked !== "remove") return toast(EDITOR_BLOCKED_TEXT);
       if (picked === "share" && readEditorShareEnabled(globalThis.localStorage)) return void shareToEditor(workRoot);
       if (picked === "series") return void linkSeries(workRoot);
+      if (picked === "notation") {
+        location.hash = notationHash(workRoot);
+        return;
+      }
       if (picked === "settings") {
         await openWorkSettings({ store, toast }, workRoot);
         return render();
@@ -574,6 +600,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   const removeFromDevice = async (backend: CapacitorGitFsBackend, workRoot: string, editor: boolean): Promise<void> => {
     await removeWorkFolder(backend, workRoot);
     writeProposals(globalThis.localStorage, readProposals(globalThis.localStorage).filter((proposal) => proposal.root !== workRoot));
+    followBulkRecords(globalThis.localStorage, workRoot);
     // 編集部として受け取った作品なら、その覚えも外す（「この作品の編集終了」。設計書 13.4）
     if (editor) rememberEditorWork(globalThis.localStorage, workRoot, false);
   };
@@ -810,7 +837,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const full = route.kind === "tategaki" || route.kind === "check" || route.kind === "episode";
     tabbar.hidden = full;
     const currentTab =
-      route.kind === "tab" ? route.tab.id : route.kind === "typo" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "episode" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
+      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "episode" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
     const seq = ++renderSeq;
     const stillHere = () => seq === renderSeq;
     tabbar.innerHTML = renderTabBar(TABS, currentTab, tabBadges());
@@ -834,7 +861,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
                 ? `<div id="proposalsRoot">${renderTypoEntry(lastEpisodeInWorks())}<div id="proposalSlot" aria-busy="true"></div></div>`
                 : undefined
         );
-        if (route.tab.id === "proposals") wireProposals(screen, store, toast);
+        if (route.tab.id === "proposals") wireProposals(screen, store, toast, () => busyRepos());
         if (route.tab.id === "works") {
           mountWorkList(screen.querySelector<HTMLElement>("#workListSlot")!, store, scanOptions, stillHere);
           // 上のバーの［全体同期］（2026-12-03 作者「上のバーに全体同期のボタン」。引継ぎ書 247章。`syncAll.ts`）
@@ -943,6 +970,17 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         leaveGuard = { isDirty: () => false, destroy: stop };
         return;
       }
+      case "notation":
+        lastTabHash = previousHash === "#/proposals" ? "#/proposals" : "#/works";
+        mountNotation(screen, {
+          store,
+          root: route.root,
+          title: readWorkLayout(store, route.root).then((layout) => layout.title, () => route.root),
+          undecidedConflicts: () => undecidedConflictPaths(store, route.root),
+          toast,
+          stillHere,
+        });
+        return;
       case "synopsis": {
         lastTabHash = "#/works";
         const stop = mountSynopsisRun(screen, {
@@ -1092,6 +1130,11 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     }
   };
   // 編集者が校閲中の話は、作者は書かない（本体の書き込み口の関所と同じ。`reviewLockGate.ts`。引継ぎ書 286章）
+  // アプリの中で1行を替えたら、同じ行に残った表記ゆれの「見つけたときの行の文」も追って直す（まとめて採るとき、行が同じかを見る）
+  setLineChangeFollower((path, change) => {
+    const list = readProposals(globalThis.localStorage);
+    if (list.some((item) => item.lineText === change.lineBefore)) writeProposals(globalThis.localStorage, followLineText(list, path, change.line, change.lineBefore, lineAfter(change)));
+  });
   setBodyWriteGuard(reviewLockGuard(store, () => readEditorMode(globalThis.localStorage)));
   window.addEventListener("hashchange", render);
   render();
@@ -1133,7 +1176,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     canRun: () => {
       const kind = parseRoute(location.hash).kind;
       // 同期の画面（G）も外す（［取ってくる］［送る］と同じ作品の git を重ねて触らない）
-      return !pulling && !leaveGuard && kind !== "episode" && kind !== "conflict" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
+      return !pulling && !leaveGuard && !bulkRunning && kind !== "episode" && kind !== "conflict" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
     },
     onCurrent: (root) => {
       autoHint = root === undefined ? undefined : `GitHub の新しい版を確認しています（${root}）。ほかの作品は開けます`;
@@ -2892,7 +2935,10 @@ function mountDisplayScreen(screen: HTMLElement, stillHere: () => boolean): void
 
 /* ---------- 提案（D）：誤字脱字の指摘を採る・見送る（段2） ---------- */
 
-function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: string) => void): void {
+/** まとめて採る・戻すが走っているあいだ（自動の受信を始めない） */
+let bulkRunning = false;
+
+function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: string) => void, busyRepos: () => string[]): void {
   // 聞き手は、この描画で作った入れ物に付ける（screen に付けると、タブを開くたびに重なり、［採る］が2回当たる）
   const host = screen.querySelector<HTMLElement>("#proposalsRoot");
   if (!host) return;
@@ -2917,13 +2963,20 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
   let paintSeq = 0;
   /** いま描いている束（電話の幅で1件を選んだとき、全画面に出す行を引く） */
   let shownGroups: NoteGroup[] = [];
+  /** いま出している、まとめて採る組 */
+  let shownBulk: BulkGroup[] = [];
   const paint = async () => {
     if (!slot) return;
     const seq = ++paintSeq;
     const groups = await collectNoteGroups(store, readProposals(globalThis.localStorage), lastEpisodeInWorks(), readEditorMode(globalThis.localStorage)).catch(() => []);
     if (seq !== paintSeq || !slot.isConnected) return;
     shownGroups = groups;
-    slot.innerHTML = renderNoteGroups(groups);
+    const kinds = await classifyWorks(store, [...new Set(readProposals(globalThis.localStorage).map((item) => item.root).concat(readBulkRecords(globalThis.localStorage).map((record) => record.root)))]);
+    if (seq !== paintSeq || !slot.isConnected) return;
+    // まとめて採るのは作者の作品だけ（編集部の作品は本文に当てない）。編集者モードでは出さない
+    const roots = new Set(readEditorMode(globalThis.localStorage) ? [] : kinds.author);
+    shownBulk = bulkGroupsOf(readProposals(globalThis.localStorage), roots);
+    slot.innerHTML = renderBulkRows(shownBulk, readBulkRecords(globalThis.localStorage), roots) + renderNoteGroups(groups);
     slot.removeAttribute("aria-busy");
     // 編集部の作品：AI の指摘は［提案として置く］、編集者の提案（自分が置いたもの）に採否のボタンは出さない
     for (const group of slot.querySelectorAll<HTMLElement>("[data-editor-work]")) {
@@ -2977,6 +3030,43 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     }
     if (ijidokunEntry?.dataset.ijidokunPath && ijidokunEntry.dataset.ijidokunRoot) {
       location.hash = ijiDokunHash(ijidokunEntry.dataset.ijidokunRoot, ijidokunEntry.dataset.ijidokunPath);
+      return;
+    }
+    const notation = target.closest<HTMLElement>("[data-notation-root]")?.dataset.notationRoot;
+    if (notation) {
+      void isEditorWork(store, notation).then((kind) => {
+        if (kind !== false) return toast(EDITOR_BLOCKED_TEXT);
+        location.hash = notationHash(notation);
+      });
+      return;
+    }
+    // 組ごとにまとめて採る・元に戻す（`bulkAccept.ts`）
+    const bulk = target.closest<HTMLElement>("[data-bulk-accept], [data-bulk-undo]");
+    if (bulk) {
+      const group = bulk.dataset.bulkAccept === undefined ? undefined : shownBulk[Number(bulk.dataset.bulkAccept)];
+      const record = readBulkRecords(globalThis.localStorage).find((item) => item.id === bulk.dataset.bulkUndo);
+      const workRoot = group?.root ?? record?.root;
+      if (!workRoot || busy) return;
+      if (busyRepos().includes(workRoot.split("/")[0]!)) return toast("この作品はいま同期しています。済んでから押してください");
+      busy = true;
+      bulkRunning = true;
+      const beforeWrite = touchedRecorder(store);
+      const deps = { store, storage: globalThis.localStorage, ...(beforeWrite ? { beforeWrite } : {}), undecidedConflicts: (work: string) => undecidedConflictPaths(store, work), toast };
+      void isEditorWork(store, workRoot)
+        .then(async (kind) => {
+          if (kind !== false) return toast(EDITOR_BLOCKED_TEXT);
+          if (group) await acceptBulk(deps, group);
+          else if (record) await undoBulk(deps, record.id);
+        })
+        .catch((error: unknown) => {
+          noteFailure("まとめて採る・元に戻す", error);
+          toast("途中で止まりました。一覧を見直してください");
+        })
+        .finally(() => {
+          busy = false;
+          bulkRunning = false;
+          void paint();
+        });
       return;
     }
     // 電話の幅の全画面（`noteTab.ts` の `renderNoteFocus`）：［←］で閉じる。中のボタンを押したら、動いたあとで閉じる（一覧が描き直る）

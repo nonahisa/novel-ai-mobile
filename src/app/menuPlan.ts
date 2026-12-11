@@ -257,6 +257,7 @@ export const ACTION_PLACES: Readonly<Record<string, string>> = {
   "保存・同期": "［作品］の［全体同期］",
   各話あらすじ: "話を長押し → あらすじ",
   設定資料集閲覧: "［ほか］→ 設定資料",
+  表記ゆれ検知: "作品を長押し → 表記ゆれ",
 };
 
 /** 本体の操作のうち、モバイル版で作ってあるもの（名前 → 開く画面）。`works` は、開いたあと置き場を知らせる */
@@ -279,6 +280,7 @@ export const BUILT_ACTIONS: Readonly<Record<string, ScreenId>> = {
   "保存・同期": "works",
   各話あらすじ: "works",
   設定資料集閲覧: "materials",
+  表記ゆれ検知: "works",
 };
 
 /** 本体の操作のうち、外の URL を開くもの（名前 → `LINKS`） */

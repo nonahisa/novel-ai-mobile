@@ -1,4 +1,5 @@
 import { LAST_EPISODE_KEY, RECENT_EPISODES_KEY, encodeLastEpisode, readLastEpisode, readRecentEpisodes } from "./lastEpisode";
+import { followBulkRecords } from "./bulkAccept";
 import { kindOf, proposalId, readProposals, writeProposals } from "./typoProposals";
 
 /**
@@ -20,6 +21,7 @@ export function followRenameOnDevice(storage: Storage | undefined, root: string,
         })
       );
     }
+    followBulkRecords(storage, root, { from, to });
     const last = readLastEpisode(storage);
     if (last && last.root === root && last.path === from) storage.setItem(LAST_EPISODE_KEY, encodeLastEpisode({ root, path: to }));
     const recent = readRecentEpisodes(storage);

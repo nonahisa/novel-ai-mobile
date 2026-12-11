@@ -158,6 +158,27 @@ function episodeName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1).replace(/\.txt$/i, "");
 }
 
+/** 語の前後に出す字の数（`excerptAround`） */
+const EXCERPT_AROUND = 14;
+
+/** 行の中の語に印を付け、前後を少しだけ添える（長い行は「…」で切る）。表記ゆれの例の文と、一覧の札で同じ形 */
+export function excerptAround(lineText: string, column: number, length: number): string {
+  const before = lineText.slice(0, column).trimStart();
+  const after = lineText.slice(column + length).trimEnd();
+  return (
+    escapeHtml(before.length > EXCERPT_AROUND ? `…${before.slice(-EXCERPT_AROUND)}` : before) +
+    `<mark>${escapeHtml(lineText.slice(column, column + length))}</mark>` +
+    escapeHtml(after.length > EXCERPT_AROUND ? `${after.slice(0, EXCERPT_AROUND)}…` : after)
+  );
+}
+
+/** 札の1行目。表記ゆれの原文はその1か所を指すだけの短い字（「事」）なので、見つけたときの行の文で見せる */
+function renderLine(item: TypoProposal): string {
+  const from = item.lineText?.indexOf(item.original) ?? -1;
+  const inside = item.original.indexOf(item.target);
+  return item.lineText !== undefined && from >= 0 && inside >= 0 ? excerptAround(item.lineText, from + inside, item.target.length) : markTarget(item.original, item.target);
+}
+
 /** 直す所を元の行の中で示す（直す字だけ印を付ける） */
 function markTarget(original: string, target: string): string {
   const at = original.indexOf(target);
@@ -171,7 +192,7 @@ function markTarget(original: string, target: string): string {
 export function renderProposalItem(item: TypoProposal, rowAttrs = "", rowClass = "proposal"): string {
   return (
     `<li class="${rowClass}" data-proposal="${escapeHtml(item.id)}" data-kind="${kindOf(item)}"${rowAttrs}>` +
-    `<p class="proposal-line">${markTarget(item.original, item.target)}</p>` +
+    `<p class="proposal-line">${renderLine(item)}</p>` +
     // 推敲の語尾単調・視点・長文などは修正案が空（直し方は作者に任せる）。そのときは［採る］を出さない
     (item.suggestion
       ? `<p class="proposal-fix"><span class="proposal-from">${escapeHtml(item.target)}</span> → <span class="proposal-to">${escapeHtml(item.suggestion)}</span></p>`
@@ -207,6 +228,9 @@ export function renderTypoEntry(last: { root: string; path: string } | undefined
     `<button class="menu-item built" data-proofread-path="${escapeHtml(last.path)}" data-proofread-root="${escapeHtml(last.root)}">` +
     `推敲<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button>` +
     `<button class="menu-item built" data-ijidokun-path="${escapeHtml(last.path)}" data-ijidokun-root="${escapeHtml(last.root)}">` +
-    `異字同訓<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button></div></section>`
+    `異字同訓<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button></div></section>` +
+    // 作品の全話を見るもの（AI は使わない）。最後に開いた話の作品で走らせる（2026-12-11 作者の答え「両方に置く」）
+    `<section class="menu-section"><h2>作品を見る</h2><div class="menu-items">` +
+    `<button class="menu-item built" data-notation-root="${escapeHtml(last.root)}">表記ゆれ<span class="menu-note">${escapeHtml(last.root.slice(last.root.lastIndexOf("/") + 1))}</span></button></div></section>`
   );
 }

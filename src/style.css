@@ -3112,3 +3112,123 @@ html:has(.pull-zone) body {
     line-height: 1.1;
   }
 }
+
+/* ---------- 表記ゆれ：揃える先を1枚で選ぶ（`notationScreen.ts`）と、組ごとにまとめて採る行（`bulkAccept.ts`） ---------- */
+#notationSlot {
+  padding-bottom: 76px;
+}
+.variant-list {
+  margin: 0 -12px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.variant-group {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.variant-example {
+  margin: 0 0 8px;
+  font-family: var(--font-ms);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.variant-example mark {
+  background: var(--shu-soft);
+  color: var(--shu);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.variant-options {
+  max-width: 560px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.variant-options button {
+  flex: 1 1 88px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.variant-options button.skip {
+  flex: 0 1 76px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.variant-options button.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 700;
+}
+.variant-options small {
+  font-size: 12px;
+  font-weight: 400;
+}
+.variant-options em {
+  display: block;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 400;
+}
+/* 下のタブ（高さ 64）のすぐ上に留める */
+.variant-foot {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  z-index: 2;
+  padding: 10px max(12px, var(--safe-right)) 10px max(12px, var(--safe-left));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.variant-foot .draft-actions {
+  margin: 0 auto;
+  max-width: 560px;
+}
+.variant-foot button:disabled {
+  opacity: 0.5;
+}
+.bulk-rows {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 4px;
+}
+.bulk-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bulk-name {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.bulk-name small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.bulk-row button {
+  flex: none;
+  min-height: 40px;
+  padding: 6px 16px;
+}
+.bulk-row button.ghost {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 400;
+}

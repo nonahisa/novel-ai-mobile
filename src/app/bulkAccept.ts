@@ -65,6 +65,15 @@ function putRecord(storage: Pick<Storage, "getItem" | "setItem">, record: BulkRe
   }
 }
 
+/** 話の名前を変えたら、戻す控えの中の道も新しい名前へ（`episodeRenameFollow.ts`）。作品を外したら（`to` なし）その作品の控えを捨てる */
+export function followBulkRecords(storage: Pick<Storage, "getItem" | "setItem">, root: string, rename?: { from: string; to: string }): void {
+  const records = readBulkRecords(storage);
+  if (!records.some((record) => record.root === root)) return;
+  const move = <T extends { path: string }>(item: T): T => (rename && item.path === rename.from ? { ...item, path: rename.to } : item);
+  const next = records.flatMap((record) => (record.root !== root ? [record] : rename ? [{ ...record, items: record.items.map(move), files: record.files.map(move) }] : []));
+  storage.setItem(BULK_RECORDS_KEY, JSON.stringify(next));
+}
+
 /** まとめて採れる組（作品と組の名前ごと）。一覧に出た順 */
 export interface BulkGroup {
   root: string;

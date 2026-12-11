@@ -173,8 +173,12 @@ test.describe("上のバーと下のタブ（見本の並び）", () => {
     // まだ無いものは、今までどおり灰色で、押しても移らない
     await page.goto("/#/all");
     await expect(row("矛盾検知")).toContainText("未");
-    await row("矛盾検知").click({ force: true });
-    await expect(page.locator("#toast")).toContainText("まだ作っていません");
+    // 画面を移った直後の1コマ目で、アプリは頭へ送り直す。下の行まで送って押すのと重なると、行が画面の外へ戻る
+    // （`force` の押し方は、やり直さずに落ちる。2026-12-11 に160回で8回）。押せて知らせが出るまで繰り返す
+    await expect(async () => {
+      await row("矛盾検知").click({ force: true });
+      await expect(page.locator("#toast")).toContainText("まだ作っていません", { timeout: 500 });
+    }).toPass();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/all");
   });
 

@@ -43,7 +43,7 @@ export function showUpdateNotice(notice: Extract<Notice, { kind: "new" }>, canIn
     backdrop.className = "dialog-backdrop";
     const lines = notice.summary.slice(0, 3).map((line) => `<li>${escapeHtml(line)}</li>`).join("");
     const how = notice.tooOld
-      ? "今の版からは直に上げられません。パソコンの母艦に入れ直しを頼んでください"
+      ? "いまのバージョンからは直に上げられません。入れ方は GitHub の Release のページを見てください"
       : platform === "ios"
         ? "iPad・iPhone へは、Mac から入れます"
         : canInstall

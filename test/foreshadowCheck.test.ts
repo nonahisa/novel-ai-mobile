@@ -3,7 +3,7 @@ import { emptyForeshadow } from "novel-ai-assistant/src/models/foreshadow";
 import { checkEpisodeForeshadows } from "../src/platform/foreshadowCheck";
 import { addForeshadow, knownForeshadows, readForeshadowLedger } from "../src/platform/foreshadowStore";
 import { foreshadowNotes, typoResultText } from "../src/app/typoScreen";
-import { addProposals, parseProposals, renderProposalItem } from "../src/app/typoProposals";
+import { addProposals, canRegisterForeshadow, foreshadowButton, parseProposals, renderProposalItem } from "../src/app/typoProposals";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { TYPO_CHUNK_CHARS, type ModelCall, type TypoCheckInput } from "../src/platform/typoCheck";
 import { DEFAULT_MEMO_MARKERS, parseForeshadow } from "../src/shared";
@@ -147,13 +147,17 @@ describe("台帳へ1件足す", () => {
 });
 
 describe("画面に出す形", () => {
-  it("候補は［採る］でなく［登録］を持ち、覚え直しても登録する中身が残る。形の崩れた候補は読まない", async () => {
+  it("候補に［採る］は無く、［登録］は閉じている。覚え直しても登録する中身が残る。形の崩れた候補は読まない", async () => {
     const result = await checkEpisodeForeshadows(input(), "第3話", [], answer([item()]));
     const saved = parseProposals(JSON.stringify(addProposals([], "灯台守_確認用", result.findings, "foreshadow")));
     expect(saved).toHaveLength(1);
     expect(saved[0]!.foreshadow).toEqual({ label: "銀の懐中時計", note: "時計に、人に言えない事情がある", quote: item().quote, chapter: 3 });
     const html = renderProposalItem(saved[0]!);
-    expect(html).toContain("data-foreshadow=");
+    // 番号の決め方が決まるまで、［登録］は既定で出さない
+    expect(html).not.toContain("data-foreshadow");
+    expect(foreshadowButton(saved[0]!, true)).toContain("data-foreshadow=");
+    expect(canRegisterForeshadow({ getItem: () => null })).toBe(false);
+    expect(canRegisterForeshadow({ getItem: () => "on" })).toBe(true);
     expect(html).toContain("2行・伏線・銀の懐中時計：時計に、人に言えない事情がある");
     expect(html).not.toContain("data-accept");
     expect(parseProposals(JSON.stringify([{ ...saved[0], foreshadow: { label: 1 } }]))).toEqual([]);

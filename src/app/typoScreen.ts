@@ -420,7 +420,8 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
                 : deps.check === "foreshadow"
                 ? // 台帳は話ごとに読み直さない。前の話で見つけた候補は、まだ台帳に無いので足して渡す（同じものを二度出さない）
                   await checkEpisodeForeshadows(
-                    input,
+                    // 張った話数を台帳に書くので、話の一覧の話数を渡す
+                    { ...input, chapter: contradictionInput(input).episode },
                     contradictionInput(input).label,
                     [...knownForeshadows(ledger!), ...total.findings.map((finding) => ({ label: finding.reason, plantedQuote: finding.original }))],
                     counted,

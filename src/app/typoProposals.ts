@@ -68,9 +68,23 @@ function isForeshadowDraft(value: unknown): boolean {
   return ["label", "note", "quote"].every((key) => typeof draft[key] === "string") && (draft.chapter === null || typeof draft.chapter === "number");
 }
 
-/** 伏線の候補の［登録］（無ければ空）。一覧の札と、電話の全画面の下で同じ */
-export function foreshadowButton(item: Pick<TypoProposal, "id" | "foreshadow">): string {
-  return item.foreshadow ? `<button data-foreshadow="${escapeHtml(item.id)}">登録</button>` : "";
+/**
+ * **伏線の［登録］を出すか。いまは閉じている**（既定は出さない。隠しの仕切り `novelai.debug.foreshadowRegister` が "on" のときだけ）。
+ * 2台の端末で同期しないまま足すと、同じ番号の伏線が2つでき、片方が読めなくなる。番号の決め方を統合で決めるまで、
+ * 配る APK と iPad に入れる版では書かない（2026-12-12 母艦。引継ぎ書 310章）。決まったら、この仕切りごと外す
+ */
+export const FORESHADOW_REGISTER_KEY = "novelai.debug.foreshadowRegister";
+export function canRegisterForeshadow(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): boolean {
+  try {
+    return storage?.getItem(FORESHADOW_REGISTER_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+/** 伏線の候補の［登録］（無い・閉じているなら空）。一覧の札と、電話の全画面の下で同じ */
+export function foreshadowButton(item: Pick<TypoProposal, "id" | "foreshadow">, enabled = canRegisterForeshadow()): string {
+  return enabled && item.foreshadow ? `<button data-foreshadow="${escapeHtml(item.id)}">登録</button>` : "";
 }
 
 /** 並べて見せる2行。一覧の札と、電話の全画面の下で同じ形 */

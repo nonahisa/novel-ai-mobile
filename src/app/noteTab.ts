@@ -159,7 +159,7 @@ function renderFocusItem(row: NoteRow): string {
         (item.compare ? renderCompared(item.compare) : "") +
         fix(item.target, item.suggestion) +
         why(`${item.reason}${item.explanation ? `：${item.explanation}` : ""}`) +
-        `<div class="proposal-actions"><button class="ghost" data-dismiss="${id}">見送る</button>${item.suggestion ? `<button data-accept="${id}">採る</button>` : item.compare ? `<button type="button" data-note-open>開く</button>` : foreshadowButton(item)}</div></li></ol>`
+        `<div class="proposal-actions"><button class="ghost" data-dismiss="${id}">見送る</button>${item.suggestion ? `<button data-accept="${id}">採る</button>` : item.compare || (item.foreshadow && !foreshadowButton(item)) ? `<button type="button" data-note-open>開く</button>` : foreshadowButton(item)}</div></li></ol>`
       );
     }
     case "editor": {

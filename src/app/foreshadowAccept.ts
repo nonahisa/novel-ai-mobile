@@ -3,7 +3,7 @@ import { noteFailure } from "../platform/failureLog";
 import type { FileStore } from "../platform/fileStore";
 import { addForeshadow } from "../platform/foreshadowStore";
 import { readWorkLayout } from "../platform/workScan";
-import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
+import { canRegisterForeshadow, readProposals, withoutProposal, writeProposals } from "./typoProposals";
 
 /**
  * **伏線の候補の［登録］**（引継ぎ書 310章）。押した1件だけを、作品の伏線の台帳（`設定/foreshadows/`）へ書く。本文は替えない。
@@ -20,7 +20,8 @@ export interface RegisterForeshadowDeps {
 /** 書けた・もう在ったら、候補を一覧から外す。書けなかったら残す。終わったら（どちらでも）返る */
 export async function registerForeshadow(deps: RegisterForeshadowDeps, id: string): Promise<void> {
   const item = readProposals(globalThis.localStorage).find((proposal) => proposal.id === id);
-  if (!item?.foreshadow) return;
+  // 閉じているあいだは、釦が残っていても書かない（`canRegisterForeshadow`）
+  if (!item?.foreshadow || !canRegisterForeshadow()) return;
   try {
     // 編集部の作品の台帳には書かない（見分けられないときも書かない）
     if ((await isEditorWork(deps.store, item.root)) !== false) return deps.toast("編集部として受け取った作品なので、伏線は登録できません");

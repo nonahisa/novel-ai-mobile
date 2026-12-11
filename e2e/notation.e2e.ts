@@ -136,3 +136,20 @@ test("揃っていない書き方が無ければ、そう出す", async ({ page 
   await open(page, { [P1]: "　霧が出た。\n" });
   await expect(page.locator(".menu-empty")).toHaveText("揃っていない書き方はありません");
 });
+
+test("同じ語が続く行でも、どの語も指摘になり、途中の1件を採るとその語だけが替わる。残りもまとめて採れて、元に戻せる（本体 1.17.2 の語の位置。引継ぎ書 315章）", async ({ page }) => {
+  const body = "　良い風だ。\n　よい、よい、よい、よい\n";
+  await open(page, { [`${ROOT}/.aiwriter/config.json`]: FILES[`${ROOT}/.aiwriter/config.json`]!, [P1]: body });
+  await yoi(page).locator("button", { hasText: "良い" }).click();
+  await page.locator("#variantSend").click();
+  const group = page.locator(`.note-group[data-note-path="${P1}"]`);
+  await expect(group.locator("[data-accept]")).toHaveCount(4);
+  await group.locator("[data-accept]").nth(2).click();
+  await expect(page.locator("#toast")).toHaveText("本文を直しました");
+  await expect(group.locator("[data-accept]")).toHaveCount(3);
+  expect(await readFakeFile(page, P1)).toBe("　良い風だ。\n　よい、よい、良い、よい\n");
+  await page.locator(".bulk-row button", { hasText: "3件とも採る" }).click();
+  await page.locator('.dialog [data-answer="yes"]').click();
+  await expect(page.locator("#toast")).toHaveText("1話・3件を直しました");
+  expect(await readFakeFile(page, P1)).toBe("　良い風だ。\n　良い、良い、良い、良い\n");
+});

@@ -343,6 +343,7 @@ export { detectNotationVariants, dialogueOnlySurfaces, type NotationOccurrence, 
 export { describeKoyobunReference } from "novel-ai-assistant/src/core/koyobunNotationTable";
 export { DIGIT_WIDTH_FULL, DIGIT_WIDTH_HALF, digitWidthReplacement, isDigitWidthTarget, isFullWidthDigit, isHalfWidthDigit } from "novel-ai-assistant/src/core/digitWidth";
 export { buildUniqueContext } from "novel-ai-assistant/src/core/uniqueContext";
+export { describeTargetOrdinal, originalStartIn, targetOffsetIn } from "novel-ai-assistant/src/models/targetOffset";
 // 作者が足した項目の定義（`設定/custom_fields.json`。設定資料の1件に出す。2026-11-21）
 export { parseCustomFieldSet, fieldsFor, type CustomFieldDefinition, type CustomFieldSet } from "novel-ai-assistant/src/models/customField";
 // 各話あらすじ（段2。2026-11-18）：台帳の形・差し込み・頼みの文・答えの確かめ・本文の分け方とハッシュ

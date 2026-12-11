@@ -164,7 +164,7 @@ export function notationFixCount(group: NotationVariantGroup, keep: string): num
 }
 
 export interface NotationFindings {
-  findings: (TypoFinding & { explanation?: string; group: string; lineText: string })[];
+  findings: (TypoFinding & { explanation?: string; group: string; lineText: string; targetOffset?: number })[];
   /** 同じ行に同じ語が続いていて、その1か所だけを指せなかった数（ほかを直してから、もう一度走らせれば出る） */
   unplaced: number;
 }
@@ -185,12 +185,12 @@ export function notationFindings(groups: readonly NotationVariantGroup[], choice
       const suggestion = replacementFor(group, form.surface, keep);
       if (suggestion === undefined) continue;
       for (const occurrence of form.occurrences) {
-        const original = originalAt(occurrence, form.surface, suggestion);
-        if (original === undefined) {
+        const place = placeOf(occurrence, form.surface, suggestion);
+        if (place === undefined) {
           result.unplaced++;
           continue;
         }
-        result.findings.push({ path: occurrence.filePath, line: occurrence.line, original, target: form.surface, suggestion, reason: "表記ゆれ", ...(explanation ? { explanation } : {}), confidence: "medium", group: label, lineText: occurrence.lineText });
+        result.findings.push({ path: occurrence.filePath, line: occurrence.line, ...place, target: form.surface, suggestion, reason: "表記ゆれ", ...(explanation ? { explanation } : {}), confidence: "medium", group: label, lineText: occurrence.lineText });
       }
     }
   }
@@ -210,23 +210,24 @@ const MAX_PAD = 16;
  * その1か所だけを指せる原文。当てる計算（本体の `applyFindingToText`）は、行の中で最初に見つかる原文の、最初に見つかる語を
  * 替える。本体の `buildUniqueContext` は原文が1つに決まる所まで広げるが、広げた原文の前のほうに同じ語が入ると、**別の所の語が
  * 替わる**（「よい。よい。よい。」の3つめ）。そこで、当ててみて本当にその位置が替わるかまで確かめ、だめなら前後の広げ方を
- * 変えて探す。どう広げても決まらなければ undefined（別の所を替えるより、出さない）
+ * 変えて探す。どう広げても決まらなければ、原文を行ぜんたいにして、語の位置を数で持つ（本体 1.17.2 の `targetOffset`。行が一字でも
+ * 違えば当たらない）。それでもその位置に語が無ければ undefined（別の所を替えるより、出さない）
  */
-function originalAt(occurrence: NotationOccurrence, target: string, suggestion: string): string | undefined {
+function placeOf(occurrence: NotationOccurrence, target: string, suggestion: string): { original: string; targetOffset?: number } | undefined {
   const { lineText, column } = occurrence;
-  const hits = (original: string): boolean => {
-    const applied = applyFindingToText(lineText, { line: 1, original, target, suggestion });
+  const hits = (original: string, targetOffset?: number): boolean => {
+    const applied = applyFindingToText(lineText, { line: 1, original, target, suggestion, ...(targetOffset === undefined ? {} : { targetOffset }) });
     return applied.kind === "applied" && applied.at === column;
   };
   const shared = buildUniqueContext(lineText, column, target.length);
-  if (hits(shared)) return shared;
+  if (hits(shared)) return { original: shared };
   for (let pad = 1; pad <= MAX_PAD * 2; pad++) {
     for (let left = Math.min(pad, MAX_PAD); left >= 0; left--) {
       const right = pad - left;
       if (right > MAX_PAD) break;
       const original = lineText.slice(Math.max(0, column - left), column + target.length + right);
-      if (hits(original)) return original;
+      if (hits(original)) return { original };
     }
   }
-  return undefined;
+  return hits(lineText, column) ? { original: lineText, targetOffset: column } : undefined;
 }

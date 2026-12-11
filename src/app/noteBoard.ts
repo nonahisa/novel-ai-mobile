@@ -1,6 +1,6 @@
 import { escapeHtml } from "./menuScreen";
 import { renderProposalItem, type TypoProposal } from "./typoProposals";
-import type { ProposalView, SceneMemo } from "../shared";
+import { describeTargetOrdinal, type ProposalView, type SceneMemo } from "../shared";
 
 /**
  * **横の板の「校正・メモ」**（2026-11-20 夜 作者の答え「本体と同じく位置の順に1列」。本体の設計書 6.40・6.96 の校正・メモパネル、
@@ -33,8 +33,8 @@ export function mergeNoteRows(memos: readonly SceneMemo[], editor: readonly Prop
 }
 
 /** 編集者の提案の主文（本体の `proposalHeadline` と同じ形）：直す案があれば「直す所」→「案」、無ければ意見 */
-export function editorHeadline(proposal: Pick<ProposalView, "target" | "suggestion" | "reason" | "original">): string {
-  if (proposal.suggestion && proposal.target) return `「${proposal.target}」→「${proposal.suggestion}」`;
+export function editorHeadline(proposal: Pick<ProposalView, "target" | "suggestion" | "reason" | "original" | "targetOffset">): string {
+  if (proposal.suggestion && proposal.target) return `「${proposal.target}」→「${proposal.suggestion}」${describeTargetOrdinal(proposal)}`;
   return proposal.reason || proposal.original;
 }
 

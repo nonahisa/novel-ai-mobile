@@ -136,7 +136,7 @@ import { PROPOSALS_CHANGED, followLineText, readProposals, renderTypoEntry, with
 import { episodeName, mountTypoRun } from "./typoScreen";
 import { mountSynopsisRun } from "./synopsisScreen";
 import { applyOutcomeText, applyProposal } from "../platform/applyProposal";
-import { CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, setLineChangeFollower } from "../platform/sameLine";
+import { CONFIG_UNREADABLE_REASON, UNSURE_TARGET_REASON, SAME_LINE_OVERLAP_REASON, setLineChangeFollower } from "../platform/sameLine";
 import { lineAfter } from "../platform/applyBulk";
 import { readLastEpisode, readRecentEpisodes, readWrittenEpisodes, rememberLastEpisode, rememberWrittenEpisode, renderWriteLead, type LastEpisode, type TimedEpisode } from "./lastEpisode";
 
@@ -3137,6 +3137,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
           if (applied === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
           // 作品の設定が壊れていて、提案の行を確かめられない（本文が変わったとは言わない）
           if (applied === "config") return void tell(CONFIG_UNREADABLE_REASON);
+          // どの語への提案か決められない（最初に出る同じ語を替えない）
+          if (applied === "unsure") return void tell(UNSURE_TARGET_REASON);
           // 編集者が校閲中の話：書かず、決定の行も足さない（台帳に「採った」を残して編集部へ返さない）
           if (typeof applied === "object") return void tell(applied.locked);
           if (applied === "failed") return toast("本文に書けませんでした");

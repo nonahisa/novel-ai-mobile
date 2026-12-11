@@ -25,7 +25,7 @@ export type ApplyOutcome =
  */
 const backedUp = new Set<string>();
 
-export async function applyProposal(store: FileStore, finding: TypoFinding & { at?: string }, beforeWrite?: (path: string) => Promise<void>): Promise<ApplyOutcome> {
+export async function applyProposal(store: FileStore, finding: TypoFinding & { at?: string; targetOffset?: number }, beforeWrite?: (path: string) => Promise<void>): Promise<ApplyOutcome> {
   let content;
   try {
     content = await readTextFile(store, finding.path);

@@ -150,7 +150,7 @@ export async function decideEditorProposal(
 }
 
 /** 作者が［採る］を押したときの本文（その行の中の直す所だけを替える）。本文が変わっていて見つからなければ undefined */
-export function acceptedText(text: string, proposal: Pick<ProposalView, "line" | "original" | "target" | "suggestion">): { text: string; caret: number } | undefined {
+export function acceptedText(text: string, proposal: Pick<ProposalView, "line" | "original" | "target" | "suggestion" | "targetOffset">): { text: string; caret: number } | undefined {
   const located = locateProposal(text, proposal);
   if (located.kind !== "found") return undefined;
   const lines = text.split("\n");
@@ -193,7 +193,7 @@ export async function placeDetectedProposal(input: {
   workRoot: string;
   /** 置き場の根からの道 */
   path: string;
-  finding: { line: number; original: string; target: string; suggestion: string; reason: string };
+  finding: { line: number; original: string; target: string; suggestion: string; reason: string; targetOffset?: number };
   kind: keyof typeof DETECTION_CATEGORY;
   editor: string;
   now?: Date;
@@ -201,9 +201,9 @@ export async function placeDetectedProposal(input: {
   const now = (input.now ?? new Date()).toISOString();
   const file = input.path.startsWith(`${input.workRoot}/`) ? input.path.slice(input.workRoot.length + 1) : input.path;
   const category = DETECTION_CATEGORY[input.kind];
-  const { line, original, target, suggestion, reason } = input.finding;
+  const { line, original, target, suggestion, reason, targetOffset } = input.finding;
   const arrival = await savedLineOf(input.store, input.workRoot, input.path, line, original);
-  await appendLedger(input.store, input.workRoot, EDITOR_PROPOSALS_PATH, proposalLinesOf([{ id: bodyProposalId(file, line, target, suggestion), time: now, proposer: input.editor, file, line, original, target, suggestion, reason, category, ...arrival }]));
+  await appendLedger(input.store, input.workRoot, EDITOR_PROPOSALS_PATH, proposalLinesOf([{ id: bodyProposalId(file, line, target, suggestion, targetOffset), time: now, proposer: input.editor, file, line, original, target, suggestion, reason, category, ...(targetOffset === undefined ? {} : { targetOffset }), ...arrival }]));
   await appendLedger(input.store, input.workRoot, EDIT_HISTORY_PATH, [
     editHistoryEntry({ time: now, actor: "editor", actorName: input.editor, action: `${category}の修正を提案した`, file, detail: `${line}行 「${target}」→「${suggestion}」`, editorLogin: input.editor }),
   ]);
@@ -218,7 +218,7 @@ export async function acceptEditorProposalInFile(
   path: string,
   proposal: PlacedProposal & { time?: string },
   workRoot: string
-): Promise<"applied" | "stale" | "overlap" | "config" | "failed" | { locked: string }> {
+): Promise<"applied" | "stale" | "overlap" | "config" | "unsure" | "failed" | { locked: string }> {
   let content;
   try {
     content = await readTextFile(store, path);
@@ -231,6 +231,7 @@ export async function acceptEditorProposalInFile(
   const markers = await acceptMarkersFor(store, workRoot, proposal);
   const next = acceptProposalCarrying(path, proposal, proposal.time, content.text.replace(/\r\n?/g, "\n"), markers);
   if (next.kind === "configUnreadable") return "config";
+  if (next.kind === "unsureTarget") return "unsure";
   if (next.kind !== "applied") return next.kind;
   const written = await writeTextFilePreservingFormat(store, path, next.text, content, content.hash);
   // 編集者が校閲中の話（書き込み口の関所が断った）。決定の行は呼ぶ側が足さない

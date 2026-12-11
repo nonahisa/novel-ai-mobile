@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { applyOutcomeText, applyProposal } from "../src/platform/applyProposal";
-import { acceptEditorProposalInFile } from "../src/platform/editorProposals";
+import { EDITOR_PROPOSALS_PATH, acceptEditorProposalInFile, placeDetectedProposal, readEditorProposals } from "../src/platform/editorProposals";
+import { noteFocusRange } from "../src/app/noteTab";
 import { SAME_LINE_OVERLAP_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../src/platform/sameLine";
-import { addProposals, parseProposals, replaceEpisodeProposals } from "../src/app/typoProposals";
-import { DEFAULT_MEMO_MARKERS, LineEditJournal } from "../src/shared";
+import { addProposals, parseProposals, renderProposalItem, replaceEpisodeProposals } from "../src/app/typoProposals";
+import { DEFAULT_MEMO_MARKERS, LineEditJournal, parseProposalLines } from "../src/shared";
 
 /**
  * **同じ行に指摘・提案が2件あるとき、片方を採っても、もう片方が当たる**（2026-12-08 AQUOS の実機：編集者の提案「姉→兄」を
@@ -182,5 +183,87 @@ describe("AI の指摘の覚え", () => {
     const { at: _at, ...old } = added[0]!;
     expect(parseProposals(JSON.stringify([old, added[0]]))).toHaveLength(2);
     expect(parseProposals(JSON.stringify([{ ...old, at: 123 }]))).toHaveLength(0);
+  });
+});
+
+/**
+ * **同じ語が1行に並ぶとき、指摘が指す語の位置（`targetOffset`）を落とさずに運ぶ**（本体 1.17.2。引継ぎ書 315章）。
+ * 位置のある指摘は、原文が行ぜんたい。落とすと、最初に出る同じ語を替えてしまう
+ */
+describe("同じ語が並ぶ行（「よい、よい、よい」）", () => {
+  const LINE = "よい、よい、よい";
+  const BODY3 = `${LINE}\n霧が出た。\n`;
+  const at = (column: number) => ({ ...editor("よい", "良い", LINE), targetOffset: column });
+  const aiAt = (path: string, column: number) => ({ ...ai(path, "よい", "良い", LINE), targetOffset: column });
+
+  it("編集者の提案：3つめを指す提案は、3つめだけを替える", async () => {
+    const { store, path, read } = await setup(BODY3);
+    expect(await acceptEditorProposalInFile(store, path, at(6), ROOT)).toBe("applied");
+    expect(await read()).toBe("よい、よい、良い\n霧が出た。\n");
+  });
+
+  it("どの順に続けて採っても、それぞれの語が替わる（原文と位置を一緒に付け替える）", async () => {
+    for (const order of [[0, 3, 6], [6, 3, 0], [3, 6, 0], [3, 0, 6]]) {
+      const { store, path, read } = await setup(BODY3);
+      const items = order.map((column) => [column, at(column), aiAt(path, column)] as const);
+      let shown = LINE;
+      for (const [index, [column, proposal, finding]] of items.entries()) {
+        // 編集者の提案と AI の指摘を交ぜる（控えは1つを分け合う）
+        if (index % 2 === 0) expect(await acceptEditorProposalInFile(store, path, proposal, ROOT)).toBe("applied");
+        else expect(await applyProposal(store, finding)).toEqual({ kind: "applied" });
+        shown = shown.slice(0, column) + "良い" + shown.slice(column + 2);
+        expect((await read()).split("\n")[0]).toBe(shown);
+      }
+    }
+  });
+
+  it("手前の直しで字数が変わっても、位置は替えたぶんだけずれる", async () => {
+    const { store, path, read } = await setup(BODY3);
+    expect(await applyProposal(store, { ...aiAt(path, 0), suggestion: "とても良い" })).toEqual({ kind: "applied" });
+    expect(await acceptEditorProposalInFile(store, path, at(6), ROOT)).toBe("applied");
+    expect((await read()).split("\n")[0]).toBe("とても良い、よい、良い");
+  });
+
+  it("作者が手で行を直していたら、残った同じ語へは当てない", async () => {
+    const { store, path, read } = await setup("よい、とてもよい、よい\n霧が出た。\n");
+    expect(await acceptEditorProposalInFile(store, path, at(6), ROOT)).toBe("stale");
+    expect(await applyProposal(store, aiAt(path, 6))).toEqual({ kind: "stale" });
+    expect((await read()).split("\n")[0]).toBe("よい、とてもよい、よい");
+  });
+
+  it("位置が読めない提案（-1・語の無い位置）は、最初の語へ倒さずに断る。古い版が位置を落とした行も", async () => {
+    const { store, path, read } = await setup(BODY3);
+    for (const column of [-1, 1, 99]) expect(await acceptEditorProposalInFile(store, path, at(column), ROOT)).toBe("unsure");
+    const lost = parseProposalLines(JSON.stringify({ kind: "proposal", id: "p1", time: before(), proposer: "a", file: "本文/x.txt", line: 1, original: LINE, target: "（新しいバージョンで開いてください）", suggestion: "良い", reason: "", category: "表記ゆれ" }));
+    expect(lost).toHaveLength(1);
+    expect(await acceptEditorProposalInFile(store, path, lost[0] as never, ROOT)).toBe("unsure");
+    expect((await read()).split("\n")[0]).toBe(LINE);
+  });
+
+  it("全画面の蛍光ペンは、採れば替わる語を光らせる（付け替えたあとも）", async () => {
+    const { store, path, read } = await setup(BODY3);
+    const row = (kind: "ai" | "editor", column: number) => ({ kind, line: 1, proposal: kind === "ai" ? aiAt(path, column) : at(column) }) as never;
+    for (const kind of ["ai", "editor"] as const) expect(noteFocusRange(BODY3, row(kind, 6), path, DEFAULT_MEMO_MARKERS)).toEqual({ line: 1, start: 6, end: 8 });
+    expect(await applyProposal(store, { ...aiAt(path, 0), suggestion: "とても良い" })).toEqual({ kind: "applied" });
+    for (const kind of ["ai", "editor"] as const) expect(noteFocusRange(await read(), row(kind, 6), path, DEFAULT_MEMO_MARKERS)).toEqual({ line: 1, start: 9, end: 11 });
+  });
+
+  it("一覧の札は、指す語に印を付ける。位置の崩れた覚えは読まない", () => {
+    const [saved] = addProposals([], ROOT, [aiAt(`${ROOT}/本文/x.txt`, 6)], "notation");
+    expect(renderProposalItem(saved!)).toContain("よい、よい、<mark>よい</mark>");
+    expect(parseProposals(JSON.stringify([saved]))).toHaveLength(1);
+    expect(parseProposals(JSON.stringify([{ ...saved, targetOffset: "6" }]))).toEqual([]);
+  });
+
+  it("編集部の端末が台帳へ置くとき、位置も書く。古い版が読んでも別の語へ当てない形で、読み直すと戻る", async () => {
+    const { store, path } = await setup(BODY3);
+    for (const column of [3, 6]) await placeDetectedProposal({ store, workRoot: ROOT, path, finding: aiAt(path, column), kind: "notation", editor: "henshu" });
+    const raw = decoder.decode(await store.readFile(`${ROOT}/${EDITOR_PROPOSALS_PATH}`));
+    const rows = raw.trim().split("\n").map((line) => JSON.parse(line) as { target: string; targetAt: unknown });
+    expect(rows.map((row) => row.target.includes("よい"))).toEqual([false, false]);
+    const views = (await readEditorProposals(store, ROOT)).sort((a, b) => (a.targetOffset ?? 0) - (b.targetOffset ?? 0));
+    expect(views.map((view) => [view.target, view.targetOffset])).toEqual([["よい", 3], ["よい", 6]]);
+    expect(await acceptEditorProposalInFile(store, path, views[1]!, ROOT)).toBe("applied");
+    expect(decoder.decode(await store.readFile(path)).split("\n")[0]).toBe("よい、よい、良い");
   });
 });

@@ -3,6 +3,7 @@ import type { ComparedLine } from "../platform/deviationCheck";
 import type { ForeshadowDraft } from "../platform/foreshadowCheck";
 import type { ResolutionDraft } from "../platform/foreshadowResolve";
 import type { TypoFinding } from "../platform/typoCheck";
+import { targetOffsetIn } from "../shared";
 
 /**
  * **提案（画面 D）の誤字脱字**（段2。設計書 7章「結果はすべて提案へ。作者が採ったものだけを当てる」）。
@@ -22,9 +23,10 @@ export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation" | "dev
  * 直す字の無い指摘（プロット逸脱）は、並べて見せる2行 `compare` を持つ（「プロットでは」「この話では」）。
  * 伏線の候補は、台帳へ書く中身 `foreshadow` を持つ（［採る］の代わりに［登録］。`foreshadowAccept.ts`）。
  * 伏線の回収の候補は `resolution` を持つ（［回収済み］。在る伏線1件の状態を替える）
- * 表記ゆれは、まとめて採るための `group`（「よい → 良い」）と、見つけたときの行の文 `lineText` を持つ（`platform/applyBulk.ts`）
+ * 表記ゆれは、まとめて採るための `group`（「よい → 良い」）と、見つけたときの行の文 `lineText` を持つ（`platform/applyBulk.ts`）。
+ * 同じ語が並ぶ行の指摘は、原文が行ぜんたいで、語の位置 `targetOffset` を持つ（本体 1.17.2。`platform/sameLine.ts`）
  */
-export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; compare?: ComparedLine[]; foreshadow?: ForeshadowDraft; resolution?: ResolutionDraft };
+export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; compare?: ComparedLine[]; foreshadow?: ForeshadowDraft; resolution?: ResolutionDraft; targetOffset?: number };
 
 export interface TypoProposal extends ProposalFinding {
   /** 作品（置き場の根から） */
@@ -46,13 +48,15 @@ export function kindOf(item: Pick<TypoProposal, "kind">): ProposalKind {
  * 表記ゆれは、同じ行に同じ語が何度も出る（「よい。よい。」）のがふつうなので、原文（その1か所だけを指す前後の字）も番号に入れる。
  * 入れないと、同じ番号の2件目が重なりとして落ち、直し漏れになる
  */
-export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target" | "suggestion"> & { original?: string; reason?: string; resolution?: Pick<ResolutionDraft, "id"> }, kind: ProposalKind = "typo"): string {
+export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target" | "suggestion"> & { original?: string; reason?: string; targetOffset?: number; resolution?: Pick<ResolutionDraft, "id"> }, kind: ProposalKind = "typo"): string {
+  // 同じ語が並ぶ行の指摘は、原文が行ぜんたいで同じになる。語の位置も入れないと、片方が落ちる（引継ぎ書 315章）
+  const at = finding.targetOffset === undefined ? "" : `@${finding.targetOffset}`;
   // 矛盾検知は、同じ文に別の観点の食い違いが重なることがある（呼び方と場所など）。観点も番号に入れ、片方が落ちないようにする
   if (kind === "contradiction") return `矛盾検知:${finding.path}#${finding.line}#${finding.reason ?? ""}#${finding.target}`;
   // 1つの文が、2つの伏線を回収していることがある。伏線の番号も入れる
   if (kind === "resolution") return `伏線の回収:${finding.path}#${finding.line}#${finding.resolution?.id ?? ""}#${finding.target}`;
-  if (kind === "notation") return `表記ゆれ:${finding.path}#${finding.line}#${finding.original ?? ""}#${finding.target}→${finding.suggestion}`;
-  return `${kind === "proofread" ? "推敲:" : kind === "ijidokun" ? "異字同訓:" : kind === "deviation" ? "プロット逸脱:" : kind === "foreshadow" ? "伏線:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}`;
+  if (kind === "notation") return `表記ゆれ:${finding.path}#${finding.line}#${finding.original ?? ""}#${finding.target}→${finding.suggestion}${at}`;
+  return `${kind === "proofread" ? "推敲:" : kind === "ijidokun" ? "異字同訓:" : kind === "deviation" ? "プロット逸脱:" : kind === "foreshadow" ? "伏線:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}${at}`;
 }
 
 function toProposal(finding: ProposalFinding, root: string, kind: ProposalKind, now: Date): TypoProposal {
@@ -113,6 +117,8 @@ export function parseProposals(raw: string | null | undefined): TypoProposal[] {
         isCompared((item as Record<string, unknown>).compare) &&
         isLedgerDraft((item as Record<string, unknown>).foreshadow, ["label", "note", "quote"]) &&
         isLedgerDraft((item as Record<string, unknown>).resolution, ["id", "label", "quote"]) &&
+        // 語の位置の壊れた指摘は読まない（位置だけ捨てると、最初に出る同じ語へ当たる）
+        ((item as Record<string, unknown>).targetOffset === undefined || Number.isInteger((item as Record<string, unknown>).targetOffset)) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).explanation) &&
         ["at", "group", "lineText"].every((key) => ["undefined", "string"].includes(typeof (item as Record<string, unknown>)[key])) &&
         [undefined, "proofread", "ijidokun", "notation", "deviation", "contradiction", "foreshadow", "resolution"].includes((item as Record<string, unknown>).kind as string | undefined)
@@ -228,13 +234,14 @@ export function excerptAround(lineText: string, column: number, length: number):
 /** 札の1行目。表記ゆれの原文はその1か所を指すだけの短い字（「事」）なので、見つけたときの行の文で見せる */
 function renderLine(item: TypoProposal): string {
   const from = item.lineText?.indexOf(item.original) ?? -1;
-  const inside = item.original.indexOf(item.target);
-  return item.lineText !== undefined && from >= 0 && inside >= 0 ? excerptAround(item.lineText, from + inside, item.target.length) : markTarget(item.original, item.target);
+  const inside = targetOffsetIn(item);
+  return item.lineText !== undefined && from >= 0 && inside >= 0 ? excerptAround(item.lineText, from + inside, item.target.length) : markTarget(item);
 }
 
 /** 直す所を元の行の中で示す（直す字だけ印を付ける） */
-function markTarget(original: string, target: string): string {
-  const at = original.indexOf(target);
+function markTarget(item: Pick<TypoProposal, "original" | "target" | "targetOffset">): string {
+  const { original, target } = item;
+  const at = targetOffsetIn(item);
   if (at < 0) return escapeHtml(original);
   return `${escapeHtml(original.slice(0, at))}<mark>${escapeHtml(target)}</mark>${escapeHtml(original.slice(at + target.length))}`;
 }

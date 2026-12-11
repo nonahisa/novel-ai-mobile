@@ -36,7 +36,7 @@ import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./term
 import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
-import { CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
+import { CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, UNSURE_TARGET_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
 import { reviewLockNoticeFor } from "../platform/reviewLockGate";
 import { wantsOwnKeyboard } from "./kanaKeys";
 import { mountOwnKeyboard } from "./ownKeyboard";
@@ -1243,6 +1243,7 @@ export function mountEpisodeScreen(
           const next = acceptProposalCarrying(path, proposal, proposal.time, pane.value(), markers);
           if (next.kind === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
           if (next.kind === "configUnreadable") return void tell(CONFIG_UNREADABLE_REASON);
+          if (next.kind === "unsureTarget") return void tell(UNSURE_TARGET_REASON);
           if (next.kind !== "applied") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
           const caret = next.offset + proposal.suggestion.length;
           pane.apply({ text: next.text, selStart: caret, selEnd: caret });

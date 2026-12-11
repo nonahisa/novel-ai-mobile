@@ -1,4 +1,4 @@
-import { parseMemos, type ProposalView } from "../shared";
+import { originalStartIn, parseMemos, targetOffsetIn, type ProposalView } from "../shared";
 import { readEditorProposals } from "../platform/editorProposals";
 import { classifyWorks } from "../platform/editorWorkspace";
 import type { FileStore } from "../platform/fileStore";
@@ -112,9 +112,9 @@ export function noteFocusRange(text: string, row: NoteRow, path: string, markers
   const lineText = lines[row.line - 1] ?? "";
   if (row.kind === "memo") return { line: row.line, start: 0, end: lineText.length };
   const { target } = row.proposal;
-  const original = shownOriginal(path, { line: row.line, original: row.proposal.original, target }, row.proposal.at, text);
-  const from = lineText.indexOf(original);
-  const inside = original.indexOf(target);
+  const shown = shownOriginal(path, { ...row.proposal, line: row.line }, row.proposal.at, text);
+  const from = originalStartIn(lineText, shown);
+  const inside = targetOffsetIn({ ...shown, target });
   if (from < 0 || inside < 0) return { line: row.line, start: 0, end: lineText.length };
   return { line: row.line, start: from + inside, end: from + inside + target.length };
 }

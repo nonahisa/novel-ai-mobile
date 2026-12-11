@@ -143,20 +143,27 @@ describe("同じ行に同じ語が続くとき", () => {
 });
 
 describe("行の終わりに同じ語が続くとき（「よい、よい、よい」）", () => {
-  it("その1か所だけを指せない語は指摘にせず、数を返す。ほかは、その所だけが替わる", async () => {
+  it("3つめは、原文を行ぜんたいにして語の位置を持つ。どれを採っても、その所だけが替わる", async () => {
     // 本体の広げ方のままだと、3つめの指摘が2つめの語を替える
     const line = "　よい、よい、よい";
     const files = { "本文/第1話 手紙.txt": `　良い風だ。\n${line}\n` };
     const { groups } = await scanNotation(await work(files), ROOT);
     const { findings, unplaced } = notationFindings(groups, new Map([[groups[0]!.key, "良い"]]));
-    expect(unplaced).toBe(1);
+    expect(unplaced).toBe(0);
+    // 最初の語で足りるものには位置を付けない（付けると、行の別の所を1字直しただけで当たらなくなる）
+    expect(findings.map((finding) => finding.targetOffset)).toEqual([undefined, undefined, 7]);
+    expect(findings[2]!.original).toBe(line);
+    // 覚えて読み直しても、番号も位置も残る
+    const saved = parseProposals(JSON.stringify(replaceWorkProposals([], ROOT, findings, "notation")));
+    expect(saved.map((item) => item.targetOffset)).toEqual([undefined, undefined, 7]);
+    expect(new Set(saved.map((item) => item.id)).size).toBe(3);
     const results: string[] = [];
     for (const finding of findings) {
       const store = await work(files);
       expect(await applyProposal(store, finding)).toEqual({ kind: "applied" });
       results.push((await read(store, first)).split("\n")[1]!);
     }
-    expect(results).toEqual(["　良い、よい、よい", "　よい、良い、よい"]);
+    expect(results).toEqual(["　良い、よい、よい", "　よい、良い、よい", "　よい、よい、良い"]);
   });
 });
 

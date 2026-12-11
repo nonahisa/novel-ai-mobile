@@ -5,7 +5,9 @@ import {
   carryAroundDetection,
   locateProposal,
   locateProposalLine,
+  originalStartIn,
   proposalLineNeedsLookup,
+  targetOffsetIn,
   type LineEdit,
   type MemoMarkers,
 } from "../shared";
@@ -19,6 +21,8 @@ import {
  * 控えた書き換えの位置から計算して原文を付け替える（本体の部品。**探し直さない**）。
  *
  * - 付け替えるのは、控えの鎖が一続きで、最後の控えのあと誰もその行に手を入れていないときだけ（作者が手で直した行には当てない）
+ * - **原文の中で直す語が始まる位置（`targetOffset`。本体 1.17.2）は、原文と必ず一緒に運ぶ**。同じ語が1行に並ぶ行の指摘だけが持つ。
+ *   落とすと、最初に出る同じ語を替えてしまう（「よい、よい、よい」の3つめを採って1つめが替わる。引継ぎ書 315章）
  * - 2つの直しが重なる（直す字が書き換わった・前に同じ句ができた）ときは、当てずに残して理由を出す（`overlap`）
  * - 時刻の無い AI の指摘（0.9.2 までに覚えたもの）は付け替えない（どの控えからたどってよいか決められない）。今までどおり外れる
  * - 台帳（proposals.jsonl）と端末の覚えの原文は書き換えない。付け替えるのは当てる計算だけ
@@ -55,7 +59,20 @@ interface Replacement {
   original: string;
   target: string;
   suggestion: string;
+  /** 原文の中で直す語が始まる位置。無ければ最初に出る語 */
+  targetOffset?: number;
 }
+
+/** 原文と、その中の語の位置を、いつも組で扱う（片方だけ移さない） */
+interface Placed {
+  original: string;
+  targetOffset?: number;
+}
+const offsetOf = (item: Placed): { targetOffset?: number } => (item.targetOffset === undefined ? {} : { targetOffset: item.targetOffset });
+const movedTo = <T extends Placed>(item: T, carried: Placed): T => {
+  const { targetOffset: _old, ...rest } = item;
+  return { ...rest, original: carried.original, ...offsetOf(carried) } as T;
+};
 
 function outcomeAt(text: string, item: Replacement, atInLine: number, appliedText: string): SameLineOutcome {
   const lines = text.split("\n");
@@ -78,13 +95,13 @@ function outcomeAt(text: string, item: Replacement, atInLine: number, appliedTex
  */
 export function applyFindingCarrying(path: string, finding: Replacement, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): SameLineOutcome {
   let applied = applyFindingToText(text, finding);
-  const query = { original: finding.original, target: finding.target, line: finding.line };
+  const query = { original: finding.original, target: finding.target, line: finding.line, ...offsetOf(finding) };
   if (applied.kind === "originalMissing") {
     if (time === undefined) return { kind: "stale" };
     const carried = carryAroundDetection(journal, keyOf(path), query, time, text, false);
     if (carried.kind === "broken") return { kind: "overlap" };
     if (carried.kind !== "carried") return { kind: "stale" };
-    applied = applyFindingToText(text, { ...finding, original: carried.original });
+    applied = applyFindingToText(text, movedTo(finding, carried));
   } else if (applied.kind === "applied" && time !== undefined) {
     // 原文はまだ在る：覚えたあとに同じ行を書き換えていて、前に同じ句ができ、当たる所がずれたなら止める
     if (carryAroundDetection(journal, keyOf(path), query, time, text, true).kind === "broken") return { kind: "overlap" };
@@ -104,7 +121,11 @@ export interface PlacedProposal extends Replacement {
 export type AcceptMarkers = MemoMarkers | "unreadable";
 
 /** 設定ファイルが読めないので当てられない（作者の決定 2026-12-10「設定が読めないときは断る」） */
-export type AcceptOutcome = SameLineOutcome | { kind: "configUnreadable" };
+export type AcceptOutcome = SameLineOutcome | { kind: "configUnreadable" } | { kind: "unsureTarget" };
+
+/** 直す語の位置が読めない・その位置に語が無い提案を断ったときの知らせ（本体の `reviewProposals.ts` と同じ考え：最初に出る語へ倒さない） */
+export const UNSURE_TARGET_REASON =
+  "同じ語が並ぶ行などで、どの語への提案か決められないため、採れませんでした。本文を見て手で直すか、編集者にもう一度検知してもらってください。";
 
 /** 設定ファイルが読めずに断ったときの知らせ（本体の `reviewProposals.ts` と同じ文） */
 export const CONFIG_UNREADABLE_REASON =
@@ -133,16 +154,17 @@ function lineToCheck(path: string, proposal: PlacedProposal, time: string | unde
  * @param markers その作品のメモの印（置く側と同じ印で数える）
  */
 export function acceptProposalCarrying(path: string, placed: PlacedProposal, time: string | undefined, text: string, markers: AcceptMarkers, journal: LineEditJournal = lineEdits): AcceptOutcome {
+  if (placed.targetOffset !== undefined && targetOffsetIn(placed) === -1) return { kind: "unsureTarget" };
   const line = lineToCheck(path, placed, time, text, markers, journal);
   if (line === "configUnreadable") return { kind: "configUnreadable" };
   if (line === "refuse") return { kind: "stale" };
   const proposal = { ...placed, line };
   let located = locateProposal(text, proposal);
-  const query = { original: proposal.original, target: proposal.target, line: proposal.line };
+  const query = { original: proposal.original, target: proposal.target, line: proposal.line, ...offsetOf(proposal) };
   if (located.kind === "originalMissing" && time !== undefined) {
     const carried = carryAroundDetection(journal, keyOf(path), query, time, text, false);
     if (carried.kind === "broken") return { kind: "overlap" };
-    if (carried.kind === "carried") located = locateProposal(text, { ...proposal, original: carried.original });
+    if (carried.kind === "carried") located = locateProposal(text, movedTo(proposal, carried));
   } else if (located.kind === "found") {
     // 時刻の無い提案も、絞らずに引く（偽の重なりが出ても断る側なので、原稿は壊れない。本体と同じ）
     if (carryAroundDetection(journal, keyOf(path), query, time, text, true).kind === "broken") return { kind: "overlap" };
@@ -173,21 +195,22 @@ export function proposalPlaceShown(path: string, proposal: PlacedProposal, time:
   const lineText = text.split("\n")[line - 1];
   if (lineText === undefined) return undefined;
   // 意見だけの提案は替える字が無いので、選ばれた字がその行に在ればそこを示す
-  const from = lineText.indexOf(proposal.original);
-  const inside = proposal.original.indexOf(proposal.target);
+  const from = originalStartIn(lineText, proposal);
+  const inside = targetOffsetIn(proposal);
   if (outcome === undefined && proposal.target !== "" && from >= 0 && inside >= 0) return { line, start: from + inside, end: from + inside + proposal.target.length };
   return { line, start: 0, end: lineText.length };
 }
 
 /**
  * 画面に出すときの原文（電話の全画面の蛍光ペン）。原文がその行にまだ在ればそのまま。消えていて、控えから付け替えられるなら
- * 付け替えた原文。どちらでもなければ元の原文（呼ぶ側は、見つからなければ行ぜんたいに印を付ける）
+ * 付け替えた原文（直す語の位置も一緒に）。どちらでもなければ元の原文（呼ぶ側は、見つからなければ行ぜんたいに印を付ける）
  */
-export function shownOriginal(path: string, item: { line: number; original: string; target: string }, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): string {
+export function shownOriginal(path: string, item: { line: number; original: string; target: string; targetOffset?: number }, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): { original: string; targetOffset?: number } {
   const lineText = text.split("\n")[item.line - 1] ?? "";
-  if (lineText.includes(item.original) || time === undefined) return item.original;
-  const carried = carryAroundDetection(journal, keyOf(path), { original: item.original, target: item.target, line: item.line }, time, text, false);
-  return carried.kind === "carried" ? carried.original : item.original;
+  const own = { original: item.original, ...offsetOf(item) };
+  if (originalStartIn(lineText, item) !== -1 || time === undefined) return own;
+  const carried = carryAroundDetection(journal, keyOf(path), { ...own, target: item.target, line: item.line }, time, text, false);
+  return carried.kind === "carried" ? { original: carried.original, ...offsetOf(carried) } : own;
 }
 
 let follower: ((path: string, change: LineChange) => void) | undefined;

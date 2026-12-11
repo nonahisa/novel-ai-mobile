@@ -67,6 +67,9 @@ export function readSinkTrial(storage: Pick<Storage, "getItem"> | undefined = gl
 /** 試しで真ん中の左右に置く、幅のある見えない字の数 */
 export const SINK_TRIAL_PAD = 8;
 
+/** 離してから click を待つ時間。iOS の click より長く、空白キーの長押しが動き出す（0.5 秒ほど）より短く */
+const TAP_END_MS = 300;
+
 export function mountImeSinkPane(
   element: HTMLElement,
   text: string,
@@ -101,6 +104,8 @@ export function mountImeSinkPane(
     log(`受け口の形：${trial === "map" ? "動きを写す" : trial === "maptouch" ? "動きを写す・押しを受け口で受ける" : trial === "pad" ? "幅のある字" : trial === "lines" ? "3行の受け口" : trial === "linesmap" ? "3行の受け口で動きを写す・押しを受け口で受ける" : "幅のある字・広い箱"}（左右に ${pad}字ずつ）`);
   /** 受け口の上の押し（"maptouch"）。押しているあいだは、受け口の選びの動きを写さない（iOS が押した所へ置くため） */
   let tapping = false;
+  /** 離したのに click が来ないとき（長押しで選んだ など）に、`tapping` を下ろす時計 */
+  let tapEndTimer = 0;
   /** いま写している動き（動き始めの原稿のカーソル）。止まって少しすると終える（`settleDrag`） */
   let drag: SinkLinesDrag | undefined;
   /** こちらが受け口の選びを縮めたときの知らせ（1回）は、指の動きとして写さない */
@@ -473,6 +478,7 @@ export function mountImeSinkPane(
     const onSinkTouch = e.target === sink && touchMapped;
     if (onSinkTouch) {
       tapping = true;
+      window.clearTimeout(tapEndTimer);
       log("受け口の上を押した");
     }
     // 押した字は、待っている空白を入れる前の描き方で読む（人が見て押したのはその字。引継ぎ書 246章）
@@ -484,8 +490,24 @@ export function mountImeSinkPane(
       pendingSpace.timer = 0;
     }
   };
+  /**
+   * **click の来なかった押しを終える**。長押しで語を選ぶと、click は飲み込まれる（`rangeGestures.ts`）。印を下ろさないと、
+   * 次に本文を押すまで、空白キーの長押しの動きを写さず、受け口の選びだけが端までずれる。ずれたまま打つと、見えない字が
+   * 消えて「前へ消す」と読み、選んだ語の隣の字まで消えた（2026-12-12 Mac の 0.9.16。引継ぎ書 312章）。
+   * 押しのあいだに端末が動かした受け口の選びも、真ん中へ戻す（変換中は触らない）
+   */
+  const endTap = () => {
+    if (!tapping) return;
+    tapping = false;
+    if (!state.composing && !composeEnding) resetSink();
+    log("押しを終える（click は来なかった）");
+  };
   /** 離したのに click が来なかったとき（長押し・指が動いた）は、少し待ってから空白を入れる */
   const onPointerEnd = () => {
+    if (tapping) {
+      window.clearTimeout(tapEndTimer);
+      tapEndTimer = window.setTimeout(endTap, TAP_END_MS);
+    }
     if (!pendingSpace || pendingSpace.timer !== 0) return;
     pendingSpace.timer = window.setTimeout(flushSpace, 450);
   };
@@ -503,6 +525,7 @@ export function mountImeSinkPane(
   const onClick = (e: MouseEvent) => {
     if (e.target === sink && !touchMapped) return;
     tapping = false;
+    window.clearTimeout(tapEndTimer);
     const to = flushSpaceBefore(pendingCaret);
     pendingCaret = undefined;
     if (document.activeElement !== sink) {
@@ -580,6 +603,7 @@ export function mountImeSinkPane(
     focus: () => sink.focus({ preventScroll: true }),
     destroy() {
       flushSpace();
+      window.clearTimeout(tapEndTimer);
       element.removeEventListener("click", onClick);
       element.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("pointerup", onPointerEnd, true);

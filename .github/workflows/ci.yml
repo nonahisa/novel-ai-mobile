@@ -94,7 +94,7 @@ jobs:
     # windows-latest には Edge が入っているので、playwright.config.ts の channel: "msedge" でブラウザを取り寄せずに走る
     runs-on: windows-latest
     # 15分では e2e の件数（約1,330件・4つの幅）が届き始めた（2026-11-29 #241 で取り消し）。作者の答え「母艦が上限を上げる」で25分に
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4

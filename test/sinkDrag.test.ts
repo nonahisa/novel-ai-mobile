@@ -61,7 +61,7 @@ describe("stepUnits（原稿の字で数えて進む・戻る）", () => {
   });
 });
 
-import { sinkDragStep } from "../src/app/imeSinkModel";
+import { sinkDragStep, sinkRangeFromTouch } from "../src/app/imeSinkModel";
 
 /**
  * **0.2.45 の Mac の結果から**（2026-12-01。引継ぎ書 243章）：
@@ -99,5 +99,19 @@ describe("sinkDragStep（受け口の選び → 写す・写さない）", () =>
   });
   it("前から選んでいた範囲の続き：動かない端は、選んでいた範囲の動かない端のまま", () => {
     expect(sinkDragStep({ ...drag, base: 34, anchor: 30 }, 9, 11, "none", plain)).toEqual({ kind: "move", anchor: 30, focus: 36 });
+  });
+});
+
+/** 2026-12-12 Mac の 0.9.18 の記録（縦書き・長押しで語を選んだあとの空白キーの長押し。引継ぎ書 314章） */
+describe("sinkRangeFromTouch（指2本の範囲か、iPad が勝手に置いた範囲か）", () => {
+  it("指2本の記録（8-9・9-10・8-13・9-14・5-9・9-18）は、どれも片方の端が真ん中にある", () => {
+    for (const [start, end] of [[8, 9], [9, 10], [8, 13], [9, 14], [5, 9], [9, 18]] as const) expect(sinkRangeFromTouch({ home: 9, last: 9 }, start, end)).toBe(true);
+  });
+  it("端へ飛んでいるあいだの範囲（12-17・11-18・1-3・1-17・1-18）は、どちらの端も真ん中に無い", () => {
+    for (const [start, end] of [[12, 17], [11, 18], [1, 3], [1, 17], [1, 18]] as const) expect(sinkRangeFromTouch({ home: 9, last: 9 }, start, end)).toBe(false);
+  });
+  it("指1本で動かしてから2本目を置いた範囲は、直前に写した所から始まる", () => {
+    expect(sinkRangeFromTouch({ home: 9, last: 13 }, 13, 16)).toBe(true);
+    expect(sinkRangeFromTouch({ home: 9, last: 9 }, 13, 16)).toBe(false);
   });
 });

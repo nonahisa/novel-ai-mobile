@@ -253,6 +253,17 @@ export function sinkDragStep(
   return { kind: "move", anchor: drag.anchor, focus };
 }
 
+/**
+ * **受け口の範囲が、指2本で選んだものと読めるか**（2026-12-12 Mac の 0.9.18 の記録。引継ぎ書 314章）。
+ *
+ * 指2本の範囲は、指を置いた所（真ん中）か、直前に写した所から始まる（記録 8-9・9-10・8-13・9-14）。どちらの端もそこに無い範囲
+ * （12-17・1-3・1-17）は、iPad が受け口の端へ選びを飛ばしているあいだに勝手に置いたもので、写すと、選んだ語が行の末や頭の側まで
+ * 広がり、打つと文がまとめて消えた
+ */
+export function sinkRangeFromTouch(drag: Pick<SinkDrag, "home" | "last">, start: number, end: number): boolean {
+  return [drag.home, drag.last].some((at) => Math.abs(start - at) <= 1 || Math.abs(end - at) <= 1);
+}
+
 /** 3行の受け口で写している動き：`origin` は `base`（原稿の位置）に当たる受け口の位置（動き始めは真ん中。端へ飛んだら取り直す） */
 export interface SinkLinesDrag extends SinkDrag {
   origin: number;

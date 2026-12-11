@@ -13,6 +13,7 @@ import {
   sinkLinesIdle,
   sinkMoveFor,
   sinkDragStep,
+  sinkRangeFromTouch,
   sinkLinesStep,
   clampSinkSelection,
   type SinkLinesDrag,
@@ -67,6 +68,12 @@ export function readSinkTrial(storage: Pick<Storage, "getItem"> | undefined = gl
 /** 試しで真ん中の左右に置く、幅のある見えない字の数 */
 export const SINK_TRIAL_PAD = 8;
 
+/**
+ * 受け口の選びが端へ飛んだあと、範囲を写さない時間。最後の知らせからこれだけ空けば、指を離したと読む。
+ * 指を離さないまま、0.5 秒止まって受け口を真ん中へ戻したあとの動き（記録で 0.65 秒）より長くする
+ */
+const JUMP_QUIET_MS = 1000;
+
 /** 離してから click を待つ時間。iOS の click より長く、空白キーの長押しが動き出す（0.5 秒ほど）より短く */
 const TAP_END_MS = 300;
 
@@ -111,6 +118,14 @@ export function mountImeSinkPane(
   /** こちらが受け口の選びを縮めたときの知らせ（1回）は、指の動きとして写さない */
   let ignoreNext = false;
   let settleTimer = 0;
+  /**
+   * 受け口の選びが端へ飛んだ・真ん中から始まらない範囲が来た（`sinkRangeFromTouch`）。指を離すまで、**範囲は写さない**。
+   * 飛んでいるあいだの範囲は、動く端が真ん中を通ることもあり、1回ごとには見分けられない。選んだ語が広がって、打つと文が消えるより、
+   * 選びが動かないほうへ倒す（引継ぎ書 314章）
+   */
+  let jumped = false;
+  /** 受け口の選びが真ん中から動いた、最後の知らせの時刻 */
+  let lastAwayAt = 0;
   let findTerms: TermFinder = () => [];
   /** 用語を本文の全部から探した回数（試しと e2e で見る） */
   const countScan: TermFinder = (text) => {
@@ -388,6 +403,9 @@ export function mountImeSinkPane(
     const start = sink.selectionStart;
     const end = sink.selectionEnd;
     log(`受け口の選び ${start}-${end} ${sink.selectionDirection}（真ん中 ${sinkHome}・中身 ${sink.value.length}字${state.composing ? "・変換中" : ""}${tapping ? "・押している" : ""}・${Math.round(performance.now())}ms）`);
+    const now = performance.now();
+    if (now - lastAwayAt > JUMP_QUIET_MS) jumped = false;
+    if (start !== sinkHome || end !== sinkHome) lastAwayAt = now;
     if (state.composing || tapping || composeEnding) return;
     if (ignoreNext) {
       ignoreNext = false;
@@ -408,6 +426,14 @@ export function mountImeSinkPane(
       drag = { home: sinkHome, length: sink.value.length, base: state.selection, anchor: state.anchor, last: sinkHome, origin: sinkHome };
       log(`動き始め（原稿 ${state.anchor}-${state.selection}）`);
     }
+    const fromTouch = start === end || sinkRangeFromTouch(drag, start, end);
+    if (!fromTouch) jumped = true;
+    if (start !== end && jumped) {
+      log(`写さない：受け口 ${start}-${end}（${fromTouch ? "端へ飛んだあとの範囲" : "真ん中から始まらない範囲"}）`);
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(settleDrag, 500);
+      return;
+    }
     const runs = tcyOf(state.text);
     const stepChars = (from: number, count: number) => stepUnits(state.text, from, count, runs);
     const result: { kind: "ignore"; rebase?: number } | { kind: "move"; anchor: number; focus: number; moved?: number } = lines
@@ -422,7 +448,11 @@ export function mountImeSinkPane(
         drag.last = rebase;
         drag.base = state.selection;
         log(`写さない：受け口 ${start}-${end}（受け口の端。${rebase} から数え直す）`);
-      } else log(`写さない：受け口 ${start}-${end}（${lines ? "隣でない行へ飛んだ" : "端へいきなり飛んだ"}）`);
+      } else {
+        // 指2本で一度に端まで選んだ（9-18）ときは、端の近くまで戻れば写す。1点の選びが飛んだときは、そのあとの範囲を信じない
+        if (start === end) jumped = true;
+        log(`写さない：受け口 ${start}-${end}（${lines ? "隣でない行へ飛んだ" : "端へいきなり飛んだ"}）`);
+      }
     } else if (result.moved !== undefined) {
       const moved = result.moved;
       drag.last = moved;
@@ -525,6 +555,7 @@ export function mountImeSinkPane(
   const onClick = (e: MouseEvent) => {
     if (e.target === sink && !touchMapped) return;
     tapping = false;
+    jumped = false;
     window.clearTimeout(tapEndTimer);
     const to = flushSpaceBefore(pendingCaret);
     pendingCaret = undefined;

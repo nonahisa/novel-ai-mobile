@@ -9,16 +9,7 @@ import { openWithWorks, readFakeFile } from "./support/fakeWorks";
 const ROOT = "灯台守_確認用";
 const PATH = `${ROOT}/本文/第1話 ほくろ.txt`;
 const BODY = "　霧が出た。\n　千晴の右目の下のほくろが動いた。\n";
-const PERSON = {
-  schemaVersion: 1,
-  id: "char_001",
-  name: "千晴",
-  aliases: [],
-  summary: "灯台守の姉",
-  appearance: "左目の下にほくろがある",
-  appearedChapters: [1],
-  firstPerson: { default: null, variants: [] },
-};
+const PERSON = { id: "char_001", name: "千晴", aliases: [], summary: "灯台守の姉", appearance: "左目の下にほくろがある", appearedChapters: [1], status: "登場済み", spoilerLevel: "public" };
 const WORKS: Record<string, string> = {
   [`${ROOT}/.aiwriter/config.json`]: JSON.stringify({ workTitle: "灯台守の手紙_確認用" }),
   [PATH]: BODY,
@@ -94,11 +85,24 @@ test("確かめで取り下げた指摘は出さず、取り下げた数を言�
   await expect(page.locator("#typoProgress")).toHaveText("指摘はありませんでした。もう一度確かめて、1件を取り下げました");
 });
 
-test("設定資料が無い・名前が本文に出てこないなら走らせず、訳を出す。AI は呼ばない", async ({ page }) => {
+test("設定資料が無ければ走らせず、訳を出す。AI は呼ばない", async ({ page }) => {
   const { [`${ROOT}/設定/characters/char_001.json`]: _person, ...without } = WORKS;
   const { bodies } = await openEstimate(page, without, []);
   await expect(page.locator("#typoProblem")).toContainText("照らす設定資料がまだありません");
   await expect(page.locator("#typoRun")).toHaveCount(0);
+  expect(bodies).toEqual([]);
+});
+
+test("設定資料の名前が本文に出てこないなら走らせず、そう言う。AI は呼ばない", async ({ page }) => {
+  const { bodies } = await openEstimate(page, { ...WORKS, [PATH]: "　霧が出た。" }, []);
+  await expect(page.locator("#typoProblem")).toContainText("設定資料の名前が出てきません");
+  await expect(page.locator("#typoRun")).toHaveCount(0);
+  expect(bodies).toEqual([]);
+});
+
+test("設定資料が在るのに読めないときは、「まだありません」と言わず、読めない訳を出す。AI は呼ばない", async ({ page }) => {
+  const { bodies } = await openEstimate(page, { ...WORKS, [`${ROOT}/設定/characters/char_001.json`]: "{ 壊れ" }, []);
+  await expect(page.locator("#typoSlot")).toContainText("設定資料が読めないので、照らせません（1件。characters/char_001.json：JSON の書き方が崩れていて読めません）");
   expect(bodies).toEqual([]);
 });
 

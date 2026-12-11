@@ -478,7 +478,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
           : !choice || !provider
           ? `${label}に使う AI がまだありません`
           : undefined;
-      const priceLine = choice && provider ? paidUsageNotice(provider.displayName, choice.model, { sends: "", calls }).lines[2]?.replace(/^料金[:：]\s*/, "").concat(deps.check === "contradiction" ? "。指摘1件ごとに、確かめがもう1回" : "") : undefined;
+      const priceLine = choice && provider ? paidUsageNotice(provider.displayName, choice.model, { sends: "", calls }).lines[2]?.replace(/^料金[:：]\s*/, "").concat(deps.check === "contradiction" && calls > 0 ? "。指摘1件ごとに、確かめがもう1回" : "") : undefined;
       slot.removeAttribute("aria-busy");
       slot.innerHTML =
         (notice ? `<p class="flag warn long" id="typoPaused">${escapeHtml(notice)}</p>` : "") +

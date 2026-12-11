@@ -102,7 +102,10 @@ export interface ContradictionGround {
   skippedEpisodes: string[];
 }
 
-/** 設定資料と、前の話の材料を読む。**照らす設定資料が1件も無ければ undefined** */
+/**
+ * 設定資料と、前の話の材料を読む。**照らす設定資料が1件も無ければ undefined**。在るのに1件も読めないときは投げる
+ * （「まだありません」と言うと、作者は在る資料を作り直そうとする）
+ */
 export async function readContradictionGround(store: FileStore, root: string): Promise<ContradictionGround | undefined> {
   const layout = await readWorkLayout(store, root);
   const errors: WorkTerms["errors"] = [];
@@ -114,7 +117,10 @@ export async function readContradictionGround(store: FileStore, root: string): P
     readKind(store, layout.settings, "world", parseWorldItem, errors),
   ]);
   const people = characters.filter((item) => !item.isMob);
-  if (people.length + places.length + abilities.length + organizations.length + worldItems.length === 0) return undefined;
+  if (people.length + places.length + abilities.length + organizations.length + worldItems.length === 0) {
+    if (errors.length > 0) throw new Error(`設定資料が読めないので、照らせません（${errors.length}件。${errors[0]!.file}：${errors[0]!.message}）`);
+    return undefined;
+  }
 
   const skippedEpisodes: string[] = [];
   const sources: ExcerptSource[] = [];

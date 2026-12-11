@@ -80,6 +80,9 @@ describe("照らす設定資料", () => {
     expect(await ground({}, [])).toBeUndefined();
     expect(await ground({}, [{ ...CHIHARU, isMob: true }])).toBeUndefined();
   });
+  it("在るのに1件も読めないときは、「無い」と言わずに投げる", async () => {
+    await expect(ground({ "設定/characters/char_009.json": "{ 壊れ" }, [])).rejects.toThrow("設定資料が読めないので、照らせません（1件");
+  });
   it("壊れた資料・競合が残った話は、黙って減らさずに返す", async () => {
     const read = await ground({ "設定/characters/char_009.json": "{ 壊れ", "本文/第2話 鍵.txt": "<<<<<<< ours\n船\n=======\n舟\n>>>>>>> theirs\n" });
     expect(read!.errors.map((item) => item.file)).toEqual(["characters/char_009.json"]);

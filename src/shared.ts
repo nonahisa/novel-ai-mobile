@@ -259,6 +259,50 @@ export {
 } from "novel-ai-assistant/src/prompts/deviationCheck";
 export { describePlotTrim, deviationBodyOf, nearbyDeviationSynopses, trimPlotForDeviation } from "novel-ai-assistant/src/core/plotForDeviation";
 export { parseDeviationResult, sortDeviations, validateDeviations } from "novel-ai-assistant/src/core/deviationValidation";
+// 矛盾検知（本体の設計書6.10・P-12・P-12b）：材料の選び方・頼みの文・検算・1件ごとの確かめは本体のまま（`platform/contradictionCheck.ts`）
+export {
+  buildContradictionTermIndex,
+  CARRY_OVER_DEFAULT_CHAPTERS,
+  carryOverBodyText,
+  createContradictionMaterial,
+  type CarryOverBody,
+  type ContradictionMaterial,
+  type RelevantSettings,
+} from "novel-ai-assistant/src/core/contradictionMaterial";
+export {
+  appendVerifyNote,
+  buildContradictionPastSceneIndex,
+  buildContradictionVerifyUserPrompt,
+  describeKnownAt,
+  knownAtScopeOf,
+  selectContradictionPastScenes,
+} from "novel-ai-assistant/src/core/contradictionAssembly";
+export { buildFutureFacts, describeFutureKnownAt, type FutureFactEntry, type FutureFactsList } from "novel-ai-assistant/src/core/contradictionFutureFacts";
+export {
+  buildKnownAtIndex,
+  contradictionKey,
+  parseContradictionResult,
+  sortContradictions,
+  validateContradictions,
+  type AcceptedContradiction,
+  type KnownAtIndex,
+} from "novel-ai-assistant/src/core/contradictionValidation";
+export { keepWithdrawnSpeechAsLow, parseVerifyOutcome, undecidedOutcome, type VerifyOutcome } from "novel-ai-assistant/src/core/contradictionVerifyValidation";
+export {
+  buildContradictionCheckPrompt,
+  CONTRADICTION_CATEGORIES,
+  CONTRADICTION_CHECK_SCHEMA,
+  CONTRADICTION_CHECK_SYSTEM_PROMPT,
+  CONTRADICTION_CHECK_SYSTEM_PROMPT_STRICT,
+  CONTRADICTION_CHECK_TEMPERATURE,
+  LIGHT_CATEGORIES,
+} from "novel-ai-assistant/src/prompts/contradictionCheck";
+export { CONTRADICTION_VERIFY_SCHEMA, CONTRADICTION_VERIFY_SYSTEM_PROMPT, CONTRADICTION_VERIFY_TEMPERATURE } from "novel-ai-assistant/src/prompts/contradictionVerify";
+export { pastSceneMaxChars, type PastSceneIndex } from "novel-ai-assistant/src/core/pastSceneSelect";
+export { worldviewMaxChars } from "novel-ai-assistant/src/core/worldviewSelect";
+export { buildStoryDateSources, describeStoryDates, readStoryDates, type StoryDate } from "novel-ai-assistant/src/core/storyCalendar";
+export { describeChunkScope } from "novel-ai-assistant/src/core/chunker";
+export { contradictionSpeechCheck } from "novel-ai-assistant/src/ai/capability";
 // モデルの大きさで機能の重さを決める（本体と同じ境目。画面には出さない）
 export { capabilityProfile } from "novel-ai-assistant/src/ai/capability";
 export { inferTier } from "novel-ai-assistant/src/ai/types";

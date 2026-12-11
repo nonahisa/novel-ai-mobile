@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ja" data-look="washi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>校正・メモの並びの案</title>
+<!-- ［校正・メモ］の並びの案（2026-12-12 の作者の言葉「種類ごとに分ける必要はありません。文章上の位置に合わせて、並べ、タップしたらその項目と
+  本文が上下に並ぶ感じです。文類はアイコンとかで識別できるように。」への絵）。絵だけで、押せない。色と釦の形はアプリの本物の見た目を読む。本文は作り物。
+  末尾に #phone か #tablet を付けると、その段だけを出す（写真を撮るため） -->
+<link rel="stylesheet" href="../../src/style.css" />
+<link rel="stylesheet" href="../../src/looks.css" />
+<style>
+  :root { color-scheme: light; }
+  body { background: #cfc8ba; padding: 16px; margin: 0; max-width: none; width: max-content; }
+  .row { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 20px; }
+  .col > h3 { font-size: 16px; margin: 0 0 8px; color: #2b2620; }
+  .dev { width: 360px; height: 720px; position: relative; overflow: hidden; background: var(--paper); border: 1px solid #a79f8f; border-radius: 16px; display: flex; flex-direction: column; }
+  .dev.wide { width: 1133px; height: 744px; }
+  .dev .appbar { position: static; margin: 0; flex: none; }
+  .dev .appbar .steps { margin-left: auto; display: flex; gap: 4px; align-items: center; font-size: 13px; color: var(--muted); }
+  .steps button { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--ink); display: grid; place-items: center; }
+  .steps svg { width: 22px; height: 22px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 12px 4px; flex: none; }
+  .two button, .grid button { min-height: 48px; font-size: 15px; font-weight: 700; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 4px 8px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .grid button { font-size: 13px; display: grid; justify-items: center; gap: 2px; padding: 8px 2px; }
+  .ico { width: 24px; height: 24px; flex: none; color: var(--accent); }
+  .ico svg { width: 24px; height: 24px; display: block; }
+  .ico.human { color: var(--shu); }
+  .epi { font-size: 13px; color: var(--muted); letter-spacing: .12em; margin: 12px 20px 6px; flex: none; }
+  .rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); background: var(--surface); flex: 1; min-height: 0; overflow: hidden; }
+  .rows > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); align-items: center; }
+  .rows p { margin: 0; }
+  .rows .one { font-family: var(--font-ms); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rows .one mark { background: var(--shu-soft); color: var(--shu); border-radius: 3px; padding: 0 2px; }
+  .rows .two-line { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rows .two-line .proposal-from, .rows .two-line .proposal-to { font-size: 14px; }
+  .rows > li.on { background: var(--select); }
+  .rows > li.open { display: block; background: var(--surface); box-shadow: inset 4px 0 0 var(--accent); }
+  .rows > li.open .head { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; align-items: center; }
+  .text { background: var(--surface); padding: 12px 16px; line-height: 1.9; font-family: var(--font-ms); font-size: 16px; overflow: hidden; border-bottom: 1px solid var(--line); flex: none; }
+  .text p { margin: 0; }
+  .item { padding: 16px; flex: 1; min-height: 0; overflow: hidden; }
+  .item .kind { display: flex; gap: 12px; align-items: center; font-size: 14px; color: var(--muted); margin: 0 0 10px; }
+  .item .proposal-fix { font-size: 18px; margin: 0 !important; }
+  .item .proposal-why { font-size: 14px; margin: 0; }
+  .item .proposal-actions, .rows .proposal-actions { margin-top: 14px; }
+  .veil { position: absolute; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--paper); border-radius: 16px 16px 0 0; padding: 4px 12px 16px; }
+  .cols { display: grid; grid-template-columns: 380px minmax(0, 1fr); flex: 1; min-height: 0; }
+  .left { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .right { display: flex; flex-direction: column; min-height: 0; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); background: var(--surface); flex: none; font-size: 12px; text-align: center; color: var(--muted); }
+  .tabs span { padding: 18px 0; } .tabs .now { color: var(--accent); font-weight: 700; }
+</style>
+</head>
+<body>
+<script>
+  const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON = {
+    誤字脱字: svg('<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>'),
+    推敲: svg('<path d="M4 6h16M4 11h10"/><path d="M4 17c2-3 4-3 6 0s4 3 6 0 3-2 4-1"/>'),
+    異字同訓: svg('<rect x="3.5" y="3.5" width="11" height="11" rx="2"/><path d="M18 9.5h.5a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2V18"/>'),
+    プロット逸脱: svg('<path d="M6 21V4M6 13c0-4 3-5 12-5"/><path d="M14 4l4 4-4 4"/>'),
+    矛盾検知: svg('<path d="M3 8h13l-4-4M21 16H8l4 4"/>'),
+    伏線: svg('<path d="M6 21V4c4-2 7 2 12 0v9c-5 2-8-2-12 0"/>'),
+    単話プロット: svg('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.5M4 12h.5M4 18h.5"/>'),
+    メモ: svg('<path d="M4 4h16v10l-6 6H4z"/><path d="M20 14h-6v6"/>'),
+    編集者: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6 8-6s8 2 8 6"/>'),
+  };
+  const ico = (k) => `<span class="ico${k === "メモ" || k === "編集者" ? " human" : ""}">${ICON[k]}</span>`;
+  const fix = (a, b) => `<span class="proposal-from">${a}</span> → <span class="proposal-to">${b}</span>`;
+  const ROWS = [
+    ["誤字脱字", "姉から手紙<mark>がが</mark>届いた。", fix("がが", "が")],
+    ["伏線", "封の蝋には、<mark>見慣れない紋</mark>があった。", "紋の持ち主が、まだ語られていない"],
+    ["メモ", "ここで雨を降らせるか決める", ""],
+    ["推敲", "霧の中で、灯りが<mark>二つ</mark>見えた。", "灯台守から見えない所の描写"],
+    ["編集者", "彼は<mark>階段を上がって上へ</mark>向かった。", fix("階段を上がって上へ", "階段を上へ")],
+    ["矛盾検知", "灯台の階段は<mark>百二十段</mark>ある。", "設定では「九十六段」"],
+    ["異字同訓", "油の量を<mark>図</mark>る。", fix("図る", "量る")],
+    ["プロット逸脱", "舟は、<mark>その夜のうちに</mark>出た。", "プロットでは「翌朝に出る」"],
+    ["推敲", "風が鳴り、<mark>風が</mark>止んだ。", "同じ語の繰り返し"],
+  ];
+  const row = ([k, one, two], on) => `<li class="${on ? "on" : ""}">${ico(k)}<div><p class="one">${one}</p>${two ? `<p class="two-line">${two}</p>` : ""}</div></li>`;
+  const list = (on = -1) => `<ol class="rows">${ROWS.map((r, i) => row(r, i === on)).join("")}</ol>`;
+  const head = `<div class="two"><button>AI で見る</button><button>作品を見る</button></div>`;
+  const epi = `<p class="epi">第4話 霧の夜・9件</p>`;
+  const tabs = `<nav class="tabs"><span>作品</span><span>書く</span><span class="now">校正・メモ</span><span>ほか</span></nav>`;
+  const bar = (title, extra = "", back = false) => `<header class="appbar">${back ? `<span class="appbar-back">${svg('<path d="M15 5l-7 7 7 7"/>')}</span>` : ""}<span class="appbar-title">${title}</span>${extra}</header>`;
+  const steps = `<span class="steps">5 / 9<button>${svg('<path d="M6 15l6-6 6 6"/>')}</button><button>${svg('<path d="M6 9l6 6 6-6"/>')}</button></span>`;
+  const text = (h) => `<div class="text" style="height:${h}px"><p>　霧の中で、灯りが二つ見えた。</p><p>　ひとつは灯台、もうひとつは舟のものだった。</p><p>　彼は<mark class="note-focus-mark">階段を上がって上へ</mark>向かった。</p><p>　灯台の階段は百二十段ある。数えながら上がるのが、父からの習いだった。</p><p>　途中の小窓から、海は見えない。霧が窓の高さまで来ている。</p><p>　油の量を図る。</p><p>　針は半分より少し下を指していた。</p></div>`;
+  const actions = `<div class="proposal-actions"><button class="ghost">見送る</button><button>採る</button></div>`;
+  const item = `<div class="item"><div class="kind">${ico("編集者")}<p class="proposal-fix">${fix("階段を上がって上へ", "階段を上へ")}</p></div><p class="proposal-why" style="margin-left:36px">「上がって」と「上へ」が重なっています。</p>${actions}</div>`;
+  const openRow = `<li class="open"><div class="head">${ico("編集者")}<p class="proposal-fix" style="margin:0!important;font-size:16px">${fix("階段を上がって上へ", "階段を上へ")}</p></div><p class="proposal-why" style="margin:8px 0 0 36px;font-size:13px">「上がって」と「上へ」が重なっています。</p>${actions}</li>`;
+  const kinds = ["誤字脱字", "推敲", "異字同訓", "プロット逸脱", "矛盾検知", "伏線", "単話プロット"];
+  const sheet = `<div class="veil"><div class="sheet"><section class="menu-section"><h2>AI で見る・第4話 霧の夜</h2><div class="grid">${kinds.map((k) => `<button>${ico(k)}${k}</button>`).join("")}</div></section></div></div>`;
+  const dev = (title, inner, wide) => `<div class="col"><h3>${title}</h3><div class="dev${wide ? " wide" : ""}">${inner}</div></div>`;
+  const phone = `<div class="row">` +
+    dev("一覧（案1・案2とも同じ）", bar("校正・メモ") + head + epi + list() + tabs) +
+    dev("［AI で見る］を押したとき（同じ）", bar("校正・メモ") + head + epi + list() + tabs + sheet) +
+    dev("案1　押した1件だけを下に出す", bar("第4話 霧の夜", steps, true) + text(370) + item) +
+    dev("案2　下に一覧を残し、押した1件を開く", bar("第4話 霧の夜", "", true) + text(290) + `<ol class="rows">${row(ROWS[3])}${openRow}${row(ROWS[5])}${row(ROWS[6])}${row(ROWS[7])}</ol>`) +
+    `</div>`;
+  const tablet = `<div class="row">` +
+    dev("iPad の横（案1・案2とも同じ）　左に一覧、右に本文と押した1件", bar("校正・メモ") + `<div class="cols"><div class="left">${head}${epi}${list(4)}</div><div class="right">${text(400)}${item}</div></div>` + tabs, true) +
+    `</div>`;
+  const only = location.hash.slice(1);
+  document.body.innerHTML = (only === "tablet" ? "" : phone) + (only === "phone" ? "" : tablet);
+</script>
+</body>
+</html>

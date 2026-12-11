@@ -93,3 +93,64 @@ for (const horizontal of [false, true]) {
     });
   }
 }
+
+/**
+ * **iPad が受け口の選びを端へ何度も飛ばし、真ん中から始まらない範囲を置く**（2026-12-12 Mac の iPad mini シミュレーター 0.9.18 の記録。
+ * 縦書きで18回中10回、選んだ範囲が行の末や頭の側まで広がり、打つと文がまとめて消えた。引継ぎ書 314章）。
+ * 記録の並びをそのまま流す。選んだ「灯台」のままか、選びが外れるかのどちらかで、広がらないこと
+ */
+type Step = number | readonly [number, number];
+const replay = async (page: Page, steps: readonly Step[]) => {
+  for (const step of steps) {
+    const [start, end] = typeof step === "number" ? [step, step] : step;
+    await moveSink(page, start, end);
+    // iPad の知らせは 16 ミリ秒ほどおきに来る。こちらが選びを縮めた知らせも挟まる
+    await page.waitForTimeout(17);
+  }
+};
+const times = (count: number, steps: readonly Step[]): Step[] => Array.from({ length: count }, () => steps).flat();
+const typeByIme = async (page: Page, text: string) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+  await page.waitForTimeout(100);
+  await cdp.send("Input.insertText", { text });
+  await page.waitForTimeout(300);
+};
+const RECORDS: readonly (readonly [string, readonly (readonly Step[])[]])[] = [
+  // 進む向き：12-17 が「原稿 10-20」になり、「灯台の階段をのぼる。」が消えた
+  ["進む向き", [[0, 0, [1, 18]], [...times(12, [0]), [11, 18], [12, 17], ...times(10, [[12, 18]])], [0]]],
+  // 戻る向き：1-3 が「原稿 10-4」になり、「紙が届いた。」が消えた
+  ["戻る向き", [[0, ...times(12, [[1, 18]]), [1, 3], ...times(6, [[1, 18]])]]],
+  // 記録には無いが、同じ動きの途中で通りうる：頭に縮めた所から、動く端が真ん中を通る
+  ["動く端が真ん中を通る", [[0, [1, 18], [1, 14], [1, 10], [1, 9], [1, 8], [1, 5]], [[1, 9]]]],
+];
+for (const horizontal of [false, true]) {
+  const name = horizontal ? "横書き" : "縦書き";
+  for (const [label, bursts] of RECORDS) {
+    test(`長押しで選んだあと、受け口の選びが端へ何度も飛んでも、選んだ範囲は広がらない（${label}・${name}）`, async ({ page }) => {
+      await chooseByLongPress(page, horizontal);
+      for (const [index, steps] of bursts.entries()) {
+        // 止まって 0.5 秒で受け口が真ん中へ戻り、指を離さないまま、また動き始める
+        if (index > 0) await page.waitForTimeout(600);
+        await replay(page, steps);
+        expect(["灯台", ""]).toContain(await chosen(page));
+      }
+      await page.waitForTimeout(700);
+      expect(["灯台", ""]).toContain(await chosen(page));
+      await typeByIme(page, "あ");
+      await expect.poll(() => paneText(page)).toContain("あ");
+      const rest = (await paneText(page)).replace("あ", "");
+      expect([BODY, REPLACED.replace("あ", "")]).toContain(rest);
+    });
+  }
+
+  test(`端へ飛んだあとでも、指を離して指2本で選び直せば、範囲は選べる（${name}）`, async ({ page }) => {
+    await chooseByLongPress(page, horizontal);
+    await replay(page, [0, [1, 18], [1, 3]]);
+    await page.waitForTimeout(1500);
+    expect(await chosen(page)).toBe("灯台");
+    // 指2本：シフトの瞬間の1字 → うしろへ4字
+    await replay(page, [[9, 10], [9, 13]]);
+    await expect.poll(() => chosen(page)).toBe("灯台の階段を");
+  });
+}

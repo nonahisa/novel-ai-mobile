@@ -399,8 +399,9 @@ export function ijiDokunHash(root: string, path: string): string {
 }
 
 /** AI で1話を見る画面の種類（`#/typo/`・`#/proofread/`・`#/ijidokun/`） */
-export const CHECK_KINDS = ["typo", "proofread", "ijidokun", "deviation"] as const;
+export const CHECK_KINDS = ["typo", "proofread", "ijidokun", "deviation", "contradiction"] as const;
 export type CheckKind = (typeof CHECK_KINDS)[number];
+const isCheckKind = (value: string | undefined): value is CheckKind => (CHECK_KINDS as readonly (string | undefined)[]).includes(value);
 
 export function checkHash(kind: CheckKind, root: string, path: string): string {
   return episodeHash(root, path).replace("#/episode/", `#/${kind}/`);
@@ -500,7 +501,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // あらすじは台帳へ書くので灰色にし、押すと訳（設計書 13.1）
     const editorWork = (await isEditorWork(store, workRoot)) !== false;
     // AI が使えない機能は灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
-    const blocks = await aiBlocksNow(["typo", "proofread", "ijidokun", "deviation", "synopsis"]);
+    const blocks = await aiBlocksNow([...CHECK_KINDS, "synopsis"]);
     // 校閲中の話なら、作者はいつでも鍵を外せる（設計書 13.5。本体の「編集者連携を解除」と同じ考え。外し忘れで作者が書けなくならない）
     const inWork = episode.startsWith(`${workRoot}/`) ? episode.slice(workRoot.length + 1) : undefined;
     const lock = inWork && !editorWork ? lockOfFile(await readWorkLocks(store, workRoot), inWork) : undefined;
@@ -510,6 +511,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       { id: "proofread", label: "推敲", off: blocks.has("proofread") },
       { id: "ijidokun", label: "異字同訓", off: blocks.has("ijidokun") },
       { id: "deviation", label: "プロット逸脱", off: blocks.has("deviation") },
+      { id: "contradiction", label: "矛盾検知", off: blocks.has("contradiction") },
       { id: "synopsis", label: "あらすじ", off: editorWork || blocks.has("synopsis") },
     ]).then(async (picked) => {
       if (editorWork && picked === "synopsis") return toast(EDITOR_BLOCKED_TEXT);
@@ -530,7 +532,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         if (!leaveGuard) render();
         return;
       }
-      if (picked !== "typo" && picked !== "proofread" && picked !== "ijidokun" && picked !== "deviation" && picked !== "synopsis") return;
+      if (picked !== "synopsis" && !isCheckKind(picked)) return;
       const go = () => {
         location.hash = picked === "synopsis" ? synopsisHash(workRoot, episode) : checkHash(picked, workRoot, episode);
       };

@@ -88,7 +88,8 @@ import { readKind, type WorkTerms } from "./workTerms";
 
 /** 作品の中で1度だけ読むもの */
 export interface ContradictionGround {
-  material: ContradictionMaterial;
+  /** 材料の選び手。世界観に使う字数の上限がモデルの文脈の長さで変わるので、モデルが決まってから作る */
+  materialFor(contextWindow: number | undefined): ContradictionMaterial;
   people: readonly Character[];
   knownAt: KnownAtIndex;
   synopses: readonly { chapter: number | null; synopsis: string }[];
@@ -99,12 +100,10 @@ export interface ContradictionGround {
   errors: WorkTerms["errors"];
   /** 読めなかった・競合が残っている話（前の話として使わなかった） */
   skippedEpisodes: string[];
-  /** モデルの文脈の長さ（分からなければ undefined。本体の頭打ちの字数になる） */
-  contextWindow?: number;
 }
 
 /** 設定資料と、前の話の材料を読む。**照らす設定資料が1件も無ければ undefined** */
-export async function readContradictionGround(store: FileStore, root: string, contextWindow?: number): Promise<ContradictionGround | undefined> {
+export async function readContradictionGround(store: FileStore, root: string): Promise<ContradictionGround | undefined> {
   const layout = await readWorkLayout(store, root);
   const errors: WorkTerms["errors"] = [];
   const [characters, places, abilities, organizations, worldItems] = await Promise.all([
@@ -136,16 +135,9 @@ export async function readContradictionGround(store: FileStore, root: string, co
   }
   // あらすじが無くても・壊れていても照らせる。時系列の確かめが弱くなるだけ（本体と同じ）
   const synopses = await loadSynopses(store, layout.settings).then(({ set }) => set.episodes.map(({ chapter, synopsis }) => ({ chapter, synopsis })), () => []);
+  const index = buildContradictionTermIndex({ people, places });
   return {
-    material: createContradictionMaterial({
-      people,
-      places,
-      worldItems,
-      organizations,
-      abilities,
-      index: buildContradictionTermIndex({ people, places }),
-      worldviewMax: worldviewMaxChars(contextWindow),
-    }),
+    materialFor: (contextWindow) => createContradictionMaterial({ people, places, worldItems, organizations, abilities, index, worldviewMax: worldviewMaxChars(contextWindow) }),
     people,
     knownAt: buildKnownAtIndex(people),
     synopses,
@@ -153,7 +145,6 @@ export async function readContradictionGround(store: FileStore, root: string, co
     storyDates: readStoryDates(buildStoryDateSources(synopses, carryOverBodiesOf(sources))),
     errors,
     skippedEpisodes,
-    ...(contextWindow !== undefined ? { contextWindow } : {}),
   };
 }
 
@@ -165,8 +156,10 @@ export interface ContradictionCapability {
   categories: readonly (typeof CONTRADICTION_CATEGORIES)[number][];
   speechCheck: boolean;
   smallModel: boolean;
+  /** モデルの文脈の長さ（手元の AI だけ分かる。無ければ、材料は本体の頭打ちの字数まで） */
+  contextWindow?: number;
 }
-export function contradictionCapabilityFor(providerId: string, model: string): ContradictionCapability {
+export function contradictionCapabilityFor(providerId: string, model: string, contextWindow?: number): ContradictionCapability {
   const provider = providerId as Parameters<typeof inferTier>[1];
   const capability = capabilityProfile({ providerId: provider, tier: inferTier(model, provider), parameterSize: model });
   const smallModel = capability.suppressUncertainContradictions;
@@ -175,6 +168,7 @@ export function contradictionCapabilityFor(providerId: string, model: string): C
     categories: capability.narrowContradictionCategories ? LIGHT_CATEGORIES : CONTRADICTION_CATEGORIES,
     speechCheck: contradictionSpeechCheck(smallModel),
     smallModel,
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
   };
 }
 
@@ -208,6 +202,7 @@ export interface ContradictionSend {
 export function contradictionSendsOf(input: ContradictionInput, ground: ContradictionGround, capability: ContradictionCapability): { sends: ContradictionSend[]; unmatched: number } {
   const chunks = chunksOfEpisodeFile(input.path, input.text, input.episode, { maxChars: TYPO_CHUNK_CHARS, memoMarkers: input.memoMarkers });
   const bodies = carryOverBodiesOf(ground.sources);
+  const material = ground.materialFor(capability.contextWindow);
   const pastIndex = pastIndexOf(ground, chunks);
   const termIndex = buildContradictionTermIndex({ people: ground.people, places: [] });
   const personById = new Map(ground.people.map((person) => [person.id, person]));
@@ -215,7 +210,7 @@ export function contradictionSendsOf(input: ContradictionInput, ground: Contradi
   let unmatched = 0;
   for (const chunk of chunks) {
     const chapter = chunk.chapterStart;
-    const relevant = ground.material.relevantFor(chunk.text, chapter, { carryOverText: carryOverBodyText({ bodies, chapter, chapters: CARRY_OVER_DEFAULT_CHAPTERS }).text });
+    const relevant = material.relevantFor(chunk.text, chapter, { carryOverText: carryOverBodyText({ bodies, chapter, chapters: CARRY_OVER_DEFAULT_CHAPTERS }).text });
     if (!relevant.hasAnything) {
       unmatched++;
       continue;
@@ -237,7 +232,7 @@ export function contradictionSendsOf(input: ContradictionInput, ground: Contradi
     const settled = buildContradictionCheckPrompt({
       ...base,
       futureFacts: "",
-      pastScenes: selectContradictionPastScenes(pastIndex, chunk, ground.material.namesIn(chunk.text), pastSceneMaxChars(ground.contextWindow)).text,
+      pastScenes: selectContradictionPastScenes(pastIndex, chunk, material.namesIn(chunk.text), pastSceneMaxChars(capability.contextWindow)).text,
       storyDates: chapter === null ? "" : describeStoryDates(ground.storyDates, chapter),
     });
     const found = termIndex.find(chunk.text).flatMap((match) => personById.get(match.entry.id) ?? []);
@@ -268,6 +263,8 @@ export interface ContradictionResult {
   unverified: number;
   /** 照らす相手が無くて送らなかった区切りの数 */
   unmatched: number;
+  /** 中止で、見終わらないまま返したか（見終わっていれば false。`signal` が立っていても、最後まで済んでいれば false） */
+  stopped: boolean;
 }
 
 type Origin = { source: "settled" } | { source: "future"; facts: FutureFactsList };
@@ -277,10 +274,12 @@ export async function checkEpisodeContradictions(
   ground: ContradictionGround,
   capability: ContradictionCapability,
   call: ModelCall,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  /** 確かめに頼む回数が決まったときの知らせ（走らせるまで分からないので、進みの分母に足す） */
+  toVerify?: (calls: number) => void
 ): Promise<ContradictionResult> {
   const { sends, unmatched } = contradictionSendsOf(input, ground, capability);
-  const result: ContradictionResult = { findings: [], failures: [], calls: 0, rejected: 0, withdrawn: 0, unverified: 0, unmatched };
+  const result: ContradictionResult = { findings: [], failures: [], calls: 0, rejected: 0, withdrawn: 0, unverified: 0, unmatched, stopped: false };
   const found: { issue: AcceptedContradiction; chunk: Chunk; origin: Origin }[] = [];
 
   /** 1回頼んで、検算を通った指摘を積む。失敗は訳を残して false */
@@ -305,18 +304,24 @@ export async function checkEpisodeContradictions(
   };
 
   for (const [index, send] of sends.entries()) {
-    if (signal?.aborted) return result;
+    if (signal?.aborted) return { ...result, stopped: true };
     // あとの話との照らし合わせは、設定資料との照らし合わせが通った区切りだけ（本体と同じ）
     if (!(await ask(index, send.chunk, send.settled, { source: "settled" }))) continue;
-    if (send.future && !signal?.aborted) await ask(index, send.chunk, send.future.user, { source: "future", facts: send.future.facts });
+    if (!send.future) continue;
+    if (signal?.aborted) return { ...result, stopped: true };
+    await ask(index, send.chunk, send.future.user, { source: "future", facts: send.future.facts });
   }
+  toVerify?.(found.length);
 
   // 重なった区切り・2つの照らし合わせから出た同じ指摘は、**確かめたあとに**1つにする（本体と同じ）。先にまとめると、
   // 確かめの文が違う片方の取り下げで、残るはずのもう片方まで消える
   const seen = new Set<string>();
   const kept: (AcceptedContradiction & { path: string })[] = [];
   for (const { issue, chunk, origin } of found) {
-    if (signal?.aborted) break;
+    if (signal?.aborted) {
+      result.stopped = true;
+      break;
+    }
     const at = locateChunkLine(chunk, issue.line);
     if (!at) {
       result.rejected++;
@@ -324,7 +329,10 @@ export async function checkEpisodeContradictions(
     }
     const outcome = await verify(input, ground, capability, { issue, chunk, origin }, result, call, signal);
     // 中止したときは、まだ確かめていない指摘を出さない
-    if (!outcome) break;
+    if (!outcome) {
+      result.stopped = true;
+      break;
+    }
     if (outcome.undecided) result.unverified++;
     const low = keepWithdrawnSpeechAsLow(issue, outcome, origin.source);
     if (!low && !outcome.keep) {

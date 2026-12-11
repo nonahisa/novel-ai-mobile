@@ -50,20 +50,21 @@ async function textOf(response: Response): Promise<string> {
   }
 }
 
+/** Ollama のモデルの文脈の長さ（読めなければ `UNKNOWN_CONTEXT_WINDOW`。頼む口と同じ読み方） */
+export async function ollamaContextWindow(machine: LocalMachine, model: string, fetcher: Fetcher = localFetch): Promise<number> {
+  try {
+    const response = await post(fetcher, `${machine.url}/api/show`, { model });
+    const info = response.ok ? parseOllamaShow(await response.json()) : undefined;
+    return info?.contextLength ?? UNKNOWN_CONTEXT_WINDOW;
+  } catch {
+    return UNKNOWN_CONTEXT_WINDOW;
+  }
+}
+
 /** Ollama に頼む口 */
 export function ollamaCaller(machine: LocalMachine, model: string, fetcher: Fetcher = localFetch): ModelCall {
   let contextWindow: number | undefined;
-  const windowOf = async (): Promise<number> => {
-    if (contextWindow !== undefined) return contextWindow;
-    try {
-      const response = await post(fetcher, `${machine.url}/api/show`, { model });
-      const info = response.ok ? parseOllamaShow(await response.json()) : undefined;
-      contextWindow = info?.contextLength ?? UNKNOWN_CONTEXT_WINDOW;
-    } catch {
-      contextWindow = UNKNOWN_CONTEXT_WINDOW;
-    }
-    return contextWindow;
-  };
+  const windowOf = async (): Promise<number> => (contextWindow ??= await ollamaContextWindow(machine, model, fetcher));
   return async ({ system, user, schema, temperature, signal }) => {
     const window = await windowOf();
     const promptChars = system.length + user.length;

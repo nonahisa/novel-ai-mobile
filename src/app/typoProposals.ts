@@ -13,7 +13,7 @@ import type { TypoFinding } from "../platform/typoCheck";
 export const PROPOSALS_KEY = "novelai.proposals.typo";
 
 /** 提案の種類。無ければ誤字脱字（0.1.95 までに覚えた提案は誤字脱字だけ） */
-export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation" | "deviation";
+export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation" | "deviation" | "contradiction";
 
 /**
  * 提案に並べる1件（誤字脱字・推敲。推敲は説明が付き、修正案が空のこともある）。
@@ -42,7 +42,9 @@ export function kindOf(item: Pick<TypoProposal, "kind">): ProposalKind {
  * 表記ゆれは、同じ行に同じ語が何度も出る（「よい。よい。」）のがふつうなので、原文（その1か所だけを指す前後の字）も番号に入れる。
  * 入れないと、同じ番号の2件目が重なりとして落ち、直し漏れになる
  */
-export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target" | "suggestion"> & { original?: string }, kind: ProposalKind = "typo"): string {
+export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target" | "suggestion"> & { original?: string; reason?: string }, kind: ProposalKind = "typo"): string {
+  // 矛盾検知は、同じ文に別の観点の食い違いが重なることがある（呼び方と場所など）。観点も番号に入れ、片方が落ちないようにする
+  if (kind === "contradiction") return `矛盾検知:${finding.path}#${finding.line}#${finding.reason ?? ""}#${finding.target}`;
   if (kind === "notation") return `表記ゆれ:${finding.path}#${finding.line}#${finding.original ?? ""}#${finding.target}→${finding.suggestion}`;
   return `${kind === "proofread" ? "推敲:" : kind === "ijidokun" ? "異字同訓:" : kind === "deviation" ? "プロット逸脱:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}`;
 }
@@ -75,7 +77,7 @@ export function parseProposals(raw: string | null | undefined): TypoProposal[] {
         isCompared((item as Record<string, unknown>).compare) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).explanation) &&
         ["at", "group", "lineText"].every((key) => ["undefined", "string"].includes(typeof (item as Record<string, unknown>)[key])) &&
-        [undefined, "proofread", "ijidokun", "notation", "deviation"].includes((item as Record<string, unknown>).kind as string | undefined)
+        [undefined, "proofread", "ijidokun", "notation", "deviation", "contradiction"].includes((item as Record<string, unknown>).kind as string | undefined)
     );
   } catch {
     return [];

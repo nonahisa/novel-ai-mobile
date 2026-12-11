@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyCharacter } from "novel-ai-assistant/src/models/character";
+import { emptyWorldItem } from "novel-ai-assistant/src/models/world";
 import { CONTRADICTION_CHECK_SYSTEM_PROMPT_STRICT, CONTRADICTION_VERIFY_SYSTEM_PROMPT, DEFAULT_MEMO_MARKERS, type EpisodeFile } from "../src/shared";
 import {
   checkEpisodeContradictions,
@@ -11,6 +12,8 @@ import {
 } from "../src/platform/contradictionCheck";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import type { ModelCall } from "../src/platform/typoCheck";
+import { contradictionNotes } from "../src/app/typoScreen";
+import { addProposals, parseProposals } from "../src/app/typoProposals";
 
 /**
  * **矛盾検知**（本体の設計書6.10。引継ぎ書 309章）。材料の選び方・頼みの文・検算・確かめは本体の部品。ここではモバイル版の流れ
@@ -124,6 +127,18 @@ describe("送る物", () => {
     expect(contradictionCapabilityFor("ollama", "gemma4:26b").categories.length).toBeGreaterThan(contradictionCapabilityFor("ollama", "gemma4:e4b").categories.length);
     expect(big.smallModel).toBe(false);
   });
+  it("文脈の短いモデルには、世界観の項目を減らして渡す", async () => {
+    const world = Object.fromEntries(
+      Array.from({ length: 40 }, (_, i) => {
+        const id = `world_${String(i + 1).padStart(3, "0")}`;
+        return [`設定/world/${id}.json`, JSON.stringify({ ...emptyWorldItem(id, `灯台の決まり${i + 1}`), description: "灯りを絶やさない。".repeat(40) })];
+      })
+    );
+    const read = (await ground(world))!;
+    const long = contradictionSendsOf(input(), read, contradictionCapabilityFor("ollama", "gemma4:26b"));
+    const short = contradictionSendsOf(input(), read, contradictionCapabilityFor("ollama", "gemma4:26b", 8192));
+    expect(short.sends[0]!.settled.length).toBeLessThan(long.sends[0]!.settled.length);
+  });
 });
 
 describe("1話を見る", () => {
@@ -188,6 +203,34 @@ describe("1話を見る", () => {
       stop.abort();
       return found([issue()]);
     }, () => verdict()), stop.signal);
-    expect(result).toMatchObject({ calls: 1, findings: [], failures: [] });
+    expect(result).toMatchObject({ calls: 1, findings: [], failures: [], stopped: true });
+    const all = await checkEpisodeContradictions(input(), (await ground())!, big, answering(() => found([]), () => verdict()), new AbortController().signal);
+    expect(all.stopped).toBe(false);
+  });
+  it("確かめに頼む回数を、確かめる前に知らせる（進みの分母に足す）", async () => {
+    const told: number[] = [];
+    await checkEpisodeContradictions(input(), (await ground())!, big, answering(() => found([issue()]), () => verdict()), undefined, (more) => told.push(more));
+    expect(told).toEqual([2]);
+  });
+});
+
+describe("画面に出す形", () => {
+  it("取り下げ・確かめられなかった・見ていない・読めなかったを、指摘の数と分けて言う。無ければ何も足さない", () => {
+    const none = { withdrawn: 0, unverified: 0, unmatched: 0, badSettings: 0, skippedEpisodes: 0 };
+    expect(contradictionNotes(none)).toBe("");
+    expect(contradictionNotes({ ...none, withdrawn: 2, unmatched: 1 })).toBe("。もう一度確かめて、2件を取り下げました。設定資料の名前が出てこない 1か所は見ていません");
+    expect(contradictionNotes({ withdrawn: 0, unverified: 1, unmatched: 0, badSettings: 3, skippedEpisodes: 4 })).toContain("設定資料 3件は読めませんでした");
+  });
+  it("同じ文に別の観点の食い違いがあっても、片方を落とさずに覚える", async () => {
+    const result = await checkEpisodeContradictions(
+      input(),
+      (await ground())!,
+      big,
+      answering((_, nth) => found(nth === 0 ? [issue(), issue({ category: "状態", settingSays: "ほくろは動かない", textSays: "ほくろが動いた" })] : []), () => verdict())
+    );
+    expect(result.findings).toHaveLength(2);
+    const saved = addProposals([], ROOT, result.findings, "contradiction");
+    expect(saved).toHaveLength(2);
+    expect(parseProposals(JSON.stringify(saved)).map((item) => item.kind)).toEqual(["contradiction", "contradiction"]);
   });
 });

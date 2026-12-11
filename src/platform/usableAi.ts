@@ -4,7 +4,7 @@ import { typoCallerFor } from "./typoCallers";
 import { describeChoice } from "./aiAssignment";
 import type { ModelCall } from "./typoCheck";
 import { localAiLabel, LOCAL_MACHINES_KEY, readLocalMachines, type LocalAiKind, type LocalMachine } from "./localAi";
-import { localCallerFor, localModelNames } from "./localCallers";
+import { localCallerFor, localModelNames, ollamaContextWindow } from "./localCallers";
 
 /**
  * **使える AI を1か所で解く**（引継ぎ書 219章）。
@@ -36,6 +36,8 @@ export interface UsableAis {
   models(id: AiProviderId): Promise<ModelList>;
   /** 呼ぶ口。鍵が消えていれば undefined */
   caller(id: AiProviderId, model: string): Promise<ModelCall | undefined>;
+  /** モデルの文脈の長さ。Ollama だけ分かる（ほかは undefined。送る材料は本体の頭打ちの字数まで） */
+  contextWindow(id: AiProviderId, model: string): Promise<number | undefined>;
   /**
    * 見積もりの「AI」の行（「Claude・claude-x」）。ローカルLLM は宛先を見せる（「Ollama（mypc.tail1234.ts.net）・gemma3」。
    * Android詳細設計書 3章 #1「宛先を見せる」）
@@ -105,6 +107,10 @@ export async function loadUsableAis(deps: UsableAiDeps): Promise<UsableAis> {
     describe(choice) {
       const entry = entries.find((candidate) => candidate.id === choice.provider);
       return entry?.local ? `${entry.displayName}・${choice.model}` : describeChoice(choice);
+    },
+    async contextWindow(id, model) {
+      const machine = id === "ollama" ? localOf(id) : undefined;
+      return machine ? ollamaContextWindow(machine, model) : undefined;
     },
     async caller(id, model) {
       const machine = localOf(id);

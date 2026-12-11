@@ -5,7 +5,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ollamaCaller } from "../src/platform/localCallers";
 import { checkEpisodeTypos } from "../src/platform/typoCheck";
 import { checkEpisodeDeviation, deviationTypesFor } from "../src/platform/deviationCheck";
-import { typoResultText } from "../src/app/typoScreen";
+import { checkEpisodeContradictions, contradictionCapabilityFor, readContradictionGround } from "../src/platform/contradictionCheck";
+import { ollamaContextWindow } from "../src/platform/localCallers";
+import { MemoryFileStore } from "../src/platform/memoryFileStore";
+import { emptyCharacter } from "novel-ai-assistant/src/models/character";
+import { contradictionNotes, typoResultText } from "../src/app/typoScreen";
 import { DEFAULT_MEMO_MARKERS, type EpisodeFile } from "../src/shared";
 
 /**
@@ -88,6 +92,52 @@ describe.skipIf(!REAL)("本物の Ollama（作り物の本文）", () => {
       const started = Date.now();
       const result = await checkEpisodeDeviation({ path: `作り物_確認用/本文/${name}.txt`, text: lines.join("\n"), memoMarkers: DEFAULT_MEMO_MARKERS, episode }, ground, deviationTypesFor("ollama", MODEL), call);
       console.log(JSON.stringify({ model: MODEL, name, seconds: Math.round((Date.now() - started) / 1000), shown: typoResultText(result, "本文やプロット"), findings: result.findings.map((f) => [f.line, f.reason, f.explanation, ...f.compare.map((c) => c.text)]) }));
+      expect(result.failures).toEqual([]);
+    }
+  }, 900_000);
+
+  // 矛盾検知（引継ぎ書 309章）：設定と食い違う所を2つ仕込んだ話と、食い違いの無い話を1話ずつ。当たり外れは合否にせず、記録に出す
+  it("矛盾検知を、食い違いを仕込んだ話と無い話で送り、確かめまで読める", async () => {
+    const call = ollamaCaller({ kind: "ollama", url: BASE }, MODEL, fetcher);
+    const root = "作り物_確認用";
+    const episodes: Record<string, string[]> = {
+      "第1話 手紙": ["　澪は、亡くなった父の手紙を読んだ。", "　灯台の鍵が入っていた。"],
+      "第2話 鍵": ON_PLOT,
+      "第3話 霧笛": [
+        "　霧の夜だった。澪は右目の下のほくろに指を当てて、海を見た。",
+        "「僕が鳴らすよ」と澪は言い、霧笛のひもを引いた。",
+        "　低い音が、港のほうへ流れていった。",
+        "　しばらくして、小さな船の灯りが見えた。",
+      ],
+    };
+    const store = new MemoryFileStore();
+    const put = (name: string, text: string) => store.putExternally(`${root}/${name}`, new TextEncoder().encode(text));
+    for (const [name, lines] of Object.entries(episodes)) put(`本文/${name}.txt`, lines.join("\n"));
+    const mio = {
+      ...emptyCharacter("char_001", "澪"),
+      summary: "灯台を継いだ姉",
+      appearance: "左目の下にほくろがある",
+      speechStyle: "ていねいな話し方",
+      firstPerson: { default: "わたし", variants: [] },
+      appearedChapters: [1, 2, 3],
+    };
+    put("設定/characters/char_001.json", JSON.stringify(mio));
+    const ground = (await readContradictionGround(store, root))!;
+    const capability = contradictionCapabilityFor("ollama", MODEL, await ollamaContextWindow({ kind: "ollama", url: BASE }, MODEL, fetcher));
+    for (const [name, chapter] of [["第2話 鍵", 2], ["第3話 霧笛", 3]] as const) {
+      const episode = { fileName: `${name}.txt`, chapterStart: chapter, chapterEnd: chapter, kind: "本編" } as EpisodeFile;
+      const started = Date.now();
+      const result = await checkEpisodeContradictions({ path: `${root}/本文/${name}.txt`, text: episodes[name]!.join("\n"), memoMarkers: DEFAULT_MEMO_MARKERS, episode, label: name }, ground, capability, call);
+      console.log(
+        JSON.stringify({
+          model: MODEL,
+          name,
+          seconds: Math.round((Date.now() - started) / 1000),
+          calls: result.calls,
+          shown: typoResultText(result, "本文や設定資料") + contradictionNotes({ ...result, badSettings: 0, skippedEpisodes: 0 }),
+          findings: result.findings.map((f) => [f.line, f.reason, f.explanation, ...f.compare.map((c) => c.text)]),
+        })
+      );
       expect(result.failures).toEqual([]);
     }
   }, 900_000);

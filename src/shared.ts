@@ -184,7 +184,24 @@ export { parseOrganization, type Organization } from "novel-ai-assistant/src/mod
 /* 設定資料（E）を見る（読むだけ。`platform/workMaterials.ts`）：欄の並びと名前は本体の `settingsSummary.ts` の describe* と同じ */
 export { membersOf } from "novel-ai-assistant/src/models/organization";
 export { parseWorldItem, WORLD_CATEGORY_LABELS, type WorldItem } from "novel-ai-assistant/src/models/world";
-export { parseForeshadow, type Foreshadow } from "novel-ai-assistant/src/models/foreshadow";
+export {
+  emptyForeshadow,
+  FORESHADOW_ID_PREFIX,
+  foreshadowFileName,
+  nextForeshadowId,
+  parseForeshadow,
+  type Foreshadow,
+} from "novel-ai-assistant/src/models/foreshadow";
+// 伏線の検知（本体の設計書6.35・P-25）：頼みの文・検算は本体のまま（`platform/foreshadowCheck.ts`）
+export {
+  buildForeshadowDetectPrompt,
+  FORESHADOW_DETECT_SCHEMA,
+  FORESHADOW_DETECT_SYSTEM_PROMPT,
+  FORESHADOW_DETECT_TEMPERATURE,
+} from "novel-ai-assistant/src/prompts/foreshadowDetect";
+export { parseForeshadowDetectResult, validateForeshadowCandidates, type KnownForeshadow } from "novel-ai-assistant/src/core/foreshadowValidation";
+export { lineHoldingQuote } from "novel-ai-assistant/src/core/relocateQuote";
+export { normalizeForComparison } from "novel-ai-assistant/src/core/groundedEvidence";
 export { FORESHADOW_STATUS_LABELS } from "novel-ai-assistant/src/core/ledgerProposalPlan";
 export { formatChapters } from "novel-ai-assistant/src/core/settingsMarkdown";
 export {

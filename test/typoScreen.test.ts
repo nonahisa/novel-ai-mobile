@@ -14,9 +14,9 @@ describe("見積もりと結果の1行", () => {
   });
 
   test("失敗は0件にしない", () => {
-    expect(typoResultText({ findings: [], failures: [], calls: 1, rejected: 0 })).toBe("指摘 0件");
+    expect(typoResultText({ findings: [], failures: [], calls: 1, rejected: 0 })).toBe("指摘はありませんでした");
     expect(typoResultText({ findings: [], failures: [{ chunk: 1, reason: "AI の答えが途中で切れました" }], calls: 1, rejected: 2 })).toBe(
-      "指摘 0件（本文と合わない 2件は外しました）。1か所は AI に見てもらえませんでした：AI の答えが途中で切れました"
+      "AI に見てもらえませんでした：AI の答えが途中で切れました"
     );
   });
 });

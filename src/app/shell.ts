@@ -399,11 +399,11 @@ export function ijiDokunHash(root: string, path: string): string {
 }
 
 /** AI で1話を見る画面の種類（`#/typo/`・`#/proofread/`・`#/ijidokun/`） */
-export const CHECK_KINDS = ["typo", "proofread", "ijidokun"] as const;
+export const CHECK_KINDS = ["typo", "proofread", "ijidokun", "deviation"] as const;
 export type CheckKind = (typeof CHECK_KINDS)[number];
 
 export function checkHash(kind: CheckKind, root: string, path: string): string {
-  return kind === "typo" ? typoHash(root, path) : kind === "proofread" ? proofreadHash(root, path) : ijiDokunHash(root, path);
+  return episodeHash(root, path).replace("#/episode/", `#/${kind}/`);
 }
 
 /** 覚えていた最後の話。作品の外・隠したフォルダーを指していたら捨てる */
@@ -500,7 +500,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // あらすじは台帳へ書くので灰色にし、押すと訳（設計書 13.1）
     const editorWork = (await isEditorWork(store, workRoot)) !== false;
     // AI が使えない機能は灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
-    const blocks = await aiBlocksNow(["typo", "proofread", "ijidokun", "synopsis"]);
+    const blocks = await aiBlocksNow(["typo", "proofread", "ijidokun", "deviation", "synopsis"]);
     // 校閲中の話なら、作者はいつでも鍵を外せる（設計書 13.5。本体の「編集者連携を解除」と同じ考え。外し忘れで作者が書けなくならない）
     const inWork = episode.startsWith(`${workRoot}/`) ? episode.slice(workRoot.length + 1) : undefined;
     const lock = inWork && !editorWork ? lockOfFile(await readWorkLocks(store, workRoot), inWork) : undefined;
@@ -509,6 +509,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       { id: "typo", label: "誤字脱字", off: blocks.has("typo") },
       { id: "proofread", label: "推敲", off: blocks.has("proofread") },
       { id: "ijidokun", label: "異字同訓", off: blocks.has("ijidokun") },
+      { id: "deviation", label: "プロット逸脱", off: blocks.has("deviation") },
       { id: "synopsis", label: "あらすじ", off: editorWork || blocks.has("synopsis") },
     ]).then(async (picked) => {
       if (editorWork && picked === "synopsis") return toast(EDITOR_BLOCKED_TEXT);
@@ -529,7 +530,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         if (!leaveGuard) render();
         return;
       }
-      if (picked !== "typo" && picked !== "proofread" && picked !== "ijidokun" && picked !== "synopsis") return;
+      if (picked !== "typo" && picked !== "proofread" && picked !== "ijidokun" && picked !== "deviation" && picked !== "synopsis") return;
       const go = () => {
         location.hash = picked === "synopsis" ? synopsisHash(workRoot, episode) : checkHash(picked, workRoot, episode);
       };
@@ -2993,7 +2994,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
   let busy = false;
   // 「AI で見る」の2つ：AI が使えなければ灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
   let blocks = new Map<AiAction, AiBlock>();
-  void aiBlocksNow(["typo", "proofread", "ijidokun"]).then((found) => {
+  void aiBlocksNow(["typo", "proofread", "ijidokun", "deviation"]).then((found) => {
     blocks = found;
     const typo = host.querySelector<HTMLElement>("[data-typo-path]");
     const proofread = host.querySelector<HTMLElement>("[data-proofread-path]");
@@ -3001,12 +3002,23 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     if (typo) markAiOff(typo, found.has("typo"));
     if (proofread) markAiOff(proofread, found.has("proofread"));
     if (ijidokun) markAiOff(ijidokun, found.has("ijidokun"));
+    const deviation = host.querySelector<HTMLElement>("[data-deviation-path]");
+    if (deviation) markAiOff(deviation, found.has("deviation"));
   });
   host.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     const entry = target.closest<HTMLElement>("[data-typo-path]");
     const proofreadEntry = target.closest<HTMLElement>("[data-proofread-path]");
     const ijidokunEntry = target.closest<HTMLElement>("[data-ijidokun-path]");
+    const deviationEntry = target.closest<HTMLElement>("[data-deviation-path]");
+    if (deviationEntry?.dataset.deviationPath && deviationEntry.dataset.deviationRoot) {
+      const { deviationRoot, deviationPath } = deviationEntry.dataset;
+      const go = () => {
+        location.hash = checkHash("deviation", deviationRoot, deviationPath);
+      };
+      if (blocks.has("deviation")) return void pressAiOff("deviation", async () => (await aiBlocksNow(["deviation"])).get("deviation"), go);
+      return go();
+    }
     const ai = entry ? "typo" : proofreadEntry ? "proofread" : ijidokunEntry ? "ijidokun" : undefined;
     // 灰色なら、その場でもう一度確かめ、使えればそのまま始める
     if (ai && blocks.has(ai)) {

@@ -303,7 +303,7 @@ test.describe("誤字脱字", () => {
     });
     await page.locator("#typoRun").click();
     await page.locator('[data-answer="yes"]').click();
-    await expect(page.locator("#typoProgress")).toHaveText("指摘 0件");
+    await expect(page.locator("#typoProgress")).toHaveText("指摘はありませんでした");
     expect(bodies).toHaveLength(3);
     // 1話目の指摘は残っている
     await page.locator('[data-tab="proposals"]').last().click();
@@ -339,7 +339,7 @@ test.describe("誤字脱字", () => {
     await expect(page.locator("#typoAi")).toContainText("gemini-a");
     await page.locator("#typoRun").click();
     await page.locator('[data-answer="yes"]').click();
-    await expect(page.locator("#typoProgress")).toHaveText("指摘 0件");
+    await expect(page.locator("#typoProgress")).toHaveText("指摘はありませんでした");
     expect(gemini).toBe(1);
     expect(claude).toBe(0);
     await page.evaluate(() => (location.hash = "#/ai"));

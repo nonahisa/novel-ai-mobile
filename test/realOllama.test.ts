@@ -4,7 +4,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ollamaCaller } from "../src/platform/localCallers";
 import { checkEpisodeTypos } from "../src/platform/typoCheck";
-import { DEFAULT_MEMO_MARKERS } from "../src/shared";
+import { checkEpisodeDeviation, deviationTypesFor } from "../src/platform/deviationCheck";
+import { typoResultText } from "../src/app/typoScreen";
+import { DEFAULT_MEMO_MARKERS, type EpisodeFile } from "../src/shared";
 
 /**
  * **本物の Ollama に作り物の本文を1回送る試し**（引継ぎ書 222章。2026-11-30 作者の答え「寝ている間に」）。
@@ -25,6 +27,33 @@ const fetcher = (url: string, init: RequestInit, timeoutMs: number) => {
   sent.push({ path: new URL(url).pathname, chars: typeof init.body === "string" ? init.body.length : 0, ...(body?.options?.num_ctx ? { numCtx: body.options.num_ctx } : {}) });
   return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 };
+
+const PLOT_LINES = [
+  "# 灯台守",
+  "",
+  "## あらすじ",
+  "",
+  "海辺の町の灯台を、姉の澪が亡くなった父から継ぐ。",
+  "第2話で、澪は灯台の鍵を開け、止まっていた灯りをともす方法を探す。",
+  "第3話で、霧の夜に弟の船が戻らず、澪は霧笛を鳴らして弟を港へ導く。",
+  "澪が、父のように人を待つ仕事を引き受けるまでの話。",
+];
+const ON_PLOT = [
+  "　鍵は重かった。澪は両手で回し、灯台の扉を開けた。",
+  "　階段は百二十段あった。上までのぼると、灯りは冷えて黙っていた。",
+  "　父の手帳に、灯りのともし方が書いてある。澪は一行ずつ指で追った。",
+  "「油を足して、芯を切る。それから待つ」",
+  "　声に出すと、父がそばにいるようだった。",
+  "　日が落ちるころ、小さな火がともった。澪は海を見て、明日もここへ来ようと思った。",
+];
+const OFF_PLOT = [
+  "　澪は朝から小麦粉をこねていた。町の真ん中に開いた菓子屋は、今日で三日目だった。",
+  "「いらっしゃいませ。焼きたてですよ」",
+  "　栗の菓子がよく売れた。澪は値札を書き直し、明日は桃の菓子も並べようと決めた。",
+  "　夕方、隣の花屋と売り上げを比べて笑った。灯台のことは、もう思い出さなかった。",
+  "　澪は売り上げを箱にしまい、菓子の新しい形を紙に描いた。",
+  "　都の大きな店に負けない菓子を作る。それが澪の夢だった。",
+];
 
 describe.skipIf(!REAL)("本物の Ollama（作り物の本文）", () => {
   let held = false;
@@ -48,4 +77,18 @@ describe.skipIf(!REAL)("本物の Ollama（作り物の本文）", () => {
     expect(result.failures).toEqual([]);
     expect(result.calls).toBe(1);
   }, 600_000);
+
+  // プロット逸脱（引継ぎ書 304章）：プロットから外した話と、プロットどおりの話を1話ずつ。答えの当たり外れは合否にせず、記録に出す
+  it("プロット逸脱を、外した話とプロットどおりの話で送り、答えを読める", async () => {
+    const call = ollamaCaller({ kind: "ollama", url: BASE }, MODEL, fetcher);
+    const plot = PLOT_LINES.join("\n");
+    const ground = { plot, synopses: [{ chapter: 1, synopsis: "姉の澪が、亡くなった父の灯台の鍵を受け取る。" }] };
+    for (const [name, chapter, lines] of [["第2話 鍵", 2, ON_PLOT], ["第3話 菓子屋", 3, OFF_PLOT]] as const) {
+      const episode = { fileName: `${name}.txt`, chapterStart: chapter, chapterEnd: chapter, kind: "本編" } as EpisodeFile;
+      const started = Date.now();
+      const result = await checkEpisodeDeviation({ path: `作り物_確認用/本文/${name}.txt`, text: lines.join("\n"), memoMarkers: DEFAULT_MEMO_MARKERS, episode }, ground, deviationTypesFor("ollama", MODEL), call);
+      console.log(JSON.stringify({ model: MODEL, name, seconds: Math.round((Date.now() - started) / 1000), shown: typoResultText(result, "本文やプロット"), findings: result.findings.map((f) => [f.line, f.reason, f.explanation, ...f.compare.map((c) => c.text)]) }));
+      expect(result.failures).toEqual([]);
+    }
+  }, 900_000);
 });

@@ -113,7 +113,7 @@ test.describe("異字同訓", () => {
     await expect(page.locator(".estimate")).toContainText("1 回");
     await page.locator("#typoRun").click();
     await page.locator('[data-answer="yes"]').click();
-    await expect(page.locator("#typoProgress")).toHaveText("指摘 0件");
+    await expect(page.locator("#typoProgress")).toHaveText("指摘はありませんでした");
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("米を【量る】");
     // 「体重を」は使い分けの目安の文にも入るので、訊いた文（【】つき）で見る

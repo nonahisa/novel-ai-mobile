@@ -8,7 +8,7 @@ import { readTextFile } from "../platform/textFile";
 import { findWorkRoots } from "../platform/workScan";
 import { ICON_BACK, escapeHtml } from "./menuScreen";
 import { mergeNoteRows, renderNoteBoard, type NoteRow } from "./noteBoard";
-import type { TypoProposal } from "./typoProposals";
+import { renderCompared, type TypoProposal } from "./typoProposals";
 
 /**
  * **下のタブ［校正・メモ］**（2026-12-08 作者の答え「下のタブも［校正・メモ］に揃える」。母艦経由。引継ぎ書 279章）。
@@ -156,9 +156,10 @@ function renderFocusItem(row: NoteRow): string {
       const id = escapeHtml(item.id);
       return (
         `<ol class="proposal-list"><li class="note-row proposal" data-proposal="${id}" data-note-kind="ai">` +
+        (item.compare ? renderCompared(item.compare) : "") +
         fix(item.target, item.suggestion) +
         why(`${item.reason}${item.explanation ? `：${item.explanation}` : ""}`) +
-        `<div class="proposal-actions"><button class="ghost" data-dismiss="${id}">見送る</button>${item.suggestion ? `<button data-accept="${id}">採る</button>` : ""}</div></li></ol>`
+        `<div class="proposal-actions"><button class="ghost" data-dismiss="${id}">見送る</button>${item.suggestion ? `<button data-accept="${id}">採る</button>` : item.compare ? `<button type="button" data-note-open>開く</button>` : ""}</div></li></ol>`
       );
     }
     case "editor": {

@@ -137,7 +137,7 @@ export { addCounts, emptyCounts } from "novel-ai-assistant/src/core/charCount";
 export { compareEpisodes } from "novel-ai-assistant/src/core/episodeOrder";
 export { detectEol } from "novel-ai-assistant/src/core/eolAudit";
 export { decodeBytes } from "novel-ai-assistant/src/core/textDecode";
-export { parsePlotMarkdown, updatePlotMarkdown, type PlotSections } from "novel-ai-assistant/src/core/plotDoc";
+export { parsePlotMarkdown, updatePlotMarkdown, writtenPlotSections, type PlotSections } from "novel-ai-assistant/src/core/plotDoc";
 export { matchWorkFormat, selectableWorkFormats, suggestWorkFormat, type WorkFormatDef, type WorkFormatKey } from "novel-ai-assistant/src/core/workFormat";
 /* 形式・ジャンル（作品の設定。本体の `features/setPlotBasics.ts`）：投稿先ごとのジャンル体系 */
 export { GENRE_SITES, formatGenres, listGenres, type GenreChoice, type GenreSite } from "novel-ai-assistant/src/core/genre";
@@ -246,6 +246,22 @@ export {
   IJI_DOKUN_JUDGE_TEMPERATURE,
   type IjiDokunQuestion,
 } from "novel-ai-assistant/src/prompts/ijiDokunJudge";
+// プロット逸脱（本体の設計書6.10.2・P-11）：頼みの文・プロットの切り方・前後のあらすじ・検算は本体のまま（`platform/deviationCheck.ts`）
+export {
+  buildDeviationCheckPrompt,
+  deviationBudget,
+  DEVIATION_CHECK_SCHEMA,
+  DEVIATION_CHECK_SYSTEM_PROMPT,
+  DEVIATION_CHECK_TEMPERATURE,
+  DEVIATION_TYPES,
+  LIGHT_DEVIATION_TYPES,
+  type DeviationType,
+} from "novel-ai-assistant/src/prompts/deviationCheck";
+export { describePlotTrim, deviationBodyOf, nearbyDeviationSynopses, trimPlotForDeviation } from "novel-ai-assistant/src/core/plotForDeviation";
+export { parseDeviationResult, sortDeviations, validateDeviations } from "novel-ai-assistant/src/core/deviationValidation";
+// モデルの大きさで機能の重さを決める（本体と同じ境目。画面には出さない）
+export { capabilityProfile } from "novel-ai-assistant/src/ai/capability";
+export { inferTier } from "novel-ai-assistant/src/ai/types";
 // 表記ゆれ検知（本体の設計書6.8.9。AI は使わない）：組の見つけ方・数え方は本体のまま（モバイル版は流れだけ。`platform/notationCheck.ts`）
 export { detectNotationVariants, dialogueOnlySurfaces, type NotationOccurrence, type NotationSource, type NotationVariantGroup } from "novel-ai-assistant/src/core/notationVariants";
 export { describeKoyobunReference } from "novel-ai-assistant/src/core/koyobunNotationTable";

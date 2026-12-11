@@ -19,7 +19,7 @@ import { askChoice } from "./dialog";
  *   ［すべての機能］の行は［提案］を開くだけ（AI を使わずに一覧を見られる）なので灰色にしない
  */
 
-export type AiAction = "typo" | "proofread" | "ijidokun" | "synopsis" | "enrich";
+export type AiAction = "typo" | "proofread" | "ijidokun" | "deviation" | "synopsis" | "enrich";
 /** 使えない訳。届かないときは、使うはずの AI の名前（「Claude」「Ollama」） */
 export type AiBlock = { kind: "none" } | { kind: "offline"; ai: string };
 
@@ -29,11 +29,12 @@ const FEATURE: Readonly<Record<AiAction, Parameters<typeof decideFeatureAI>[0]>>
   proofread: "proofread",
   // 異字同訓は推敲の AI を借りる（本体と同じ。推敲の仲間で、ここだけ別の AI だと作者が驚く）
   ijidokun: "proofread",
+  deviation: "deviation",
   synopsis: "generate",
   enrich: "extract",
 };
 /** 窓の文の機能の名前（統合の「誤字脱字の検知に使う AI がありません。」にそろえる） */
-const LABEL: Readonly<Record<AiAction, string>> = { typo: "誤字脱字の検知", proofread: "推敲", ijidokun: "異字同訓", synopsis: "あらすじ", enrich: "本文から読み直し" };
+const LABEL: Readonly<Record<AiAction, string>> = { typo: "誤字脱字の検知", proofread: "推敲", ijidokun: "異字同訓", deviation: "プロット逸脱", synopsis: "あらすじ", enrich: "本文から読み直し" };
 
 /** 押したときの窓の文（統合と同じ形。圏外は、なぜ届かないかが分かるように頭に添える） */
 export function aiBlockedText(action: AiAction, block: AiBlock): string {

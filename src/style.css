@@ -3232,3 +3232,22 @@ html:has(.pull-zone) body {
   color: var(--ink);
   font-weight: 400;
 }
+
+/* 直す字の無い指摘の、並べて見せる2行（「プロットでは」「この話では」。`typoProposals.ts` の `renderCompared`） */
+.proposal-compare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin: 0 0 6px;
+}
+.proposal-compare dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.proposal-compare dd {
+  margin: 0 0 6px;
+  font-family: var(--font-ms);
+  font-size: 15px;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}

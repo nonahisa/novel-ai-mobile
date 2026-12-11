@@ -8,7 +8,8 @@ import { readTextFile } from "../platform/textFile";
 import { checkEpisodeTypos, typoCheckChunks, type ModelCall, type TypoCheckInput, type TypoCheckResult } from "../platform/typoCheck";
 import { checkEpisodeProofread, readKeepWords } from "../platform/proofreadCheck";
 import { checkEpisodeIjiDokun, ijiDokunCallsOf, ijiDokunNarrowOf, readIjiDokunChoices, type IjiDokunNarrow } from "../platform/ijiDokunCheck";
-import type { KeepWord } from "../shared";
+import { checkEpisodeDeviation, deviationSourcesOf, deviationTypesFor, readDeviationGround, type DeviationGround, type DeviationInput } from "../platform/deviationCheck";
+import type { EpisodeFile, KeepWord } from "../shared";
 import { chooseAiForRun } from "./aiChoose";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
 import { toStorePath } from "../platform/paths";
@@ -27,8 +28,8 @@ import { addProposals, readProposals, replaceEpisodeProposals, writeProposals } 
  */
 
 export interface TypoRunDeps {
-  /** 誤字脱字か推敲か異字同訓か（見積もり・確認・走らせ方は同じ。頼む文と指摘の種類が違う） */
-  check: "typo" | "proofread" | "ijidokun";
+  /** 誤字脱字か推敲か異字同訓かプロット逸脱か（見積もり・確認・走らせ方は同じ。頼む文と指摘の種類が違う） */
+  check: "typo" | "proofread" | "ijidokun" | "deviation";
   /**
    * 同期で競合したまま、まだ［こちら］［あちら］［両方残す］を選んでいない話（置き場の中の場所）。設計書 6章「選ぶまで、
    * その話には AI を当てない」。競合の印〈<<<<<<<〉が本文に無くても、選ぶまでは当てない。省けば無い
@@ -79,11 +80,18 @@ export function renderTypoEstimate(view: {
   return `<dl class="estimate">${rows}</dl>${action}<p class="sync-result" id="typoProgress" role="status"></p><div id="typoAfter"></div>`;
 }
 
-/** 走らせたあとの1行（失敗は「0件」にしない） */
-export function typoResultText(result: TypoCheckResult): string {
-  const head = `指摘 ${result.findings.length}件` + (result.rejected > 0 ? `（本文と合わない ${result.rejected}件は外しました）` : "");
+/**
+ * 走らせたあとの1行。**「指摘が無い」と「読めなかった」を混ぜない**（どちらも0件に見える。2026-12-11 作者の答えの案）。
+ * `against` は、指摘を何と照らして外したか（プロット逸脱は「本文やプロット」）
+ */
+export function typoResultText(result: TypoCheckResult, against = "本文"): string {
+  const reasons = [...new Set(result.failures.map((f) => f.reason))].join("／");
+  const dropped = result.rejected > 0 ? `（${against}と合わない ${result.rejected}件は外しました）` : "";
+  // 1回も見てもらえなかった：指摘の数は言わない（「ありません」と読ませない）
+  if (result.failures.length > 0 && result.failures.length >= result.calls) return `AI に見てもらえませんでした：${reasons}`;
+  const head = (result.findings.length > 0 ? `指摘 ${result.findings.length}件` : "指摘はありませんでした") + dropped;
   if (result.failures.length === 0) return head;
-  return `${head}。${result.failures.length}か所は AI に見てもらえませんでした：${result.failures.map((f) => f.reason).join("／")}`;
+  return `${head}。${result.calls}回のうち${result.failures.length}回は AI に見てもらえませんでした：${reasons}`;
 }
 
 export function episodeName(path: string): string {
@@ -181,11 +189,23 @@ export function mountEpisodePicker(slot: HTMLElement, rows: readonly PickRow[], 
 }
 
 export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void {
-  const label = deps.check === "typo" ? "誤字脱字" : deps.check === "proofread" ? "推敲" : "異字同訓";
+  const label = { typo: "誤字脱字", proofread: "推敲", ijidokun: "異字同訓", deviation: "プロット逸脱" }[deps.check];
   /** AI へ頼む回数（誤字脱字・推敲は区切りの数。異字同訓は訊く文 20件ごとに1回） */
-  const callsFor = (input: TypoCheckInput): number => (deps.check === "ijidokun" ? ijiDokunCallsOf({ ...input, narrow: ijiNarrow }) : typoCheckChunks(input).length);
+  const callsFor = (input: TypoCheckInput): number => (deps.check === "ijidokun" ? ijiDokunCallsOf({ ...input, narrow: ijiNarrow }) : deps.check === "deviation" ? deviationSourcesOf(deviationInput(input)).length : typoCheckChunks(input).length);
   /** 異字同訓の訊く語の絞り（作品の全話から数える。本体 v1.13.0。`ijiDokunCheck.ts`） */
   let ijiNarrow: IjiDokunNarrow | undefined;
+  /** プロット逸脱：照らすプロットとあらすじ（無ければ走らせない）・話の一覧の1件（見出しと話数） */
+  let ground: DeviationGround | undefined;
+  const episodeOf = new Map<string, EpisodeFile>();
+  let format: DeviationInput["format"];
+  const deviationInput = (input: TypoCheckInput): DeviationInput => ({
+    path: input.path,
+    text: input.text,
+    memoMarkers: input.memoMarkers,
+    // 一覧に無い話（走らせる間に名前が変わった など）は、名前だけで見せる
+    episode: episodeOf.get(input.path) ?? ({ fileName: input.path.slice(input.path.lastIndexOf("/") + 1), chapterStart: null, chapterEnd: null, kind: "不明" } as EpisodeFile),
+    format,
+  });
   screen.innerHTML = `${renderAppBar(label, { back: true })}<div id="typoSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#typoSlot")!;
   const abort = new AbortController();
@@ -209,9 +229,12 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
       const series = await readSeriesTerms(deps.store, deps.root).catch(() => []);
       properNouns = [...own, ...series].map((entry) => entry.text);
       keepWords = await readKeepWords(deps.store, layout.settings);
+      format = work.format;
+      if (deps.check === "deviation") ground = await readDeviationGround(deps.store, layout.settings);
       undecided = new Set(await (deps.undecidedConflicts?.() ?? Promise.resolve<readonly string[]>([])).catch((): readonly string[] => []));
       rows = work.episodes.flatMap((episode) => {
         const path = toStorePath(episode.filePath);
+        if (path) episodeOf.set(path, episode);
         return path ? [{ path, name: episodeName(path), conflicted: episode.hasConflictMarkers === true || undecided.has(path) }] : [];
       });
       if (!rows.some((row) => row.path === deps.path)) rows.unshift({ path: deps.path, name: episodeName(deps.path), conflicted: undecided.has(deps.path) });
@@ -269,7 +292,13 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
         providerId: chosenProvider.id,
         providerName: chosenProvider.displayName,
         model: chosen.model,
-        notice: { sends: `本文 約${chars.toLocaleString("ja-JP")}字（${list.length}話）`, calls },
+        notice: {
+          sends:
+            `本文 約${chars.toLocaleString("ja-JP")}字（${list.length}話）` +
+            // プロットは話の数だけ繰り返し送る。1回ぶんの字数と、毎回送ることを言う
+            (ground ? `・プロット 約${ground.plot.length.toLocaleString("ja-JP")}字（1回ごと）${ground.synopses.length > 0 ? "・前後の話のあらすじ" : ""}` : ""),
+          calls,
+        },
       });
       if (!ok || !deps.stillHere()) return;
       const caller = await usable.caller(chosenProvider.id, chosen.model);
@@ -315,7 +344,9 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
                 ? await checkEpisodeTypos(input, counted, stopRun.signal)
                 : deps.check === "proofread"
                   ? await checkEpisodeProofread({ path: input.path, text: input.text, memoMarkers: input.memoMarkers, keepWords }, counted, stopRun.signal)
-                  : await checkEpisodeIjiDokun({ path: input.path, text: input.text, memoMarkers: input.memoMarkers, keepWords, narrow: ijiNarrow }, counted, stopRun.signal);
+                  : deps.check === "deviation"
+                    ? await checkEpisodeDeviation(deviationInput(input), ground!, deviationTypesFor(chosenProvider.id, chosen.model), counted, stopRun.signal)
+                    : await checkEpisodeIjiDokun({ path: input.path, text: input.text, memoMarkers: input.memoMarkers, keepWords, narrow: ijiNarrow }, counted, stopRun.signal);
             // 区切りを全部見終わる前に止めたなら、この話から走らせ直す（見られた区切りの指摘は足して残す）。
             // 最後の区切りを頼んでいるあいだに止めたのなら、この話は見終わっている
             const unfinished = stopRun.signal.aborted && result.calls < callsFor(input);
@@ -352,7 +383,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
           使用中のAI: `${chosenProvider.displayName} / ${chosen.model}`,
         });
       }
-      progress.textContent = typoResultText(total);
+      progress.textContent = typoResultText(total, deps.check === "deviation" ? "本文やプロット" : undefined) + (ground?.trimmedNote ? `。${ground.trimmedNote}` : "");
       slot.querySelector<HTMLElement>("#typoAfter")!.innerHTML = `<div class="menu-items"><button class="menu-item built" data-tab="proposals">提案の一覧</button></div>`;
     };
 
@@ -369,6 +400,8 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
       const chars = loaded.reduce((sum, item) => sum + countChars(item.input.text, true, item.input.memoMarkers).net, 0);
       const problem = conflicted
         ? "競合が残っている話には AI を当てません"
+        : deps.check === "deviation" && !ground
+          ? "照らすプロットがまだありません。パソコンの「プロット自力作成」か「プロット逆算」で作り、同期してください（AI は呼びません）"
         : calls === 0 && deps.check === "ijidokun"
           ? loaded.some((item) => ijiDokunCallsOf(item.input) > 0)
             ? "確かめる語は、どれも作品の中で同じ字に揃っているか、パソコンで「この字で通す」と決めた語です（AI は呼びません）"

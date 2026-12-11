@@ -1,4 +1,5 @@
 import { escapeHtml } from "./menuScreen";
+import type { ComparedLine } from "../platform/deviationCheck";
 import type { TypoFinding } from "../platform/typoCheck";
 
 /**
@@ -12,19 +13,20 @@ import type { TypoFinding } from "../platform/typoCheck";
 export const PROPOSALS_KEY = "novelai.proposals.typo";
 
 /** 提案の種類。無ければ誤字脱字（0.1.95 までに覚えた提案は誤字脱字だけ） */
-export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation";
+export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation" | "deviation";
 
 /**
  * 提案に並べる1件（誤字脱字・推敲。推敲は説明が付き、修正案が空のこともある）。
+ * 直す字の無い指摘（プロット逸脱）は、並べて見せる2行 `compare` を持つ（「プロットでは」「この話では」）。
  * 表記ゆれは、まとめて採るための `group`（「よい → 良い」）と、見つけたときの行の文 `lineText` を持つ（`platform/applyBulk.ts`）
  */
-export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string };
+export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; compare?: ComparedLine[] };
 
 export interface TypoProposal extends ProposalFinding {
   /** 作品（置き場の根から） */
   root: string;
   id: string;
-  kind?: "proofread" | "ijidokun" | "notation";
+  kind?: Exclude<ProposalKind, "typo">;
   /**
    * 指摘を覚えた時刻（ISO 8601。0.9.3 から）。同じ行の別の直しを先に採ったとき、これより後の控えだけをたどって原文を
    * 付け替える（`platform/sameLine.ts`）。無い指摘（前に覚えたもの）は付け替えない
@@ -42,11 +44,21 @@ export function kindOf(item: Pick<TypoProposal, "kind">): ProposalKind {
  */
 export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target" | "suggestion"> & { original?: string }, kind: ProposalKind = "typo"): string {
   if (kind === "notation") return `表記ゆれ:${finding.path}#${finding.line}#${finding.original ?? ""}#${finding.target}→${finding.suggestion}`;
-  return `${kind === "proofread" ? "推敲:" : kind === "ijidokun" ? "異字同訓:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}`;
+  return `${kind === "proofread" ? "推敲:" : kind === "ijidokun" ? "異字同訓:" : kind === "deviation" ? "プロット逸脱:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}`;
 }
 
 function toProposal(finding: ProposalFinding, root: string, kind: ProposalKind, now: Date): TypoProposal {
   return { ...finding, root, id: proposalId(finding, kind), ...(kind === "typo" ? {} : { kind }), at: now.toISOString() };
+}
+
+/** 並べて見せる2行の形（無くてもよい） */
+function isCompared(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.every((row) => typeof row === "object" && row !== null && typeof (row as ComparedLine).label === "string" && typeof (row as ComparedLine).text === "string"));
+}
+
+/** 並べて見せる2行。一覧の札と、電話の全画面の下で同じ形 */
+export function renderCompared(rows: readonly ComparedLine[]): string {
+  return `<dl class="proposal-compare">${rows.map((row) => `<dt>${escapeHtml(row.label)}</dt><dd>${escapeHtml(row.text)}</dd>`).join("")}</dl>`;
 }
 
 export function parseProposals(raw: string | null | undefined): TypoProposal[] {
@@ -60,9 +72,10 @@ export function parseProposals(raw: string | null | undefined): TypoProposal[] {
         item !== null &&
         ["root", "id", "path", "original", "target", "suggestion", "reason", "confidence"].every((key) => typeof (item as Record<string, unknown>)[key] === "string") &&
         Number.isInteger((item as Record<string, unknown>).line) &&
+        isCompared((item as Record<string, unknown>).compare) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).explanation) &&
         ["at", "group", "lineText"].every((key) => ["undefined", "string"].includes(typeof (item as Record<string, unknown>)[key])) &&
-        [undefined, "proofread", "ijidokun", "notation"].includes((item as Record<string, unknown>).kind as string | undefined)
+        [undefined, "proofread", "ijidokun", "notation", "deviation"].includes((item as Record<string, unknown>).kind as string | undefined)
     );
   } catch {
     return [];
@@ -192,7 +205,7 @@ function markTarget(original: string, target: string): string {
 export function renderProposalItem(item: TypoProposal, rowAttrs = "", rowClass = "proposal"): string {
   return (
     `<li class="${rowClass}" data-proposal="${escapeHtml(item.id)}" data-kind="${kindOf(item)}"${rowAttrs}>` +
-    `<p class="proposal-line">${renderLine(item)}</p>` +
+    (item.compare ? renderCompared(item.compare) : `<p class="proposal-line">${renderLine(item)}</p>`) +
     // 推敲の語尾単調・視点・長文などは修正案が空（直し方は作者に任せる）。そのときは［採る］を出さない
     (item.suggestion
       ? `<p class="proposal-fix"><span class="proposal-from">${escapeHtml(item.target)}</span> → <span class="proposal-to">${escapeHtml(item.suggestion)}</span></p>`
@@ -228,7 +241,9 @@ export function renderTypoEntry(last: { root: string; path: string } | undefined
     `<button class="menu-item built" data-proofread-path="${escapeHtml(last.path)}" data-proofread-root="${escapeHtml(last.root)}">` +
     `推敲<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button>` +
     `<button class="menu-item built" data-ijidokun-path="${escapeHtml(last.path)}" data-ijidokun-root="${escapeHtml(last.root)}">` +
-    `異字同訓<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button></div></section>` +
+    `異字同訓<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button>` +
+    `<button class="menu-item built" data-deviation-path="${escapeHtml(last.path)}" data-deviation-root="${escapeHtml(last.root)}">` +
+    `プロット逸脱<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button></div></section>` +
     // 作品の全話を見るもの（AI は使わない）。最後に開いた話の作品で走らせる（2026-12-11 作者の答え「両方に置く」）
     `<section class="menu-section"><h2>作品を見る</h2><div class="menu-items">` +
     `<button class="menu-item built" data-notation-root="${escapeHtml(last.root)}">表記ゆれ<span class="menu-note">${escapeHtml(last.root.slice(last.root.lastIndexOf("/") + 1))}</span></button></div></section>`

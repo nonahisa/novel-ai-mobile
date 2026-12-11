@@ -74,6 +74,7 @@ export const TABS: readonly PlannedTab[] = [
         items: [
           { label: "誤字脱字", action: "誤字脱字検知" },
           { label: "推敲", action: "推敲" },
+          { label: "プロット逸脱", action: "プロット逸脱検知" },
           { label: "あらすじ", action: "各話あらすじ" },
         ],
       },
@@ -268,6 +269,7 @@ export const BUILT_ACTIONS: Readonly<Record<string, ScreenId>> = {
   誤字脱字検知: "proposals",
   推敲: "proposals",
   異字同訓: "proposals",
+  プロット逸脱検知: "proposals",
   執筆統計: "stats",
   障害報告用の記録: "issueReport",
   作品名変更: "works",

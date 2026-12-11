@@ -1,5 +1,6 @@
 import { escapeHtml } from "./menuScreen";
 import type { ComparedLine } from "../platform/deviationCheck";
+import type { ForeshadowDraft } from "../platform/foreshadowCheck";
 import type { TypoFinding } from "../platform/typoCheck";
 
 /**
@@ -13,14 +14,15 @@ import type { TypoFinding } from "../platform/typoCheck";
 export const PROPOSALS_KEY = "novelai.proposals.typo";
 
 /** 提案の種類。無ければ誤字脱字（0.1.95 までに覚えた提案は誤字脱字だけ） */
-export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation" | "deviation" | "contradiction";
+export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation" | "deviation" | "contradiction" | "foreshadow";
 
 /**
  * 提案に並べる1件（誤字脱字・推敲。推敲は説明が付き、修正案が空のこともある）。
  * 直す字の無い指摘（プロット逸脱）は、並べて見せる2行 `compare` を持つ（「プロットでは」「この話では」）。
+ * 伏線の候補は、台帳へ書く中身 `foreshadow` を持つ（［採る］の代わりに［登録］。`foreshadowAccept.ts`）。
  * 表記ゆれは、まとめて採るための `group`（「よい → 良い」）と、見つけたときの行の文 `lineText` を持つ（`platform/applyBulk.ts`）
  */
-export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; compare?: ComparedLine[] };
+export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; compare?: ComparedLine[]; foreshadow?: ForeshadowDraft };
 
 export interface TypoProposal extends ProposalFinding {
   /** 作品（置き場の根から） */
@@ -46,7 +48,7 @@ export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target"
   // 矛盾検知は、同じ文に別の観点の食い違いが重なることがある（呼び方と場所など）。観点も番号に入れ、片方が落ちないようにする
   if (kind === "contradiction") return `矛盾検知:${finding.path}#${finding.line}#${finding.reason ?? ""}#${finding.target}`;
   if (kind === "notation") return `表記ゆれ:${finding.path}#${finding.line}#${finding.original ?? ""}#${finding.target}→${finding.suggestion}`;
-  return `${kind === "proofread" ? "推敲:" : kind === "ijidokun" ? "異字同訓:" : kind === "deviation" ? "プロット逸脱:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}`;
+  return `${kind === "proofread" ? "推敲:" : kind === "ijidokun" ? "異字同訓:" : kind === "deviation" ? "プロット逸脱:" : kind === "foreshadow" ? "伏線:" : ""}${finding.path}#${finding.line}#${finding.target}→${finding.suggestion}`;
 }
 
 function toProposal(finding: ProposalFinding, root: string, kind: ProposalKind, now: Date): TypoProposal {
@@ -56,6 +58,19 @@ function toProposal(finding: ProposalFinding, root: string, kind: ProposalKind, 
 /** 並べて見せる2行の形（無くてもよい） */
 function isCompared(value: unknown): boolean {
   return value === undefined || (Array.isArray(value) && value.every((row) => typeof row === "object" && row !== null && typeof (row as ComparedLine).label === "string" && typeof (row as ComparedLine).text === "string"));
+}
+
+/** 台帳へ書く中身の形（無くてもよい） */
+function isForeshadowDraft(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (typeof value !== "object" || value === null) return false;
+  const draft = value as Record<string, unknown>;
+  return ["label", "note", "quote"].every((key) => typeof draft[key] === "string") && (draft.chapter === null || typeof draft.chapter === "number");
+}
+
+/** 伏線の候補の［登録］（無ければ空）。一覧の札と、電話の全画面の下で同じ */
+export function foreshadowButton(item: Pick<TypoProposal, "id" | "foreshadow">): string {
+  return item.foreshadow ? `<button data-foreshadow="${escapeHtml(item.id)}">登録</button>` : "";
 }
 
 /** 並べて見せる2行。一覧の札と、電話の全画面の下で同じ形 */
@@ -75,9 +90,10 @@ export function parseProposals(raw: string | null | undefined): TypoProposal[] {
         ["root", "id", "path", "original", "target", "suggestion", "reason", "confidence"].every((key) => typeof (item as Record<string, unknown>)[key] === "string") &&
         Number.isInteger((item as Record<string, unknown>).line) &&
         isCompared((item as Record<string, unknown>).compare) &&
+        isForeshadowDraft((item as Record<string, unknown>).foreshadow) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).explanation) &&
         ["at", "group", "lineText"].every((key) => ["undefined", "string"].includes(typeof (item as Record<string, unknown>)[key])) &&
-        [undefined, "proofread", "ijidokun", "notation", "deviation", "contradiction"].includes((item as Record<string, unknown>).kind as string | undefined)
+        [undefined, "proofread", "ijidokun", "notation", "deviation", "contradiction", "foreshadow"].includes((item as Record<string, unknown>).kind as string | undefined)
     );
   } catch {
     return [];
@@ -212,8 +228,8 @@ export function renderProposalItem(item: TypoProposal, rowAttrs = "", rowClass =
     (item.suggestion
       ? `<p class="proposal-fix"><span class="proposal-from">${escapeHtml(item.target)}</span> → <span class="proposal-to">${escapeHtml(item.suggestion)}</span></p>`
       : "") +
-    `<p class="proposal-why">${escapeHtml(`${item.line}行・${kindOf(item) === "proofread" ? "推敲・" : ""}${item.reason}${item.explanation && kindOf(item) !== "notation" ? `：${item.explanation}` : ""}`)}</p>` +
-    `<div class="proposal-actions"><button class="ghost" data-dismiss="${escapeHtml(item.id)}">見送る</button>${item.suggestion ? `<button data-accept="${escapeHtml(item.id)}">採る</button>` : ""}</div>` +
+    `<p class="proposal-why">${escapeHtml(`${item.line}行・${kindOf(item) === "proofread" ? "推敲・" : kindOf(item) === "foreshadow" ? "伏線・" : ""}${item.reason}${item.explanation && kindOf(item) !== "notation" ? `：${item.explanation}` : ""}`)}</p>` +
+    `<div class="proposal-actions"><button class="ghost" data-dismiss="${escapeHtml(item.id)}">見送る</button>${item.suggestion ? `<button data-accept="${escapeHtml(item.id)}">採る</button>` : foreshadowButton(item)}</div>` +
     `</li>`
   );
 }

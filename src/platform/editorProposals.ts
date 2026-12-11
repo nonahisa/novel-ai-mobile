@@ -182,7 +182,7 @@ async function savedLineOf(store: FileStore, workRoot: string, path: string, lin
 }
 
 /** 検出（誤字脱字・推敲・異字同訓）の分類名（本体の提案パネルの分類と同じ字） */
-export const DETECTION_CATEGORY = { typo: "誤字脱字", proofread: "推敲", ijidokun: "異字同訓", notation: "表記ゆれ", deviation: "プロット逸脱", contradiction: "矛盾検知" } as const;
+export const DETECTION_CATEGORY = { typo: "誤字脱字", proofread: "推敲", ijidokun: "異字同訓", notation: "表記ゆれ", deviation: "プロット逸脱", contradiction: "矛盾検知", foreshadow: "伏線" } as const;
 
 /**
  * 3. 機械による検出の指摘を、本文に当てずに提案として置く（編集部の作品。本体の提案パネルの `proposeIssue` と同じ形：

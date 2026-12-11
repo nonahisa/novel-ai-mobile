@@ -6,6 +6,7 @@ import { ollamaCaller } from "../src/platform/localCallers";
 import { checkEpisodeTypos } from "../src/platform/typoCheck";
 import { checkEpisodeDeviation, deviationTypesFor } from "../src/platform/deviationCheck";
 import { checkEpisodeContradictions, contradictionCapabilityFor, readContradictionGround } from "../src/platform/contradictionCheck";
+import { checkEpisodeForeshadows } from "../src/platform/foreshadowCheck";
 import { ollamaContextWindow } from "../src/platform/localCallers";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { emptyCharacter } from "novel-ai-assistant/src/models/character";
@@ -138,6 +139,18 @@ describe.skipIf(!REAL)("本物の Ollama（作り物の本文）", () => {
           findings: result.findings.map((f) => [f.line, f.reason, f.explanation, ...f.compare.map((c) => c.text)]),
         })
       );
+      expect(result.failures).toEqual([]);
+    }
+  }, 900_000);
+
+  // 伏線検知（引継ぎ書 310章）：意味ありげな小道具を仕込んだ話と、何も仕込んでいない話を1話ずつ。当たり外れは合否にしない
+  it("伏線検知を、仕込んだ話と仕込んでいない話で送り、答えを読める", async () => {
+    const call = ollamaCaller({ kind: "ollama", url: BASE }, MODEL, fetcher);
+    const planted = [...ON_PLOT, "　手帳のあいだから、知らない名前の書かれた切符が落ちた。澪はすぐに拾い、誰にも言わなかった。", "　奥の扉だけは、どの鍵でも開かなかった。"];
+    for (const [name, lines] of [["第2話 鍵", planted], ["第3話 菓子屋", OFF_PLOT]] as const) {
+      const started = Date.now();
+      const result = await checkEpisodeForeshadows({ path: `作り物_確認用/本文/${name}.txt`, text: lines.join("\n"), chapter: { chapterStart: 2, chapterEnd: 2 }, memoMarkers: DEFAULT_MEMO_MARKERS, properNouns: [] }, name, [], call);
+      console.log(JSON.stringify({ model: MODEL, name, seconds: Math.round((Date.now() - started) / 1000), shown: typoResultText(result, undefined, "候補"), findings: result.findings.map((f) => [f.line, f.reason, f.explanation, f.original]) }));
       expect(result.failures).toEqual([]);
     }
   }, 900_000);

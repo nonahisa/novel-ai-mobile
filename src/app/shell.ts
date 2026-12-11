@@ -57,6 +57,7 @@ import { checkRemovable, removeWorkFolder } from "../platform/workRemove";
 import { buildUnsentExport, unsentExportName } from "../platform/editorWorkExport";
 import { placeTextFile } from "./placeTextFile";
 import { watchLongPress } from "./longPress";
+import { registerForeshadow } from "./foreshadowAccept";
 import { mountOrphanDrafts } from "./orphanDrafts";
 import { createDraftJournal, shouldRestore } from "./draftJournal";
 import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem, type ScanOptions, type ScannedWork, type WorkListItem } from "../platform/workScan";
@@ -399,7 +400,7 @@ export function ijiDokunHash(root: string, path: string): string {
 }
 
 /** AI で1話を見る画面の種類（`#/typo/`・`#/proofread/`・`#/ijidokun/`） */
-export const CHECK_KINDS = ["typo", "proofread", "ijidokun", "deviation", "contradiction"] as const;
+export const CHECK_KINDS = ["typo", "proofread", "ijidokun", "deviation", "contradiction", "foreshadow"] as const;
 export type CheckKind = (typeof CHECK_KINDS)[number];
 const isCheckKind = (value: string | undefined): value is CheckKind => (CHECK_KINDS as readonly (string | undefined)[]).includes(value);
 
@@ -512,6 +513,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       { id: "ijidokun", label: "異字同訓", off: blocks.has("ijidokun") },
       { id: "deviation", label: "プロット逸脱", off: blocks.has("deviation") },
       { id: "contradiction", label: "矛盾検知", off: blocks.has("contradiction") },
+      { id: "foreshadow", label: "伏線検知", off: blocks.has("foreshadow") },
       { id: "synopsis", label: "あらすじ", off: editorWork || blocks.has("synopsis") },
     ]).then(async (picked) => {
       if (editorWork && picked === "synopsis") return toast(EDITOR_BLOCKED_TEXT);
@@ -2987,6 +2989,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     for (const group of slot.querySelectorAll<HTMLElement>("[data-editor-work]")) {
       editorRootsSeen.add(group.dataset.noteRoot!);
       for (const actions of group.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
+      // 伏線の台帳は作者の作品のもの。編集部の作品では登録しない
+      for (const button of group.querySelectorAll<HTMLElement>("[data-foreshadow]")) button.remove();
     }
     labelEditorAccepts();
   };
@@ -3088,7 +3092,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     // 電話の幅の全画面（`noteTab.ts` の `renderNoteFocus`）：［←］で閉じる。中のボタンを押したら、動いたあとで閉じる（一覧が描き直る）
     const focus = target.closest<HTMLElement>(".note-focus");
     if (target.closest("[data-note-focus-close]")) return void focus?.remove();
-    if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-editor-decide]")) queueMicrotask(() => focus.remove());
+    if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-foreshadow], button[data-editor-decide]")) queueMicrotask(() => focus.remove());
     const group = target.closest<HTMLElement>("[data-note-path]");
     // 電話の幅では、行を押すと全画面で1件を見る（上半分に本文の蛍光ペン、下半分にその1件とボタン。2026-12-08 作者の指定。スマホだけ）
     const rowEl = target.closest<HTMLElement>(".note-row");
@@ -3106,6 +3110,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
           if (shown.editorWork) {
             for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
             for (const button of panel.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
+            for (const button of panel.querySelectorAll<HTMLElement>("[data-foreshadow]")) button.remove();
           }
           panel.querySelector("#noteFocusCurrent")?.scrollIntoView({ block: "center" });
         })
@@ -3156,6 +3161,14 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     }
     const dismiss = target.closest<HTMLElement>("[data-dismiss]")?.dataset.dismiss;
     if (dismiss) return repaint(withoutProposal(readProposals(globalThis.localStorage), dismiss));
+    // 伏線の候補：台帳へ1件書く（本文は替えない）。続けて押した分は、書く側で1件ずつ並ぶ
+    const foreshadow = target.closest<HTMLButtonElement>("[data-foreshadow]");
+    if (foreshadow) {
+      foreshadow.disabled = true;
+      const beforeWrite = touchedRecorder(store);
+      void registerForeshadow({ store, toast, busyRepos, ...(beforeWrite ? { beforeWrite } : {}) }, foreshadow.dataset.foreshadow!).then(() => void paint());
+      return;
+    }
     const accept = target.closest<HTMLElement>("[data-accept]")?.dataset.accept;
     if (!accept || busy) return;
     const proposal = readProposals(globalThis.localStorage).find((item) => item.id === accept);

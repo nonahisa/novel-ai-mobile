@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { emptyForeshadow } from "novel-ai-assistant/src/models/foreshadow";
 import { checkEpisodeForeshadows } from "../src/platform/foreshadowCheck";
 import { addForeshadow, knownForeshadows, readForeshadowLedger } from "../src/platform/foreshadowStore";
+import { foreshadowNotes, typoResultText } from "../src/app/typoScreen";
+import { addProposals, parseProposals, renderProposalItem } from "../src/app/typoProposals";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { TYPO_CHUNK_CHARS, type ModelCall, type TypoCheckInput } from "../src/platform/typoCheck";
 import { DEFAULT_MEMO_MARKERS, parseForeshadow } from "../src/shared";
@@ -141,5 +143,24 @@ describe("台帳へ1件足す", () => {
     const store = new MemoryFileStore();
     await addForeshadow(store, SETTINGS, DRAFT);
     expect(knownForeshadows(await readForeshadowLedger(store, SETTINGS))).toEqual([{ label: DRAFT.label, plantedQuote: DRAFT.quote }]);
+  });
+});
+
+describe("画面に出す形", () => {
+  it("候補は［採る］でなく［登録］を持ち、覚え直しても登録する中身が残る。形の崩れた候補は読まない", async () => {
+    const result = await checkEpisodeForeshadows(input(), "第3話", [], answer([item()]));
+    const saved = parseProposals(JSON.stringify(addProposals([], "灯台守_確認用", result.findings, "foreshadow")));
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.foreshadow).toEqual({ label: "銀の懐中時計", note: "時計に、人に言えない事情がある", quote: item().quote, chapter: 3 });
+    const html = renderProposalItem(saved[0]!);
+    expect(html).toContain("data-foreshadow=");
+    expect(html).toContain("2行・伏線・銀の懐中時計：時計に、人に言えない事情がある");
+    expect(html).not.toContain("data-accept");
+    expect(parseProposals(JSON.stringify([{ ...saved[0], foreshadow: { label: 1 } }]))).toEqual([]);
+  });
+  it("もう在るもの・読めない台帳を、候補の数と分けて言う", () => {
+    expect(foreshadowNotes({ duplicates: 0, unreadable: 0 })).toBe("");
+    expect(foreshadowNotes({ duplicates: 2, unreadable: 1 })).toContain("2件は出していません");
+    expect(typoResultText({ findings: [], failures: [], calls: 1, rejected: 0 }, undefined, "候補")).toBe("候補はありませんでした");
   });
 });

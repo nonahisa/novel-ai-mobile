@@ -2972,7 +2972,9 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     const groups = await collectNoteGroups(store, readProposals(globalThis.localStorage), lastEpisodeInWorks(), readEditorMode(globalThis.localStorage)).catch(() => []);
     if (seq !== paintSeq || !slot.isConnected) return;
     shownGroups = groups;
-    const kinds = await classifyWorks(store, [...new Set(readProposals(globalThis.localStorage).map((item) => item.root).concat(readBulkRecords(globalThis.localStorage).map((record) => record.root)))]);
+    // まとめて採る組も控えも無ければ、作品の見分けは読まない（描き直しを長くしない）
+    const bulkRoots = [...new Set([...readProposals(globalThis.localStorage).filter((item) => item.group !== undefined), ...readBulkRecords(globalThis.localStorage)].map((item) => item.root))];
+    const kinds = bulkRoots.length > 0 ? await classifyWorks(store, bulkRoots) : { author: [] as string[] };
     if (seq !== paintSeq || !slot.isConnected) return;
     // まとめて採るのは作者の作品だけ（編集部の作品は本文に当てない）。編集者モードでは出さない
     const roots = new Set(readEditorMode(globalThis.localStorage) ? [] : kinds.author);
@@ -3118,7 +3120,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       const status = decide.dataset.editorDecide as "accepted" | "rejected" | "read";
       void (async () => {
         const proposal = (await readEditorProposals(store, root)).find((view) => view.id === decide.dataset.editorProposal);
-        if (!proposal) return;
+        // 描き直す前の一覧で、もう決めた提案をもう一度押したときは何もしない（2度当てない）
+        if (!proposal || proposal.status !== "pending") return;
         if (status === "accepted") {
           const applied = await acceptEditorProposalInFile(store, path, proposal, root);
           if (applied === "stale") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
@@ -3132,7 +3135,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
         }
         await decideEditorProposal(store, root, proposal.id, status, readGithubUser(globalThis.localStorage)?.login);
         toast(status === "accepted" ? "採りました" : status === "rejected" ? "見送りました" : "読んだ印を付けました");
-        await paint();
+        // 描き直しは待たない。待つと、そのあいだに押した次の［採る］が黙って捨てられる（2026-12-11 の CI で1件。引継ぎ書 307章）
+        void paint();
       })()
         .catch((error: unknown) => {
           noteFailure("編集者の提案の採否", error);

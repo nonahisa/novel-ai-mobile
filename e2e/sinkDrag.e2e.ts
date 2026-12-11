@@ -13,12 +13,12 @@ const EPISODE = "灯台守_確認用/本文/第1話 手紙.txt";
 const BODY = "姉から手紙が届いた。灯台の階段をのぼる。\n";
 
 /** `trial` を渡さなければ既定（0.2.45〜 "maptouch"：動きを写す・押しは受け口。引継ぎ書 242章） */
-async function openRightSink(page: Page, trial?: "map" | "maptouch"): Promise<void> {
+async function openRightSink(page: Page, trial?: "map" | "maptouch", more: Record<string, string> = {}): Promise<void> {
   await page.addInitScript((value) => {
     delete (window as unknown as { EditContext?: unknown }).EditContext;
     if (value) window.localStorage.setItem("novelai.debug.sinkTrial", value);
   }, trial ?? "");
-  await openWithWorks(page, "#/display", { ...FAKE_WORKS, [EPISODE]: BODY });
+  await openWithWorks(page, "#/display", { ...FAKE_WORKS, [EPISODE]: BODY, ...more });
   await page.locator('[data-line="right"]').click();
   await page.evaluate(() => (location.hash = "#/works"));
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
@@ -229,15 +229,81 @@ for (const orientation of ["vertical", "horizontal"] as const) {
       return el.classList.contains("vertical") ? { x: r.x + r.width / 2, y: r.y + r.height * 0.2 } : { x: r.x + r.width * 0.2, y: r.y + r.height / 2 };
     });
     await page.mouse.move(point.x, point.y);
-    await page.waitForTimeout(200);
+    // 待つ時間は、押す前（空白の待ち 0.45 秒）と押しているあいだ（長押しの 0.45 秒）の両方に余白を取る。前は 350 ミリ秒押していて、
+    // CI で長押しになった（引継ぎ書 308章）
+    await page.waitForTimeout(250);
     await page.mouse.down();
     // 押しているあいだ：空白の待ち（打ってから 0.45 秒）を過ぎても、本文はまだ描き直さない（長押しの 0.45 秒より短く押す）
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(280);
     expect(await paneText(page)).toBe(BODY);
     await page.mouse.up();
     await expect.poll(() => paneText(page)).toBe(BODY.slice(0, 5) + "　" + BODY.slice(5));
     await expect.poll(() => caretIndex(page)).toBe(11);
   });
+
+  test(`空白1字を打った直後に押して、欄の外で離しても、空白は入る（${orientation === "vertical" ? "縦書き" : "横書き"}）`, async ({ page }) => {
+    await openRightSink(page);
+    if (orientation === "horizontal") {
+      await page.locator("#orientToggle").click();
+      await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
+    }
+    await pressBefore(page, 5);
+    await page.keyboard.insertText("　");
+    // 字の場所は欄の中で1度に読む（`boundingBox` は、描き直しと重なると読めないことがある）
+    const point = await page.locator("#msEditor").evaluate((el) => {
+      const r = el.querySelector('[data-i="10"]')!.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    await expect.poll(() => paneText(page), { timeout: 3000 }).toBe(BODY.slice(0, 5) + "　" + BODY.slice(5));
+  });
+
+  /**
+   * 待っている空白を「いまの選び」へ入れていたので、長押しで選んだ語が空白に替わって消えた（0.2.52〜0.9.15。引継ぎ書 308章）。
+   * 指は押した所（受け口）で、マウスは指の下に出たつまみの上で離れる。離れ方が違うので両方見る
+   */
+  for (const by of ["指", "マウス"] as const) {
+    test(`空白1字を打った直後に別の語を長押ししても、空白は打った所に入り、語は消えない（${by}・${orientation === "vertical" ? "縦書き" : "横書き"}）`, async ({ page }) => {
+      await openRightSink(page);
+      if (orientation === "horizontal") {
+        await page.locator("#orientToggle").click();
+        await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
+      }
+      await pressBefore(page, 5);
+      const pointOf = (at: number) =>
+        page.locator("#msEditor").evaluate((el, i) => {
+          const r = el.querySelector(`[data-i="${i}"]`)!.getBoundingClientRect();
+          return el.classList.contains("vertical") ? { x: r.x + r.width / 2, y: r.y + r.height * 0.2 } : { x: r.x + r.width * 0.2, y: r.y + r.height / 2 };
+        }, at);
+      const point = await pointOf(10);
+      const cdp = await page.context().newCDPSession(page);
+      await page.keyboard.insertText("　");
+      if (by === "指") await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      else {
+        await page.mouse.move(point.x, point.y);
+        await page.mouse.down();
+      }
+      await page.waitForTimeout(800);
+      if (by === "指") await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      else await page.mouse.up();
+      const WITH_SPACE = BODY.slice(0, 5) + "　" + BODY.slice(5);
+      await page.waitForTimeout(700);
+      expect(await paneText(page)).toBe(WITH_SPACE);
+      // 選んでいるのは、押した語のまま（空白を入れたぶんだけ後ろへずれる）
+      const chosen = await page.locator("#msEditor").evaluate((el) => Array.from(el.querySelectorAll(".sink-view [data-i].sel"), (span) => span.textContent).join(""));
+      expect(chosen).toBe("灯台");
+      // そのあと別の所を押しても替わらず、ファイルにもそのまま入る
+      const other = await pointOf(1);
+      await page.mouse.click(other.x, other.y);
+      await page.waitForTimeout(700);
+      expect(await paneText(page)).toBe(WITH_SPACE);
+      await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 6000 });
+      expect(await readFakeFile(page, EPISODE)).toBe(WITH_SPACE);
+    });
+  }
 }
 
 /**
@@ -295,4 +361,42 @@ test("原稿の画面の記録に、受け口の行（キー・確定・選び�
   expect(log).toContain("受け口の形：");
   expect(log).toContain("キー Backspace");
   expect(log).not.toContain("灯");
+});
+
+const SPACED = BODY.slice(0, 5) + "　" + BODY.slice(5);
+const EPISODE2 = "灯台守_確認用/本文/第2話 返事.txt";
+const BODY2 = "返事を書いた。\n";
+
+/** 空白を待っているあいだ（0.45 秒）に離れても、打った話に入って保存される。ほかの話には入らない（引継ぎ書 308章） */
+test("空白1字を打ってすぐ話の一覧へ戻り、別の話を開いても、空白は打った話に入り、別の話は替わらない", async ({ page }) => {
+  await openRightSink(page, undefined, { [EPISODE2]: BODY2 });
+  await pressBefore(page, 5);
+  await page.keyboard.insertText("　");
+  await page.evaluate(() => history.back());
+  await expect(page.locator(".ep-list .ep").first()).toBeVisible();
+  // 広い段では一覧がいつも横に出ているので、一覧が見えても、まだ離れ終えていないことがある。保存されるまで待つ
+  await expect.poll(() => readFakeFile(page, EPISODE)).toBe(SPACED);
+  await page.locator(".ep-list .ep", { hasText: "返事" }).click();
+  await expect.poll(() => paneText(page)).toBe(BODY2);
+  await page.waitForTimeout(700);
+  expect(await paneText(page)).toBe(BODY2);
+  expect(await readFakeFile(page, EPISODE2)).toBe(BODY2);
+  expect(await readFakeFile(page, EPISODE)).toBe(SPACED);
+});
+
+test("空白1字を打ってすぐ［元に戻す］を押すと、空白だけが無くなり、あとから入らない。［やり直す］で入る", async ({ page }) => {
+  await openRightSink(page);
+  await pressBefore(page, 5);
+  await page.keyboard.insertText("　");
+  // ［元に戻す］は手が1つも無いと押せないので、1つめの空白が入ってから、2つめを打ってすぐ押す
+  await expect.poll(() => paneText(page)).toBe(SPACED);
+  await page.keyboard.insertText("　");
+  await page.locator('[data-tool="undo"]').click();
+  const undone = await paneText(page);
+  await page.waitForTimeout(700);
+  expect(await paneText(page)).toBe(undone);
+  expect(undone.replaceAll("　", "")).toBe(BODY);
+  await page.locator('[data-tool="redo"]').click();
+  await page.waitForTimeout(700);
+  expect(await paneText(page)).toBe(BODY.slice(0, 5) + "　　" + BODY.slice(5));
 });

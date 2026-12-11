@@ -59,6 +59,8 @@ export interface EditContextPane {
   setSelection(anchor: number, focus: number): void;
   /** 変換中か（変換中は範囲の長押し・つまみを止める） */
   isComposing(): boolean;
+  /** 少し待ってから入れる字があれば、いま入れる（受け口の空白1字。`imeSinkPane.ts`） */
+  settleHeld?(): void;
   /** 本文を替え、カーソルを `caret` に置く（道具帯・取り消し） */
   setTextAt(text: string, caret: number): void;
   setOrientation(orientation: Orientation): void;

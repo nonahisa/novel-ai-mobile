@@ -63,6 +63,53 @@ export function commitSinkValue(state: SinkState, value: string): SinkState {
   return { text, selection: at, anchor: at, composing: false, compText: "" };
 }
 
+/** 少し待ってから本文へ入れる字（`imeSinkPane.ts` の空白1字）と、**打ったときの場所**（範囲を選んでいたら、その範囲） */
+export interface HeldInput {
+  text: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * 待っていた字を入れたあとの、本文の位置 `at`。待っていた字より後ろの位置は、入れたぶんだけずれる。
+ * 打った場所ちょうどは字のうしろへ（打ったあとのカーソルの所）。`rangeEnd`（範囲の末）なら手前に残す（範囲に空白を含めない）
+ */
+export function shiftPastHeld(held: HeldInput, at: number, rangeEnd = false): number {
+  if (at < held.start || (rangeEnd && at === held.start)) return at;
+  if (at >= held.end) return at + held.text.length - (held.end - held.start);
+  return held.start + held.text.length;
+}
+
+/** 範囲（`anchor`・`focus`）を、待っていた字を入れたあとの位置へずらす */
+export function shiftRangePastHeld(held: HeldInput, anchor: number, focus: number): { anchor: number; focus: number } {
+  return { anchor: shiftPastHeld(held, anchor, anchor > focus), focus: shiftPastHeld(held, focus, focus > anchor) };
+}
+
+/**
+ * **待っていた字を、打ったときの場所へ入れる**。いまの選びは、入れたぶんだけずらす。
+ * いまの選びへ入れてはいけない：待っているあいだに長押しで語を選ぶと、その語が空白に替わって消えた
+ * （0.2.52〜0.9.15。2026-12-11 CI で見つけた。引継ぎ書 308章）
+ */
+export function commitHeldInput(state: SinkState, held: HeldInput): SinkState {
+  const { anchor, focus } = shiftRangePastHeld(held, state.anchor, state.selection);
+  return { ...state, text: state.text.slice(0, held.start) + held.text + state.text.slice(held.end), anchor, selection: focus };
+}
+
+/** 本文が外から替わった（貼り付け・元に戻す・取り込み）とき、待っている字の場所を、替わった所の前後で合わせ直す */
+export function rebaseHeld(held: HeldInput, before: string, after: string): HeldInput {
+  if (before === after) return held;
+  const most = Math.min(before.length, after.length);
+  let head = 0;
+  while (head < most && before[head] === after[head]) head++;
+  let tail = 0;
+  while (tail < most - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  const changedEnd = before.length - tail;
+  if (held.end <= head) return held;
+  if (held.start >= changedEnd) return { ...held, start: held.start + after.length - before.length, end: held.end + after.length - before.length };
+  // 打った場所そのものが替わった：替わった所のうしろへ。範囲とは置き換えない（新しい本文の字を消さない）
+  return { ...held, start: after.length - tail, end: after.length - tail };
+}
+
 /**
  * 変換が始まったとき、選んでいる範囲を本文から外す（変換中の字は範囲と置き換わる）。範囲が無ければそのまま。
  * 受け口の中身には触らない（iOS は変換中に受け口を書き換えると、変換中の字を確定してしまう）

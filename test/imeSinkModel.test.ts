@@ -8,7 +8,9 @@ import {
   sinkIdle,
   SINK_TAIL,
   sinkMoveFor,
+  commitHeldInput,
   commitSinkValue,
+  rebaseHeld,
   dropRangeForComposition,
   initialSinkState,
   pageEditFor,
@@ -156,5 +158,39 @@ describe("幅のある字の受け口の「後ろへ消す」（試し）", () =
   it("変換中・打った字が残っているときは受け持たない", () => {
     expect(pageEditFor("deleteContentBackward", sinkIdle(2), true, true)).toBeUndefined();
     expect(pageEditFor("deleteContentBackward", SINK_SENTINEL + "あ" + SINK_PAD + SINK_TAIL, false, true)).toBeUndefined();
+  });
+});
+
+describe("少し待ってから入れる空白（打ったときの場所へ入れる。引継ぎ書 308章）", () => {
+  const TEXT = "姉から手紙が届いた。灯台の階段";
+  const held = { text: "　", start: 5, end: 5 };
+  const at = (anchor: number, selection: number) => ({ ...initialSinkState(TEXT), anchor, selection });
+  it("カーソルが打った所のままなら、空白のうしろへ進む", () => {
+    expect(commitHeldInput(at(5, 5), held)).toMatchObject({ text: "姉から手紙　が届いた。灯台の階段", anchor: 6, selection: 6 });
+  });
+  it("待っているあいだに後ろの語を選んでも、語は消えず、選びは同じ語のまま", () => {
+    const done = commitHeldInput(at(10, 12), held);
+    expect(done.text).toBe("姉から手紙　が届いた。灯台の階段");
+    expect(done.text.slice(done.anchor, done.selection)).toBe("灯台");
+  });
+  it("打った所のすぐ前・すぐ後ろの語を選んでも、空白を範囲に含めない（逆向きに選んだときも）", () => {
+    const before = commitHeldInput(at(3, 5), held);
+    expect(before.text.slice(before.anchor, before.selection)).toBe("手紙");
+    const back = commitHeldInput(at(5, 3), held);
+    expect(back.text.slice(back.selection, back.anchor)).toBe("手紙");
+    const after = commitHeldInput(at(5, 6), held);
+    expect(after.text.slice(after.anchor, after.selection)).toBe("が");
+  });
+  it("範囲を選んで打った空白は、いままでどおりその範囲と置き換わる", () => {
+    expect(commitHeldInput(at(3, 5), { text: "　", start: 3, end: 5 })).toMatchObject({ text: "姉から　が届いた。灯台の階段", anchor: 4, selection: 4 });
+  });
+  it("待っているあいだに本文が外から替わったら、場所を合わせ直す", () => {
+    // 前が増えた・うしろが増えた・打った所に貼った（空白は貼った字の前。打った順）
+    expect(rebaseHeld(held, TEXT, "朝、" + TEXT)).toMatchObject({ start: 7, end: 7 });
+    expect(rebaseHeld(held, TEXT, TEXT + "。")).toMatchObject({ start: 5, end: 5 });
+    expect(rebaseHeld(held, TEXT, "姉から手紙とペンが届いた。灯台の階段")).toMatchObject({ start: 5, end: 5 });
+    // 打った所を含む範囲が別の字になった：新しい字は消さない
+    expect(rebaseHeld({ text: "　", start: 3, end: 5 }, TEXT, "姉から電報が届いた。灯台の階段")).toMatchObject({ start: 5, end: 5 });
+    expect(rebaseHeld(held, TEXT, "短い")).toMatchObject({ start: 2, end: 2 });
   });
 });

@@ -17,12 +17,17 @@ import {
   clampSinkSelection,
   type SinkLinesDrag,
   stepUnits,
+  commitHeldInput,
   commitSinkValue,
   dropRangeForComposition,
+  type HeldInput,
   initialSinkState,
   pageEditFor,
   readSinkValue,
+  rebaseHeld,
   renderSinkHtml,
+  shiftPastHeld,
+  shiftRangePastHeld,
   sinkDisplayState,
   type SinkState,
 } from "./imeSinkModel";
@@ -204,16 +209,18 @@ export function mountImeSinkPane(
    * **打った空白1字は、少しだけ待ってから本文へ入れる**（動きを写す形のときだけ。2026-12-01 Mac の 0.2.46 の結果。引継ぎ書 244章）。
    * 横書きで本文を押した直後に指2本（シフト＋空白キー）を使うと、iPad は空白キーの押しを全角の空白1字として打ってから
    * トラックパッドに替わり、原稿に空白が1字余計に入った。0.45 秒のうちに空白キーでの動きが始まったら、その空白は入れない。
-   * ほかの字を打つ・消す・押す・キーを押すなどがあれば、その前に入れる（打った順を守る）
+   * ほかの字を打つ・消す・押す・キーを押すなどがあれば、その前に入れる（打った順を守る）。
+   * **入れるのは、いまの選びではなく、打ったときの場所**（`commitHeldInput`）。いまの選びへ入れていたので、待っているあいだに
+   * 長押しで語を選ぶと、その語が空白に替わって消えた（引継ぎ書 308章）
    */
-  let pendingSpace: { text: string; timer: number } | undefined;
+  let pendingSpace: (HeldInput & { timer: number }) | undefined;
   const flushSpace = () => {
     if (!pendingSpace) return;
     window.clearTimeout(pendingSpace.timer);
-    const space = pendingSpace.text;
+    const held = pendingSpace;
     pendingSpace = undefined;
-    state = commitSinkValue(state, space);
-    log(`確定「${space}」（待っていた空白）`);
+    state = commitHeldInput(state, held);
+    log(`確定「${held.text}」（待っていた空白）`);
     changed();
   };
   const dropSpace = () => {
@@ -230,7 +237,7 @@ export function mountImeSinkPane(
     resetSink();
     flushSpace();
     if (mapping && backspaces === 0 && forwards === 0 && (inserted === " " || inserted === "　")) {
-      pendingSpace = { text: inserted, timer: window.setTimeout(flushSpace, 450) };
+      pendingSpace = { text: inserted, ...rangeOf(state), timer: window.setTimeout(flushSpace, 450) };
       log(`空白「${inserted}」を少し待つ（空白キーでの動きが始まったら入れない）`);
       return;
     }
@@ -485,10 +492,13 @@ export function mountImeSinkPane(
   /** 待っている空白を打った所へ入れ、押した字（入れる前の描き方で読んだ位置）を、入れたぶんだけ後ろへずらす */
   const flushSpaceBefore = (to: number | undefined): number | undefined => {
     if (!pendingSpace) return to;
-    const from = rangeOf(state).start;
-    const length = state.text.length;
+    const held = pendingSpace;
     flushSpace();
-    return to !== undefined && to >= from ? to + state.text.length - length : to;
+    return to === undefined ? to : shiftPastHeld(held, to);
+  };
+  /** 本文を外から差し替えるとき（貼り付け・元に戻す・取り込み）、待っている空白の場所を新しい本文に合わせる */
+  const rebasePending = (next: string) => {
+    if (pendingSpace) pendingSpace = { ...rebaseHeld(pendingSpace, state.text, next), timer: pendingSpace.timer };
   };
   const onClick = (e: MouseEvent) => {
     if (e.target === sink && !touchMapped) return;
@@ -519,8 +529,9 @@ export function mountImeSinkPane(
     }
   };
   element.addEventListener("pointerdown", onPointerDown);
-  element.addEventListener("pointerup", onPointerEnd);
-  element.addEventListener("pointercancel", onPointerEnd);
+  // 離すのは文書で受ける：長押しで選ぶと指の下に末のつまみ（欄の外の層）が出て、欄では離したことが届かず、空白が待ったままになった
+  document.addEventListener("pointerup", onPointerEnd, true);
+  document.addEventListener("pointercancel", onPointerEnd, true);
   element.addEventListener("click", onClick);
   // 知らせの引数を force に渡さない（変換中は動かさない）
   const placeSinkSoft = () => placeSink();
@@ -533,14 +544,23 @@ export function mountImeSinkPane(
     getText: () => state.text,
     setText(next: string) {
       resetSink();
+      rebasePending(next);
       state = initialSinkState(next);
       render();
     },
     getSelection: () => rangeOf(state),
-    setSelection: (anchor, focus) => setRange(anchor, focus),
+    setSelection(anchor, focus) {
+      // 待っている空白は、選ぶ前に打った所へ入れる。選ぶ位置は入れる前の本文で数えてあるので、入れたぶんだけずらす
+      if (!pendingSpace) return setRange(anchor, focus);
+      const shifted = shiftRangePastHeld(pendingSpace, anchor, focus);
+      flushSpace();
+      setRange(shifted.anchor, shifted.focus);
+    },
     isComposing: () => state.composing,
+    settleHeld: flushSpace,
     setTextAt(next: string, caret: number) {
       resetSink();
+      rebasePending(next);
       state = collapseTo(initialSinkState(next), caret);
       render();
     },
@@ -562,8 +582,8 @@ export function mountImeSinkPane(
       flushSpace();
       element.removeEventListener("click", onClick);
       element.removeEventListener("pointerdown", onPointerDown);
-      element.removeEventListener("pointerup", onPointerEnd);
-      element.removeEventListener("pointercancel", onPointerEnd);
+      document.removeEventListener("pointerup", onPointerEnd, true);
+      document.removeEventListener("pointercancel", onPointerEnd, true);
       stopWatching();
       document.removeEventListener("selectionchange", onSinkSelection);
       element.removeEventListener("scroll", placeSinkSoft);

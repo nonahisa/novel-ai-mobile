@@ -182,6 +182,11 @@ interface WritingPane {
   /** 変換中か（変換中に向きを替えるときは、先に確定する） */
   composing?(): boolean;
   /**
+   * 少し待ってから本文へ入れる字（右の線の受け口の空白1字）があれば、いま入れる。話を離れる前・道具帯で本文を替える前に呼ぶ
+   * （保存が済んだあとに入ると、閉じた話へ渡って消える。引継ぎ書 308章）
+   */
+  settleHeld?(): void;
+  /**
    * 変換中の字をその場で確定する（欄から焦点を外すと、端末の日本語入力が確定する）。確定した字はカーソルの所に入り、
    * カーソルはそのうしろ。焦点は `refocus` で戻す（2026-11-30 作者の答え「その場で確定して切り替える」）
    */
@@ -629,6 +634,7 @@ function mountRightLinePane(
   });
   return {
     composing: () => pane.isComposing(),
+    settleHeld: () => pane.settleHeld?.(),
     finishComposition() {
       if (element.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     },
@@ -1654,6 +1660,7 @@ export function mountEpisodeScreen(
     }
   };
   const runTool = async (id: ToolId, target: WritingPane): Promise<void> => {
+    target.settleHeld?.();
     const text = target.value();
     const { start, end } = target.selection();
     switch (id) {
@@ -1849,6 +1856,7 @@ export function mountEpisodeScreen(
     isDirty: () => session !== undefined && session.status() !== "保存済み",
     async beforeLeave() {
       if (!session) return true;
+      pane?.settleHeld?.();
       const status = await session.flush();
       if (status === "保存済み") return true;
       return askChoice(
@@ -1867,6 +1875,8 @@ export function mountEpisodeScreen(
       stopBlankTap();
       stopScrollChainLock();
       stopSideFit();
+      // 待っている字は、保存の係を閉じる前に渡す（閉じるときに、書きかけの控えへ残る）
+      pane?.settleHeld?.();
       session?.dispose();
       pane?.destroy();
     },

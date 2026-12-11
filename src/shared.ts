@@ -187,6 +187,7 @@ export { parseWorldItem, WORLD_CATEGORY_LABELS, type WorldItem } from "novel-ai-
 export {
   emptyForeshadow,
   FORESHADOW_ID_PREFIX,
+  FORESHADOW_SCHEMA_VERSION,
   foreshadowFileName,
   nextForeshadowId,
   parseForeshadow,
@@ -199,7 +200,21 @@ export {
   FORESHADOW_DETECT_SYSTEM_PROMPT,
   FORESHADOW_DETECT_TEMPERATURE,
 } from "novel-ai-assistant/src/prompts/foreshadowDetect";
-export { parseForeshadowDetectResult, validateForeshadowCandidates, type KnownForeshadow } from "novel-ai-assistant/src/core/foreshadowValidation";
+export {
+  parseForeshadowDetectResult,
+  parseForeshadowResolveResult,
+  validateForeshadowCandidates,
+  validateForeshadowResolutions,
+  type KnownForeshadow,
+} from "novel-ai-assistant/src/core/foreshadowValidation";
+// 伏線の回収確認（P-26）
+export {
+  buildForeshadowResolvePrompt,
+  FORESHADOW_RESOLVE_SCHEMA,
+  FORESHADOW_RESOLVE_SYSTEM_PROMPT,
+  FORESHADOW_RESOLVE_TEMPERATURE,
+} from "novel-ai-assistant/src/prompts/foreshadowResolve";
+export { targetsFor as foreshadowTargetsFor, toBrief as foreshadowBrief } from "novel-ai-assistant/src/core/foreshadowTargets";
 export { lineHoldingQuote } from "novel-ai-assistant/src/core/relocateQuote";
 export { normalizeForComparison } from "novel-ai-assistant/src/core/groundedEvidence";
 export { FORESHADOW_STATUS_LABELS } from "novel-ai-assistant/src/core/ledgerProposalPlan";

@@ -1,5 +1,6 @@
 import {
   FORESHADOW_ID_PREFIX,
+  FORESHADOW_SCHEMA_VERSION,
   emptyForeshadow,
   foreshadowFileName,
   nextForeshadowId,
@@ -10,11 +11,15 @@ import {
 } from "../shared";
 import { FileExistsError, FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import type { ForeshadowDraft } from "./foreshadowCheck";
+import type { ResolutionDraft } from "./foreshadowResolve";
+import { ledgerShapeProblem } from "./ledgerShapeGate";
+import { readTextFile, writeTextFilePreservingFormat } from "./textFile";
 import { readKind, type WorkTerms } from "./workTerms";
 
 /**
  * **伏線の台帳**（`設定/foreshadows/` に1件1ファイル。本体の `core/foreshadowStore.ts` と同じ置き場・同じ形。引継ぎ書 310章）。
- * モバイル版が書くのは、作者が［登録］を押した**新しい1件だけ**。在るファイルは書き換えない。
+ * モバイル版が書くのは2つだけ：作者が［登録］を押した新しい1件（`addForeshadow`。在るファイルは書き換えない）と、
+ * ［回収済み］を押した1件の、状態と回収の記録（`resolveForeshadow`。ほかの欄は替えない）。
  *
  * 守り：
  * - 「無いときだけ作る」で書く。同じ名前が在れば上書きせず、番号を取り直す
@@ -43,15 +48,65 @@ export type AddForeshadowResult = { kind: "added"; record: Foreshadow; path: str
 
 const queues = new Map<string, Promise<unknown>>();
 
-/** 台帳へ1件足す。前の1件が書き終わってから始める（前の失敗では列を止めない） */
-export function addForeshadow(store: FileStore, settingsDir: string, draft: ForeshadowDraft, options: { now?: Date; beforeWrite?: (path: string) => Promise<void> } = {}): Promise<AddForeshadowResult> {
-  const run = () => write(store, settingsDir, draft, options);
+/** その作品の台帳への書き込みを、前の1件が終わってから始める（前の失敗では列を止めない） */
+function enqueue<T>(settingsDir: string, run: () => Promise<T>): Promise<T> {
   const next = (queues.get(settingsDir) ?? Promise.resolve()).then(run, run);
   queues.set(
     settingsDir,
     next.catch(() => undefined)
   );
   return next;
+}
+
+/** 台帳へ1件足す */
+export function addForeshadow(store: FileStore, settingsDir: string, draft: ForeshadowDraft, options: { now?: Date; beforeWrite?: (path: string) => Promise<void> } = {}): Promise<AddForeshadowResult> {
+  return enqueue(settingsDir, () => write(store, settingsDir, draft, options));
+}
+
+export type ResolveForeshadowResult =
+  | { kind: "resolved"; label: string }
+  /** もう未回収ではない（別の端末で回収済みにした・意図して開けたままにした） */
+  | { kind: "notOpen"; label: string }
+  /** その番号の伏線が無い・読めない・番号が2つある（どれを書き換えるか決められない） */
+  | { kind: "missing" }
+  | { kind: "refused"; detail: string };
+
+/**
+ * 在る1件を「回収済み」にする。**替えるのは状態・回収の話数・回収の引用・書いた時刻だけ**（作者のメモ・回収予定・知らない欄は、
+ * ファイルに書いてあるまま残す）。読んでから書くまでに外で変わっていたら書かない。元は退避してから書く
+ */
+export function resolveForeshadow(store: FileStore, settingsDir: string, draft: ResolutionDraft, options: { now?: Date; beforeWrite?: (path: string) => Promise<void> } = {}): Promise<ResolveForeshadowResult> {
+  return enqueue(settingsDir, async () => {
+    const directory = joinStorePath(settingsDir, DIRECTORY);
+    const names = await store.listFiles(directory).catch((error: unknown) => {
+      if (error instanceof FileNotFoundError) return [];
+      throw error;
+    });
+    const mine = names.filter((name) => name === `${draft.id}.json` || (name.startsWith(`${draft.id}_`) && name.endsWith(".json")));
+    if (mine.length !== 1) return { kind: "missing" };
+    const path = joinStorePath(directory, mine[0]!);
+    const content = await readTextFile(store, path);
+    let record: Foreshadow;
+    let raw: Record<string, unknown>;
+    try {
+      raw = JSON.parse(content.text) as Record<string, unknown>;
+      record = parseForeshadow(raw);
+    } catch {
+      return { kind: "missing" };
+    }
+    if (record.id !== draft.id) return { kind: "missing" };
+    if (record.status !== "open") return { kind: "notOpen", label: record.label };
+    const newer = ledgerShapeProblem("伏線", content.text, FORESHADOW_SCHEMA_VERSION);
+    if (newer) return { kind: "refused", detail: newer };
+    const next = { ...raw, status: "resolved", resolvedChapter: draft.chapter, resolvedQuote: draft.quote, updatedAt: (options.now ?? new Date()).toISOString() };
+    await options.beforeWrite?.(path);
+    const written = await writeTextFilePreservingFormat(store, path, `${JSON.stringify(next, null, 2)}\n`, content, content.hash);
+    if (written.ok) return { kind: "resolved", label: record.label };
+    return {
+      kind: "refused",
+      detail: written.reason === "modified_externally" ? "読んだあとで伏線の記録が変わったので、書きませんでした。同期が済んでから、もう一度押してください" : (written.detail ?? "伏線の記録に書けませんでした"),
+    };
+  });
 }
 
 async function write(store: FileStore, settingsDir: string, draft: ForeshadowDraft, options: { now?: Date; beforeWrite?: (path: string) => Promise<void> }): Promise<AddForeshadowResult> {

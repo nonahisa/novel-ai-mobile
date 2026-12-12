@@ -87,12 +87,17 @@ describe("すべての機能（4.4.1 の3段目）", () => {
 
   test("端末で出さないもの（4.4.2）は載せず、理由つきで別に並べる", () => {
     const names = new Set(list.map((e) => e.label));
-    for (const label of ["PDF出力", "EPUBエディター", "フォルダー登録", "未登録作品検索", "Claude Code接続", "編集者へ渡す", "改行コード統一"]) {
+    for (const label of ["フォルダー登録", "未登録作品検索", "Claude Code接続", "編集者へ渡す", "改行コード統一"]) {
       expect(names.has(label), label).toBe(false);
     }
-    expect(list.some((e) => e.group === "電子出版等" || e.section === "編集者連携")).toBe(false);
+    expect(list.some((e) => e.section === "編集者連携")).toBe(false);
+    // PDF・EPUB は作る（2026-12-12 作者の答え）。こちらでは隠さない。PDF出力・EPUB出力は、統合の判定（外のプロセスを起こせない所では
+    // 出さない）でまだ外れる。統合の部品が端末で動く形になれば載る。EPUBエディターは「未」で載る
+    expect(names.has("EPUBエディター")).toBe(true);
+    expect(Object.keys(HIDDEN_ON_MOBILE)).not.toContain("電子出版等");
     const hidden = hiddenActions();
-    expect(hidden.map((h) => h.label)).toEqual(expect.arrayContaining(["PDF出力", "フォルダー登録", "Claude Code接続"]));
+    expect(hidden.map((h) => h.label)).toEqual(expect.arrayContaining(["フォルダー登録", "Claude Code接続"]));
+    expect(hidden.map((h) => h.label)).not.toContain("PDF出力");
     for (const h of hidden) expect(h.reason.length).toBeGreaterThan(0);
     // 出さない理由の表の名前は、本体の木の名前か分類の名前（書き間違えると黙って出てしまう）
     const groups = new Set(ACTION_TREE.map((g) => g.label));

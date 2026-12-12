@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ja" data-look="washi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>単話プロットを書きながら見る案</title>
+<!-- 電話の縦で、キーボードを出したまま原稿を書き、単話プロットを見る並べ方の案（2026-12-12 昼。作者の問い「書きながら見るに関しては、キーボード出せますかね？」）。
+  絵だけで、押せない。本文・プロットは作り物。キーボードは端末のもの（形は機種で違う）を灰色の板で描いた。
+  末尾に #phone を付けると、電話の3つだけを出す（写真を撮るため） -->
+<link rel="stylesheet" href="../../src/style.css" />
+<link rel="stylesheet" href="../../src/looks.css" />
+<style>
+  :root { color-scheme: light; }
+  body { background: #cfc8ba; padding: 16px; margin: 0; max-width: none; width: max-content; }
+  .row { display: flex; gap: 20px; align-items: flex-start; }
+  .col > h3 { font-size: 16px; margin: 0 0 8px; color: #2b2620; width: 360px; }
+  .dev { width: 360px; height: 740px; position: relative; overflow: hidden; background: var(--paper); border: 1px solid #a79f8f; border-radius: 16px; display: flex; flex-direction: column; }
+  .dev .appbar { position: static; margin: 0; flex: none; }
+  .appbar .act { margin-left: auto; margin-right: 8px; font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+  .appbar .act.now { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+  .ms { writing-mode: vertical-rl; font-family: var(--font-ms); font-size: 18px; line-height: 1.9; padding: 12px 16px; flex: 1; min-height: 0; overflow: hidden; background: var(--surface); }
+  .ms p { margin: 0; }
+  .caret { display: inline-block; width: 1.1em; height: 2px; background: var(--accent); vertical-align: middle; }
+  .kb { flex: none; height: 280px; background: #d3d6db; border-top: 1px solid #b9bcc2; display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 1fr; gap: 6px; padding: 8px 6px 18px; }
+  .kb span { background: #fff; border-radius: 6px; box-shadow: 0 1px 0 #9a9ea6; display: flex; align-items: center; justify-content: center; font-size: 17px; color: #222; }
+  .kb .fn { background: #b8bcc4; font-size: 12px; }
+  .kb .cand { grid-column: 1 / -1; background: transparent; box-shadow: none; justify-content: flex-start; gap: 18px; font-size: 15px; padding-left: 8px; }
+  /* 案A：キーボードの上の細い帯 */
+  .strip { flex: none; display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); background: var(--paper); padding: 6px 8px; font-size: 14px; line-height: 1.5; min-height: 56px; }
+  .strip .lab { flex: none; font-size: 12px; color: var(--muted); }
+  .strip .txt { flex: 1; min-width: 0; }
+  .strip .arr { flex: none; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: flex; align-items: center; justify-content: center; }
+  .strip .arr svg { width: 18px; height: 18px; }
+  /* 案B：原稿の上に低い板 */
+  .board { flex: none; height: 150px; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--paper); padding: 8px 16px; font-size: 14px; line-height: 1.6; }
+  .board h4, .full h4 { font-size: 12px; color: var(--muted); letter-spacing: .1em; margin: 6px 0 2px; font-weight: 500; }
+  .board h4:first-child, .full h4:first-child { margin-top: 0; }
+  .board p, .full p { margin: 0; }
+  .board ol, .full ol { margin: 0; padding-left: 1.4em; }
+  .board li, .full li { margin: 0 0 2px; }
+  .board .more { color: var(--muted); font-size: 12px; text-align: center; margin-top: 2px; }
+  /* 案C：原稿と板を入れ替える */
+  .full { flex: 1; min-height: 0; overflow: hidden; background: var(--paper); padding: 12px 16px; font-size: 15px; line-height: 1.7; }
+  .full li { margin-bottom: 6px; }
+  .note { font-size: 13px; color: #2b2620; margin: 8px 0 0; width: 360px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<script>
+  const BACK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>`;
+  const LEFT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>`;
+  const RIGHT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>`;
+  const bar = (title, act = "", now = false) => `<header class="appbar"><span class="appbar-back">${BACK}</span><span class="appbar-title">${title}</span>${act ? `<span class="act${now ? " now" : ""}">${act}</span>` : ""}</header>`;
+  const VIEW = "千晴の一人称。灯台守は外から見えるままに書く";
+  const GOAL = "千晴が、手紙の差出人を疑い始める";
+  const ITEMS = ["霧の夜、灯台へ手紙が届く", "灯台守は、差出人に心当たりがないと言う", "千晴は、封の蝋の紋に見覚えがある", "油の量が、昨日より減っている"];
+  const ol = `<ol>${ITEMS.map((item) => `<li>${item}</li>`).join("")}</ol>`;
+  const text = `<p>　霧が出た。</p><p>　千晴は灯台の扉を押し、濡れた手紙を灯りにかざした。封の蝋には、見慣れない紋があった。</p><p>「心当たりはないな」</p><p>　灯台守はそう言って、油の缶を持ち上げた。<span class="caret"></span></p>`;
+  const keys = ["あ", "か", "さ", "た", "な", "は", "ま", "や", "ら", "わ"];
+  const kb = `<div class="kb"><span class="cand">思った　重い　想い　おもった</span>${keys.map((k) => `<span>${k}</span>`).join("")}<span class="fn">abc</span><span class="fn">記号</span><span class="fn">空白</span><span class="fn">⌫</span><span class="fn">改行</span></div>`;
+  const dev = (title, inner, note) => `<div class="col"><h3>${title}</h3><div class="dev">${inner}</div><p class="note">${note}</p></div>`;
+  const a = dev("案A　キーボードの上に細い帯",
+    bar("第4話 霧の夜") + `<div class="ms">${text}</div>` +
+    `<div class="strip"><span class="arr">${LEFT}</span><span class="txt"><span class="lab">展開 2/4</span><br>灯台守は、差出人に心当たりがないと言う</span><span class="arr">${RIGHT}</span></div>` + kb,
+    "展開の1つずつを帯に出し、矢印で送る。帯を押すとキーボードを下げて、プロットを全部見る。原稿がいちばん広い");
+  const b = dev("案B　原稿の上に低い板",
+    bar("第4話 霧の夜") + `<div class="board"><h4>この話の目標</h4><p>${GOAL}</p><h4>展開</h4>${ol}</div>` + `<div class="ms">${text}</div>` + kb,
+    "プロットの頭を原稿の上に出したまま書く。板の中は指で送る。原稿は2行ほど狭くなる");
+  const c = dev("案C　上のボタンで入れ替える",
+    bar("第4話 霧の夜", "プロット", true) + `<div class="full"><h4>視点</h4><p>${VIEW}</p><h4>この話の目標</h4><p>${GOAL}</p><h4>展開</h4>${ol}</div>` + kb,
+    "［プロット］を押すと、原稿の所がプロットに替わる。キーボードは出したまま。もう一度押すと原稿へ戻る。見ながら打つことはできない");
+  document.body.innerHTML = `<div class="row">${a}${b}${c}</div>`;
+</script>
+</body>
+</html>

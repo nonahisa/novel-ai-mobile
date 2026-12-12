@@ -13,6 +13,7 @@ import { ollamaContextWindow } from "../src/platform/localCallers";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { emptyCharacter } from "novel-ai-assistant/src/models/character";
 import { contradictionNotes, typoResultText } from "../src/app/typoScreen";
+import { adviseNotation, notationAdviceMaterial } from "../src/platform/notationAdvice";
 import { DEFAULT_MEMO_MARKERS, type EpisodeFile } from "../src/shared";
 
 /**
@@ -172,4 +173,24 @@ describe.skipIf(!REAL)("本物の Ollama（作り物の本文）", () => {
       expect(result.failures).toEqual([]);
     }
   }, 900_000);
+  // 表記ゆれの助言（引継ぎ書 320章）：地の文はひらがな・台詞だけ漢字の組。当たり外れは合否にしない。答えはファイルへ書く（vitest が記録の行を出さないことがある）
+  it("表記ゆれの助言を1組送り、答えを読める", async () => {
+    const call = ollamaCaller({ kind: "ollama", url: BASE }, MODEL, fetcher);
+    const at = (lineText: string, line: number) => ({ filePath: "作り物_確認用/本文/第1話.txt", line, lineText, column: 0 });
+    const group = {
+      kind: "kana_kanji" as const,
+      key: "よい",
+      label: "よい ↔ 良い",
+      forms: [
+        { surface: "よい", occurrences: [at("　よい風が吹いていた。", 1), at("　波の音がよい。", 2), at("　灯りはよい具合に揺れた。", 3), at("　よい夜だった。", 4)] },
+        { surface: "良い", occurrences: [at("「良い天気だな」と父は言った。", 5)] },
+      ],
+    };
+    const started = Date.now();
+    const outcome = await adviseNotation(notationAdviceMaterial(group), "作り物_確認用", call);
+    const record = { model: MODEL, seconds: Math.round((Date.now() - started) / 1000), outcome };
+    writeFileSync(path.join(os.tmpdir(), "novelai-real-notation-advice.json"), JSON.stringify(record, null, 2));
+    console.log(JSON.stringify(record));
+    expect(outcome.kind).toBe("answered");
+  }, 300_000);
 });

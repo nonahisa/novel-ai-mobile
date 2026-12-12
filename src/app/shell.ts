@@ -978,14 +978,20 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       }
       case "notation":
         lastTabHash = previousHash === "#/proposals" ? "#/proposals" : "#/works";
-        mountNotation(screen, {
-          store,
-          root: route.root,
-          title: readWorkLayout(store, route.root).then((layout) => layout.title, () => route.root),
-          undecidedConflicts: () => undecidedConflictPaths(store, route.root),
-          toast,
-          stillHere,
-        });
+        {
+          const stop = mountNotation(screen, {
+            store,
+            root: route.root,
+            title: readWorkLayout(store, route.root).then((layout) => layout.title, () => route.root),
+            undecidedConflicts: () => undecidedConflictPaths(store, route.root),
+            toast,
+            stillHere,
+            settings: DeviceSettings.load(capacitorPreferencesBackend).then(({ settings }) => settings),
+            vault: secretVault(),
+            aiBlocks: aiBlocksNow,
+          });
+          leaveGuard = { isDirty: () => false, destroy: stop };
+        }
         return;
       case "synopsis": {
         lastTabHash = "#/works";

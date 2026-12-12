@@ -153,3 +153,78 @@ test("同じ語が続く行でも、どの語も指摘になり、途中の1件�
   await expect(page.locator("#toast")).toHaveText("1話・3件を直しました");
   expect(await readFakeFile(page, P1)).toBe("　良い風だ。\n　良い、良い、良い、良い\n");
 });
+
+/**
+ * **［AI の助言］**（2026-12-12。引継ぎ書 320章。本体の「表記ゆれをAIに訊く」）：組ごとに AI へ1回訊き、答えを組の下に1行。
+ * 揃える先は選ばない。Anthropic は偽物（どこにも送らない）。鍵は作り物
+ */
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+type Page = Parameters<typeof openWithWorks>[0];
+async function withClaude(page: Page, answer: () => string): Promise<{ body: Record<string, unknown> }[]> {
+  const sent: { body: Record<string, unknown> }[] = [];
+  await page.route("https://api.anthropic.com/v1/models**", (route) =>
+    route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ data: [{ id: "claude-a" }] }) })
+  );
+  await page.route("https://api.anthropic.com/v1/messages", (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ headers: CORS });
+    sent.push({ body: route.request().postDataJSON() });
+    return route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ content: [{ type: "text", text: answer() }], stop_reason: "end_turn" }) });
+  });
+  await openWithWorks(page, "#/ai", FILES);
+  await page.locator('[data-ai-set="claude"]').click();
+  await page.locator("#dialogInput").fill("sk-ant-tukurimono-notation");
+  await page.locator('[data-answer="yes"]').click();
+  await page.locator("[data-ai-default]").click();
+  await page.locator('[data-choice="claude"]').click();
+  await page.locator('[data-choice="claude-a"]').click();
+  await expect(page.locator("#aiDefault")).toContainText("claude-a");
+  await page.evaluate((root) => (location.hash = `#/notation/${encodeURIComponent(root)}`), ROOT);
+  await expect(page.locator("#notationSub")).toHaveText("灯台守の手紙_確認用・2組");
+  return sent;
+}
+
+test("［AI の助言］：確認の窓のあと1回だけ訊き、答えを組の下に出す。送るのはその組の行だけ。揃える先は変えない", async ({ page }) => {
+  const sent = await withClaude(page, () => JSON.stringify({ choice: "よい", reason: "地の文はひらがなが多い" }));
+  const ask = yoi(page).locator(".variant-ask");
+  await expect(ask).toHaveText("AI の助言");
+  await ask.click();
+  await expect(page.locator(".paid-confirm")).toContainText("「よい ↔ 良い」の書き方と、出てくる行");
+  await page.locator('[data-answer="yes"]').click();
+  await expect(yoi(page).locator(".variant-advice-text")).toHaveText("AIの答え：「よい」に揃える——地の文はひらがなが多い");
+  expect(sent).toHaveLength(1);
+  const prompt = JSON.stringify(sent[0]!.body);
+  expect(prompt).toContain("今日はよい風だ。よい霧だ。");
+  // ほかの組の行（数字の組）と、競合の話は送らない
+  expect(prompt).not.toContain("3人で丘を登る");
+  expect(prompt).not.toContain("よい舟");
+  // 揃える先は勝手に選ばない。選んでも助言は残る
+  await expect(yoi(page).locator("button.on")).toHaveText("直さない");
+  await yoi(page).locator("button", { hasText: "良い" }).click();
+  await expect(yoi(page).locator(".variant-advice-text")).toHaveText("AIの答え：「よい」に揃える——地の文はひらがなが多い");
+  expect(await readFakeFile(page, P1)).toBe(BODY1);
+});
+
+test("［AI の助言］：確認の窓で［やめる］なら送らない。選択肢に無い答えは「読み取れませんでした」と出し、AI の字を出さない", async ({ page }) => {
+  const sent = await withClaude(page, () => JSON.stringify({ choice: "宜しい", reason: "古風な語り" }));
+  const ask = yoi(page).locator(".variant-ask");
+  await ask.click();
+  await page.locator('[data-answer="no"]').click();
+  await expect(page.locator(".paid-confirm")).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+  await expect(yoi(page).locator(".variant-advice-text")).toHaveCount(0);
+  await ask.click();
+  await page.locator('[data-answer="yes"]').click();
+  await expect(yoi(page).locator(".variant-advice-text")).toHaveText("AI の答えを読み取れませんでした（もう一度押すと訊き直します）");
+  await expect(yoi(page)).not.toContainText("宜しい");
+  expect(sent).toHaveLength(1);
+});
+
+test("［AI の助言］：AI が無いときは灰色で、押すと訳と［AIの設定］を出す", async ({ page }) => {
+  await open(page);
+  const ask = yoi(page).locator(".variant-ask");
+  await expect(ask).toHaveClass(/off/);
+  // 灰色（aria-disabled）でも押せる。押すとその場で確かめ直して訳を出す
+  await ask.click({ force: true });
+  await expect(page.locator(".dialog")).toContainText("表記ゆれの助言に使う AI がありません。");
+  await expect(page.locator(".dialog")).toContainText("AIの設定");
+});

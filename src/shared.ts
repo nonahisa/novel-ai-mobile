@@ -531,3 +531,15 @@ export { editorLockedFiles, hasLockedUnder, isInsideRecoveryDirectory, isLockedF
 export { parseEpisodePlot, type EpisodePlotDoc } from "novel-ai-assistant/src/core/episodePlotDoc";
 export { EPISODE_PLOTS_DIR, episodePlotFileName } from "novel-ai-assistant/src/core/resumeSheet";
 export { chapterAtManuscriptLine } from "novel-ai-assistant/src/core/episodePlotOrder";
+// 表記ゆれの助言（どちらへ揃えるかを AI に1回訊く。2026-12-12。引継ぎ書 320章）：頼みの文と検算は統合のまま。材料の組み方は `platform/notationAdvice.ts`
+export {
+  buildNotationAdvicePrompt,
+  buildNotationAdviceSchema,
+  NOTATION_ADVICE_EXCERPT_MAX_CHARS,
+  NOTATION_ADVICE_EXCERPTS_PER_FORM,
+  NOTATION_ADVICE_SYSTEM_PROMPT,
+  NOTATION_ADVICE_TEMPERATURE,
+  notationAdviceChoices,
+  type NotationAdviceGroup,
+} from "novel-ai-assistant/src/prompts/notationAdvice";
+export { parseNotationAdvice, type NotationAdvice } from "novel-ai-assistant/src/core/notationAdviceValidation";

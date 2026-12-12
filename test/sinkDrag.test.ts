@@ -61,7 +61,7 @@ describe("stepUnits（原稿の字で数えて進む・戻る）", () => {
   });
 });
 
-import { sinkDragStep, sinkRangeFromTouch } from "../src/app/imeSinkModel";
+import { sinkDragStep, sinkMovingEnd, sinkRangeFromTouch } from "../src/app/imeSinkModel";
 
 /**
  * **0.2.45 の Mac の結果から**（2026-12-01。引継ぎ書 243章）：
@@ -113,5 +113,21 @@ describe("sinkRangeFromTouch（指2本の範囲か、iPad が勝手に置いた�
   it("指1本で動かしてから2本目を置いた範囲は、直前に写した所から始まる", () => {
     expect(sinkRangeFromTouch({ home: 9, last: 13 }, 13, 16)).toBe(true);
     expect(sinkRangeFromTouch({ home: 9, last: 9 }, 13, 16)).toBe(false);
+  });
+});
+
+describe("sinkMovingEnd（範囲の、指で動かしている端）", () => {
+  it("2026-12-12 Mac の 0.9.19：頭のほうへ動かしているとき、iPad がおしりを端（17）へ置いても、動いた端は頭（6・3）", () => {
+    expect(sinkMovingEnd({ home: 9, last: 7 }, 6, 17, "none")).toBe(6);
+    expect(sinkMovingEnd({ home: 9, last: 6 }, 3, 17, "none")).toBe(3);
+    // 写した端に続く範囲を写す（前のまま）
+    expect(sinkDragStep({ home: 9, length: 18, base: 11, anchor: 11, last: 7 }, 6, 17, "none")).toEqual({ kind: "move", anchor: 11, focus: 8 });
+  });
+
+  it("選び始めは、真ん中のそばの端（動かない端）を動いた端と取り違えない", () => {
+    expect(sinkMovingEnd({ home: 9, last: 10 }, 9, 13, "none")).toBe(13);
+    expect(sinkMovingEnd({ home: 9, last: 8 }, 5, 9, "none")).toBe(5);
+    expect(sinkMovingEnd({ home: 9, last: 9 }, 9, 14, "none")).toBe(14);
+    expect(sinkMovingEnd({ home: 9, last: 9 }, 4, 9, "backward")).toBe(4);
   });
 });

@@ -146,6 +146,23 @@ for (const horizontal of [false, true]) {
     });
   }
 
+  /*
+    2026-12-12 Mac の 0.9.19 の記録（縦・指2本・選んだ語あり・戻る向き）：指を頭のほうへ動かしている（7→6→3）のに、iPad が範囲の
+    おしりを受け口の端（18。こちらが 17 へ縮める）へ置き、6-17・3-17 が来た。「真ん中から遠い端」を動いた端と読んで 17 を写し、
+    後ろ側（原稿 11-19）を選んでいた。動いた端は、直前に写した所に続く端（引継ぎ書 319章）
+  */
+  test(`指2本で頭のほうへ選ぶとき、iPad が範囲のおしりを端へ置いても、後ろ側を選ばない（${name}）`, async ({ page }) => {
+    await chooseByLongPress(page, horizontal);
+    await replay(page, [[8, 9], [8, 10], [8, 9]]);
+    await page.waitForTimeout(600);
+    await replay(page, [[8, 9], [7, 9], [7, 10], ...times(8, [[7, 18]]), [6, 17], [3, 17], [3, 18], [3, 18]]);
+    await page.waitForTimeout(100);
+    const picked = await chosen(page);
+    expect(picked).not.toContain("階段");
+    expect(picked).not.toBe("");
+    expect("姉から手紙が届いた。灯台").toContain(picked);
+  });
+
   test(`端へ飛んだあとでも、指を離して指2本で選び直せば、範囲は選べる（${name}）`, async ({ page }) => {
     await chooseByLongPress(page, horizontal);
     await replay(page, [0, [1, 18], [1, 3]]);

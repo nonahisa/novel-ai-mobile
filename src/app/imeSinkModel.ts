@@ -242,7 +242,7 @@ export function sinkDragStep(
   step: (from: number, count: number) => number = (from, count) => from + count
 ): { kind: "ignore" } | { kind: "move"; anchor: number; focus: number } {
   const { home, length, base, last } = drag;
-  const moving = start === end ? end : direction === "backward" ? start : end - home >= home - start ? end : start;
+  const moving = sinkMovingEnd(drag, start, end, direction);
   const edge = moving <= 0 ? 0 : moving >= length ? length : undefined;
   if (edge !== undefined && Math.abs(last - edge) > 3) return { kind: "ignore" };
   const inside = Math.min(Math.max(moving, 1), Math.max(1, length - 1));
@@ -260,6 +260,22 @@ export function sinkDragStep(
  * （12-17・1-3・1-17）は、iPad が受け口の端へ選びを飛ばしているあいだに勝手に置いたもので、写すと、選んだ語が行の末や頭の側まで
  * 広がり、打つと文がまとめて消えた
  */
+/**
+ * **受け口の範囲の、指で動かしている端**（2026-12-12 Mac の 0.9.19 の記録。引継ぎ書 319章）。
+ *
+ * 片方の端だけが直前に写した所（`last`。iPad は1回に2〜3字ずつ動かすので、3字まで）に続いていれば、そちらが動いている端。縦書きで頭のほうへ選ぶと、iPad は範囲のおしりを受け口の
+ * 端（18）へ置き、6-17・3-17 のような範囲が来る。「真ん中から遠い端」で決めると 17 を写して後ろ側を選んでいた。
+ * 真ん中のそばの端は、指を置いた所（動かない端）なので数えない（選び始めは、動かない端も直前に写した所の隣にある）。
+ * 両方とも続く・どちらも続かないときは、今までどおり向き（backward なら頭）か、真ん中から遠い端
+ */
+export function sinkMovingEnd(drag: Pick<SinkDrag, "home" | "last">, start: number, end: number, direction: string): number {
+  if (start === end) return end;
+  const { home, last } = drag;
+  const follows = (at: number) => Math.abs(at - last) <= 3 && Math.abs(at - home) > 1;
+  if (follows(start) !== follows(end)) return follows(start) ? start : end;
+  return direction === "backward" ? start : end - home >= home - start ? end : start;
+}
+
 export function sinkRangeFromTouch(drag: Pick<SinkDrag, "home" | "last">, start: number, end: number): boolean {
   return [drag.home, drag.last].some((at) => Math.abs(start - at) <= 1 || Math.abs(end - at) <= 1);
 }
@@ -290,7 +306,7 @@ export function sinkLinesStep(
   lineStep: (from: number, lines: number) => number = (from) => from
 ): { kind: "ignore"; rebase?: number } | { kind: "move"; anchor: number; focus: number; moved: number } {
   const { home, length, base, origin, last } = drag;
-  const moved = start === end ? end : direction === "backward" ? start : end - home >= home - start ? end : start;
+  const moved = sinkMovingEnd(drag, start, end, direction);
   if (moved <= 0) return { kind: "ignore", rebase: 1 };
   if (moved >= length) return { kind: "ignore", rebase: Math.max(1, length - 1) };
   const at = sinkLinePlace(value, moved);

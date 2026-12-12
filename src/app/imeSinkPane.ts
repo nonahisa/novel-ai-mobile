@@ -13,6 +13,7 @@ import {
   sinkLinesIdle,
   sinkMoveFor,
   sinkDragStep,
+  sinkMovingEnd,
   sinkRangeFromTouch,
   sinkLinesStep,
   clampSinkSelection,
@@ -460,7 +461,7 @@ export function mountImeSinkPane(
       if (result.anchor === result.focus) moveCaret(result.focus);
       else setRange(result.anchor, result.focus);
     } else {
-      drag.last = start === end ? end : sink.selectionDirection === "backward" ? start : end - sinkHome >= sinkHome - start ? end : start;
+      drag.last = sinkMovingEnd(drag, start, end, sink.selectionDirection);
       log(`写す：受け口 ${start}-${end} → 原稿 ${result.anchor}-${result.focus}`);
       if (result.anchor === result.focus) moveCaret(result.focus);
       else setRange(result.anchor, result.focus);

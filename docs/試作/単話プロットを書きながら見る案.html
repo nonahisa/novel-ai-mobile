@@ -69,7 +69,21 @@
   const c = dev("案C　上のボタンで入れ替える",
     bar("第4話 霧の夜", "プロット", true) + `<div class="full"><h4>視点</h4><p>${VIEW}</p><h4>この話の目標</h4><p>${GOAL}</p><h4>展開</h4>${ol}</div>` + kb,
     "［プロット］を押すと、原稿の所がプロットに替わる。キーボードは出したまま。もう一度押すと原稿へ戻る。見ながら打つことはできない");
-  document.body.innerHTML = `<div class="row">${a}${b}${c}</div>`;
+  // 作者の答え「案A と C の複合」（2026-12-12 昼、母艦経由）。組み合わせ方を確かめる絵：#combo
+  const stripOf = (n) => `<div class="strip"><span class="arr">${LEFT}</span><span class="txt"><span class="lab">展開 ${n}/4</span><br>${ITEMS[n - 1]}</span><span class="arr">${RIGHT}</span></div>`;
+  const plotFull = `<div class="full"><h4>視点</h4><p>${VIEW}</p><h4>この話の目標</h4><p>${GOAL}</p><h4>展開</h4>${ol}</div>`;
+  const plotFullNoKb = `<div class="full" style="flex:1"><h4>視点</h4><p>${VIEW}</p><h4>この話の目標</h4><p>${GOAL}</p><h4>展開</h4>${ol}</div>`;
+  const c1 = dev("1. 書く：帯と上の［プロット］",
+    bar("第4話 霧の夜", "プロット") + `<div class="ms">${text}</div>` + stripOf(2) + kb,
+    "ふだんはこの形。帯の矢印で展開を1つずつ送りながら打つ");
+  const c2 = dev("2. 上の［プロット］を押す：入れ替え",
+    bar("第4話 霧の夜", "プロット", true) + plotFull + kb,
+    "原稿の所がプロット全体に替わる。キーボードは出したまま。もう一度押すと原稿へ戻る（帯は隠れる）");
+  const c3 = dev("3. 帯を押す：キーボードを下げて全部",
+    bar("第4話 霧の夜", "プロット", true) + plotFullNoKb,
+    "キーボードを下げ、プロットを画面いっぱいに出す。［プロット］か原稿へ戻る操作で 1. へ。帯を押したときの動きを 2. と同じ（キーボードのまま入れ替え）にする案もある");
+  const combo = location.hash === "#combo";
+  document.body.innerHTML = combo ? `<div class="row">${c1}${c2}${c3}</div>` : `<div class="row">${a}${b}${c}</div>`;
 </script>
 </body>
 </html>

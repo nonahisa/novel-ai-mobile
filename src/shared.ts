@@ -527,3 +527,7 @@ export { githubComRepoRef, type GithubRepoRef } from "novel-ai-assistant/src/cor
 export { pickIncomingEditorLines } from "novel-ai-assistant/src/core/editHistoryFormat";
 export { SHARED_FILES, replacedDirectories } from "novel-ai-assistant/src/core/editingRepo";
 export { editorLockedFiles, hasLockedUnder, isInsideRecoveryDirectory, isLockedFile, nextShareManifest, parseShareManifest, shareManifestText, splitPreviousManifest } from "novel-ai-assistant/src/core/editorShareRules";
+// 単話プロットを書きながら見る（2026-12-12。引継ぎ書 318章）。置き場は `設定/episode-plots/第N話.md`
+export { parseEpisodePlot, type EpisodePlotDoc } from "novel-ai-assistant/src/core/episodePlotDoc";
+export { EPISODE_PLOTS_DIR, episodePlotFileName } from "novel-ai-assistant/src/core/resumeSheet";
+export { chapterAtManuscriptLine } from "novel-ai-assistant/src/core/episodePlotOrder";

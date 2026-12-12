@@ -1139,7 +1139,7 @@ a.menu-item {
   box-sizing: border-box;
   width: 100%;
   /* 上のバー（52px）・下の余白・道具帯（52px）を除いた高さ。キーボードが出たら WebView が縮む */
-  height: calc(100dvh - 52px - 24px - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  height: calc(100dvh - 52px - 24px - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--plot-strip-h, 0px));
   min-height: 240px;
   padding: 14px 12px;
   border: 0;
@@ -1244,7 +1244,7 @@ a.menu-item {
 .term-tag {
   position: absolute;
   left: 8px;
-  bottom: 60px;
+  bottom: calc(60px + var(--plot-strip-h, 0px));
   max-width: calc(100% - 16px);
   padding: 4px 12px;
   border: 1px solid var(--line);
@@ -1854,7 +1854,7 @@ a.gh-open {
   padding: 2px 0;
 }
 :root[data-compact] .ms-editor {
-  height: calc(var(--vvh, 100dvh) - 37px - 4px - 52px - env(safe-area-inset-top));
+  height: calc(var(--vvh, 100dvh) - 37px - 4px - 52px - env(safe-area-inset-top) - var(--plot-strip-h, 0px));
   min-height: 0;
 }
 :root[data-compact] .ms-side {
@@ -2826,7 +2826,7 @@ html:has(.pull-zone) body {
 }
 .ms-main[data-kb="band"] .ms-editor {
   min-height: 96px;
-  height: calc(100dvh - 52px - 24px - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kb-h, 0px));
+  height: calc(100dvh - 52px - 24px - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kb-h, 0px) - var(--plot-strip-h, 0px));
 }
 .ms-layout[data-kb-sides="on"] {
   display: block;
@@ -3250,4 +3250,131 @@ html:has(.pull-zone) body {
   font-size: 15px;
   word-break: normal;
   overflow-wrap: anywhere;
+}
+
+/*
+  単話プロットを書きながら見る（2026-12-12 作者の答え「案A と C の複合」。`src/app/episodePlotStrip.ts`・引継ぎ書 318章）。
+  電話の縦（600 未満）だけ：道具帯のすぐ上の細い帯と、上のバーの［プロット］。中・広い段は横の板の［単話プロット］のタブ
+*/
+.plot-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 64px;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+.plot-strip[hidden],
+.plot-cover[hidden],
+.plot-toggle[hidden] {
+  display: none;
+}
+.plot-strip-arrow {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.plot-strip-arrow:disabled {
+  opacity: 0.35;
+}
+.plot-strip-arrow svg {
+  width: 18px;
+  height: 18px;
+}
+.plot-strip-text {
+  flex: 1;
+  min-width: 0;
+  height: 56px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+  display: block;
+  line-height: 1.35;
+  overflow: hidden;
+}
+.plot-strip-label {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.plot-strip-item {
+  font-size: 14px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.plot-cover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 12px 16px;
+  background: var(--paper);
+  font-size: 15px;
+  line-height: 1.7;
+  z-index: 3;
+}
+.plot-cover h3,
+.ms-board .plot-body h3 {
+  font-size: 16px;
+  margin: 0 0 8px;
+}
+.plot-cover h4,
+.ms-board .plot-body h4 {
+  font-size: 13px;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+  font-weight: 500;
+  margin: 14px 0 4px;
+}
+.plot-cover p,
+.ms-board .plot-body p {
+  margin: 0;
+}
+.plot-cover ul,
+.ms-board .plot-body ul {
+  margin: 0;
+  padding-left: 1.4em;
+}
+.plot-cover li,
+.ms-board .plot-body li {
+  margin: 0 0 6px;
+}
+/* 入れ替えているあいだは押した色（もう一度押すと原稿へ戻る） */
+.plot-toggle[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+.plot-empty {
+  color: var(--muted);
+}
+:root[data-kb-bare] .plot-strip {
+  display: none !important;
+}
+@media (min-width: 600px) {
+  .plot-strip,
+  .plot-cover,
+  .plot-toggle {
+    display: none !important;
+  }
+  .ms-main {
+    --plot-strip-h: 0px !important;
+  }
 }

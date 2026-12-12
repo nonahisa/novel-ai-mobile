@@ -19,6 +19,9 @@ import { failureMessage } from "./autoSave";
 import { askChoice, askText, chooseFrom, tell, tellWithLink } from "./dialog";
 import { openEpisode, type BackgroundSource, type EpisodeSession } from "./episodeSession";
 import { escapeHtml, renderAppBar } from "./menuScreen";
+import { mountEpisodePlotStrip, renderEpisodePlotBody } from "./episodePlotStrip";
+import { manuscriptEpisodePlotChapter, readEpisodePlotView, type EpisodePlotView } from "../platform/episodePlotView";
+import type { EpisodeFile } from "../shared";
 import { TOOL_STRIP, applyRuby, insertText, rubyPlan, toggleEmphasis, wrapBrackets, type TextEdit, type ToolId } from "./manuscriptTools";
 import { UndoHistory } from "./undoHistory";
 import { Capacitor } from "@capacitor/core";
@@ -778,7 +781,7 @@ export function mountEpisodeScreen(
   // 原稿の欄は作り直さない（回転や分割画面で、書きかけ・カーソル・変換中の字を保つ。設計書 4.3・4.5）
   const sideOpen = readSideOpen();
   const boardOpen = readBoardOpen();
-  screen.innerHTML = `${renderAppBar(episodeScreenTitle(path), { back: true, subId: "saveState" })}<div class="ms-layout" id="msLayout" data-side="${sideOpen ? "open" : "closed"}" data-board="${boardOpen ? "open" : "closed"}"><aside class="ms-side" id="msSide" aria-label="話の一覧"></aside><aside class="ms-board" id="msBoard" aria-label="横の板"><div class="seg board-tabs" role="tablist"><button type="button" data-board-tab="proposals" aria-pressed="true">校正・メモ</button><button type="button" data-board-tab="term" aria-pressed="false">資料</button></div><div id="msBoardBody"></div><div id="msBoardTerm" hidden></div></aside><div class="ms-main"><p class="flag warn long review-lock" id="reviewLockBanner" role="status" hidden></p><div class="ms-host" id="msHost" aria-busy="true"></div><button type="button" class="term-tag" id="termTag" hidden></button>${renderToolStrip()}<div class="aloud-bar" id="aloudBar" role="status" hidden><p class="aloud-now" id="aloudNow"></p><button type="button" id="aloudFlag">⚑ 引っかかり</button><button type="button" id="aloudResume" hidden>続ける</button><button type="button" class="primary" id="aloudStop">止める</button></div></div></div><div class="term-sheet" id="termSheet" role="dialog" aria-labelledby="termSheetTitle" hidden><div class="term-sheet-head"><h2 id="termSheetTitle"></h2><button type="button" class="appbar-action" id="termSheetClose">閉じる</button></div><p id="termSheetSummary"></p><a class="term-sheet-open" id="termSheetOpen" hidden>資料を開く</a><ol class="term-hits" id="termSheetHits"></ol></div>`;
+  screen.innerHTML = `${renderAppBar(episodeScreenTitle(path), { back: true, subId: "saveState" })}<div class="ms-layout" id="msLayout" data-side="${sideOpen ? "open" : "closed"}" data-board="${boardOpen ? "open" : "closed"}"><aside class="ms-side" id="msSide" aria-label="話の一覧"></aside><aside class="ms-board" id="msBoard" aria-label="横の板"><div class="seg board-tabs" role="tablist"><button type="button" data-board-tab="proposals" aria-pressed="true">校正・メモ</button><button type="button" data-board-tab="term" aria-pressed="false">資料</button><button type="button" data-board-tab="plot" aria-pressed="false">単話プロット</button></div><div id="msBoardBody"></div><div id="msBoardTerm" hidden></div><div class="plot-body" id="msBoardPlot" hidden></div></aside><div class="ms-main"><p class="flag warn long review-lock" id="reviewLockBanner" role="status" hidden></p><div class="ms-host" id="msHost" aria-busy="true"></div><button type="button" class="term-tag" id="termTag" hidden></button>${renderToolStrip()}<div class="aloud-bar" id="aloudBar" role="status" hidden><p class="aloud-now" id="aloudNow"></p><button type="button" id="aloudFlag">⚑ 引っかかり</button><button type="button" id="aloudResume" hidden>続ける</button><button type="button" class="primary" id="aloudStop">止める</button></div></div></div><div class="term-sheet" id="termSheet" role="dialog" aria-labelledby="termSheetTitle" hidden><div class="term-sheet-head"><h2 id="termSheetTitle"></h2><button type="button" class="appbar-action" id="termSheetClose">閉じる</button></div><p id="termSheetSummary"></p><a class="term-sheet-open" id="termSheetOpen" hidden>資料を開く</a><ol class="term-hits" id="termSheetHits"></ol></div>`;
   // 上のバーの右に押し口を入れる。［一覧］は中・広い段だけ（CSS で出す）
   const sideToggle = document.createElement("button");
   sideToggle.className = "appbar-action ms-side-toggle";
@@ -882,6 +885,11 @@ export function mountEpisodeScreen(
     });
     screen.querySelector<HTMLElement>(".appbar")!.appendChild(more);
   }
+  // 単話プロットを書きながら見る（2026-12-12 作者の答え「案A と C の複合」。`episodePlotStrip.ts`・引継ぎ書 318章）。読むだけ
+  const plotStrip = mountEpisodePlotStrip(screen, {
+    editorFocused: () => document.getElementById("msEditor")?.contains(document.activeElement) ?? false,
+    refocus: () => pane?.refocus?.(),
+  });
   const stateEl = screen.querySelector<HTMLElement>("#saveState")!;
   const host = screen.querySelector<HTMLElement>("#msHost")!;
   // 2本指で広げる・つまむと、本文の字の大きさが変わる（設計書 5.2。端末ごとに覚える）
@@ -1143,6 +1151,8 @@ export function mountEpisodeScreen(
     session?.edit(text);
     refreshTools();
     repaintBoardSoon();
+    // プロットを原稿に重ねているあいだに本文が変わったら、原稿へ戻す（見えない所へ字が入り続けないように）
+    plotStrip.textChanged();
   };
   // 押しても欄の焦点と選んだ範囲を外さない（選んだ字に振るため）
   strip.addEventListener("pointerdown", (event) => event.preventDefault());
@@ -1165,16 +1175,60 @@ export function mountEpisodeScreen(
     if (sheet.parentElement !== parent) parent.appendChild(sheet);
     sheet.classList.toggle("in-board", inBoard);
   };
-  const showBoardTab = (tab: "proposals" | "term") => {
+  const boardPlot = screen.querySelector<HTMLElement>("#msBoardPlot")!;
+  const showBoardTab = (tab: "proposals" | "term" | "plot") => {
     for (const button of screen.querySelectorAll<HTMLElement>("[data-board-tab]")) button.setAttribute("aria-pressed", String(button.dataset.boardTab === tab));
     boardBody.hidden = tab !== "proposals";
     boardTerm.hidden = tab !== "term";
+    boardPlot.hidden = tab !== "plot";
     if (tab === "proposals") paintBoard();
+    if (tab === "plot") paintPlotTab();
   };
   screen.querySelector<HTMLElement>(".board-tabs")!.addEventListener("click", (event) => {
     const tab = (event.target as HTMLElement).closest<HTMLElement>("[data-board-tab]")?.dataset.boardTab;
-    if (tab === "proposals" || tab === "term") showBoardTab(tab);
+    if (tab === "proposals" || tab === "term" || tab === "plot") showBoardTab(tab);
   });
+  /*
+    単話プロット（2026-12-12。`episodePlotView.ts`・引継ぎ書 318章）：開いたときに1回読み、合本ならカーソルの話が替わったときに読み直す。
+    電話の縦は帯と［プロット］（`plotStrip`）、中・広い段は板の［単話プロット］。読むだけ
+  */
+  let plotView: EpisodePlotView | undefined;
+  let plotChapter: number | null | undefined;
+  let plotGround: Promise<{ settings: string; scanned: EpisodeFile | undefined } | undefined> | undefined;
+  const paintPlotTab = () => {
+    if (plotView) boardPlot.innerHTML = renderEpisodePlotBody(plotView);
+  };
+  const loadPlot = async (): Promise<void> => {
+    if (!options.workRoot || !pane) return;
+    const root = options.workRoot;
+    plotGround ??= (async () => {
+      try {
+        const layout = await readWorkLayout(store, root);
+        const scanned = (await scanWorkFolder(store, root)).episodes.find((episode) => toStorePath(episode.filePath) === path);
+        return { settings: layout.settings, scanned };
+      } catch {
+        return undefined;
+      }
+    })();
+    const ground = await plotGround;
+    if (!ground || destroyed || !pane) return;
+    const chapter = manuscriptEpisodePlotChapter(path.slice(path.lastIndexOf("/") + 1), pane.value(), caretLine() ?? 1, ground.scanned);
+    if (plotView !== undefined && chapter === plotChapter) return;
+    plotChapter = chapter;
+    const view = await readEpisodePlotView(store, ground.settings, chapter);
+    if (destroyed || chapter !== plotChapter) return;
+    plotView = view;
+    plotStrip.show(view);
+    paintPlotTab();
+  };
+  /** 合本はカーソルの話のプロットを出す。カーソルが止まってから見直す（打つたびに読まない） */
+  let plotCaretTimer: ReturnType<typeof setTimeout> | undefined;
+  const onPlotCaret = () => {
+    if (plotView === undefined) return;
+    clearTimeout(plotCaretTimer);
+    plotCaretTimer = setTimeout(() => void loadPlot(), 500);
+  };
+  document.addEventListener("selectionchange", onPlotCaret);
   /*
     「校正・メモ」（2026-11-20 夜 作者の答え「本体と同じく位置の順に1列」。`noteBoard.ts`）：付箋は欄の本文から、編集者の提案は
     作品の台帳から（開いたときに1回読む）、AI の指摘は端末から。メモの印が読めない作品は付箋を出さない（本体と同じく、
@@ -1807,6 +1861,7 @@ export function mountEpisodeScreen(
       paintBoard();
       if (options.initialCaret !== undefined && options.initialCaret <= shown.length) pane.placeCaret(options.initialCaret);
       applyWorkTerms();
+      void loadPlot();
       history.clear();
       strip.hidden = readOnly || reviewLock !== undefined;
       if (readOnly) aloudFlag.hidden = true;
@@ -1885,6 +1940,8 @@ export function mountEpisodeScreen(
     },
     destroy() {
       destroyed = true;
+      document.removeEventListener("selectionchange", onPlotCaret);
+      clearTimeout(plotCaretTimer);
       stopAloud();
       stopPinch();
       stopLandscapeKeyboard();

@@ -137,6 +137,45 @@ describe("通信の口（端末の側は偽物）", () => {
     expect(GIT_READ_TIMEOUT_MS).toBeGreaterThanOrEqual(GIT_CONNECT_TIMEOUT_MS);
   });
 
+  test("Android の base64 は76字ごとに改行が入る（Base64.DEFAULT）。改行入りでも読み戻す", async () => {
+    const bytes = Uint8Array.from({ length: 300 }, (_, i) => (i * 7) % 256);
+    const wrapped = bytesToBase64(bytes).replace(/(.{76})/g, "$1\n");
+    const http = createNativeGitHttp(async (options) => ({ status: 200, url: options.url, headers: {}, data: wrapped }));
+    const response = await http.request({ url: "https://github.com/x/y.git/info/refs?service=git-upload-pack", method: "GET", headers: {} });
+    const received: number[] = [];
+    for await (const part of response.body!) received.push(...part);
+    expect(received).toEqual([...bytes]);
+  });
+
+  test("失敗の答え（4xx・5xx）は、Android では base64 でなく素の文字で届く。atob で落とさず、状態の番号を git へ渡す（2026-12-13 AQUOS「Failed to execute 'atob'」）", async () => {
+    const http = createNativeGitHttp(async (options) => ({
+      status: 404,
+      url: options.url,
+      headers: { "Content-Type": "text/plain" },
+      data: "Repository not found.\n",
+    }));
+    const response = await http.request({ url: "https://github.com/x/y.git/info/refs?service=git-upload-pack", method: "GET", headers: {} });
+    expect(response.statusCode).toBe(404);
+    const received: number[] = [];
+    for await (const part of response.body!) received.push(...part);
+    expect(new TextDecoder().decode(Uint8Array.from(received))).toBe("Repository not found.\n");
+  });
+
+  test("失敗の答えが素の文字でも、取り寄せは状態の番号つきの HttpError で止まる（種類が分かる）", async () => {
+    const http = createNativeGitHttp(async (options) => ({ status: 403, url: options.url, headers: {}, data: "Forbidden" }));
+    const fs = createGitFs(new MemoryGitFsBackend());
+    const failure = await git.clone({ fs, http, dir: "/作品", url: "https://github.com/x/y.git" }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(git.Errors.HttpError);
+    expect((failure as InstanceType<typeof git.Errors.HttpError>).data.statusCode).toBe(403);
+  });
+
+  test("成功の答えが base64 として読めないときは、状態の番号と頭の字を添えて止める（atob の英文だけにしない）", async () => {
+    const http = createNativeGitHttp(async (options) => ({ status: 200, url: options.url, headers: {}, data: "<html>oops</html>" }));
+    await expect(
+      http.request({ url: "https://github.com/x/y.git/info/refs?service=git-upload-pack", method: "GET", headers: {} })
+    ).rejects.toThrow(/200.*<html>oops/);
+  });
+
   test("2進の本文（送信の版の中身）は、壊して送らずに止める", () => {
     expect(() => asciiBody(new Uint8Array([0x30, 0x80]))).toThrow(GitBinaryBodyError);
   });

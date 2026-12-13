@@ -60,7 +60,27 @@ async function* once(bytes: Uint8Array): AsyncIterableIterator<Uint8Array> {
 export const GIT_CONNECT_TIMEOUT_MS = 30_000;
 export const GIT_READ_TIMEOUT_MS = 120_000;
 
-export type NativeHttpRequest = (options: HttpOptions) => Promise<HttpResponse>;
+/**
+ * 端末の側の答えの本文をバイトに戻す。
+ *
+ * **失敗の答え（4xx・5xx）は、Android では base64 でなく素の文字で届く**（Capacitor の `HttpRequestHandler.readData` は
+ * 失敗の流れ〔getErrorStream〕を `readStreamAsString` で読み、`responseType` を見ない）。前はそれも atob に渡していて、
+ * 「Failed to execute 'atob'」で止まり、GitHub が何番で断ったのかが消えていた（2026-12-13 AQUOS。引継ぎ書 324章）。
+ * 失敗の答えは、base64 として読めればそれを、読めなければ文字のまま UTF-8 にして git へ渡す（git が番号つきの HttpError にする）。
+ * 成功の答えが読めないときは、番号と頭の字を添えて止める
+ */
+export function nativeBodyBytes(data: unknown, status: number): Uint8Array {
+  if (typeof data !== "string") return new Uint8Array(0);
+  try {
+    return base64ToBytes(data);
+  } catch (error) {
+    if (status >= 400) return new TextEncoder().encode(data);
+    const head = data.slice(0, 80).replace(/\s+/g, " ");
+    throw new Error(`GitHub の答え（${status}）を2進として読めませんでした：${head}`, { cause: error });
+  }
+}
+
+export type NativeHttpRequest =(options: HttpOptions) => Promise<HttpResponse>;
 
 /** 端末の側で投げる。`request` はテストで差し替える */
 export function createNativeGitHttp(
@@ -79,7 +99,7 @@ export function createNativeGitHttp(
         connectTimeout: GIT_CONNECT_TIMEOUT_MS,
         readTimeout: GIT_READ_TIMEOUT_MS,
       });
-      const bytes = typeof answer.data === "string" ? base64ToBytes(answer.data) : new Uint8Array(0);
+      const bytes = nativeBodyBytes(answer.data, answer.status);
       const headers: Record<string, string> = {};
       for (const [key, value] of Object.entries(answer.headers ?? {})) headers[key.toLowerCase()] = value;
       return {

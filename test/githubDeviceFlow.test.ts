@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { pollOnce, requestDeviceCode, waitForToken, type DeviceCode, type PostForm } from "../src/platform/githubDeviceFlow";
+import { pollOnce, requestDeviceCode, waitForToken, withTimeout, type DeviceCode, type PostForm } from "../src/platform/githubDeviceFlow";
 import { renderGithubView } from "../src/app/githubScreen";
 
 /** GitHub のサインイン（デバイスフロー。引継ぎ書 58章）。GitHub は偽物。合言葉も作り物 */
@@ -122,5 +122,13 @@ describe("GitHub と同期の画面", () => {
     expect(signedIn).toContain("サインイン済み");
     expect(signedIn).toContain("sakka");
     expect(signedIn).not.toContain(FAKE_TOKEN);
+  });
+});
+
+describe("返らない問い合わせ（2026-12-13 AQUOS。引継ぎ書 323章）", () => {
+  test("withTimeout は返らない働きを時間切れで投げる", async () => {
+    const never = new Promise<number>(() => undefined);
+    await expect(withTimeout(never, 10, "GitHub への問い合わせ")).rejects.toThrow("GitHub への問い合わせが 0 秒たっても返りませんでした");
+    await expect(withTimeout(Promise.resolve(3), 1000, "x")).resolves.toBe(3);
   });
 });

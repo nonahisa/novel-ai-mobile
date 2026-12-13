@@ -42,7 +42,7 @@ export function importResultText(result: ImportResult): string | undefined {
     case "bad_name":
       return "この名前のリポジトリは取り寄せられません。";
     case "failed":
-      return failureText(result.reason);
+      return result.detail ? `${failureText(result.reason)}（${result.detail}）` : failureText(result.reason);
   }
 }
 

@@ -106,7 +106,7 @@ import { markAiOff, pressAiOff, readAiBlocks, type AiAction, type AiBlock } from
 import type { AssignableFeature } from "../shared";
 import { MINCHO_FONT, downloadFont, readVerifiedFont, useFont } from "../platform/fontDownload";
 import { FONT_FAILURE, renderDisplayScreen, renderFontRow, renderLicenses, renderLineSection, type FontView } from "./displayScreen";
-import { importWork, listGithubRepos, progressLabel, type GithubRepo } from "../platform/workImport";
+import { importWork, listGithubRepos, progressLabel, type GithubRepo, type ImportResult } from "../platform/workImport";
 import { importResultText, renderImportView, type ImportView } from "./importScreen";
 import { DeviceSecretVault, GITHUB_TOKEN_SECRET, MemorySecretVault, type SecretVault } from "../platform/secretVault";
 import {
@@ -2567,12 +2567,18 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
   const load = async () => {
     show({ kind: "busy" });
     if (!(store instanceof CapacitorFileStore)) return show({ kind: "failed", reason: "unknown" });
-    const token = await secretVault().get(GITHUB_TOKEN_SECRET);
-    if (!token) return show({ kind: "signedOut" });
-    const result = await listGithubRepos(token);
-    if (result.kind === "failed") return show({ kind: "failed", reason: result.reason });
-    repos = result.repos;
-    show({ kind: "repos", repos, existing: await existing() });
+    try {
+      const token = await secretVault().get(GITHUB_TOKEN_SECRET);
+      if (!token) return show({ kind: "signedOut" });
+      const result = await listGithubRepos(token);
+      if (result.kind === "failed") return show({ kind: "failed", reason: result.reason });
+      repos = result.repos;
+      show({ kind: "repos", repos, existing: await existing() });
+    } catch (error) {
+      // 鍵の置き場が読めない・思わぬ失敗：読み込み中のまま止めない（2026-12-13。引継ぎ書 323章）
+      noteFailure("GitHub から追加（一覧）", error);
+      show({ kind: "failed", reason: "unknown" });
+    }
   };
   slot.addEventListener("click", (event) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-import],[data-import-retry]");
@@ -2586,7 +2592,10 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
     const line = slot.querySelector<HTMLElement>("#importResult");
     if (line) line.textContent = "";
     void (async () => {
-      const token = await secretVault().get(GITHUB_TOKEN_SECRET);
+      const token = await secretVault().get(GITHUB_TOKEN_SECRET).catch((error: unknown) => {
+        noteFailure("GitHub から追加（合言葉の読み出し）", error);
+        return undefined;
+      });
       // 進み具合は押した行の右に（大きい作品は時間がかかる。止まっていないと分かるように）
       const progress = target.querySelector<HTMLElement>(".chars");
       let shownAt = 0;
@@ -2597,7 +2606,12 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
         progress.textContent = progressLabel(phase, loaded, total);
       };
       if (progress) progress.textContent = progressLabel("", 0);
-      const result = token ? await importWork({ backend, repo, token, onProgress }) : ({ kind: "failed", reason: "sign_in_again" } as const);
+      const result = token
+        ? await importWork({ backend, repo, token, onProgress }).catch((error: unknown): ImportResult => {
+            noteFailure("GitHub から追加（取り寄せ）", error, { リポジトリ: `${repo.owner}/${repo.name}` });
+            return { kind: "failed", reason: "unknown", detail: error instanceof Error ? error.message.slice(0, 160) : String(error).slice(0, 160) };
+          })
+        : ({ kind: "failed", reason: "sign_in_again" } as const);
       running = false;
       if (!stillHere()) return;
       if (result.kind === "imported") {
@@ -2605,8 +2619,11 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
         return;
       }
       show({ kind: "repos", repos, existing: await existing() });
+      const text = importResultText(result) ?? "";
       const after = slot.querySelector<HTMLElement>("#importResult");
-      if (after) after.textContent = importResultText(result) ?? "";
+      if (after) after.textContent = text;
+      // 一覧の頭の1行は、下の行を押したときに画面の外にあって見えなかった（2026-12-13 作者）。窓でも出す
+      if (text) void tell(`${repo.name}：${text}`);
     })();
   });
   void load();

@@ -21,14 +21,40 @@ const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 /** 端末の側で、フォームの形で POST して JSON を受ける口（テストで差し替える） */
 export type PostForm = (url: string, form: Record<string, string>) => Promise<{ status: number; data: unknown }>;
 
-export const nativePostForm: PostForm = async (url, form) => {
-  const response = await CapacitorHttp.request({
-    url,
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
-    // フォームは物で渡す（Android・iOS・ブラウザのどれも、CapacitorHttp が `a=b&c=d` に組む）
-    data: form,
+/** 1回の問い合わせの時間切れ（2026-12-13 AQUOS：返事が来ないまま待ちが止まった。引継ぎ書 323章） */
+export const GITHUB_POST_TIMEOUT_MS = 25_000;
+
+/** 時間切れで投げる（端末の通信が返らなくても、待ちを止めない） */
+export function withTimeout<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label}が ${Math.round(ms / 1000)} 秒たっても返りませんでした`)), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
   });
+}
+
+export const nativePostForm: PostForm = async (url, form) => {
+  const response = await withTimeout(
+    CapacitorHttp.request({
+      url,
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+      // フォームは物で渡す（Android・iOS・ブラウザのどれも、CapacitorHttp が `a=b&c=d` に組む）
+      data: form,
+      connectTimeout: 15_000,
+      readTimeout: 20_000,
+    }),
+    GITHUB_POST_TIMEOUT_MS,
+    "GitHub への問い合わせ"
+  );
   let data: unknown = response.data;
   if (typeof data === "string") {
     try {
@@ -198,15 +224,18 @@ export function waitForToken(options: DeviceWaitOptions): DeviceWait {
     if (t >= options.code.expiresAt) return finish({ kind: "failed", reason: "expired" });
     if (t < nextAt) return schedule();
     inFlight = true;
-    void pollOnce(options.post, options.clientId, { ...options.code, intervalMs }).then((step) => {
-      inFlight = false;
-      if (finished) return;
-      if (step.kind === "token") return finish(step);
-      if (step.kind === "failed") return finish(step);
-      intervalMs = step.intervalMs;
-      nextAt = now() + intervalMs;
-      schedule();
-    });
+    void pollOnce(options.post, options.clientId, { ...options.code, intervalMs })
+      // 思わぬ例外でも「届かなかった」と同じに扱い、待ちを止めない（`inFlight` を立てたままにしない）
+      .catch((): PollStep => ({ kind: "pending", intervalMs }))
+      .then((step) => {
+        inFlight = false;
+        if (finished) return;
+        if (step.kind === "token") return finish(step);
+        if (step.kind === "failed") return finish(step);
+        intervalMs = step.intervalMs;
+        nextAt = now() + intervalMs;
+        schedule();
+      });
   };
   schedule();
   return {

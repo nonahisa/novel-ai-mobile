@@ -75,3 +75,16 @@ test.describe("GitHub と同期", () => {
     expect(seen.length).toBe(asked);
   });
 });
+
+test("名前の読み取りが返らなくても、合言葉を取れたらサインイン済みへ進む（2026-12-13 AQUOS：画面がコードのまま止まった。引継ぎ書 323章）", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => ((globalThis as { __novelaiTestGithubClientId?: string }).__novelaiTestGithubClientId = "Ov-e2e"));
+  await fakeGitHub(page, [{ access_token: FAKE_TOKEN, token_type: "bearer", scope: "repo" }]);
+  // 名前を読む所だけ、返事が来ない（AQUOS で起きた形。時間切れ 15 秒のあとに進む）
+  await page.unroute("https://api.github.com/user");
+  await page.route("https://api.github.com/user", () => new Promise<void>(() => undefined));
+  await openWithWorks(page, "#/github");
+  await page.getByRole("button", { name: "サインイン" }).click();
+  await expect(page.locator(".gh-code")).toHaveText("WDJB-MJHT");
+  await expect(page.locator(".gh-state")).toContainText("サインイン済み", { timeout: 25_000 });
+});

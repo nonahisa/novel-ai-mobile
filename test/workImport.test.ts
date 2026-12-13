@@ -3,7 +3,7 @@ import { Errors } from "isomorphic-git";
 import { describe, expect, test } from "vitest";
 import { MemoryGitFsBackend } from "../src/platform/gitFs";
 import { importWork, importableName, listGithubRepos, progressLabel, type CloneFn, type Fetcher, type GithubRepo } from "../src/platform/workImport";
-import { failureText, renderImportView } from "../src/app/importScreen";
+import { failureText, importResultText, renderImportView } from "../src/app/importScreen";
 
 /** 作品を GitHub から取り寄せる（`src/platform/workImport.ts`。引継ぎ書 65章）。GitHub は偽物。合言葉は作り物 */
 
@@ -98,4 +98,18 @@ test("画面：取り寄せ済みの行は押せず印。ほかは押せる。�
   expect(html).toContain(`<div class="ep" aria-disabled="true"><span class="no"></span><span class="name">toudai</span><span class="chars"><span class="flag ok">取り寄せ済み</span>`);
   expect(html).toContain(`data-import="sakka/ame"`);
   expect(renderImportView({ kind: "signedOut" })).toContain(`data-screen="github"`);
+});
+
+describe("取り寄せの種類の分からない失敗（2026-12-13 AQUOS。引継ぎ書 323章）", () => {
+  test("元の短い訳を添えて返し、画面の文にも出す。作りかけは残さない", async () => {
+    const backend = new MemoryGitFsBackend();
+    const clone: CloneFn = async ({ fs, dir }) => {
+      await fs.promises.mkdir(dir);
+      throw new Error("readTimeout");
+    };
+    const result = await importWork({ backend, repo: repo("toudai"), token: "tkn", clone });
+    expect(result).toEqual({ kind: "failed", reason: "unknown", detail: "readTimeout" });
+    expect(await backend.stat("/toudai")).toBeFalsy();
+    expect(importResultText(result)).toBe("取り寄せられませんでした。（readTimeout）");
+  });
 });

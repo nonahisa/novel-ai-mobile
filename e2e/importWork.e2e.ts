@@ -92,6 +92,10 @@ test.describe("GitHub から取り寄せる", () => {
 
     await page.locator("[data-import='sakka-kakuninyou/toudai']").click();
     await expect(page.locator("#importResult")).toHaveText("GitHub にサインインし直してください。");
+    // 一覧の頭の1行は、下の行を押すと画面の外で見えない。窓でも出す（2026-12-13 作者。引継ぎ書 323章）
+    await expect(page.locator(".dialog")).toContainText("toudai：GitHub にサインインし直してください。");
+    await page.locator(".dialog button").first().click();
+    await expect(page.locator(".dialog")).toHaveCount(0);
     expect(gitAsked[0]).toContain("/sakka-kakuninyou/toudai.git/info/refs");
     expect(gitAsked.join(" ")).not.toContain(TOKEN);
     // 作りかけのフォルダーを残さない（作品一覧に出ない）

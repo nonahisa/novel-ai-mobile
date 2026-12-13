@@ -4,6 +4,7 @@ import { createGitFs, type GitFsBackend } from "./gitFs";
 import { gitHttp } from "./gitHttp";
 import { removeTree } from "./git";
 import { GITHUB_API, type ApiFailureKind } from "./githubCommitApi";
+import { noteFailure } from "./failureLog";
 
 /**
  * **作品を GitHub から取り寄せる**（設計書 4.4.3「［作品］の［＋］→ GitHub から取り寄せる。作者のリポジトリを
@@ -82,7 +83,8 @@ export type ImportResult =
   /** 同じ名前のフォルダーがもう在る（取り寄せていない） */
   | { kind: "exists"; root: string }
   | { kind: "bad_name" }
-  | { kind: "failed"; reason: ApiFailureKind };
+  /** `detail`：種類の分からない失敗の、元の短い訳（画面と失敗の記録に出す。2026-12-13 AQUOS。引継ぎ書 323章） */
+  | { kind: "failed"; reason: ApiFailureKind; detail?: string };
 
 export type ImportProgress = (phase: string, loaded: number, total?: number) => void;
 
@@ -159,7 +161,11 @@ export async function importWork(input: {
   } catch (error) {
     // 作りかけのフォルダーを残さない（次に取り寄せ直せるように。作者の作品ではない：在れば初めに断っている）
     await removeTree(backend, dir).catch(() => undefined);
-    return { kind: "failed", reason: cloneFailure(error) };
+    const reason = cloneFailure(error);
+    // 元の中身を残す（今までは種類だけを返し、何で止まったかがどこにも残らなかった）
+    noteFailure("GitHub から追加（取り寄せ）", error, { リポジトリ: `${repo.owner}/${repo.name}`, 種類: reason });
+    const detail = error instanceof Error ? error.message.slice(0, 160) : String(error).slice(0, 160);
+    return { kind: "failed", reason, ...(reason === "unknown" && detail ? { detail } : {}) };
   }
   return { kind: "imported", root };
 }

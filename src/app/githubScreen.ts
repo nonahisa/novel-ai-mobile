@@ -1,9 +1,12 @@
 import { NOT_BUILT_MESSAGE, escapeHtml, renderAppBar } from "./menuScreen";
 import { askChoice } from "./dialog";
 import { GITHUB_TOKEN_SECRET, type SecretVault } from "../platform/secretVault";
+import { App as CapacitorApp } from "@capacitor/app";
+import { noteFailure } from "../platform/failureLog";
 import {
   requestDeviceCode,
   waitForToken,
+  withTimeout,
   type DeviceCode,
   type DeviceFailureKind,
   type DeviceWait,
@@ -155,6 +158,18 @@ export function mountGithubScreen(screen: HTMLElement, deps: GithubScreenDeps): 
     if (document.visibilityState === "visible") wait?.wake();
   };
   document.addEventListener("visibilitychange", onVisible);
+  // ブラウザから戻ったとき：WebView の visibilitychange が来ない端末もあるので、アプリが前に戻った知らせでも訊き直す
+  const resumed = CapacitorApp.addListener("appStateChange", ({ isActive }) => {
+    if (isActive) wait?.wake();
+  }).catch(() => undefined);
+  // コードは、前にいるうちに写す（2026-12-13 AQUOS：［GitHub を開く］の click で写すと、もうブラウザが前にいて Android に断られた）
+  const copyCode = () => {
+    const code = slot.querySelector(".gh-code")?.textContent ?? "";
+    if (code) void navigator.clipboard?.writeText(code).catch(() => undefined);
+  };
+  slot.addEventListener("pointerdown", (event) => {
+    if ((event.target as HTMLElement).closest('[data-gh="open"]')) copyCode();
+  });
 
   const begin = async () => {
     show({ kind: "busy" });
@@ -171,8 +186,17 @@ export function mountGithubScreen(screen: HTMLElement, deps: GithubScreenDeps): 
       wait = undefined;
       if (result.kind === "stopped") return;
       if (result.kind === "failed") return show({ kind: "signedOut", clientReady, failure: result.reason });
-      await deps.vault.set(GITHUB_TOKEN_SECRET, result.token);
-      const user = await deps.fetchUser(result.token);
+      try {
+        await deps.vault.set(GITHUB_TOKEN_SECRET, result.token);
+      } catch (error) {
+        noteFailure("GitHub のサインイン（合言葉の保存）", error);
+        return show({ kind: "signedOut", clientReady, failure: "unknown" });
+      }
+      // 名前は飾り。読めなくても、時間がかかっても、サインイン済みへ進む（2026-12-13 AQUOS：ここで止まり、画面がコードのまま残った）
+      const user = await withTimeout(deps.fetchUser(result.token), 15_000, "GitHub の名前の読み取り").catch((error: unknown) => {
+        noteFailure("GitHub のサインイン（名前の読み取り）", error);
+        return undefined;
+      });
       writeGithubUser(deps.storage, user);
       show({ kind: "signedIn", login: user?.login });
     });
@@ -185,12 +209,10 @@ export function mountGithubScreen(screen: HTMLElement, deps: GithubScreenDeps): 
       case "signin":
         void begin();
         return;
-      case "open": {
-        // コードを写してから開く（写せなくても開く。画面にコードは出ている）
-        const code = slot.querySelector(".gh-code")?.textContent ?? "";
-        void navigator.clipboard?.writeText(code).catch(() => undefined);
+      case "open":
+        // 写すのは押した瞬間（pointerdown）。click でも念のため写す（写せなくても開く。画面にコードは出ている）
+        copyCode();
         return;
-      }
       case "cancel":
         wait?.stop();
         wait = undefined;
@@ -218,6 +240,7 @@ export function mountGithubScreen(screen: HTMLElement, deps: GithubScreenDeps): 
       destroyed = true;
       wait?.stop();
       document.removeEventListener("visibilitychange", onVisible);
+      void resumed.then((handle) => handle?.remove());
     },
   };
 }

@@ -1598,6 +1598,13 @@ a.gh-open {
   font-variant-numeric: tabular-nums;
   user-select: all;
 }
+/* コードの画面の案内（作者の頼み。パスキーが効かないとき・ほかのアプリで入れたとき） */
+.gh-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
 .gh-state {
   display: flex;
   align-items: center;

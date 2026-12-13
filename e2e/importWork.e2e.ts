@@ -87,6 +87,40 @@ test.describe("GitHub から取り寄せる", () => {
     await expect(page.locator(".import-list .ep")).toHaveCount(2);
   });
 
+  test("コードを入れているあいだにアプリが作り直されても、戻ると同じコードで続きから待ち、許されたら一覧へ戻る（2026-12-13 AQUOS：GitHub Mobile から戻ったらサインインになっていなかった）", async ({ page }) => {
+    await signIn(page);
+    // 許すのは、アプリが作り直されたあと
+    let allowed = false;
+    let codesAsked = 0;
+    await page.route("https://github.com/login/device/code", (route) => {
+      codesAsked += 1;
+      return route.fulfill({
+        headers: CORS,
+        contentType: "application/json",
+        body: JSON.stringify({ device_code: "d".repeat(40), user_code: "WDJB-MJHT", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 1 }),
+      });
+    });
+    await page.route("https://github.com/login/oauth/access_token", (route) =>
+      route.fulfill({
+        headers: CORS,
+        contentType: "application/json",
+        body: JSON.stringify(allowed ? { access_token: TOKEN, scope: "repo" } : { error: "authorization_pending" }),
+      })
+    );
+    await openWithWorks(page, "#/import");
+    await page.locator("#importSlot button", { hasText: "サインイン" }).click();
+    await expect(page.locator(".gh-code")).toHaveText("WDJB-MJHT", { timeout: 10_000 });
+    // パスキーが効かないときの案内（ほかのアプリで入れても、戻れば続く）
+    await expect(page.locator(".gh-panel")).toContainText("このアプリへ戻ってください");
+    // Android がアプリを作り直す：始めの頁から開き直す
+    await page.goto("/");
+    await expect(page.locator(".gh-code")).toHaveText("WDJB-MJHT", { timeout: 10_000 });
+    allowed = true;
+    await expect(page).toHaveURL(/#\/import$/, { timeout: 10_000 });
+    await expect(page.locator(".import-list .ep")).toHaveCount(2);
+    expect(codesAsked).toBe(1);
+  });
+
   test("サインインの画面へ直に来たときは、今までどおり［サインイン］を押してから", async ({ page }) => {
     await signIn(page);
     await openWithWorks(page, "#/github");

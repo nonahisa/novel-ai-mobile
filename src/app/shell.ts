@@ -27,6 +27,7 @@ import {
   termColorCss,
   type TermInput,
 } from "./termHighlight";
+import { localPendingStore, readPending, type PendingStore } from "../platform/githubPending";
 import { TABS, TRIAL_ITEMS, buildActionList, hiddenActions, searchActions, type PlannedTab, type ScreenId } from "./menuPlan";
 import { NOT_BUILT_MESSAGE, escapeHtml, itemButton, renderActionRows, renderAppBar, renderTab, renderTabBar } from "./menuScreen";
 import {
@@ -350,6 +351,10 @@ function writeSinkTrial(value: SinkTrial): void {
   }
 }
 
+/** 待っている途中の GitHub のサインインの置き場：端末は鍵の置き場、ブラウザは localStorage（読み込み直しで消えない。`githubPending.ts`） */
+function githubPendingStore(): PendingStore {
+  return Capacitor.isNativePlatform() ? secretVault() : localPendingStore(globalThis.localStorage);
+}
 function secretVault(): SecretVault {
   vault ??= Capacitor.isNativePlatform() ? new DeviceSecretVault() : new MemorySecretVault();
   return vault;
@@ -1139,6 +1144,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           fetchUser: fetchGithubLogin,
           storage: globalThis.localStorage,
           stillHere,
+          pending: githubPendingStore(),
           ...(route.start
             ? {
                 start: true,
@@ -1166,6 +1172,11 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   setBodyWriteGuard(reviewLockGuard(store, () => readEditorMode(globalThis.localStorage)));
   window.addEventListener("hashchange", render);
   render();
+  // GitHub のサインインを待っている途中でアプリが作り直されたら（端末のメモリーが足りず、ほかのアプリにいるあいだに止められる）、
+  // コードの画面へ戻して続きから待つ（2026-12-13 AQUOS。引継ぎ書 326章）
+  void readPending(githubPendingStore(), Date.now()).then((pending) => {
+    if (pending && parseRoute(location.hash).kind !== "github") location.hash = pending.start ? GITHUB_START_HASH : SCREEN_HASH.github;
+  });
   // 取り寄せてある明朝を使う（照らして合うときだけ。引継ぎ書 68章）
   void loadInstalledFont();
 

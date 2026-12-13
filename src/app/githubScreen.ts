@@ -12,6 +12,7 @@ import {
   type DeviceWait,
   type PostForm,
 } from "../platform/githubDeviceFlow";
+import { clearPending, readPending, writePending, type PendingStore } from "../platform/githubPending";
 
 /**
  * **GitHub と同期**（［ほか］→ 設定 → GitHub と同期。`#/github`。引継ぎ書 58章）。
@@ -79,6 +80,7 @@ export function renderGithubView(view: GithubView): string {
         `<div class="gh-panel">` +
         `<p class="gh-code" aria-label="コード">${escapeHtml(view.userCode)}</p>` +
         `<a class="primary gh-open" data-gh="open" href="${escapeHtml(view.verificationUri)}">コードを写して GitHub を開く</a>` +
+        `<p class="gh-hint">${escapeHtml(CODE_HINT)}</p>` +
         `<button data-gh="cancel">やめる</button>` +
         `</div>`
       );
@@ -91,6 +93,12 @@ export function renderGithubView(view: GithubView): string {
       );
   }
 }
+
+/**
+ * コードの画面の案内（2026-12-13 作者「案内がないので難しいです」。パスキーが効かず GitHub Mobile で数字を入れて戻った）。
+ * 説明はレイアウトに任せる決まりの例外：作者の頼み
+ */
+export const CODE_HINT = "パスキーが使えないときは、GitHub Mobile など、ほかの方法で入れても続けられます。入れ終えたら、このアプリへ戻ってください。自動で続きます。";
 
 export type FetchUser = (token: string) => Promise<GithubUser | undefined>;
 
@@ -122,6 +130,9 @@ export interface GithubScreenDeps {
    */
   start?: boolean;
   afterSignIn?: () => void;
+  /** 待っている途中のサインインの置き場（アプリが作り直されても続きから待つ。`githubPending.ts`）。無ければ覚えない */
+  pending?: PendingStore;
+  now?: () => number;
 }
 
 type UserStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -182,6 +193,8 @@ export function mountGithubScreen(screen: HTMLElement, deps: GithubScreenDeps): 
     const result = await requestDeviceCode(deps.post, deps.clientId, Date.now());
     if (!alive()) return;
     if (result.kind === "failed") return show({ kind: "signedOut", clientReady, failure: result.reason });
+    if (deps.pending) await writePending(deps.pending, { code: result.code, start: deps.start === true });
+    if (!alive()) return;
     awaitToken(result.code);
   };
 
@@ -190,7 +203,9 @@ export function mountGithubScreen(screen: HTMLElement, deps: GithubScreenDeps): 
     wait = waitForToken({ post: deps.post, clientId: deps.clientId, code });
     void wait.done.then(async (result) => {
       wait = undefined;
+      // 画面を離れて止めたときは残す（戻れば続きから待つ）。許された・断られた・期限切れは消す
       if (result.kind === "stopped") return;
+      if (deps.pending) await clearPending(deps.pending);
       if (result.kind === "failed") return show({ kind: "signedOut", clientReady, failure: result.reason });
       try {
         await deps.vault.set(GITHUB_TOKEN_SECRET, result.token);
@@ -223,6 +238,7 @@ export function mountGithubScreen(screen: HTMLElement, deps: GithubScreenDeps): 
       case "cancel":
         wait?.stop();
         wait = undefined;
+        if (deps.pending) void clearPending(deps.pending);
         show({ kind: "signedOut", clientReady });
         return;
       case "signout":
@@ -237,13 +253,21 @@ export function mountGithubScreen(screen: HTMLElement, deps: GithubScreenDeps): 
   });
 
   show({ kind: "busy" });
-  const signedOut = () => {
-    if (deps.start && clientReady && alive()) void begin();
+  const signedOut = async () => {
+    // 待っている途中のサインインがあれば、新しいコードを取らずに続きから待つ（2026-12-13 AQUOS。引継ぎ書 326章）
+    const pending = clientReady && deps.pending ? await readPending(deps.pending, (deps.now ?? Date.now)()) : undefined;
+    if (!alive()) return;
+    if (pending) return awaitToken(pending.code);
+    if (deps.start && clientReady) void begin();
     else show({ kind: "signedOut", clientReady });
   };
   void deps.vault.get(GITHUB_TOKEN_SECRET).then(
-    (token) => (token ? show({ kind: "signedIn", login: readGithubUser(deps.storage)?.login }) : signedOut()),
-    signedOut
+    (token) => {
+      if (!token) return void signedOut();
+      if (deps.pending) void clearPending(deps.pending);
+      show({ kind: "signedIn", login: readGithubUser(deps.storage)?.login });
+    },
+    () => void signedOut()
   );
 
   return {

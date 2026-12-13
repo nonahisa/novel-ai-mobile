@@ -167,6 +167,15 @@ export function createGitFs(
   };
 }
 
+/** 端末のファイルの口のうち、git の置き場が使うもの（テストで偽物に替える） */
+export type DeviceFsApi = Pick<typeof Filesystem, "stat" | "readFile" | "writeFile" | "appendFile" | "deleteFile" | "readdir" | "mkdir" | "rmdir">;
+
+/**
+ * 端末とアプリのあいだを1回で通す大きさ（バイト。3の倍数なので base64 の切れ目に = が入らない）。
+ * base64 で 1MB。AQUOS は 47MB の確保で落ちた（引継ぎ書 327章）
+ */
+export const DEVICE_PART_BYTES = 3 * 256 * 1024;
+
 /** 場所の正規化：`/a//b/` → `/a/b` */
 export function normalizeGitPath(path: string): string {
   const parts = path.split("/").filter((part) => part !== "" && part !== ".");
@@ -188,7 +197,9 @@ export class CapacitorGitFsBackend implements GitFsBackend {
 
   constructor(
     private readonly root = "works",
-    private readonly directory = Directory.Data
+    private readonly directory = Directory.Data,
+    /** 端末のファイルの口（テストでは、1回の呼び出しの大きさを見張る偽物に替える） */
+    private readonly fsApi: DeviceFsApi = Filesystem
   ) {}
 
   private full(path: string): string {
@@ -197,7 +208,7 @@ export class CapacitorGitFsBackend implements GitFsBackend {
 
   async stat(path: string): Promise<GitFsStat | undefined> {
     try {
-      const info = await Filesystem.stat({ path: this.full(path), directory: this.directory });
+      const info = await this.fsApi.stat({ path: this.full(path), directory: this.directory });
       return { type: info.type === "directory" ? "dir" : "file", size: info.size, mtimeMs: info.mtime };
     } catch {
       return undefined;
@@ -206,10 +217,7 @@ export class CapacitorGitFsBackend implements GitFsBackend {
 
   async readFile(path: string): Promise<Uint8Array> {
     try {
-      const result = await Filesystem.readFile({ path: this.full(path), directory: this.directory });
-      return typeof result.data === "string"
-        ? base64ToBytes(result.data)
-        : new Uint8Array(await result.data.arrayBuffer());
+      return await this.readInParts(path);
     } catch (error) {
       const stat = await this.stat(path);
       if (!stat) throw fsError("ENOENT", path);
@@ -221,20 +229,53 @@ export class CapacitorGitFsBackend implements GitFsBackend {
   async writeFile(path: string, bytes: Uint8Array): Promise<void> {
     const parent = await this.stat(parentOf(path));
     if (!parent) throw fsError("ENOENT", path);
-    await Filesystem.writeFile({ path: this.full(path), directory: this.directory, data: bytesToBase64(bytes) });
+    // 大きいファイル（取得の pack）は分けて書く。1回で渡すと、端末の側で base64 の字が丸ごと確保され、
+    // メモリーの少ない端末で落ちる（2026-12-13 AQUOS、34MB の pack。引継ぎ書 327章）
+    const where = { path: this.full(path), directory: this.directory };
+    await this.fsApi.writeFile({ ...where, data: bytesToBase64(bytes.subarray(0, DEVICE_PART_BYTES)) });
+    for (let at = DEVICE_PART_BYTES; at < bytes.length; at += DEVICE_PART_BYTES) {
+      await this.fsApi.appendFile({ ...where, data: bytesToBase64(bytes.subarray(at, at + DEVICE_PART_BYTES)) });
+    }
+  }
+
+  /**
+   * 分けて読む。初めの1回で小さいファイルは読み終わる（呼び出しの数は今までと同じ）。ちょうど1切れ分が返ったときだけ、
+   * 大きさを訊いて残りを読み、合わなければ投げる。範囲を見ない口（ブラウザ）は丸ごと返すので、それはそのまま使う
+   */
+  private async readInParts(path: string): Promise<Uint8Array> {
+    const where = { path: this.full(path), directory: this.directory };
+    const first = await this.readPart(where, 0);
+    if (first.length !== DEVICE_PART_BYTES) return first;
+    const info = await this.fsApi.stat(where);
+    if (info.size <= first.length) return first;
+    const all = new Uint8Array(info.size);
+    all.set(first);
+    let at = first.length;
+    while (at < info.size) {
+      const part = await this.readPart(where, at);
+      if (part.length === 0 || at + part.length > info.size) throw new Error(`${path} を分けて読めませんでした（${at}/${info.size}）`);
+      all.set(part, at);
+      at += part.length;
+    }
+    return all;
+  }
+
+  private async readPart(where: { path: string; directory: Directory }, offset: number): Promise<Uint8Array> {
+    const result = await this.fsApi.readFile({ ...where, offset, length: DEVICE_PART_BYTES });
+    return typeof result.data === "string" ? base64ToBytes(result.data) : new Uint8Array(await result.data.arrayBuffer());
   }
 
   async unlink(path: string): Promise<void> {
     const stat = await this.stat(path);
     if (!stat) throw fsError("ENOENT", path);
-    await Filesystem.deleteFile({ path: this.full(path), directory: this.directory });
+    await this.fsApi.deleteFile({ path: this.full(path), directory: this.directory });
   }
 
   async readdir(path: string): Promise<string[]> {
     const stat = await this.stat(path);
     if (!stat) throw fsError("ENOENT", path);
     if (stat.type !== "dir") throw fsError("ENOTDIR", path);
-    const result = await Filesystem.readdir({ path: this.full(path), directory: this.directory });
+    const result = await this.fsApi.readdir({ path: this.full(path), directory: this.directory });
     return result.files.map((file) => file.name);
   }
 
@@ -242,7 +283,7 @@ export class CapacitorGitFsBackend implements GitFsBackend {
     const stat = await this.stat(path);
     if (!stat) throw fsError("ENOENT", path);
     if (stat.type !== "dir") throw fsError("ENOTDIR", path);
-    const result = await Filesystem.readdir({ path: this.full(path), directory: this.directory });
+    const result = await this.fsApi.readdir({ path: this.full(path), directory: this.directory });
     // 一覧の欄は stat と同じもの（種類・大きさ・時刻）
     return result.files.map((file) => ({
       name: file.name,
@@ -254,7 +295,7 @@ export class CapacitorGitFsBackend implements GitFsBackend {
     if (await this.stat(path)) throw fsError("EEXIST", path);
     if (!(await this.stat(parentOf(path)))) throw fsError("ENOENT", path);
     try {
-      await Filesystem.mkdir({ path: this.full(path), directory: this.directory, recursive: false });
+      await this.fsApi.mkdir({ path: this.full(path), directory: this.directory, recursive: false });
     } catch (error) {
       /*
         isomorphic-git は作業の木を出すとき、同じフォルダーを並んで作りに来る
@@ -270,9 +311,9 @@ export class CapacitorGitFsBackend implements GitFsBackend {
     const stat = await this.stat(path);
     if (!stat) throw fsError("ENOENT", path);
     if (stat.type !== "dir") throw fsError("ENOTDIR", path);
-    const inside = await Filesystem.readdir({ path: this.full(path), directory: this.directory });
+    const inside = await this.fsApi.readdir({ path: this.full(path), directory: this.directory });
     if (inside.files.length > 0) throw fsError("ENOTEMPTY", path);
-    await Filesystem.rmdir({ path: this.full(path), directory: this.directory });
+    await this.fsApi.rmdir({ path: this.full(path), directory: this.directory });
   }
 }
 

@@ -107,7 +107,7 @@ import { markAiOff, pressAiOff, readAiBlocks, type AiAction, type AiBlock } from
 import type { AssignableFeature } from "../shared";
 import { MINCHO_FONT, downloadFont, readVerifiedFont, useFont } from "../platform/fontDownload";
 import { FONT_FAILURE, renderDisplayScreen, renderFontRow, renderLicenses, renderLineSection, type FontView } from "./displayScreen";
-import { importWork, listGithubRepos, progressLabel, type GithubRepo, type ImportResult } from "../platform/workImport";
+import { importWork, importedRoots, listGithubRepos, progressLabel, type GithubRepo, type ImportResult } from "../platform/workImport";
 import { importResultText, renderImportView, type ImportView } from "./importScreen";
 import { DeviceSecretVault, GITHUB_TOKEN_SECRET, MemorySecretVault, type SecretVault } from "../platform/secretVault";
 import {
@@ -2590,7 +2590,8 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
   const show = (view: ImportView) => {
     if (stillHere()) slot.innerHTML = renderImportView(view);
   };
-  const existing = async (): Promise<Set<string>> => new Set(await backend.readdir("/").catch(() => [] as string[]));
+  // 止まった取り寄せの作りかけは「取り寄せ済み」にしない（押せば片づけて取り寄せ直す。引継ぎ書 327章）
+  const existing = (): Promise<Set<string>> => importedRoots(backend);
   const load = async () => {
     show({ kind: "busy" });
     if (!(store instanceof CapacitorFileStore)) return show({ kind: "failed", reason: "unknown" });

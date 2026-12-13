@@ -1,4 +1,5 @@
-import { Capacitor, CapacitorHttp, type HttpOptions, type HttpResponse } from "@capacitor/core";
+import { Capacitor, CapacitorHttp, registerPlugin, type HttpOptions, type HttpResponse } from "@capacitor/core";
+import { Directory, Filesystem } from "@capacitor/filesystem";
 import type { GitHttpRequest, GitHttpResponse, HttpClient } from "isomorphic-git";
 import { base64ToBytes } from "./capacitorFileStore";
 
@@ -82,13 +83,96 @@ export function nativeBodyBytes(data: unknown, status: number): Uint8Array {
 
 export type NativeHttpRequest =(options: HttpOptions) => Promise<HttpResponse>;
 
-/** 端末の側で投げる。`request` はテストで差し替える */
+/**
+ * 取得の本体（`git-upload-pack` への POST。答えは pack で、数十MB になる）を、端末の側で一時のファイルへ流して受ける口。
+ *
+ * 2026-12-13 AQUOS：`CapacitorHttp` は答えを丸ごと base64 の字にして橋を渡すので、34MB の pack で端末の側が
+ * 「Failed to allocate a 47333664 byte allocation」（256MB の上限）で落ち、その失敗は JS へ返らず、取り寄せが止まったままになった
+ * （Capacitor は Exception しか拾わず、OutOfMemoryError は Error。引継ぎ書 327章）。
+ * Android は自前の口（`android/.../GitHttpPlugin.java`）でファイルへ流し、ここで1MBずつ読む。口が無い端末（iOS）は今までどおり
+ */
+export interface NativeGitStream {
+  post(options: { url: string; headers: Record<string, string>; data: string; connectTimeout: number; readTimeout: number }): Promise<{
+    status: number;
+    url: string;
+    headers: Record<string, string>;
+    /** 一時のファイル（キャッシュの置き場からの道） */
+    path: string;
+    size: number;
+  }>;
+  read(path: string, offset: number, length: number): Promise<Uint8Array>;
+  remove(path: string): Promise<void>;
+}
+
+/** 一時のファイルを1回に読む大きさ（3の倍数。base64 で 1MB） */
+export const STREAM_PART_BYTES = 3 * 256 * 1024;
+
+async function* streamed(stream: NativeGitStream, path: string, size: number): AsyncIterableIterator<Uint8Array> {
+  try {
+    for (let at = 0; at < size; ) {
+      const part = await stream.read(path, at, Math.min(STREAM_PART_BYTES, size - at));
+      if (part.length === 0) throw new Error(`取得の答えを読めませんでした（${at}/${size}）`);
+      yield part;
+      at += part.length;
+    }
+  } finally {
+    await stream.remove(path).catch(() => undefined);
+  }
+}
+
+interface GitHttpNativePlugin {
+  post(options: { url: string; headers: Record<string, string>; data: string; connectTimeout: number; readTimeout: number }): Promise<{
+    status: number;
+    url: string;
+    headers: Record<string, string>;
+    path: string;
+    size: number;
+  }>;
+}
+
+/** Android の自前の口。無い端末では undefined */
+export function deviceGitStream(): NativeGitStream | undefined {
+  if (!Capacitor.isPluginAvailable("GitHttp")) return undefined;
+  const plugin = registerPlugin<GitHttpNativePlugin>("GitHttp");
+  return {
+    post: (options) => plugin.post(options),
+    async read(path, offset, length) {
+      const { data } = await Filesystem.readFile({ path, directory: Directory.Cache, offset, length });
+      return typeof data === "string" ? base64ToBytes(data) : new Uint8Array(await data.arrayBuffer());
+    },
+    async remove(path) {
+      await Filesystem.deleteFile({ path, directory: Directory.Cache });
+    },
+  };
+}
+
+/** 端末の側で投げる。`request`・`stream` はテストで差し替える */
 export function createNativeGitHttp(
-  request: NativeHttpRequest = (options) => CapacitorHttp.request(options)
+  request: NativeHttpRequest = (options) => CapacitorHttp.request(options),
+  stream: NativeGitStream | undefined = undefined
 ): HttpClient {
   return {
     async request(req: GitHttpRequest): Promise<GitHttpResponse> {
       const body = await collect(req.body);
+      if (stream && (req.method ?? "GET").toUpperCase() === "POST") {
+        const answer = await stream.post({
+          url: req.url,
+          headers: req.headers ?? {},
+          data: body && body.length > 0 ? asciiBody(body) : "",
+          connectTimeout: GIT_CONNECT_TIMEOUT_MS,
+          readTimeout: GIT_READ_TIMEOUT_MS,
+        });
+        const headers: Record<string, string> = {};
+        for (const [key, value] of Object.entries(answer.headers ?? {})) headers[key.toLowerCase()] = value;
+        return {
+          url: answer.url || req.url,
+          method: "POST",
+          statusCode: answer.status,
+          statusMessage: String(answer.status),
+          headers,
+          body: streamed(stream, answer.path, answer.size),
+        };
+      }
       const answer = await request({
         url: req.url,
         method: req.method ?? "GET",
@@ -116,6 +200,6 @@ export function createNativeGitHttp(
 
 /** 端末では端末の側の口。パソコンのブラウザでは、ふつうの fetch（GitHub には CORS で断られる） */
 export async function gitHttp(): Promise<HttpClient> {
-  if (Capacitor.isNativePlatform()) return createNativeGitHttp();
+  if (Capacitor.isNativePlatform()) return createNativeGitHttp(undefined, deviceGitStream());
   return (await import("isomorphic-git/http/web")).default;
 }

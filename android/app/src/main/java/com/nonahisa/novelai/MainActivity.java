@@ -12,6 +12,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdatePlugin.class);
         // 端末の読み上げ（TextToSpeech）で原稿を読む口（ReadAloudPlugin。本体の設計書 6.42）
         registerPlugin(ReadAloudPlugin.class);
+        // git の取得の答え（pack）を一時のファイルへ流して受ける口（GitHttpPlugin。引継ぎ書 327章）
+        registerPlugin(GitHttpPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

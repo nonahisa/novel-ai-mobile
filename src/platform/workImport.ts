@@ -134,6 +134,32 @@ function cloneFailure(error: unknown): ApiFailureKind {
   return "unknown";
 }
 
+/**
+ * 止まった取り寄せの作りかけか：中身が `.git` だけで、版（HEAD）が読めない。
+ * 2026-12-13 AQUOS：取り寄せが端末のメモリーで止まり（引継ぎ書 327章）、片づけの前にアプリが止められると、空の .git だけが残った。
+ * そのフォルダーは在るので「取り寄せ済み」に見え、取り寄せ直せなかった。作者の原稿は1つも無いので、片づけてよい
+ */
+export async function isUnfinishedImport(backend: GitFsBackend, dir: string): Promise<boolean> {
+  const names = await backend.readdir(dir).catch(() => undefined);
+  if (!names || names.length !== 1 || names[0] !== ".git") return false;
+  try {
+    await git.resolveRef({ fs: createGitFs(backend), dir, ref: "HEAD" });
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/** 置き場の直下で「取り寄せ済み」に数える名前（作りかけは数えない。取り寄せの一覧の印） */
+export async function importedRoots(backend: GitFsBackend, base = ""): Promise<Set<string>> {
+  const names = await backend.readdir(base || "/").catch(() => [] as string[]);
+  const done = new Set<string>();
+  for (const name of names) {
+    if (!(await isUnfinishedImport(backend, `${base}/${name}`))) done.add(name);
+  }
+  return done;
+}
+
 /** 取り寄せる。`base` は git の置き場の根（端末では空） */
 export async function importWork(input: {
   backend: GitFsBackend;
@@ -147,7 +173,11 @@ export async function importWork(input: {
   if (!importableName(repo.name)) return { kind: "bad_name" };
   const root = repo.name;
   const dir = `${input.base ?? ""}/${root}`;
-  if (await backend.stat(dir)) return { kind: "exists", root };
+  if (await backend.stat(dir)) {
+    // 止まった取り寄せの作りかけ（空の .git だけ）なら、片づけて取り寄せ直す。中身があれば触らない
+    if (!(await isUnfinishedImport(backend, dir))) return { kind: "exists", root };
+    await removeTree(backend, dir);
+  }
   const fs = createGitFs(backend);
   try {
     await (input.clone ?? defaultClone)({

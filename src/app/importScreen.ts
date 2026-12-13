@@ -51,7 +51,7 @@ export function renderImportView(view: ImportView): string {
     case "busy":
       return `<div class="ep-list" aria-busy="true"><div class="work-empty" aria-hidden="true"></div></div>`;
     case "signedOut":
-      return `<div class="gh-panel"><button class="primary" data-screen="github">サインイン</button></div>`;
+      return `<div class="gh-panel"><button class="primary" data-github-start>サインイン</button></div>`;
     case "failed":
       return `<div class="gh-panel"><p class="gh-state"><span class="flag warn">${escapeHtml(failureText(view.reason))}</span></p><button data-import-retry>もう一度</button></div>`;
     case "repos": {

@@ -97,7 +97,7 @@ test("画面：取り寄せ済みの行は押せず印。ほかは押せる。�
   const html = renderImportView({ kind: "repos", repos: [repo("toudai"), repo("ame")], existing: new Set(["toudai"]) });
   expect(html).toContain(`<div class="ep" aria-disabled="true"><span class="no"></span><span class="name">toudai</span><span class="chars"><span class="flag ok">取り寄せ済み</span>`);
   expect(html).toContain(`data-import="sakka/ame"`);
-  expect(renderImportView({ kind: "signedOut" })).toContain(`data-screen="github"`);
+  expect(renderImportView({ kind: "signedOut" })).toContain(`data-github-start`);
 });
 
 describe("取り寄せの種類の分からない失敗（2026-12-13 AQUOS。引継ぎ書 323章）", () => {

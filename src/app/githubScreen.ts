@@ -116,6 +116,12 @@ export interface GithubScreenDeps {
   fetchUser: FetchUser;
   storage?: UserStorage;
   stillHere: () => boolean;
+  /**
+   * 取り寄せの画面の［サインイン］から来たとき：サインイン前なら、もう一度［サインイン］を押させずにコードを出す。
+   * 許されたら `afterSignIn` で元の画面へ戻す（2026-12-13 作者「サインインと2回続きます。1回にしてください」）
+   */
+  start?: boolean;
+  afterSignIn?: () => void;
 }
 
 type UserStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -199,6 +205,7 @@ export function mountGithubScreen(screen: HTMLElement, deps: GithubScreenDeps): 
       });
       writeGithubUser(deps.storage, user);
       show({ kind: "signedIn", login: user?.login });
+      if (alive()) deps.afterSignIn?.();
     });
   };
 
@@ -230,9 +237,13 @@ export function mountGithubScreen(screen: HTMLElement, deps: GithubScreenDeps): 
   });
 
   show({ kind: "busy" });
+  const signedOut = () => {
+    if (deps.start && clientReady && alive()) void begin();
+    else show({ kind: "signedOut", clientReady });
+  };
   void deps.vault.get(GITHUB_TOKEN_SECRET).then(
-    (token) => show(token ? { kind: "signedIn", login: readGithubUser(deps.storage)?.login } : { kind: "signedOut", clientReady }),
-    () => show({ kind: "signedOut", clientReady })
+    (token) => (token ? show({ kind: "signedIn", login: readGithubUser(deps.storage)?.login }) : signedOut()),
+    signedOut
   );
 
   return {

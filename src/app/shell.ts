@@ -182,7 +182,8 @@ type Route =
   | { kind: "all" }
   | { kind: "tategaki" }
   | { kind: "check" }
-  | { kind: "github" }
+  /** `start`：取り寄せの画面の［サインイン］から来た（サインイン前ならすぐコードを出し、許されたら取り寄せへ戻る） */
+  | { kind: "github"; start?: boolean }
   | { kind: "import" }
   | { kind: "display" }
   | { kind: "licenses" }
@@ -254,6 +255,7 @@ export function parseRoute(hash: string): Route {
   if (name === "tategaki") return { kind: "tategaki" };
   if (name === "check") return { kind: "check" };
   if (name === "github") return { kind: "github" };
+  if (name === "github/import") return { kind: "github", start: true };
   if (name === "import") return { kind: "import" };
   if (name === "display") return { kind: "display" };
   if (name === "licenses") return { kind: "licenses" };
@@ -322,6 +324,7 @@ export function parseRoute(hash: string): Route {
   return { kind: "tab", tab: TABS.find((tab) => tab.id === name) ?? TABS[0] };
 }
 
+const GITHUB_START_HASH = "#/github/import";
 const SCREEN_HASH = { works: "#/works", tategaki: "#/tategaki", check: "#/check", allActions: "#/all", github: "#/github", import: "#/import", display: "#/display", licenses: "#/licenses", stats: "#/stats", materials: "#/materials", ai: "#/ai", drafts: "#/drafts", proposals: "#/proposals", update: "#/update", issueReport: "#/issueReport", aloud: "#/aloud", editorMode: "#/editorMode" } as const satisfies Record<ScreenId, string>;
 // ↑ 画面を足したら、ここにも足す（足し忘れると型の検査が止める。押しても行き先が無く、作品一覧に戻っていた）
 
@@ -677,7 +680,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   };
 
   root.addEventListener("click", (event) => {
-    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-screen],[data-planned],[data-tab],[data-back],[data-work],[data-episode],[data-sync],[data-conflict]");
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-screen],[data-github-start],[data-planned],[data-tab],[data-back],[data-work],[data-episode],[data-sync],[data-conflict]");
     if (!target) return;
     if (target.dataset.episode && target.dataset.root) {
       location.hash = episodeHash(target.dataset.root, target.dataset.episode);
@@ -693,6 +696,11 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     }
     if (target.dataset.sync) {
       location.hash = syncHash(target.dataset.sync);
+      return;
+    }
+    if (target.dataset.githubStart !== undefined) {
+      // 取り寄せの画面の［サインイン］：1回押せばコードまで進む（2026-12-13 作者「サインインと2回続きます。1回にしてください」）
+      location.hash = GITHUB_START_HASH;
       return;
     }
     if (target.dataset.planned) return toast(target.dataset.planned);
@@ -1131,6 +1139,14 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           fetchUser: fetchGithubLogin,
           storage: globalThis.localStorage,
           stillHere,
+          ...(route.start
+            ? {
+                start: true,
+                afterSignIn: () => {
+                  location.hash = SCREEN_HASH.import;
+                },
+              }
+            : {}),
         });
         leaveGuard = { isDirty: () => false, destroy: () => github.destroy() };
         return;

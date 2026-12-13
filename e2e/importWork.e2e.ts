@@ -63,15 +63,35 @@ test.describe("GitHub から取り寄せる", () => {
     await expect(page).toHaveURL(/#\/import$/);
   });
 
-  test("［作品］から開く。サインインしていなければ、サインインの画面へ", async ({ page }) => {
+  test("［作品］から開く。サインインしていなければ［サインイン］が出る", async ({ page }) => {
     await openWithWorks(page, "#/works");
     // ［作品］の下の「作品を足す」はやめ、右下の［＋］だけにした（2026-11-18）
     await expect(page.locator(".menu-item", { hasText: "GitHub から取り寄せる" })).toHaveCount(0);
     await page.locator("#addWork").click();
     await page.locator("[data-choice=import]").click();
     await expect(page).toHaveURL(/#\/import$/);
-    await page.locator("#importSlot [data-screen=github]").click();
-    await expect(page).toHaveURL(/#\/github$/);
+    await expect(page.locator("#importSlot button", { hasText: "サインイン" })).toBeVisible();
+  });
+
+  test("サインインは1回押すだけ：取り寄せの画面の［サインイン］で、そのままコードが出る。許されたら一覧へ戻る（2026-12-13 作者「サインインと2回続きます。1回にしてください」）", async ({ page }) => {
+    await signIn(page);
+    await openWithWorks(page, "#/works");
+    await page.locator("#addWork").click();
+    await page.locator("[data-choice=import]").click();
+    await expect(page).toHaveURL(/#\/import$/);
+    await page.locator("#importSlot button", { hasText: "サインイン" }).click();
+    // 2つめの［サインイン］を押さずに、コードが出る
+    await expect(page.locator(".gh-code")).toHaveText("WDJB-MJHT", { timeout: 10_000 });
+    // 許されたら（偽物はすぐ許す）、取り寄せの一覧へ戻る
+    await expect(page).toHaveURL(/#\/import$/, { timeout: 10_000 });
+    await expect(page.locator(".import-list .ep")).toHaveCount(2);
+  });
+
+  test("サインインの画面へ直に来たときは、今までどおり［サインイン］を押してから", async ({ page }) => {
+    await signIn(page);
+    await openWithWorks(page, "#/github");
+    await expect(page.getByRole("button", { name: "サインイン" })).toBeVisible();
+    await expect(page.locator(".gh-code")).toHaveCount(0);
   });
 
   test("サインインしていれば作者のリポジトリを並べ、端末にある作品は取り寄せ済み。取り寄せに失敗したら1行で知らせ、作りかけを残さない", async ({ page }) => {

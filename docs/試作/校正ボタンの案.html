@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ja" data-look="washi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>校正ボタンの案</title>
+<!-- 話の画面の上の帯に［校正］を置き、校正をまとめて走らせる案（2026-12-14 午前 作者の頼み「エディターの上部に校正ボタンが欲しいです。まとめて実行系です」）。
+  絵だけで、押せない。本文は作り物。電話の縦（幅 360）で描いた。iPad の幅では帯に余裕がある -->
+<link rel="stylesheet" href="../../src/style.css" />
+<link rel="stylesheet" href="../../src/looks.css" />
+<style>
+  :root { color-scheme: light; }
+  body { background: #cfc8ba; padding: 16px; margin: 0; max-width: none; width: max-content; }
+  .row { display: flex; gap: 20px; align-items: flex-start; }
+  .col > h3 { font-size: 15px; margin: 0 0 4px; color: #2b2620; width: 360px; }
+  .col > p.note { font-size: 12px; margin: 0 0 8px; color: #4a443a; width: 360px; line-height: 1.5; }
+  .dev { width: 360px; height: 700px; position: relative; overflow: hidden; background: var(--paper); border: 1px solid #a79f8f; border-radius: 16px; display: flex; flex-direction: column; }
+  .bar { flex: none; display: flex; align-items: center; gap: 5px; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+  .bar .back { font-size: 20px; width: 22px; }
+  .bar .ttl { flex: 1; min-width: 0; font-weight: 700; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .ttl small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+  .pill { flex: none; font-size: 12px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+  .pill.hot { background: var(--accent); color: var(--surface); border-color: var(--accent); font-weight: 700; }
+  .ms { writing-mode: vertical-rl; font-family: var(--font-ms); font-size: 18px; line-height: 1.9; padding: 12px 16px; flex: 1; min-height: 0; overflow: hidden; background: var(--surface); }
+  .ms p { margin: 0; }
+  .veil { position: absolute; inset: 0; background: rgba(0,0,0,.38); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--paper); border-radius: 16px 16px 0 0; padding: 14px 16px 18px; box-sizing: border-box; }
+  .sheet h4 { margin: 0 0 8px; font-size: 15px; }
+  .sheet .sub { font-size: 12px; color: var(--muted); margin: 10px 0 4px; letter-spacing: .05em; }
+  .chk { display: flex; align-items: center; gap: 10px; padding: 7px 4px; font-size: 15px; border-bottom: 1px solid var(--line); }
+  .chk .box { width: 20px; height: 20px; border: 2px solid var(--line); border-radius: 5px; flex: none; }
+  .chk.on .box { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--paper); }
+  .seg { display: flex; gap: 6px; margin: 4px 0 6px; }
+  .seg span { flex: 1; text-align: center; padding: 8px 0; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; background: var(--surface); }
+  .seg span.on { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+  .btns { display: flex; gap: 8px; margin-top: 12px; }
+  .btns span { flex: 1; text-align: center; padding: 11px 0; border-radius: 999px; border: 1px solid var(--line); font-size: 15px; background: var(--surface); }
+  .btns span.go { background: var(--accent); color: var(--surface); border-color: var(--accent); font-weight: 700; }
+  .menu { position: absolute; top: 52px; right: 8px; width: 210px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.2); overflow: hidden; }
+  .menu div { padding: 11px 14px; font-size: 15px; border-bottom: 1px solid var(--line); }
+  .menu div.top { font-weight: 700; color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="row">
+  <div class="col">
+    <h3>案1（勧める）：［校正］→ 選んでまとめて実行（この話）</h3>
+    <p class="note">統合の［補助］→［校正］＝「この話を校正」と同じ。印を付けた校正を、開いている話で順に走らせる。印は前回のものを覚える。走らせる前に、呼ぶ回数と送る物の確認の窓は今までどおり出す。</p>
+    <div class="dev">
+      <div class="bar"><span class="back">‹</span><span class="ttl">第1話 手紙<small>保存済み</small></span><span class="pill hot">校正</span><span class="pill">一覧</span><span class="pill">提案</span><span class="pill">横で書く</span><span class="pill">…</span></div>
+      <div class="ms"><p>姉から手紙が届いた。</p><p>灯台の階段をのぼる。</p><p>霧の夜だった。</p></div>
+      <div class="veil"><div class="sheet">
+        <h4>この話を校正</h4>
+        <div class="chk on"><span class="box"></span>誤字脱字</div>
+        <div class="chk on"><span class="box"></span>推敲</div>
+        <div class="chk"><span class="box"></span>異字同訓</div>
+        <div class="chk on"><span class="box"></span>プロット逸脱</div>
+        <div class="chk"><span class="box"></span>矛盾検知</div>
+        <div class="chk"><span class="box"></span>伏線検知</div>
+        <div class="btns"><span>やめる</span><span class="go">まとめて実行（3つ）</span></div>
+      </div></div>
+    </div>
+  </div>
+  <div class="col">
+    <h3>案2：案1に「この話／作品全体」の切り替え</h3>
+    <p class="note">作品全体は統合の「校正一括実行」に当たる（全話を順に。表記ゆれも選べる）。話が多い作品では時間と料金がかかるので、確認の窓に話数と回数を出す。</p>
+    <div class="dev">
+      <div class="bar"><span class="back">‹</span><span class="ttl">第1話 手紙<small>保存済み</small></span><span class="pill hot">校正</span><span class="pill">一覧</span><span class="pill">提案</span><span class="pill">横で書く</span><span class="pill">…</span></div>
+      <div class="ms"><p>姉から手紙が届いた。</p><p>灯台の階段をのぼる。</p><p>霧の夜だった。</p></div>
+      <div class="veil"><div class="sheet">
+        <h4>校正</h4>
+        <div class="seg"><span class="on">この話</span><span>作品全体</span></div>
+        <div class="chk on"><span class="box"></span>誤字脱字</div>
+        <div class="chk on"><span class="box"></span>推敲</div>
+        <div class="chk"><span class="box"></span>表記ゆれ（作品全体のとき）</div>
+        <div class="chk on"><span class="box"></span>プロット逸脱</div>
+        <div class="chk"><span class="box"></span>矛盾検知</div>
+        <div class="btns"><span>やめる</span><span class="go">まとめて実行（3つ）</span></div>
+      </div></div>
+    </div>
+  </div>
+  <div class="col">
+    <h3>案3：［校正］→ 品書き（まとめては1行）</h3>
+    <p class="note">いまの［…］の校正の項目を［校正］へ移し、頭に「まとめて校正」を置く。1つだけ走らせるのが速い。まとめるときの組は、前回のものか、押してから選ぶ。</p>
+    <div class="dev">
+      <div class="bar"><span class="back">‹</span><span class="ttl">第1話 手紙<small>保存済み</small></span><span class="pill hot">校正</span><span class="pill">一覧</span><span class="pill">提案</span><span class="pill">横で書く</span><span class="pill">…</span></div>
+      <div class="ms"><p>姉から手紙が届いた。</p><p>灯台の階段をのぼる。</p><p>霧の夜だった。</p></div>
+      <div class="menu">
+        <div class="top">まとめて校正…</div>
+        <div>誤字脱字</div><div>推敲</div><div>異字同訓</div><div>プロット逸脱</div><div>矛盾検知</div><div>伏線検知</div><div>伏線回収確認</div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

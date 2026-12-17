@@ -386,11 +386,17 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
         `<div class="estimate-row"><dt>話</dt><dd>${escapeHtml(scope === "work" ? `${paths.length}話${skippedConflicts > 0 ? `（競合が残っている ${skippedConflicts}話は外す）` : ""}` : episodeName(deps.path))}</dd></div>`,
         notation ? `<div class="estimate-row" data-suite-row="notation"><dt>表記ゆれ</dt><dd>AI は使いません</dd></div>` : "",
       ].join("");
-      const priceRows = runnable
-        .filter((row) => row.provider && row.model)
-        .map((row) => paidUsageNotice(row.provider!.displayName, row.model!, { sends: "", calls: row.calls }).lines[2]?.replace(/^料金[:：]\s*/, "").concat(row.plan.priceNote(row.calls)))
+      // 料金は呼ぶ AI ごとに回数を足して出す（同じ AI の校正を1行ずつ出すと、合わせた回数が見えない）
+      const priceRows = suiteConfirmGroups(
+        runnable.filter((row) => row.provider && row.model).map((row) => ({ label: row.plan.label, providerId: row.provider!.id, providerName: row.provider!.displayName, model: row.model!, calls: row.calls, sends: "" }))
+      )
+        .map((group) => {
+          const line = paidUsageNotice(group.providerName, group.model, { sends: "", calls: group.notice.calls }).lines[2]?.replace(/^料金[:：]\s*/, "");
+          const notes = runnable.filter((row) => group.labels.includes(row.plan.label)).map((row) => row.plan.priceNote(row.calls)).join("");
+          return line ? `${line}${notes}` : undefined;
+        })
         .filter((line): line is string => !!line);
-      const price = priceRows.length > 0 ? `<div class="estimate-row"><dt>料金</dt><dd>${escapeHtml([...new Set(priceRows)].join("／"))}</dd></div>` : "";
+      const price = priceRows.length > 0 ? `<div class="estimate-row"><dt>料金</dt><dd>${escapeHtml(priceRows.join("／"))}</dd></div>` : "";
       slot.removeAttribute("aria-busy");
       slot.innerHTML =
         (notice ? `<p class="flag warn long" id="suitePaused">${escapeHtml(notice)}</p>` : "") +

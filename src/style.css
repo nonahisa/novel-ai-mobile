@@ -2291,6 +2291,9 @@ a.gh-open {
 .suite-sheet .suite-scope {
   margin: 0 0 6px;
 }
+.suite-sheet .dialog-actions button {
+  white-space: nowrap;
+}
 .suite-checks {
   display: grid;
   margin: 0 0 6px;

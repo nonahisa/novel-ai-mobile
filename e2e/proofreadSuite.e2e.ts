@@ -65,6 +65,8 @@ test.describe("上のバーの［校正］", () => {
     await expect(page.locator(".appbar-title")).toContainText("この話を校正");
     await expect(page.locator('[data-suite-row="typo"]')).toContainText("1回・Claude・claude-a");
     await expect(page.locator('[data-suite-row="proofread"]')).toContainText("1回");
+    // 料金は呼ぶ AI ごとに回数を足す（誤字脱字1回＋推敲1回）
+    await expect(page.locator(".estimate")).toContainText("AIを 2 回呼びます");
     await page.locator("#suiteGo").click();
     // 確認の窓は1枚。誤字脱字と推敲を同じ組に並べる
     await expect(page.locator(".paid-confirm")).toHaveCount(1);

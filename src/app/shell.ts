@@ -135,6 +135,7 @@ import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeS
 import { syncStatusBar } from "../platform/statusBarStyle";
 import { PROPOSALS_CHANGED, followLineText, readProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
 import { episodeName, mountTypoRun } from "./typoScreen";
+import { mountProofreadSuite, readSuiteChoice } from "./proofreadSuite";
 import { mountSynopsisRun } from "./synopsisScreen";
 import { applyOutcomeText, applyProposal } from "../platform/applyProposal";
 import { CONFIG_UNREADABLE_REASON, UNSURE_TARGET_REASON, SAME_LINE_OVERLAP_REASON, setLineChangeFollower } from "../platform/sameLine";
@@ -149,6 +150,7 @@ import { readLastEpisode, readRecentEpisodes, readWrittenEpisodes, rememberLastE
  * | `#/works` ほか | 下のタブの画面（`menuPlan.ts` の `TABS`）。［作品］の頭に作品一覧（A） |
  * | `#/work/<作品>` | 話の一覧（B）。下のタブは出したまま、［←］で作品一覧へ |
  * | `#/notation/<作品>` | 表記ゆれ（作品の全話の書き方の揃っていない組を選ぶ。`notationScreen.ts`） |
+ * | `#/suite/<作品>/<作品の中の場所>` | 上のバーの［校正］のまとめ実行（この話か作品全体は端末に覚えた選び。`proofreadSuite.ts`） |
  * | `#/episode/<作品>/<作品の中の場所>` | 原稿エディター（C）。下のタブを隠し、［←］で話の一覧へ |
  * | `#/all` | すべての機能（検索欄つきの一覧） |
  * | `#/tategaki` | 縦書きの試し |
@@ -178,6 +180,8 @@ type Route =
   | { kind: "typo"; check: CheckKind; root: string; path: string }
   /** 表記ゆれ（作品の長押し・［校正・メモ］の頭。作品の全話。AI は使わない） */
   | { kind: "notation"; root: string }
+  /** 上のバーの［校正］のまとめ実行（印と「この話／作品全体」は端末に覚えた選び。引継ぎ書 332章） */
+  | { kind: "suite"; root: string; path: string }
   /** 各話あらすじ（話の長押し → あらすじ。台帳へ書く） */
   | { kind: "synopsis"; root: string; path: string }
   | { kind: "all" }
@@ -231,6 +235,19 @@ export function parseRoute(hash: string): Route {
         const root = decodeURIComponent(pieces[0]!);
         const relative = decodeURIComponent(pieces[1]!);
         if (isWorkRoot(root) && isEpisodeInWork(relative)) return { kind: "synopsis", root, path: `${root}/${relative}` };
+      }
+    } catch {
+      /* 読めない名前は作品一覧へ */
+    }
+    return { kind: "tab", tab: TABS[0] };
+  }
+  if (name.startsWith("suite/")) {
+    const pieces = name.slice("suite/".length).split("/");
+    try {
+      if (pieces.length === 2) {
+        const root = decodeURIComponent(pieces[0]!);
+        const relative = decodeURIComponent(pieces[1]!);
+        if (isWorkRoot(root) && isEpisodeInWork(relative)) return { kind: "suite", root, path: `${root}/${relative}` };
       }
     } catch {
       /* 読めない名前は作品一覧へ */
@@ -376,6 +393,11 @@ export function conflictHash(root: string, path: string): string {
 /** 作品の同期の画面（G）を開く場所 */
 export function syncHash(root: string): string {
   return `#/sync/${encodeURIComponent(root)}`;
+}
+
+/** 上のバーの［校正］のまとめ実行（引継ぎ書 332章） */
+export function suiteHash(root: string, path: string): string {
+  return episodeHash(root, path).replace("#/episode/", "#/suite/");
 }
 
 /** 表記ゆれを見る画面（作品の全話） */
@@ -856,7 +878,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const full = route.kind === "tategaki" || route.kind === "check" || route.kind === "episode";
     tabbar.hidden = full;
     const currentTab =
-      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "episode" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
+      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "episode" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
     const seq = ++renderSeq;
     const stillHere = () => seq === renderSeq;
     tabbar.innerHTML = renderTabBar(TABS, currentTab, tabBadges());
@@ -951,6 +973,10 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             runAi: (kind) => {
               location.hash = kind === "synopsis" ? synopsisHash(episodeRoot, route.path) : checkHash(kind, episodeRoot, route.path);
             },
+            // 上のバーの［校正］：窓で選んだら、まとめ実行の画面へ（離れるときに書きかけは保存される。引継ぎ書 332章）
+            runSuite: () => {
+              location.hash = suiteHash(episodeRoot, route.path);
+            },
             // ［…］→ 新しい話：名前を訊いて空の話を作り、開く（`newEpisode.ts`。在るファイルは上書きしない）
             newEpisode: () => void addEpisode(episodeRoot),
             // ［…］→ 章を立てる：この話から始まる章の名前を訊き、章立て（設定/章立て.json）に置く（`newChapter.ts`）
@@ -985,6 +1011,27 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           vault: secretVault(),
           toast,
           stillHere,
+        });
+        leaveGuard = { isDirty: () => false, destroy: stop };
+        return;
+      }
+      case "suite": {
+        lastTabHash = "#/proposals";
+        const stop = mountProofreadSuite(screen, {
+          undecidedConflicts: () => undecidedConflictPaths(store, route.root),
+          choice: readSuiteChoice(),
+          // 画面の試験だけ、iOS の「裏に回ったら止める」を確かめられるようにする（端末では使わない）
+          ...(!Capacitor.isNativePlatform() && (globalThis as { __novelaiTestPauseWhenHidden?: boolean }).__novelaiTestPauseWhenHidden ? { pauseWhenHidden: true } : {}),
+          store,
+          root: route.root,
+          path: route.path,
+          settings: DeviceSettings.load(capacitorPreferencesBackend).then(({ settings }) => settings),
+          vault: secretVault(),
+          toast,
+          stillHere,
+          openNotation: () => {
+            location.hash = notationHash(route.root);
+          },
         });
         leaveGuard = { isDirty: () => false, destroy: stop };
         return;

@@ -60,6 +60,7 @@ import { watchOwnCaret } from "./textareaCaret";
 import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from "./verticalInputCheck";
 import { paneMeasure, switchKeeping, textareaMeasure } from "./orientKeep";
 import { pressAiOff, type AiAction, type AiBlock } from "./aiReach";
+import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
 
 /**
  * **原稿エディター（C）の土台**：話の一覧から押した話を開いて書く画面（設計書 5.1〜5.4）。
@@ -747,6 +748,8 @@ export function mountEpisodeScreen(
     initialCaret?: number;
     /** この話で AI を走らせる画面へ（上のバーの［…］。設計書 4.4「上のバーの［…］：… AI を走らせる」） */
     runAi?: (kind: "typo" | "proofread" | "ijidokun" | "deviation" | "contradiction" | "foreshadow" | "resolution" | "synopsis") => void;
+    /** 上のバーの［校正］：窓で選んだ校正を、まとめ実行の画面で走らせる（2026-12-14 作者の答え「案の2」。引継ぎ書 332章） */
+    runSuite?: () => void;
     /** AI が使えない訳（使えない機能だけ）。［…］の AI の3つを灰色にし、押すと訳を出す（`aiReach.ts`） */
     aiBlocks?: (actions: readonly AiAction[]) => Promise<Map<AiAction, AiBlock>>;
     /** この作品に新しい話を作って開く（上のバーの［…］→ 新しい話。設計書 4.4） */
@@ -782,6 +785,23 @@ export function mountEpisodeScreen(
   const sideOpen = readSideOpen();
   const boardOpen = readBoardOpen();
   screen.innerHTML = `${renderAppBar(episodeScreenTitle(path), { back: true, subId: "saveState" })}<div class="ms-layout" id="msLayout" data-side="${sideOpen ? "open" : "closed"}" data-board="${boardOpen ? "open" : "closed"}"><aside class="ms-side" id="msSide" aria-label="話の一覧"></aside><aside class="ms-board" id="msBoard" aria-label="横の板"><div class="seg board-tabs" role="tablist"><button type="button" data-board-tab="proposals" aria-pressed="true">校正・メモ</button><button type="button" data-board-tab="term" aria-pressed="false">資料</button><button type="button" data-board-tab="plot" aria-pressed="false">単話プロット</button></div><div id="msBoardBody"></div><div id="msBoardTerm" hidden></div><div class="plot-body" id="msBoardPlot" hidden></div></aside><div class="ms-main"><p class="flag warn long review-lock" id="reviewLockBanner" role="status" hidden></p><div class="ms-host" id="msHost" aria-busy="true"></div><button type="button" class="term-tag" id="termTag" hidden></button>${renderToolStrip()}<div class="aloud-bar" id="aloudBar" role="status" hidden><p class="aloud-now" id="aloudNow"></p><button type="button" id="aloudFlag">⚑ 引っかかり</button><button type="button" id="aloudResume" hidden>続ける</button><button type="button" class="primary" id="aloudStop">止める</button></div></div></div><div class="term-sheet" id="termSheet" role="dialog" aria-labelledby="termSheetTitle" hidden><div class="term-sheet-head"><h2 id="termSheetTitle"></h2><button type="button" class="appbar-action" id="termSheetClose">閉じる</button></div><p id="termSheetSummary"></p><a class="term-sheet-open" id="termSheetOpen" hidden>資料を開く</a><ol class="term-hits" id="termSheetHits"></ol></div>`;
+  // 上のバーの［校正］（2026-12-14 作者の頼み「エディターの上部に校正ボタンが欲しいです。まとめて実行系です」・答え「案の2」）。
+  // 窓で「この話／作品全体」と校正の印を選び、まとめ実行の画面へ。AI が使えない校正は灰色（印は残す。`proofreadSuite.ts`）
+  if (options.runSuite) {
+    const runSuite = options.runSuite;
+    const suite = document.createElement("button");
+    suite.className = "appbar-action";
+    suite.id = "episodeProofread";
+    suite.textContent = "校正";
+    suite.addEventListener("click", async () => {
+      const ids = ["typo", "proofread", "ijidokun", "deviation", "contradiction"] as const;
+      const blocks = options.aiBlocks ? await options.aiBlocks(ids).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
+      if (destroyed) return;
+      const picked = await openSuiteSheet(new Set<SuiteCheckId>(ids.filter((id) => blocks.has(id))));
+      if (picked && !destroyed) runSuite();
+    });
+    screen.querySelector<HTMLElement>(".appbar")!.appendChild(suite);
+  }
   // 上のバーの右に押し口を入れる。［一覧］は中・広い段だけ（CSS で出す）
   const sideToggle = document.createElement("button");
   sideToggle.className = "appbar-action ms-side-toggle";

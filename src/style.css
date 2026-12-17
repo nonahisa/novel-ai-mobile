@@ -2287,6 +2287,43 @@ a.gh-open {
 .pick-name {
   flex: 1;
 }
+/* 上のバーの［校正］の窓とまとめ実行（`src/app/proofreadSuite.ts`。引継ぎ書 332章） */
+.suite-sheet .suite-scope {
+  margin: 0 0 6px;
+}
+.suite-checks {
+  display: grid;
+  margin: 0 0 6px;
+}
+.suite-checks .pick-row {
+  border-bottom: 1px solid var(--line);
+}
+.suite-checks .pick-row[hidden] {
+  display: none;
+}
+.suite-results {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+.suite-results li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.suite-name {
+  flex: none;
+  min-inline-size: 6em;
+  font-weight: 700;
+}
+.paid-group-name {
+  margin: 8px 0 4px;
+  font-weight: 700;
+}
 /*
   右の板［提案］（設計書 4.3）。狭い段では出さない（提案はタブの［提案］で見る）。中の段は右から半分の幅で重ねる引き出し、
   広い段は右に 320dp の列。左の一覧とは別々に畳む

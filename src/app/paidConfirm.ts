@@ -39,6 +39,11 @@ export function paidConfirmHtml(request: PaidConfirmRequest): string | undefined
 export function confirmPaidUsage(request: PaidConfirmRequest): Promise<boolean> {
   const body = paidConfirmHtml(request);
   if (body === undefined) return Promise.resolve(true);
+  return answerPaidConfirm(body);
+}
+
+/** 窓を出して答えを待つ（1つずつの窓とまとめ実行の窓で同じ形） */
+function answerPaidConfirm(body: string): Promise<boolean> {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div");
     backdrop.className = "dialog-backdrop";
@@ -58,4 +63,44 @@ export function confirmPaidUsage(request: PaidConfirmRequest): Promise<boolean> 
     document.body.appendChild(backdrop);
     no.focus({ preventScroll: true });
   });
+}
+
+/** まとめ実行の確認の1組（呼ぶ AI とモデルが同じ校正をまとめる） */
+export interface PaidConfirmGroup {
+  /** この組で走らせる操作の名前（「誤字脱字」「推敲」） */
+  labels: string[];
+  providerId: string;
+  providerName: string;
+  model: string;
+  notice: PaidUsageNoticeOptions;
+}
+
+/**
+ * **まとめ実行の確認の窓の中身**（上のバーの［校正］。引継ぎ書 332章）。組ごとに、走らせる操作の名前と本体の文言の3行
+ * （どこへ・何を・いくら）と［詳しく］を並べる。文言は1つずつの窓と同じ `paidUsageNotice`。手元の AI の組は出さない。
+ * 有料の組が1つも無ければ undefined（窓を出さない）
+ */
+export function paidConfirmGroupsHtml(actionLabel: string, groups: readonly PaidConfirmGroup[]): string | undefined {
+  const paid = groups.filter((group) => !isLocalProviderId(group.providerId));
+  if (paid.length === 0) return undefined;
+  return (
+    `<p class="dialog-title">${escapeHtml(`${actionLabel}を実行しますか`)}</p>` +
+    paid
+      .map((group) => {
+        const notice = paidUsageNotice(group.providerName, group.model, group.notice);
+        return (
+          `<section class="paid-group"><p class="paid-group-name">${escapeHtml(group.labels.join("・"))}</p>` +
+          `<ul class="paid-lines">${notice.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>` +
+          `<details class="paid-more"><summary>詳しく</summary><ul>${notice.more.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul></details></section>`
+        );
+      })
+      .join("")
+  );
+}
+
+/** まとめて1回だけ確かめる。実行なら true。有料の組が無ければ訊かずに true */
+export function confirmPaidUsageGroups(actionLabel: string, groups: readonly PaidConfirmGroup[]): Promise<boolean> {
+  const body = paidConfirmGroupsHtml(actionLabel, groups);
+  if (body === undefined) return Promise.resolve(true);
+  return answerPaidConfirm(body);
 }

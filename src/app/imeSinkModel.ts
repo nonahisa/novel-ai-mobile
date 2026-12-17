@@ -266,13 +266,18 @@ export function sinkDragStep(
  * 片方の端だけが直前に写した所（`last`。iPad は1回に2〜3字ずつ動かすので、3字まで）に続いていれば、そちらが動いている端。縦書きで頭のほうへ選ぶと、iPad は範囲のおしりを受け口の
  * 端（18）へ置き、6-17・3-17 のような範囲が来る。「真ん中から遠い端」で決めると 17 を写して後ろ側を選んでいた。
  * 真ん中のそばの端は、指を置いた所（動かない端）なので数えない（選び始めは、動かない端も直前に写した所の隣にある）。
+ * どちらも続かないとき、片方の端だけが受け口の端（縮めた 1・字数−1 から外）にあり、直前に写した所から離れていれば、それは
+ * iPad が飛ばした端をこちらが縮めた残りなので、もう片方を動いた端とする（2026-12-17 Mac の 0.9.31 の記録：動き始めに 9-18 → 縮めて
+ * 9-17。そのあと頭の側が 8・3・2・1 と動いたのに 17 を写し、後ろ側の原稿 12-21 を選んだ。引継ぎ書 333章）。
  * 両方とも続く・どちらも続かないときは、今までどおり向き（backward なら頭）か、真ん中から遠い端
  */
-export function sinkMovingEnd(drag: Pick<SinkDrag, "home" | "last">, start: number, end: number, direction: string): number {
+export function sinkMovingEnd(drag: Pick<SinkDrag, "home" | "last" | "length">, start: number, end: number, direction: string): number {
   if (start === end) return end;
-  const { home, last } = drag;
+  const { home, last, length } = drag;
   const follows = (at: number) => Math.abs(at - last) <= 3 && Math.abs(at - home) > 1;
   if (follows(start) !== follows(end)) return follows(start) ? start : end;
+  const leftAtEdge = (at: number) => (at <= 1 || at >= length - 1) && Math.abs(at - last) > 3;
+  if (leftAtEdge(start) !== leftAtEdge(end)) return leftAtEdge(start) ? end : start;
   return direction === "backward" ? start : end - home >= home - start ? end : start;
 }
 

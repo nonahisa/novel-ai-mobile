@@ -163,6 +163,26 @@ for (const horizontal of [false, true]) {
     expect("姉から手紙が届いた。灯台").toContain(picked);
   });
 
+  /*
+    2026-12-17 Mac の 0.9.31 の記録（縦・指2本・前〔上〕へ・3回目）：止まって受け口が真ん中へ戻ったあと、動き始めに iPad が範囲の
+    おしりを受け口の端（18）へ置き、こちらが写さずに 17 へ縮めた。そのあと頭の側が 8 → 3 → 2 → 1 と動いたのに、真ん中から遠い 17 を
+    動いた端と読み、後ろ側（原稿 12-21）を選んだ。打てば後ろの字が消える形（引継ぎ書 333章）
+  */
+  test(`指2本で頭のほうへ選ぶとき、動き始めに iPad が範囲のおしりを端へ置いても、後ろ側を選ばない（${name}）`, async ({ page }) => {
+    await chooseByLongPress(page, horizontal);
+    await replay(page, [[8, 9], [8, 10], [8, 18], [8, 18]]);
+    await page.waitForTimeout(600);
+    await replay(page, [...times(6, [[9, 18]]), [8, 17], [3, 17], [2, 17], [1, 17], [1, 18], [1, 18], [1, 18]]);
+    await page.waitForTimeout(100);
+    const picked = await chosen(page);
+    expect(picked).not.toContain("階段");
+    expect("姉から手紙が届いた。灯台の").toContain(picked);
+    await page.waitForTimeout(700);
+    await typeByIme(page, "あ");
+    await expect.poll(() => paneText(page)).toContain("あ");
+    expect(await paneText(page)).toContain("階段をのぼる。");
+  });
+
   test(`端へ飛んだあとでも、指を離して指2本で選び直せば、範囲は選べる（${name}）`, async ({ page }) => {
     await chooseByLongPress(page, horizontal);
     await replay(page, [0, [1, 18], [1, 3]]);

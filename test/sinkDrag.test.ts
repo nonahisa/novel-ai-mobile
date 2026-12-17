@@ -118,16 +118,41 @@ describe("sinkRangeFromTouch（指2本の範囲か、iPad が勝手に置いた�
 
 describe("sinkMovingEnd（範囲の、指で動かしている端）", () => {
   it("2026-12-12 Mac の 0.9.19：頭のほうへ動かしているとき、iPad がおしりを端（17）へ置いても、動いた端は頭（6・3）", () => {
-    expect(sinkMovingEnd({ home: 9, last: 7 }, 6, 17, "none")).toBe(6);
-    expect(sinkMovingEnd({ home: 9, last: 6 }, 3, 17, "none")).toBe(3);
+    expect(sinkMovingEnd({ home: 9, last: 7, length: 18 }, 6, 17, "none")).toBe(6);
+    expect(sinkMovingEnd({ home: 9, last: 6, length: 18 }, 3, 17, "none")).toBe(3);
     // 写した端に続く範囲を写す（前のまま）
     expect(sinkDragStep({ home: 9, length: 18, base: 11, anchor: 11, last: 7 }, 6, 17, "none")).toEqual({ kind: "move", anchor: 11, focus: 8 });
   });
 
   it("選び始めは、真ん中のそばの端（動かない端）を動いた端と取り違えない", () => {
-    expect(sinkMovingEnd({ home: 9, last: 10 }, 9, 13, "none")).toBe(13);
-    expect(sinkMovingEnd({ home: 9, last: 8 }, 5, 9, "none")).toBe(5);
-    expect(sinkMovingEnd({ home: 9, last: 9 }, 9, 14, "none")).toBe(14);
-    expect(sinkMovingEnd({ home: 9, last: 9 }, 4, 9, "backward")).toBe(4);
+    expect(sinkMovingEnd({ home: 9, last: 10, length: 18 }, 9, 13, "none")).toBe(13);
+    expect(sinkMovingEnd({ home: 9, last: 8, length: 18 }, 5, 9, "none")).toBe(5);
+    expect(sinkMovingEnd({ home: 9, last: 9, length: 18 }, 9, 14, "none")).toBe(14);
+    expect(sinkMovingEnd({ home: 9, last: 9, length: 18 }, 4, 9, "backward")).toBe(4);
+  });
+
+  /*
+    2026-12-17 Mac の 0.9.31 の記録（縦・指2本・前〔上〕へ。3回目）：動き始めに iPad が範囲のおしりを受け口の端（18）へ置き、
+    こちらが写さずに 17 へ縮めた。そのあと頭の側が 8 → 3 → 2 → 1 と動いたのに、8 は真ん中のそばで「続く端」に数えず、
+    真ん中から遠い 17 を写して、後ろ側（原稿 12-21）を選んだ（引継ぎ書 333章）
+  */
+  it("縮めた受け口の端（17・1）に残った端は、直前に写した所から離れていれば、動いた端にしない", () => {
+    expect(sinkMovingEnd({ home: 9, last: 9, length: 18 }, 8, 17, "none")).toBe(8);
+    expect(sinkMovingEnd({ home: 9, last: 9, length: 18 }, 1, 10, "none")).toBe(10);
+    // 指で端の近くまで動かしてきたなら、端も動いた端（後ろ〔下〕へのばす：9-11・9-13 → 9-17）
+    expect(sinkMovingEnd({ home: 9, last: 14, length: 18 }, 9, 17, "none")).toBe(17);
+    expect(sinkMovingEnd({ home: 9, last: 11, length: 18 }, 9, 13, "none")).toBe(13);
+  });
+
+  it("Mac の 0.9.31 の3回目の並び：後ろ側（原稿 12 より後ろ）へ広がらない", () => {
+    const drag = { home: 9, length: 18, base: 13, anchor: 12, last: 9 };
+    const steps: (readonly [number, number])[] = [[8, 17], [3, 17], [2, 17], [1, 17]];
+    for (const [start, end] of steps) {
+      const result = sinkDragStep(drag, start, end, "none");
+      if (result.kind === "move") {
+        expect(Math.max(result.anchor, result.focus)).toBeLessThanOrEqual(13);
+        drag.last = sinkMovingEnd(drag, start, end, "none");
+      }
+    }
   });
 });

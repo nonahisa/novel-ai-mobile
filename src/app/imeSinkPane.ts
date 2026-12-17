@@ -174,10 +174,11 @@ export function mountImeSinkPane(
       sink.style.left = `${c.left + c.width / 2 + lineHeight / 2 - width - x0 + (lines ? lineHeight : 0)}px`;
       // 受け口は縦に 16em ある（`.ime-sink.wide`）。頭をカーソルに置くと、いっぱいの列の末では欄の下へはみ出して縦のあふれを作り、
       // iOS が焦点の受け口を見せようと欄を縦に送って、列の頭が枠の上に切れた（2026-12-14 作者の iPad・Mac のシミュレーターで3回とも。
-      // 引継ぎ書 329章）。欄の下の端を越えないところまで上げる（欄より高い受け口は頭をそろえる）
+      // 引継ぎ書 329章）。欄の下の端を越えないところまで上げる（欄より高い受け口は頭をそろえる）。
+      // 縦書きの欄は縦に送らないので、基準は送り 0 の位置。いまの scrollTop を基準にすると、横→縦で横書きのときの送りが残っている間に
+      // 受け口がその送りの中に置かれ、送りが 0 へ戻らなかった（e2e/orientKeep.e2e.ts の横→縦で見つけた）
       const height = sink.offsetHeight;
-      const bottomLimit = element.scrollTop + element.clientHeight - height;
-      sink.style.top = `${Math.max(element.scrollTop, Math.min(c.top - y0, bottomLimit))}px`;
+      sink.style.top = `${Math.max(0, Math.min(c.top - y0, element.clientHeight - height))}px`;
     } else {
       sink.style.left = `${c.left - x0}px`;
       // 3行の受け口は、真ん中の行（上から2行目）をカーソルの行に重ねる

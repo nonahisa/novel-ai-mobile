@@ -118,17 +118,17 @@ describe("sinkRangeFromTouch（指2本の範囲か、iPad が勝手に置いた�
 
 describe("sinkMovingEnd（範囲の、指で動かしている端）", () => {
   it("2026-12-12 Mac の 0.9.19：頭のほうへ動かしているとき、iPad がおしりを端（17）へ置いても、動いた端は頭（6・3）", () => {
-    expect(sinkMovingEnd({ home: 9, last: 7, length: 18 }, 6, 17, "none")).toBe(6);
-    expect(sinkMovingEnd({ home: 9, last: 6, length: 18 }, 3, 17, "none")).toBe(3);
+    expect(sinkMovingEnd({ home: 9, last: 7 }, 6, 17, "none")).toBe(6);
+    expect(sinkMovingEnd({ home: 9, last: 6 }, 3, 17, "none")).toBe(3);
     // 写した端に続く範囲を写す（前のまま）
     expect(sinkDragStep({ home: 9, length: 18, base: 11, anchor: 11, last: 7 }, 6, 17, "none")).toEqual({ kind: "move", anchor: 11, focus: 8 });
   });
 
   it("選び始めは、真ん中のそばの端（動かない端）を動いた端と取り違えない", () => {
-    expect(sinkMovingEnd({ home: 9, last: 10, length: 18 }, 9, 13, "none")).toBe(13);
-    expect(sinkMovingEnd({ home: 9, last: 8, length: 18 }, 5, 9, "none")).toBe(5);
-    expect(sinkMovingEnd({ home: 9, last: 9, length: 18 }, 9, 14, "none")).toBe(14);
-    expect(sinkMovingEnd({ home: 9, last: 9, length: 18 }, 4, 9, "backward")).toBe(4);
+    expect(sinkMovingEnd({ home: 9, last: 10 }, 9, 13, "none")).toBe(13);
+    expect(sinkMovingEnd({ home: 9, last: 8 }, 5, 9, "none")).toBe(5);
+    expect(sinkMovingEnd({ home: 9, last: 9 }, 9, 14, "none")).toBe(14);
+    expect(sinkMovingEnd({ home: 9, last: 9 }, 4, 9, "backward")).toBe(4);
   });
 
   /*
@@ -136,12 +136,17 @@ describe("sinkMovingEnd（範囲の、指で動かしている端）", () => {
     こちらが写さずに 17 へ縮めた。そのあと頭の側が 8 → 3 → 2 → 1 と動いたのに、8 は真ん中のそばで「続く端」に数えず、
     真ん中から遠い 17 を写して、後ろ側（原稿 12-21）を選んだ（引継ぎ書 333章）
   */
-  it("縮めた受け口の端（17・1）に残った端は、直前に写した所から離れていれば、動いた端にしない", () => {
-    expect(sinkMovingEnd({ home: 9, last: 9, length: 18 }, 8, 17, "none")).toBe(8);
-    expect(sinkMovingEnd({ home: 9, last: 9, length: 18 }, 1, 10, "none")).toBe(10);
-    // 指で端の近くまで動かしてきたなら、端も動いた端（後ろ〔下〕へのばす：9-11・9-13 → 9-17）
-    expect(sinkMovingEnd({ home: 9, last: 14, length: 18 }, 9, 17, "none")).toBe(17);
-    expect(sinkMovingEnd({ home: 9, last: 11, length: 18 }, 9, 13, "none")).toBe(13);
+  it("縮めた受け口の端（17・1）も、受け口の端と同じに、直前に写した所から3字より離れていれば写さない", () => {
+    const drag = { home: 9, length: 18, base: 13, anchor: 12, last: 9 };
+    expect(sinkDragStep(drag, 8, 17, "none")).toEqual({ kind: "ignore" });
+    expect(sinkDragStep(drag, 1, 10, "none")).toEqual({ kind: "ignore" });
+    expect(sinkDragStep(drag, 17, 17, "none")).toEqual({ kind: "ignore" });
+    // 後ろ〔下〕へのばしている途中で 4字飛んで 17 が来ても、写さない（範囲は前のまま。元の選びへ縮めない）
+    expect(sinkDragStep({ ...drag, last: 13 }, 9, 17, "none")).toEqual({ kind: "ignore" });
+    // 指で端の近くまで動かしてきたなら写す（Mac の 0.9.31 の後ろ〔下〕へ：9-11・9-13 は前のまま写す）
+    expect(sinkDragStep({ ...drag, last: 14 }, 9, 17, "none")).toEqual({ kind: "move", anchor: 12, focus: 21 });
+    expect(sinkDragStep({ ...drag, last: 11 }, 9, 13, "none")).toEqual({ kind: "move", anchor: 12, focus: 17 });
+    expect(sinkDragStep({ ...drag, last: 3 }, 1, 9, "none")).toEqual({ kind: "move", anchor: 12, focus: 5 });
   });
 
   it("Mac の 0.9.31 の3回目の並び：後ろ側（原稿 12 より後ろ）へ広がらない", () => {

@@ -797,8 +797,12 @@ export function mountEpisodeScreen(
       const ids = ["typo", "proofread", "ijidokun", "deviation", "contradiction"] as const;
       const blocks = options.aiBlocks ? await options.aiBlocks(ids).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
       if (destroyed) return;
-      const picked = await openSuiteSheet(new Set<SuiteCheckId>(ids.filter((id) => blocks.has(id))));
-      if (picked && !destroyed) runSuite();
+      const answer = await openSuiteSheet(new Set<SuiteCheckId>(ids.filter((id) => blocks.has(id))));
+      if (destroyed || !answer) return;
+      if (answer.kind === "run") return runSuite();
+      // 灰色の校正を押した：その場でもう一度確かめ、使えれば窓を開き直す。使えなければ訳と［AIの設定］（［…］と同じ）
+      const check = options.aiBlocks;
+      if (check) void pressAiOff(answer.check, async () => (await check([answer.check])).get(answer.check), () => suite.click());
     });
     screen.querySelector<HTMLElement>(".appbar")!.appendChild(suite);
   }

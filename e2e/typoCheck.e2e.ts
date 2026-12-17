@@ -293,7 +293,7 @@ test.describe("誤字脱字", () => {
     await page.locator("#typoRun").click();
     await page.locator('[data-answer="yes"]').click();
     await expect(page.locator("#typoPaused")).toContainText("裏に回したので「第2話");
-    await expect(page.locator("#typoPaused")).toContainText("続きを走らせますか");
+    await expect(page.locator("#typoPaused")).toContainText("続きを実行しますか");
     expect(bodies).toHaveLength(1);
     await expect(page.locator(".estimate")).toContainText("2話（第2話");
     // 戻ってから、残りを走らせる

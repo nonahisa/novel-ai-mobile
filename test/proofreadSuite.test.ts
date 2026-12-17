@@ -32,7 +32,9 @@ describe("窓（renderSuiteSheet・suiteRunIds）", () => {
 
   it("AI が使えない校正は灰色。印は残すが、まとめて実行の数に入れない", () => {
     const html = renderSuiteSheet(choice, new Set(["deviation"]));
-    expect(html).toContain('data-suite-check="deviation" checked disabled');
+    // 押せる（訳と［AIの設定］へ。行き止まりにしない）が、印は変えない
+    expect(html).toContain('data-suite-off="deviation"');
+    expect(html).toContain('data-suite-check="deviation" checked aria-disabled="true"');
     expect(html).toContain("まとめて実行（1）");
     expect(suiteRunIds(choice, new Set(["deviation"]))).toEqual(["typo"]);
   });
@@ -45,7 +47,7 @@ describe("窓（renderSuiteSheet・suiteRunIds）", () => {
     expect(work).toContain("まとめて実行（2）");
   });
 
-  it("走らせる物が無ければ［まとめて実行］は押せない", () => {
+  it("実行する物が無ければ［まとめて実行］は押せない", () => {
     expect(renderSuiteSheet({ ...choice, episode: [] }, new Set())).toContain('id="suiteRun" disabled');
   });
 });

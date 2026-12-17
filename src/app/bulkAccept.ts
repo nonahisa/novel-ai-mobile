@@ -133,7 +133,7 @@ export function bulkResultText(episodes: readonly Pick<BulkEpisode, "path" | "ap
   if (left.length === 0 && untouched === 0) return { text: head, complete: true };
   const lines = left.map((episode) => `${episodeName(episode.path)}：${episode.left.length}件（${LEFT_TEXT[episode.left[0]!.reason]}）`);
   if (untouched > 0) lines.push(`手を付けていない話：${untouched}話`);
-  const again = left.some((episode) => episode.left.some((item) => item.reason === "changed")) ? "\n\n行が変わった所は、もう一度［表記ゆれ］を走らせると拾い直せます。" : "";
+  const again = left.some((episode) => episode.left.some((item) => item.reason === "changed")) ? "\n\n行が変わった所は、もう一度［表記ゆれ］を実行すると拾い直せます。" : "";
   return { text: `${head}。次は一覧に残しました。\n\n${lines.join("\n")}${again}`, complete: false };
 }
 

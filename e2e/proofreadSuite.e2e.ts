@@ -83,6 +83,99 @@ test.describe("上のバーの［校正］", () => {
     await expect(page.locator(".proposal")).toHaveCount(2);
   });
 
+  /** 偽の Anthropic：1話目（「がが」）だけに、誤字脱字と推敲の指摘を1件ずつ返す。送った本文を控える */
+  const answerFirstOnly = async (page: Page, bodies: string[], onSend?: () => Promise<void>) => {
+    await page.route("https://api.anthropic.com/v1/messages", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ headers: CORS });
+      const body = route.request().postDataJSON() as { system: string };
+      const text = JSON.stringify(body);
+      bodies.push(text);
+      await onSend?.();
+      const proofread = body.system.includes("読みにくい");
+      const issues = !text.includes("姉から手紙がが届いた")
+        ? []
+        : proofread
+          ? [{ line: 1, original: "姉から手紙がが届いた。", target: "姉から手紙がが届いた。", suggestion: "姉から手紙が届いた。", reason: "冗長", explanation: "「がが」が重なっている", confidence: "high" }]
+          : [{ line: 1, original: "姉から手紙がが届いた。", target: "がが", suggestion: "が", reason: "衍字", confidence: "high" }];
+      return route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ issues }) }], stop_reason: "end_turn" }) });
+    });
+  };
+
+  test("作品全体：競合が残っている話は外して全話を順に。確認の窓は1回で話数を出し、終わりに［表記ゆれ］の口", async ({ page }) => {
+    const bodies: string[] = [];
+    await answerFirstOnly(page, bodies);
+    await setUpClaude(page);
+    await openFirstEpisode(page);
+    await page.locator("#episodeProofread").click();
+    await page.locator('[data-suite-scope="work"]').click();
+    await checkBox(page, "proofread").uncheck();
+    await checkBox(page, "contradiction").uncheck();
+    await expect(page.locator("#suiteRun")).toHaveText("まとめて実行（2）");
+    await page.locator("#suiteRun").click();
+
+    await expect(page.locator(".appbar-title")).toContainText("作品全体を校正");
+    await expect(page.locator(".estimate")).toContainText("3話（競合が残っている 1話は外す）");
+    await expect(page.locator('[data-suite-row="notation"]')).toContainText("AI は使いません");
+    await expect(page.locator('[data-suite-row="typo"]')).toContainText("3回");
+    await page.locator("#suiteGo").click();
+    await expect(page.locator(".paid-confirm")).toHaveCount(1);
+    await expect(page.locator(".paid-confirm")).toContainText("（3話）");
+    await page.locator('[data-answer="yes"]').click();
+    await expect(page.locator("#suiteProgress")).toHaveText("済みました");
+    expect(bodies).toHaveLength(3);
+    // 競合が残っている話（第4話 港）の本文は送らない
+    for (const body of bodies) expect(body).not.toContain("<<<<<<<");
+    await expect(page.locator('[data-suite-result="typo"]')).toContainText("指摘 1件");
+    await page.locator("#suiteNotation").click();
+    await expect(page).toHaveURL(/#\/notation\//);
+  });
+
+  test("iOS で裏に回したら：いまの1回で止め、済んだ分は走らせ直さず、残りを数え直して確認からやり直す。終わりの1行は止める前の分も入れる", async ({ page }) => {
+    await page.addInitScript(() => ((globalThis as { __novelaiTestPauseWhenHidden?: boolean }).__novelaiTestPauseWhenHidden = true));
+    const bodies: string[] = [];
+    let hideOnce = true;
+    await answerFirstOnly(page, bodies, async () => {
+      if (!hideOnce) return;
+      hideOnce = false;
+      // 1回目を頼んでいるあいだに、裏に回す
+      await page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    });
+    await setUpClaude(page);
+    await openFirstEpisode(page);
+    await page.locator("#episodeProofread").click();
+    await page.locator('[data-suite-scope="work"]').click();
+    await checkBox(page, "notation").uncheck();
+    await checkBox(page, "contradiction").uncheck();
+    await page.locator("#suiteRun").click();
+    await page.locator("#suiteGo").click();
+    await page.locator('[data-answer="yes"]').click();
+
+    await expect(page.locator("#suitePaused")).toContainText("裏に回したので「誤字脱字」の途中で止めました");
+    await expect(page.locator("#suitePaused")).toContainText("続きを実行しますか");
+    expect(bodies).toHaveLength(1);
+    // 残り：誤字脱字は2話、推敲は3話
+    await expect(page.locator('[data-suite-row="typo"]')).toContainText("2回");
+    await expect(page.locator('[data-suite-row="proofread"]')).toContainText("3回");
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await page.locator("#suiteGo").click();
+    // 払う前に、もう一度確かめる
+    await expect(page.locator(".paid-confirm")).toHaveCount(1);
+    await page.locator('[data-answer="yes"]').click();
+    await expect(page.locator("#suiteProgress")).toHaveText("済みました");
+    expect(bodies).toHaveLength(6);
+    // 1話目の誤字脱字は止める前に見た分。終わりの1行にも入る
+    await expect(page.locator('[data-suite-result="typo"]')).toContainText("指摘 1件");
+    await expect(page.locator('[data-suite-result="proofread"]')).toContainText("指摘 1件");
+    await page.locator('#suiteAfter [data-tab="proposals"]').click();
+    await expect(page.locator(".proposal")).toHaveCount(2);
+  });
+
   test("選んだ印と「この話／作品全体」は覚え、開き直しても同じ形で出る（［やめる］でも残す）", async ({ page }) => {
     await setUpClaude(page);
     await openFirstEpisode(page);
@@ -108,13 +201,21 @@ test.describe("上のバーの［校正］", () => {
     await expect(checkBox(page, "ijidokun")).not.toBeChecked();
   });
 
-  test("AI が無ければ、校正の印は灰色で、まとめて実行は押せない（印は消さない）", async ({ page }) => {
+  test("AI が無ければ、校正の印は灰色で、まとめて実行は押せない（印は消さない）。灰色を押すと訳と［AIの設定］", async ({ page }) => {
     await openWithWorks(page, "#/works", WORKS);
     await openFirstEpisode(page);
     await page.locator("#episodeProofread").click();
-    await expect(checkBox(page, "typo")).toBeDisabled();
+    await expect(checkBox(page, "typo")).toHaveAttribute("aria-disabled", "true");
     await expect(checkBox(page, "typo")).toBeChecked();
     await expect(page.locator("#suiteRun")).toBeDisabled();
     await expect(page.locator("#suiteRun")).toHaveText("まとめて実行（0）");
+    // 行き止まりにしない：押すと窓を閉じて訳を出し、［AIの設定］で AI の画面へ。印は変わらない
+    // 灰色の行は aria-disabled なので、Playwright は押す前の確かめで待ち続ける。本物の画面では押せる（aria-disabled は押すのを止めない）
+    await page.locator('.suite-sheet [data-suite-off="typo"]').click({ force: true });
+    await expect(page.locator(".suite-sheet")).toHaveCount(0);
+    await expect(page.locator(".dialog")).toContainText("誤字脱字");
+    await page.locator('[data-answer="yes"]').click();
+    await expect(page).toHaveURL(/#\/ai/);
+    expect(await page.evaluate(() => localStorage.getItem("novelai.proofreadSuite"))).toBeNull();
   });
 });

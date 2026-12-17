@@ -207,7 +207,7 @@ export function mountNotation(screen: HTMLElement, deps: NotationScreenDeps): ()
     // 数が多いと端末の覚えに入りきらないことがある（`writeProposals` は黙って続ける）。入ったかを読み直す
     if (readProposals(globalThis.localStorage).length !== next.length) return void tell("数が多く、この端末に覚えきれませんでした。揃える組を減らして、もう一度押してください。");
     location.hash = "#/proposals";
-    if (unplaced > 0) void tell(`同じ行に同じ語が続いていて、${unplaced}件は場所を1つに決められませんでした。ほかを採ってから、もう一度［表記ゆれ］を走らせると出ます。`);
+    if (unplaced > 0) void tell(`同じ行に同じ語が続いていて、${unplaced}件は場所を1つに決められませんでした。ほかを採ってから、もう一度［表記ゆれ］を実行すると出ます。`);
   };
   return () => abort.abort();
 }

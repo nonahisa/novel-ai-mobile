@@ -2304,6 +2304,13 @@ a.gh-open {
 .suite-checks .pick-row[hidden] {
   display: none;
 }
+/* AI が使えない校正（灰色。押すと訳と［AIの設定］）と、実行する物が無いときの［まとめて実行（0）］ */
+.suite-checks .pick-row.disabled input {
+  opacity: 0.45;
+}
+.suite-sheet .dialog-actions button:disabled {
+  opacity: 0.45;
+}
 .suite-results {
   list-style: none;
   margin: 12px 0;

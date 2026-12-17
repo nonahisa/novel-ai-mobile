@@ -70,7 +70,7 @@ export function renderTypoEstimate(view: {
     .join("");
   const action = view.problem
     ? `<p class="flag shu long" id="typoProblem">${escapeHtml(view.problem)}</p>` + (view.ai ? "" : `<div class="menu-items"><button class="menu-item built" data-screen="ai">AI の設定</button></div>`)
-    : `<div class="draft-actions"><button class="primary" id="typoRun">走らせる</button></div>`;
+    : `<div class="draft-actions"><button class="primary" id="typoRun">実行</button></div>`;
   return `<dl class="estimate">${rows}</dl>${action}<p class="sync-result" id="typoProgress" role="status"></p><div id="typoAfter"></div>`;
 }
 
@@ -260,7 +260,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
         // 残りの話だけを選び直して、見積もりから（払う前にもう一度確かめる）
         selected = list.slice(outcome.interrupted).map((input) => input.path);
         resolvedBefore = outcome.resolved;
-        return showEstimate(`裏に回したので「${episodeName(list[outcome.interrupted]!.path)}」の途中で止めました。続きを走らせますか`);
+        return showEstimate(`裏に回したので「${episodeName(list[outcome.interrupted]!.path)}」の途中で止めました。続きを実行しますか`);
       }
       for (const failure of outcome.total.failures) {
         noteFailure(label, failure.reason, {

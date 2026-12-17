@@ -98,8 +98,8 @@ export function renderSuiteSheet(choice: SuiteChoice, blocked: ReadonlySet<Suite
     const hidden = check.workOnly && choice.scope !== "work";
     const off = blocked.has(check.id);
     return (
-      `<label class="pick-row${off ? " disabled" : ""}"${hidden ? " hidden" : ""}>` +
-      `<input type="checkbox" data-suite-check="${check.id}"${marked.has(check.id) ? " checked" : ""}${off ? " disabled" : ""} />` +
+      `<label class="pick-row${off ? " disabled" : ""}"${hidden ? " hidden" : ""}${off ? ` data-suite-off="${check.id}"` : ""}>` +
+      `<input type="checkbox" data-suite-check="${check.id}"${marked.has(check.id) ? " checked" : ""}${off ? ' aria-disabled="true"' : ""} />` +
       `<span class="pick-name">${escapeHtml(check.label)}</span></label>`
     );
   }).join("");
@@ -114,11 +114,14 @@ export function renderSuiteSheet(choice: SuiteChoice, blocked: ReadonlySet<Suite
   );
 }
 
+/** 窓の答え：まとめて実行（選び）・灰色の校正を押した（窓を閉じて、訳と［AIの設定］を出す。`aiReach.ts` の `pressAiOff`）・やめた */
+export type SuiteSheetAnswer = { kind: "run"; choice: SuiteChoice } | { kind: "blocked"; check: Exclude<SuiteCheckId, "notation"> } | undefined;
+
 /**
  * ［校正］の窓。印と切り替えは、変えるたびに覚える（［やめる］でも残す）。［まとめて実行］なら、いまの選びを返す。
- * `blocked`：AI が使えない校正（灰色。印は残すが数えない）
+ * `blocked`：AI が使えない校正（灰色。印は残すが数えない。押すと窓を閉じて訳を出す。行き止まりにしない）
  */
-export function openSuiteSheet(blocked: ReadonlySet<SuiteCheckId>, storage: Storage | undefined = globalThis.localStorage): Promise<SuiteChoice | undefined> {
+export function openSuiteSheet(blocked: ReadonlySet<SuiteCheckId>, storage: Storage | undefined = globalThis.localStorage): Promise<SuiteSheetAnswer> {
   return new Promise((resolve) => {
     let choice = readSuiteChoice(storage);
     const backdrop = document.createElement("div");
@@ -132,7 +135,7 @@ export function openSuiteSheet(blocked: ReadonlySet<SuiteCheckId>, storage: Stor
     const paint = () => {
       sheet.innerHTML = renderSuiteSheet(choice, blocked);
     };
-    const close = (value: SuiteChoice | undefined) => {
+    const close = (value: SuiteSheetAnswer) => {
       backdrop.remove();
       resolve(value);
     };
@@ -149,6 +152,12 @@ export function openSuiteSheet(blocked: ReadonlySet<SuiteCheckId>, storage: Stor
       paint();
     });
     sheet.addEventListener("click", (event) => {
+      const off = (event.target as HTMLElement).closest<HTMLElement>("[data-suite-off]");
+      if (off) {
+        // 灰色の印は変えない（押しても付け外ししない）。窓を閉じて、訳と［AIの設定］へ
+        event.preventDefault();
+        return close({ kind: "blocked", check: off.dataset.suiteOff as Exclude<SuiteCheckId, "notation"> });
+      }
       const target = (event.target as HTMLElement).closest<HTMLElement>("[data-suite-scope], [data-answer]");
       if (!target) return;
       const scope = target.dataset.suiteScope as SuiteScope | undefined;
@@ -159,7 +168,7 @@ export function openSuiteSheet(blocked: ReadonlySet<SuiteCheckId>, storage: Stor
         return;
       }
       if (target.dataset.answer === "no") return close(undefined);
-      if (target.dataset.answer === "yes" && suiteRunIds(choice, blocked).length > 0) close(choice);
+      if (target.dataset.answer === "yes" && suiteRunIds(choice, blocked).length > 0) close({ kind: "run", choice });
     });
     backdrop.addEventListener("click", (event) => {
       if (event.target === backdrop) close(undefined);
@@ -256,7 +265,7 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
         const problem = loaded.some((item) => item.conflicted)
           ? "競合が残っている話には AI を当てません"
           : list.length === 0
-            ? "走らせる話がありません"
+            ? "実行する話がありません"
             : plan.problem(loaded, calls) ?? (!ai || !provider ? `${plan.label}に使う AI がまだありません` : undefined);
         rows.push({
           check: id,
@@ -273,6 +282,33 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
     }
 
     const results = new Map<string, string>();
+    /** 校正ごとに足し合わせた結果（裏に回って止めた続きでも、終わりの1行は止める前の分も入れる） */
+    const outcomes = new Map<string, CheckRunOutcome>();
+    const merged = (check: string, next: CheckRunOutcome): CheckRunOutcome => {
+      const before = outcomes.get(check);
+      const sum: CheckRunOutcome = before
+        ? {
+            total: {
+              findings: [...before.total.findings, ...next.total.findings],
+              failures: [...before.total.failures, ...next.total.failures],
+              calls: before.total.calls + next.total.calls,
+              rejected: before.total.rejected + next.total.rejected,
+            },
+            notes: {
+              withdrawn: before.notes.withdrawn + next.notes.withdrawn,
+              unverified: before.notes.unverified + next.notes.unverified,
+              unmatched: before.notes.unmatched + next.notes.unmatched,
+              badSettings: next.notes.badSettings,
+              skippedEpisodes: next.notes.skippedEpisodes,
+              duplicates: before.notes.duplicates + next.notes.duplicates,
+            },
+            interrupted: next.interrupted,
+            resolved: next.resolved,
+          }
+        : next;
+      outcomes.set(check, sum);
+      return sum;
+    };
     const showResults = () => {
       const lines = [
         ...(notation ? [`<li><span class="suite-name">表記ゆれ</span><button type="button" class="menu-item built" id="suiteNotation">表記ゆれ</button></li>`] : []),
@@ -347,12 +383,13 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
             for (const failure of outcome.total.failures) {
               noteFailure(row.plan.label, failure.reason, { 種別: "AI に見てもらえなかった", チャンク: String(failure.chunk), 使用中のAI: `${row.provider!.displayName} / ${row.model}` });
             }
+            const sum = merged(row.check, outcome);
             if (outcome.interrupted < row.list.length) {
-              results.set(row.check, `${row.plan.resultLine(outcome)}。「${episodeName(row.list[outcome.interrupted]!.path)}」の途中で止めました`);
+              results.set(row.check, `${row.plan.resultLine(sum)}。「${episodeName(row.list[outcome.interrupted]!.path)}」の途中で止めました`);
               rest = [{ ...row, list: row.list.slice(outcome.interrupted) }, ...runnable.slice(index + 1)];
               break;
             }
-            results.set(row.check, row.plan.resultLine(outcome));
+            results.set(row.check, row.plan.resultLine(sum));
           }
         });
       } finally {
@@ -367,7 +404,7 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
           left.calls = left.list.reduce((sum, input) => sum + left.plan.callsFor(input), 0);
           left.chars = left.list.reduce((sum, input) => sum + countChars(input.text, true, input.memoMarkers).net, 0);
         }
-        return showEstimate(`裏に回したので「${rest[0]!.plan.label}」の途中で止めました。続きを走らせますか`);
+        return showEstimate(`裏に回したので「${rest[0]!.plan.label}」の途中で止めました。続きを実行しますか`);
       }
       progress.textContent = "済みました";
       showResults();
@@ -401,7 +438,7 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
       slot.innerHTML =
         (notice ? `<p class="flag warn long" id="suitePaused">${escapeHtml(notice)}</p>` : "") +
         `<dl class="estimate">${head}${estimate}${price}</dl>` +
-        (runnable.length > 0 ? `<div class="draft-actions"><button class="primary" id="suiteGo">走らせる</button></div>` : "") +
+        (runnable.length > 0 ? `<div class="draft-actions"><button class="primary" id="suiteGo">実行</button></div>` : "") +
         `<p class="sync-result" id="suiteProgress" role="status"></p><div id="suiteAfter"></div>`;
       const go = slot.querySelector<HTMLButtonElement>("#suiteGo");
       go?.addEventListener("click", () => void runAll(go, runnable));

@@ -47,15 +47,22 @@ async function expectLoaded(page: Page, kind: Kind): Promise<void> {
 /** カーソルを本文の位置 `offset` のあたりに置き、置けた位置を返す（左は textarea の選び、右はその字を押す。押した字のどちら側かで1つずれる） */
 async function putCaret(page: Page, kind: Kind, offset: number): Promise<number> {
   if (kind === "left") {
+    // 作者と同じく欄を押してから（押す・打つまでは覚えない作り）、位置を替える
+    await page.locator("#msEditor").click();
     await page.locator("#msEditor").evaluate((el, at) => {
       const area = el as HTMLTextAreaElement;
-      area.focus();
       area.setSelectionRange(at, at);
     }, offset);
   } else {
-    // 右傍線：その字の span を押す（押した字の前にカーソルが来る）
-    await page.locator(`#msEditor [data-i="${offset}"]`).scrollIntoViewIfNeeded();
-    await page.locator(`#msEditor [data-i="${offset}"]`).click();
+    // 右傍線：欄の中でその字を見える所へ送ってから、字の真ん中を押す（span は描き直されるので、座標で押す）
+    const point = await page.locator("#msEditor").evaluate((el, at) => {
+      const span = el.querySelector<HTMLElement>(`[data-i="${at}"]`)!;
+      span.scrollIntoView({ block: "center", inline: "center" });
+      window.scrollTo(0, 0);
+      const r = span.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, offset);
+    await page.mouse.click(point.x, point.y);
   }
   await expect.poll(async () => Math.abs((await caretState(page, kind)).at - offset)).toBeLessThanOrEqual(1);
   return (await caretState(page, kind)).at;
@@ -100,7 +107,9 @@ for (const kind of ["left", "sink"] as const) {
       const placed = await putCaret(page, kind, MIDDLE);
       // 一覧へ戻って開き直す
       await page.locator(".appbar-back").click();
-      await expect(page.locator(".ep-list .ep").first()).toBeVisible();
+      // 中・広い段は話の画面にも左に話の一覧がある。［戻る］は保存を済ませるあいだ URL を話の画面へ戻すので、
+      // URL でなく話の一覧の画面（#episodeSlot）が出たのを待つ
+      await expect(page.locator("#episodeSlot .ep-list .ep").first()).toBeVisible();
       await page.locator(".ep-list .ep").first().click();
       await expectLoaded(page, kind);
       await expect.poll(async () => caretState(page, kind)).toEqual({ at: placed, shown: true, focused: false });
@@ -112,7 +121,9 @@ for (const kind of ["left", "sink"] as const) {
       await openLong(page, kind);
       await page.waitForTimeout(1200);
       await page.locator(".appbar-back").click();
-      await expect(page.locator(".ep-list .ep").first()).toBeVisible();
+      // 中・広い段は話の画面にも左に話の一覧がある。［戻る］は保存を済ませるあいだ URL を話の画面へ戻すので、
+      // URL でなく話の一覧の画面（#episodeSlot）が出たのを待つ
+      await expect(page.locator("#episodeSlot .ep-list .ep").first()).toBeVisible();
       expect(await page.evaluate(() => localStorage.getItem("novelai.episodeCaret"))).toBeNull();
       await page.locator(".ep-list .ep").first().click();
       await expectLoaded(page, kind);
@@ -137,7 +148,9 @@ for (const kind of ["left", "sink"] as const) {
     test("一覧にいて作り直されたら、一覧のまま", async ({ page }) => {
       await openLong(page, kind);
       await page.locator(".appbar-back").click();
-      await expect(page.locator(".ep-list .ep").first()).toBeVisible();
+      // 中・広い段は話の画面にも左に話の一覧がある。［戻る］は保存を済ませるあいだ URL を話の画面へ戻すので、
+      // URL でなく話の一覧の画面（#episodeSlot）が出たのを待つ
+      await expect(page.locator("#episodeSlot .ep-list .ep").first()).toBeVisible();
       await page.goto("/");
       await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" })).toBeVisible();
       await page.waitForTimeout(500);

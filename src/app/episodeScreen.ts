@@ -673,8 +673,9 @@ function mountRightLinePane(
       pane.focus();
     },
     restoreCaret(offset) {
-      pane.setTextAt(pane.getText(), offset);
+      // 欄の中を送ってから置く（先に描き直すと、欄の外のカーソルへページごと送られる。`setOrientation` と同じ順）
       showKeepAnchor(element, paneMeasure(element), { offset, place: "caret" });
+      pane.setTextAt(pane.getText(), offset);
     },
     // 切り替えても、カーソル（見えていなければ見えている頭の字）の所を見せる（`orientKeep.ts`）
     setOrientation(next) {
@@ -699,6 +700,46 @@ function mountRightLinePane(
       element.remove();
     },
   };
+}
+
+/**
+ * 原稿の欄の送りの記録（2026-12-18。引継ぎ書 331章・329章）：アプリを開いてから最初に話を開いたときに1つ作る
+ * （`trial-log/episode-log-<日時>.txt`。iOS は Documents。Mac のセッションが取り出す）。ファイルの日時でアプリが
+ * 作り直されたかが分かる。書くのは、開いた・裏に回った・前に戻った・縦書きの欄が縦に送られた（329章の画面ずれ）ときの、
+ * 欄の送りの量とカーソルの位置だけ（原稿の字・話の名前は書かない）
+ */
+let episodeLogLine: ((line: string) => void) | undefined;
+function episodeLog(line: string): void {
+  if (!episodeLogLine) {
+    const file = createTrialLog(
+      new Date(),
+      {
+        write: async (logPath, data) => {
+          await Filesystem.writeFile({
+            path: logPath,
+            data,
+            directory: Capacitor.getPlatform() === "ios" ? Directory.Documents : Directory.Data,
+            encoding: Encoding.UTF8,
+            recursive: true,
+          });
+        },
+        setTimer: (fn, ms) => window.setTimeout(fn, ms),
+        clearTimer: (handle) => window.clearTimeout(handle as number),
+      },
+      500,
+      2000,
+      "episode-log"
+    );
+    episodeLogLine = (text) => file.add(`${new Date().toLocaleTimeString("ja-JP", { hour12: false })} ${text}`);
+  }
+  episodeLogLine(line);
+}
+
+/** 欄の送りの量とカーソル（記録の1行。字は書かない） */
+function paneScrollLine(el: HTMLElement | null, caret: number | undefined, length: number | undefined): string {
+  if (!el) return "欄なし";
+  const vertical = el.classList.contains("vertical") ? "縦" : "横";
+  return `${vertical} 送り 上${Math.round(el.scrollTop)} 左${Math.round(el.scrollLeft)} 高さ${el.scrollHeight}/${el.clientHeight} 幅${el.scrollWidth}/${el.clientWidth} カーソル${caret ?? "?"}/${length ?? "?"}`;
 }
 
 /** 画面を離れる前に済ませること（`shell.ts` の LeaveGuard の形） */
@@ -1273,24 +1314,56 @@ export function mountEpisodeScreen(
     文書の selectionchange が来ないことがあるので、押し終わり・キーを離したとき・打ったときにも見る
   */
   let caretTimer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * 作者が欄で押す・打つ（か、前の所・飛んだ先へ置いた）までは覚えない。textarea は本文を入れるとカーソルが終わりへ行くので、
+   * 開いて触らずに閉じただけで「終わり」を覚えてしまう（次に開くと終わりへ飛ぶ）
+   */
+  let caretTouched = false;
   const noteCaretNow = () => {
     clearTimeout(caretTimer);
     caretTimer = undefined;
-    if (!pane || !session || !options.workRoot) return;
+    if (!caretTouched || !pane || !session || !options.workRoot) return;
     const { start } = pane.selection();
     rememberEpisodeCaret(globalThis.localStorage, options.workRoot, path, start, pane.value().length, Date.now());
   };
   const noteCaret = () => {
+    if (!caretTouched) return;
     clearTimeout(caretTimer);
     caretTimer = setTimeout(noteCaretNow, 800);
+  };
+  const touchCaret = () => {
+    caretTouched = true;
+    noteCaret();
   };
   const onCaretHidden = () => {
     if (document.visibilityState === "hidden") noteCaretNow();
   };
   document.addEventListener("selectionchange", noteCaret);
   document.addEventListener("visibilitychange", onCaretHidden);
-  for (const type of ["pointerup", "keyup", "input"] as const) host.addEventListener(type, noteCaret, true);
+  for (const type of ["pointerup", "keyup", "input"] as const) host.addEventListener(type, touchCaret, true);
   const stopCaretBackground = appBackground(noteCaretNow);
+  const editorEl = () => host.querySelector<HTMLElement>("#msEditor");
+  const logPane = (what: string) => {
+    if (!pane) return;
+    episodeLog(`${what} ${paneScrollLine(editorEl(), pane.selection().start, pane.value().length)}`);
+  };
+  const onLogVisibility = () => logPane(document.visibilityState === "hidden" ? "裏へ" : "前へ");
+  document.addEventListener("visibilitychange", onLogVisibility);
+  /** 縦書きの欄が縦に送られたら（ふつうは 0 のまま。329章の列の頭が切れる形）、0.5秒に1行まで */
+  let lastVerticalTop = 0;
+  let verticalLogAt = 0;
+  const onPaneScroll = (event: Event) => {
+    const el = event.target as HTMLElement | null;
+    if (!el || el.id !== "msEditor" || !el.classList.contains("vertical")) return;
+    const top = Math.round(el.scrollTop);
+    if (top === lastVerticalTop) return;
+    lastVerticalTop = top;
+    const now = Date.now();
+    if (now - verticalLogAt < 500) return;
+    verticalLogAt = now;
+    logPane("縦の送り");
+  };
+  host.addEventListener("scroll", onPaneScroll, true);
   /*
     「校正・メモ」（2026-11-20 夜 作者の答え「本体と同じく位置の順に1列」。`noteBoard.ts`）：付箋は欄の本文から、編集者の提案は
     作品の台帳から（開いたときに1回読む）、AI の指摘は端末から。メモの印が読めない作品は付箋を出さない（本体と同じく、
@@ -1921,13 +1994,22 @@ export function mountEpisodeScreen(
       pane.setText(shown);
       // 板を開いたまま話を開くと、本文より先に板を描いて付箋が0件のまま残る（2026-12-09 iPad 0.9.1）。本文を入れたあとに描き直す
       paintBoard();
-      if (options.initialCaret !== undefined && options.initialCaret <= shown.length) pane.placeCaret(options.initialCaret);
-      else if (options.workRoot && pane.restoreCaret) {
+      if (options.initialCaret !== undefined && options.initialCaret <= shown.length) {
+        pane.placeCaret(options.initialCaret);
+        caretTouched = true;
+      } else if (options.workRoot && pane.restoreCaret) {
         // 前に開いたときのカーソルの所へ（焦点は当てない。キーボードは出さず、見える所まで送るだけ。引継ぎ書 331章）
         const offset = restoreOffset(readEpisodeCaret(globalThis.localStorage, options.workRoot, path), shown.length);
         const restoring = pane;
-        if (offset !== undefined && offset > 0) requestAnimationFrame(() => pane === restoring && !destroyed && restoring.restoreCaret?.(offset));
-      }
+        if (offset !== undefined && offset > 0)
+          requestAnimationFrame(() => {
+            if (pane !== restoring || destroyed) return;
+            restoring.restoreCaret?.(offset);
+            caretTouched = true;
+            logPane(`開いた 前の所${offset}`);
+          });
+        else requestAnimationFrame(() => logPane("開いた"));
+      } else requestAnimationFrame(() => logPane("開いた"));
       applyWorkTerms();
       void loadPlot();
       history.clear();
@@ -2014,8 +2096,10 @@ export function mountEpisodeScreen(
       noteCaretNow();
       document.removeEventListener("selectionchange", noteCaret);
       document.removeEventListener("visibilitychange", onCaretHidden);
-      for (const type of ["pointerup", "keyup", "input"] as const) host.removeEventListener(type, noteCaret, true);
+      for (const type of ["pointerup", "keyup", "input"] as const) host.removeEventListener(type, touchCaret, true);
       stopCaretBackground();
+      document.removeEventListener("visibilitychange", onLogVisibility);
+      host.removeEventListener("scroll", onPaneScroll, true);
       stopAloud();
       stopPinch();
       stopLandscapeKeyboard();

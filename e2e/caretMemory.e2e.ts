@@ -97,8 +97,6 @@ for (const kind of ["left", "sink"] as const) {
   test.describe(kind === "left" ? "左傍線（textarea）" : "右傍線（受け口）", () => {
     test("話を閉じて開き直すと、前のカーソルの所が見えていて、焦点は当たっていない", async ({ page }) => {
       await openLong(page, kind);
-      // 開いたばかりは頭から（覚えていない）
-      expect((await caretState(page, kind)).at).toBeLessThan(5);
       const placed = await putCaret(page, kind, MIDDLE);
       // 一覧へ戻って開き直す
       await page.locator(".appbar-back").click();
@@ -106,6 +104,21 @@ for (const kind of ["left", "sink"] as const) {
       await page.locator(".ep-list .ep").first().click();
       await expectLoaded(page, kind);
       await expect.poll(async () => caretState(page, kind)).toEqual({ at: placed, shown: true, focused: false });
+      // 欄の中を送っただけで、ページごと送られていない（上のバーが見えている）
+      await expect(page.locator(".appbar-back")).toBeInViewport();
+    });
+
+    test("開いて触らずに閉じただけなら覚えない（textarea は本文を入れるとカーソルが終わりへ行く）", async ({ page }) => {
+      await openLong(page, kind);
+      await page.waitForTimeout(1200);
+      await page.locator(".appbar-back").click();
+      await expect(page.locator(".ep-list .ep").first()).toBeVisible();
+      expect(await page.evaluate(() => localStorage.getItem("novelai.episodeCaret"))).toBeNull();
+      await page.locator(".ep-list .ep").first().click();
+      await expectLoaded(page, kind);
+      await page.waitForTimeout(300);
+      const state = await caretState(page, kind);
+      expect(state.at === 0 || state.at === LONG.length || state.at === -1, `開き直しで前の所へ置いた：${state.at}`).toBe(true);
     });
 
     test("話の画面にいるあいだにアプリが作り直されたら、その話のその所へ戻る", async ({ page }) => {
@@ -118,6 +131,7 @@ for (const kind of ["left", "sink"] as const) {
       await expect(page).toHaveURL(/#\/episode\//);
       await expectLoaded(page, kind);
       await expect.poll(async () => caretState(page, kind)).toEqual({ at: placed, shown: true, focused: false });
+      await expect(page.locator(".appbar-back")).toBeInViewport();
     });
 
     test("一覧にいて作り直されたら、一覧のまま", async ({ page }) => {

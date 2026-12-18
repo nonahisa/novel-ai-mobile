@@ -1220,28 +1220,20 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (list.some((item) => item.lineText === change.lineBefore)) writeProposals(globalThis.localStorage, followLineText(list, path, change.line, change.lineBefore, lineAfter(change)));
   });
   setBodyWriteGuard(reviewLockGuard(store, () => readEditorMode(globalThis.localStorage)));
-  // 話の画面にいるあいだに作り直されたら、その話へ戻す（覚えは render が書き替えるので、先に読む。`episodeCaret.ts`。引継ぎ書 331章）
+  // 話の画面にいるあいだに作り直されたら、その話へ戻す（`episodeCaret.ts`。引継ぎ書 331章）。最初の render の前に画面を替える：
+  // 一覧を先に描くと、すぐあとの自動の受信がその作品を触り始め、話へ移ると「いま同期しています」で止まる。
+  // 話が無くなっていたら、話の画面が「読めませんでした」を出す（話の画面を離れると覚えは消えるので、名前替え・受信で消えた話は覚えていない）
   const resumeEntry = readResumeEpisode(globalThis.localStorage);
-  const resumeAtStart = shouldResumeEpisode(location.hash, resumeEntry) ? resumeEntry : undefined;
+  if (shouldResumeEpisode(location.hash, resumeEntry)) {
+    const resumeHash = episodeHash(resumeEntry.root, resumeEntry.path);
+    if (parseRoute(resumeHash).kind === "episode") history.replaceState(null, "", resumeHash);
+  }
   window.addEventListener("hashchange", render);
   render();
   // GitHub のサインインを待っている途中でアプリが作り直されたら（端末のメモリーが足りず、ほかのアプリにいるあいだに止められる）、
   // コードの画面へ戻して続きから待つ（2026-12-13 AQUOS。引継ぎ書 326章）
-  void readPending(githubPendingStore(), Date.now()).then(async (pending) => {
-    if (pending && parseRoute(location.hash).kind !== "github") {
-      location.hash = pending.start ? GITHUB_START_HASH : SCREEN_HASH.github;
-      return;
-    }
-    if (!resumeAtStart) return;
-    const hash = episodeHash(resumeAtStart.root, resumeAtStart.path);
-    if (parseRoute(hash).kind !== "episode") return;
-    // 話が無くなっていたら（名前を変えた・受信で消えた）戻さない
-    const there = await store.readFile(resumeAtStart.path).then(
-      () => true,
-      () => false
-    );
-    // 待つあいだに作者がほかの画面へ移っていたら戻さない
-    if (there && shouldResumeEpisode(location.hash, resumeAtStart)) location.hash = hash;
+  void readPending(githubPendingStore(), Date.now()).then((pending) => {
+    if (pending && parseRoute(location.hash).kind !== "github") location.hash = pending.start ? GITHUB_START_HASH : SCREEN_HASH.github;
   });
   // 取り寄せてある明朝を使う（照らして合うときだけ。引継ぎ書 68章）
   void loadInstalledFont();

@@ -8,24 +8,17 @@
 <link rel="stylesheet" href="../../src/looks.css">
 <style>
   /*
-    案2の見当（引継ぎ書 330章の見込み）：裏の層でも、下の textarea と同じく英数字を寝かせた並びのまま字の場所を取り（透明）、
-    その上に立てた字（text-combine-upright）を重ねて描く。並びが textarea と同じなので、カーソルと選びはずれない見込み
+    案2の見当（引継ぎ書 330章）：裏の層でも、縦中横にする字を立てて描く（text-combine-upright）。立てた字は行の中にふつうに置き、
+    前後の余白（margin-inline。縦書きでは上下）で、下の textarea の寝かせた並びと同じ長さにそろえる。並びの長さがそろうので、
+    あとの字の位置もそろい、カーソルと選びはずれない見込み。
+    はじめは寝かせた並びを透明に置いて、その上に立てた字を絶対位置で重ねたが、iOS の WebKit では立てた字が行から抜け、
+    列の外に欠片が出た（2026-12-18 Mac のシミュレーター）。絶対位置を使わない形に替えた
   */
-  .ms-backdrop .tcy-slot { position: relative; color: transparent; }
-  /* 立てた字（1字の箱）を、寝かせた場所の真ん中にそろえる（1字の英字は寝かせた場所より短いので、前後へ半分ずつはみ出す） */
-  .ms-backdrop .tcy-up {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    color: var(--ink);
-    text-combine-upright: all;
-    text-align: center;
-    pointer-events: none;
-  }
+  .ms-backdrop .tcy { text-combine-upright: all; }
   /* 案2-小：1字だけは少し小さく立て、前後の字に触れないようにする */
-  .small .ms-backdrop .tcy-up.one { font-size: 0.9em; }
+  .small .ms-backdrop .tcy.one { font-size: 0.9em; }
+  /* 長さの測り（画面の外。裏の層と同じ字の形） */
+  #probe { position: fixed; left: -9999px; top: 0; height: auto; width: auto; min-height: 0; padding: 0; }
   body { margin: 0; padding: 12px; background: var(--bg, #f2f3f7); }
   .label { font: 13px/1.4 sans-serif; margin: 0 0 6px; }
 </style>
@@ -36,6 +29,7 @@
   <div class="ms-editor ms-backdrop vertical" id="back" aria-hidden="true"></div>
   <textarea class="ms-editor vertical ms-editor-over" id="area"></textarea>
 </div>
+<div class="ms-editor ms-backdrop vertical" id="probe" aria-hidden="true"></div>
 <script>
   // 作り物の本文（作品は使わない）
   const TEXT = [
@@ -60,13 +54,27 @@
   const area = document.getElementById("area");
   const back = document.getElementById("back");
   area.value = TEXT;
+  /** 寝かせた並びの長さと、立てた字の長さの差の半分（前後の余白）。同じ字はいちど測ったら覚える */
+  const probe = document.getElementById("probe");
+  if (mode === "small") probe.parentElement.classList.add("small");
+  const gaps = new Map();
+  function gapOf(text) {
+    const one = text.length === 1;
+    const key = `${one ? 1 : 2}:${text}`;
+    if (!gaps.has(key)) {
+      probe.innerHTML = `<span>${esc(text)}</span><br><span class="tcy${one ? " one" : ""}">${esc(text)}</span>`;
+      const [lying, standing] = probe.querySelectorAll("span");
+      gaps.set(key, (lying.getBoundingClientRect().height - standing.getBoundingClientRect().height) / 2);
+    }
+    return gaps.get(key);
+  }
   let html = "";
   let at = 0;
   if (mode !== "now") {
     for (const run of tcyRuns(TEXT)) {
       html += esc(TEXT.slice(at, run.start));
-      const s = esc(TEXT.slice(run.start, run.end));
-      html += `<span class="tcy-slot">${s}<span class="tcy-up${run.end - run.start === 1 ? " one" : ""}" aria-hidden="true">${s}</span></span>`;
+      const t = TEXT.slice(run.start, run.end);
+      html += `<span class="tcy${t.length === 1 ? " one" : ""}" style="margin-inline:${gapOf(t).toFixed(2)}px">${esc(t)}</span>`;
       at = run.end;
     }
   }
@@ -75,7 +83,7 @@
 
   /** 裏の層の本文の位置 i の字の四角（立てた字の中の字は数えない） */
   function backRect(i) {
-    const walker = document.createTreeWalker(back, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest(".tcy-up") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    const walker = document.createTreeWalker(back, NodeFilter.SHOW_TEXT, { acceptNode: () => NodeFilter.FILTER_ACCEPT });
     let left = i;
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (left < n.length) {
@@ -110,23 +118,28 @@
   }
   window.measure = () => {
     const mine = areaRects();
+    const inRun = new Set();
+    const runs = mode === "now" ? [] : tcyRuns(TEXT);
+    for (const run of runs) for (let i = run.start; i < run.end; i++) inRun.add(i);
+    // 立てない字は1字ずつ、textarea の写しと比べる（立てた字のあとの字がずれていないか）
     let worst = 0;
     let worstAt = -1;
     for (let i = 0; i < TEXT.length; i++) {
-      if (TEXT[i] === "\n") continue;
+      if (TEXT[i] === "\n" || inRun.has(i)) continue;
       const b = backRect(i);
       const a = mine[i];
       const d = Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.right - b.right), Math.abs(a.bottom - b.bottom));
       if (d > worst) { worst = d; worstAt = i; }
     }
-    // 立てた字が、寝かせた場所（字の箱）からはみ出す量（縦の向き。1字の英字ははみ出す見込み）
-    const spill = Array.from(back.querySelectorAll(".tcy-slot")).map((slot) => {
-      const s = slot.getBoundingClientRect();
-      const up = slot.querySelector(".tcy-up");
+    // 立てた字：寝かせた並び（textarea）の場所と、立てた字の箱のはみ出し（上下。負なら内に収まる）
+    const tcys = Array.from(back.querySelectorAll(".tcy"));
+    const spill = runs.map((run, k) => {
+      const top = mine[run.start].top;
+      const bottom = mine[run.end - 1].bottom;
       const range = document.createRange();
-      range.selectNodeContents(up);
+      range.selectNodeContents(tcys[k]);
       const g = range.getBoundingClientRect();
-      return { text: slot.firstChild.textContent, slotHeight: Math.round(s.height * 10) / 10, glyphHeight: Math.round(g.height * 10) / 10, spillTop: Math.round((s.top - g.top) * 10) / 10, spillBottom: Math.round((g.bottom - s.bottom) * 10) / 10 };
+      return { text: TEXT.slice(run.start, run.end), lying: Math.round((bottom - top) * 10) / 10, glyph: Math.round(g.height * 10) / 10, spillTop: Math.round((top - g.top) * 10) / 10, spillBottom: Math.round((g.bottom - bottom) * 10) / 10 };
     });
     return { worst: Math.round(worst * 100) / 100, worstAt, worstChar: TEXT[worstAt] ?? "", spill };
   };

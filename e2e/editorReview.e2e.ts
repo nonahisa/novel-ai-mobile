@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
 
 /**
@@ -360,4 +361,71 @@ test("作者：作品の設定が読めないときは［採る］を断り、�
   await page.locator(".dialog [data-answer]").first().click();
   await expect(page.locator("textarea#msEditor")).toHaveValue(body);
   await expect(page.locator("#msBoardBody .note-editor")).toHaveCount(1);
+});
+
+/**
+ * **作者の側：相手の名前を覚えていなくても、採否を編集部へ返せる**（2026-12-19 本物の GitHub の試しで見つけた。引継ぎ書 335章）。
+ * 同じアカウントで作者と編集部を受け持つと、GitHub が持ち主自身の招待を断るので、`editing.json` に相手の名前が残らない。
+ * 直す前は［返す］が「渡した相手の名前が分かりません」で止まり、渡し直しても同じ所で止まった。GitHub は偽物・作品は作り物だけ
+ */
+test("作者：招待が断られて相手の名前が無くても、［返す］で採否が写しへ届く。招き直さない", async ({ page }) => {
+  const PROPOSALS = "灯台守_確認用/.aiwriter/proposals/proposals.jsonl";
+  const proposal = `${JSON.stringify({ kind: "proposal", id: "p1", time: "2026-12-18T23:41:24.196Z", proposer: "sakka-kakuninyou", file: "本文/第1話 手紙.txt", line: 1, original: "手紙", target: "手紙", suggestion: "てがみ", reason: "", category: "編集部の直し" })}\n`;
+  const decision = `${JSON.stringify({ kind: "decision", proposalId: "p1", time: "2026-12-18T23:44:01.442Z", decidedBy: "sakka-kakuninyou", status: "accepted", note: "" })}\n`;
+  const sha = (bytes: Buffer) => createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+  const copySha = sha(Buffer.from(proposal, "utf8"));
+  const sent: string[] = [];
+  const calls: string[] = [];
+  const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+  const json = (body: object, status = 200) => ({ status, headers, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route("https://api.github.com/repos/sakka/novel-editing**", async (route) => {
+    const request = route.request();
+    const method = request.method();
+    if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const path = decodeURIComponent(new URL(request.url()).pathname).replace("/repos/sakka/novel-editing", "");
+    calls.push(`${method} ${path}`);
+    if (method === "GET" && path === "") return route.fulfill(json({ private: true }));
+    if (method === "GET" && path.startsWith("/contents/")) {
+      return path.endsWith("/proposals.jsonl") ? route.fulfill({ status: 200, headers, contentType: "text/plain", body: proposal }) : route.fulfill({ status: 404, headers, body: "" });
+    }
+    if (method === "GET" && path === "/git/ref/heads/main") return route.fulfill(json({ object: { sha: "a".repeat(40) } }));
+    if (method === "GET" && path.startsWith("/git/commits/")) return route.fulfill(json({ tree: { sha: "b".repeat(40) } }));
+    if (method === "GET" && path.startsWith("/git/trees/")) return route.fulfill(json({ tree: [{ path: ".aiwriter/proposals/proposals.jsonl", type: "blob", sha: copySha }] }));
+    if (method === "GET" && path.startsWith("/git/blobs/")) return route.fulfill(json({ content: Buffer.from(proposal, "utf8").toString("base64"), encoding: "base64" }));
+    if (method === "POST" && path === "/git/blobs") {
+      const bytes = Buffer.from((request.postDataJSON() as { content: string }).content, "base64");
+      sent.push(bytes.toString("utf8"));
+      return route.fulfill(json({ sha: sha(bytes) }, 201));
+    }
+    if (method === "POST" && path === "/git/trees") return route.fulfill(json({ sha: "c".repeat(40) }, 201));
+    if (method === "POST" && path === "/git/commits") return route.fulfill(json({ sha: "d".repeat(40) }, 201));
+    if (method === "PATCH") return route.fulfill(json({ object: { sha: "d".repeat(40) } }));
+    return route.fulfill(json({ message: "試験に無い口" }, 500));
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("novelai.debug.editorShare", "on");
+    (globalThis as { __novelaiTestGithubClientId?: string }).__novelaiTestGithubClientId = "Ov-e2e";
+  });
+  await page.route("https://github.com/login/device/code", (route) =>
+    route.fulfill(json({ device_code: "d".repeat(40), user_code: "WDJB-MJHT", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 1 }))
+  );
+  await page.route("https://github.com/login/oauth/access_token", (route) => route.fulfill(json({ access_token: "gho_tukurimono_e2e_0000", token_type: "bearer", scope: "repo" })));
+  await page.route("https://api.github.com/user", (route) => route.fulfill(json({ login: "sakka-kakuninyou", id: 4321 })));
+  await openWithWorks(page, "#/github", {
+    ...FAKE_WORKS,
+    // 招待が断られたあとの形：写しの場所だけがあり、相手の名前が無い
+    "灯台守_確認用/.aiwriter/editing.json": JSON.stringify({ remoteUrl: "https://github.com/sakka/novel-editing.git" }),
+    [PROPOSALS]: proposal + decision,
+  });
+  await page.getByRole("button", { name: "サインイン" }).click();
+  await expect(page.locator(".gh-state")).toContainText("サインイン済み", { timeout: 10_000 });
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  const banner = page.locator(".editor-import", { hasText: "採否を編集部へ返す：1件" });
+  await expect(banner).toBeVisible();
+  await banner.locator("[data-editor-return]").click();
+  await expect(page.locator(".dialog-message")).toHaveText("採否を編集部へ返しました。", { timeout: 10_000 });
+  expect(sent).toContain(proposal + decision);
+  expect(calls.filter((call) => call.includes("/collaborators/"))).toEqual([]);
+  expect(calls.some((call) => call.startsWith("PATCH /git/refs/heads/main"))).toBe(true);
 });

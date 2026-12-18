@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>縦中横の案2：左の欄でも立てる（試作・作り物の本文）</title>
+<link rel="stylesheet" href="../../src/style.css">
+<link rel="stylesheet" href="../../src/looks.css">
+<style>
+  /*
+    案2の見当（引継ぎ書 330章の見込み）：裏の層でも、下の textarea と同じく英数字を寝かせた並びのまま字の場所を取り（透明）、
+    その上に立てた字（text-combine-upright）を重ねて描く。並びが textarea と同じなので、カーソルと選びはずれない見込み
+  */
+  .ms-backdrop .tcy-slot { position: relative; color: transparent; }
+  /* 立てた字（1字の箱）を、寝かせた場所の真ん中にそろえる（1字の英字は寝かせた場所より短いので、前後へ半分ずつはみ出す） */
+  .ms-backdrop .tcy-up {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--ink);
+    text-combine-upright: all;
+    text-align: center;
+    pointer-events: none;
+  }
+  /* 案2-小：1字だけは少し小さく立て、前後の字に触れないようにする */
+  .small .ms-backdrop .tcy-up.one { font-size: 0.9em; }
+  body { margin: 0; padding: 12px; background: var(--bg, #f2f3f7); }
+  .label { font: 13px/1.4 sans-serif; margin: 0 0 6px; }
+</style>
+</head>
+<body>
+<p class="label" id="label">案2</p>
+<div class="ms-editor-wrap" id="wrap">
+  <div class="ms-editor ms-backdrop vertical" id="back" aria-hidden="true"></div>
+  <textarea class="ms-editor vertical ms-editor-over" id="area"></textarea>
+</div>
+<script>
+  // 作り物の本文（作品は使わない）
+  const TEXT = [
+    "全角のＡと、半角のAと、ABと、ABCと、11時。",
+    "姉から手紙が届いた。午後3時、灯台の階段を120段のぼる。",
+    "彼はOKと言い、!?と首をかしげた。A4の紙にB5を重ねる。",
+    "長い列：灯台守の手紙は、霧笛の鳴る港で、毎朝10時に届く。",
+  ].join("\n");
+  const mode = new URLSearchParams(location.search).get("mode") ?? "plan2"; // plan2 | small | now
+  if (mode === "small") document.body.classList.add("small");
+  document.getElementById("label").textContent = mode === "now" ? "いま（左の欄。英数字は寝る）" : mode === "small" ? "案2-小（1字は少し小さく立てる）" : "案2（左の欄でも立てる）";
+
+  /** 統合の tcyRuns の決まりの写し：半角の英数字・!? の1〜2字。前後が半角の英数字なら立てない（3字以上は寝たまま） */
+  function tcyRuns(text) {
+    const runs = [];
+    const re = /[A-Za-z0-9!?]+/g;
+    let m;
+    while ((m = re.exec(text))) if (m[0].length <= 2) runs.push({ start: m.index, end: m.index + m[0].length });
+    return runs;
+  }
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const area = document.getElementById("area");
+  const back = document.getElementById("back");
+  area.value = TEXT;
+  let html = "";
+  let at = 0;
+  if (mode !== "now") {
+    for (const run of tcyRuns(TEXT)) {
+      html += esc(TEXT.slice(at, run.start));
+      const s = esc(TEXT.slice(run.start, run.end));
+      html += `<span class="tcy-slot">${s}<span class="tcy-up${run.end - run.start === 1 ? " one" : ""}" aria-hidden="true">${s}</span></span>`;
+      at = run.end;
+    }
+  }
+  html += esc(TEXT.slice(at));
+  back.innerHTML = html;
+
+  /** 裏の層の本文の位置 i の字の四角（立てた字の中の字は数えない） */
+  function backRect(i) {
+    const walker = document.createTreeWalker(back, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest(".tcy-up") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    let left = i;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (left < n.length) {
+        const r = document.createRange();
+        r.setStart(n, left);
+        r.setEnd(n, left + 1);
+        return r.getBoundingClientRect();
+      }
+      left -= n.length;
+    }
+    return undefined;
+  }
+  /** textarea の写し（同じ見た目の div）で、位置 i の字の四角 */
+  function areaRects() {
+    const r = area.getBoundingClientRect();
+    const mirror = document.createElement("div");
+    const style = getComputedStyle(area);
+    for (const name of Array.from(style)) mirror.style.setProperty(name, style.getPropertyValue(name));
+    Object.assign(mirror.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, margin: "0", visibility: "hidden", whiteSpace: "pre-wrap" });
+    mirror.textContent = TEXT;
+    document.body.appendChild(mirror);
+    const node = mirror.firstChild;
+    const out = [];
+    for (let i = 0; i < TEXT.length; i++) {
+      const range = document.createRange();
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      out.push(range.getBoundingClientRect());
+    }
+    mirror.remove();
+    return out;
+  }
+  window.measure = () => {
+    const mine = areaRects();
+    let worst = 0;
+    let worstAt = -1;
+    for (let i = 0; i < TEXT.length; i++) {
+      if (TEXT[i] === "\n") continue;
+      const b = backRect(i);
+      const a = mine[i];
+      const d = Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.right - b.right), Math.abs(a.bottom - b.bottom));
+      if (d > worst) { worst = d; worstAt = i; }
+    }
+    // 立てた字が、寝かせた場所（字の箱）からはみ出す量（縦の向き。1字の英字ははみ出す見込み）
+    const spill = Array.from(back.querySelectorAll(".tcy-slot")).map((slot) => {
+      const s = slot.getBoundingClientRect();
+      const up = slot.querySelector(".tcy-up");
+      const range = document.createRange();
+      range.selectNodeContents(up);
+      const g = range.getBoundingClientRect();
+      return { text: slot.firstChild.textContent, slotHeight: Math.round(s.height * 10) / 10, glyphHeight: Math.round(g.height * 10) / 10, spillTop: Math.round((s.top - g.top) * 10) / 10, spillBottom: Math.round((g.bottom - s.bottom) * 10) / 10 };
+    });
+    return { worst: Math.round(worst * 100) / 100, worstAt, worstChar: TEXT[worstAt] ?? "", spill };
+  };
+</script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+import { expect, test, type Page } from "@playwright/test";
+import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
+
+/**
+ * **最後の話を、最後のカーソルの位置で開く**（2026-12-18 作者の答え「最後の話をカーソル位置で」。閉じ方は
+ * 「ほかのアプリへ切り替えて戻った」・iPad。引継ぎ書 331章。`src/app/episodeCaret.ts`）。
+ *
+ * - 話を閉じて開き直すと、前のカーソルの所にカーソルがあり、その字が欄の見える所にある。焦点は当てない（キーボードを出さない）
+ * - 話の画面にいるあいだにアプリが作り直されたら（端末のメモリーが足りず止められる）、立ち上げで作品の一覧でなくその話へ戻る
+ * - 一覧にいて作り直されたら、一覧のまま
+ *
+ * 左傍線（textarea）と右傍線（受け口）で見る。作品は作り物（`_確認用`）だけ
+ */
+
+const EPISODE = "灯台守_確認用/本文/第1話 手紙.txt";
+/** 欄に入りきらない長さの本文（行ごとに違う字にして、どこを見せているか分かるように） */
+const LONG = Array.from({ length: 80 }, (_, n) => `${String(n).padStart(2, "0")}行目の文。姉から手紙が届いた、灯台の階段をのぼる。`).join("\n") + "\n";
+const MIDDLE = LONG.indexOf("60行目") + 3;
+
+type Kind = "left" | "sink";
+
+async function openLong(page: Page, kind: Kind): Promise<void> {
+  if (kind === "sink") {
+    await page.addInitScript(() => {
+      delete (window as unknown as { EditContext?: unknown }).EditContext;
+    });
+  }
+  await openWithWorks(page, kind === "left" ? "#/works" : "#/display", { ...FAKE_WORKS, [EPISODE]: LONG });
+  if (kind !== "left") {
+    await page.locator('[data-line="right"]').click();
+    await page.evaluate(() => (location.hash = "#/works"));
+  }
+  await openEpisode(page, kind);
+}
+
+async function openEpisode(page: Page, kind: Kind): Promise<void> {
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expectLoaded(page, kind);
+}
+
+async function expectLoaded(page: Page, kind: Kind): Promise<void> {
+  if (kind === "left") await expect(page.locator("#msEditor")).toHaveValue(LONG);
+  else await expect(page.locator("#msEditor [data-i]").first()).toBeVisible();
+}
+
+/** カーソルを本文の位置 `offset` のあたりに置き、置けた位置を返す（左は textarea の選び、右はその字を押す。押した字のどちら側かで1つずれる） */
+async function putCaret(page: Page, kind: Kind, offset: number): Promise<number> {
+  if (kind === "left") {
+    await page.locator("#msEditor").evaluate((el, at) => {
+      const area = el as HTMLTextAreaElement;
+      area.focus();
+      area.setSelectionRange(at, at);
+    }, offset);
+  } else {
+    // 右傍線：その字の span を押す（押した字の前にカーソルが来る）
+    await page.locator(`#msEditor [data-i="${offset}"]`).scrollIntoViewIfNeeded();
+    await page.locator(`#msEditor [data-i="${offset}"]`).click();
+  }
+  await expect.poll(async () => Math.abs((await caretState(page, kind)).at - offset)).toBeLessThanOrEqual(1);
+  return (await caretState(page, kind)).at;
+}
+
+/** いまのカーソルの位置と、その所が欄の見える所にあるか・欄に焦点があるか */
+const caretState = (page: Page, kind: Kind) =>
+  page.locator("#msEditor").evaluate((el, which) => {
+    const r = el.getBoundingClientRect();
+    const box = { left: r.left + el.clientLeft, top: r.top + el.clientTop, right: r.left + el.clientLeft + el.clientWidth, bottom: r.top + el.clientTop + el.clientHeight };
+    let at: number;
+    let q: DOMRect;
+    if (which === "left") {
+      const area = el as HTMLTextAreaElement;
+      at = area.selectionStart;
+      const mirror = document.createElement("div");
+      const style = getComputedStyle(area);
+      for (const name of Array.from(style)) mirror.style.setProperty(name, style.getPropertyValue(name));
+      Object.assign(mirror.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, margin: "0", visibility: "hidden", whiteSpace: "pre-wrap" });
+      const marker = document.createElement("span");
+      marker.textContent = "​";
+      mirror.append(area.value.slice(0, at), marker, area.value.slice(at));
+      document.body.appendChild(mirror);
+      mirror.scrollTop = area.scrollTop;
+      mirror.scrollLeft = area.scrollLeft;
+      q = marker.getBoundingClientRect();
+      mirror.remove();
+    } else {
+      const caret = el.querySelector<HTMLElement>(".caret")!;
+      const next = caret.nextElementSibling as HTMLElement | null;
+      at = next?.dataset.i !== undefined ? Number(next.dataset.i) : -1;
+      q = caret.getBoundingClientRect();
+    }
+    const shown = q.right >= box.left - 1 && q.left <= box.right + 1 && q.bottom >= box.top - 1 && q.top <= box.bottom + 1;
+    return { at, shown, focused: el.contains(document.activeElement) };
+  }, kind);
+
+for (const kind of ["left", "sink"] as const) {
+  test.describe(kind === "left" ? "左傍線（textarea）" : "右傍線（受け口）", () => {
+    test("話を閉じて開き直すと、前のカーソルの所が見えていて、焦点は当たっていない", async ({ page }) => {
+      await openLong(page, kind);
+      // 開いたばかりは頭から（覚えていない）
+      expect((await caretState(page, kind)).at).toBeLessThan(5);
+      const placed = await putCaret(page, kind, MIDDLE);
+      // 一覧へ戻って開き直す
+      await page.locator(".appbar-back").click();
+      await expect(page.locator(".ep-list .ep").first()).toBeVisible();
+      await page.locator(".ep-list .ep").first().click();
+      await expectLoaded(page, kind);
+      await expect.poll(async () => caretState(page, kind)).toEqual({ at: placed, shown: true, focused: false });
+    });
+
+    test("話の画面にいるあいだにアプリが作り直されたら、その話のその所へ戻る", async ({ page }) => {
+      await openLong(page, kind);
+      const placed = await putCaret(page, kind, MIDDLE);
+      // カーソルが止まってから覚える（0.8秒）。待たずに作り直すと覚えていない
+      await page.waitForTimeout(1200);
+      // 作り直し：アプリの頭（画面の指定なし）から読み込み直す
+      await page.goto("/");
+      await expect(page).toHaveURL(/#\/episode\//);
+      await expectLoaded(page, kind);
+      await expect.poll(async () => caretState(page, kind)).toEqual({ at: placed, shown: true, focused: false });
+    });
+
+    test("一覧にいて作り直されたら、一覧のまま", async ({ page }) => {
+      await openLong(page, kind);
+      await page.locator(".appbar-back").click();
+      await expect(page.locator(".ep-list .ep").first()).toBeVisible();
+      await page.goto("/");
+      await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" })).toBeVisible();
+      await page.waitForTimeout(500);
+      expect(page.url()).not.toMatch(/#\/episode\//);
+    });
+  });
+}

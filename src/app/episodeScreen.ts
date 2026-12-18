@@ -58,7 +58,8 @@ import type { TermFinder } from "./editContextPane";
 import { traceTouch, wantsIosTextareaFixes, watchTextareaLongPress } from "./textareaLongPress";
 import { watchOwnCaret } from "./textareaCaret";
 import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from "./verticalInputCheck";
-import { paneMeasure, switchKeeping, textareaMeasure } from "./orientKeep";
+import { paneMeasure, showKeepAnchor, switchKeeping, textareaMeasure } from "./orientKeep";
+import { readEpisodeCaret, rememberEpisodeCaret, restoreOffset } from "./episodeCaret";
 import { pressAiOff, type AiAction, type AiBlock } from "./aiReach";
 import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
 
@@ -206,6 +207,11 @@ interface WritingPane {
   /** カーソルを置いて欄に焦点を当てる（名前が出る行へ飛んだとき）。本文は替えず、手も積まない */
   placeCaret(offset: number): void;
   /**
+   * 開き直したとき、前のカーソルの所へ置く（焦点は当てず、キーボードを出さない）。その字が見えなければ欄の真ん中へ送る
+   * （`orientKeep.ts` の `showKeepAnchor`。引継ぎ書 331章）。持たない欄（見たまま）は本文の頭から
+   */
+  restoreCaret?(offset: number): void;
+  /**
    * いちばん新しい押しで、指の下にあった字（右の線の欄だけ。字をこの画面が描くので字の四隅が読める）。
    * 字の無い所を押したら `null`。持たない欄（textarea）は、カーソルの位置で札を決める
    */
@@ -332,6 +338,10 @@ function mountWritingPane(
     placeCaret(offset) {
       area.focus();
       area.setSelectionRange(offset, offset);
+    },
+    restoreCaret(offset) {
+      area.setSelectionRange(offset, offset);
+      showKeepAnchor(area, textareaMeasure(area), { offset, place: "caret" });
     },
     destroy() {
       area.removeEventListener("input", onInput);
@@ -661,6 +671,10 @@ function mountRightLinePane(
     placeCaret(offset) {
       pane.setTextAt(pane.getText(), offset);
       pane.focus();
+    },
+    restoreCaret(offset) {
+      pane.setTextAt(pane.getText(), offset);
+      showKeepAnchor(element, paneMeasure(element), { offset, place: "caret" });
     },
     // 切り替えても、カーソル（見えていなければ見えている頭の字）の所を見せる（`orientKeep.ts`）
     setOrientation(next) {
@@ -1253,6 +1267,30 @@ export function mountEpisodeScreen(
     plotCaretTimer = setTimeout(() => void loadPlot(), 500);
   };
   document.addEventListener("selectionchange", onPlotCaret);
+  /*
+    話ごとの最後のカーソルの位置（2026-12-18 作者の答え「最後の話をカーソル位置で」。`episodeCaret.ts`。引継ぎ書 331章）：
+    カーソルが止まってから覚え、裏に回ったとき・離れるときはすぐ覚える。右傍線の欄は字をこの画面が描き、
+    文書の selectionchange が来ないことがあるので、押し終わり・キーを離したとき・打ったときにも見る
+  */
+  let caretTimer: ReturnType<typeof setTimeout> | undefined;
+  const noteCaretNow = () => {
+    clearTimeout(caretTimer);
+    caretTimer = undefined;
+    if (!pane || !session || !options.workRoot) return;
+    const { start } = pane.selection();
+    rememberEpisodeCaret(globalThis.localStorage, options.workRoot, path, start, pane.value().length, Date.now());
+  };
+  const noteCaret = () => {
+    clearTimeout(caretTimer);
+    caretTimer = setTimeout(noteCaretNow, 800);
+  };
+  const onCaretHidden = () => {
+    if (document.visibilityState === "hidden") noteCaretNow();
+  };
+  document.addEventListener("selectionchange", noteCaret);
+  document.addEventListener("visibilitychange", onCaretHidden);
+  for (const type of ["pointerup", "keyup", "input"] as const) host.addEventListener(type, noteCaret, true);
+  const stopCaretBackground = appBackground(noteCaretNow);
   /*
     「校正・メモ」（2026-11-20 夜 作者の答え「本体と同じく位置の順に1列」。`noteBoard.ts`）：付箋は欄の本文から、編集者の提案は
     作品の台帳から（開いたときに1回読む）、AI の指摘は端末から。メモの印が読めない作品は付箋を出さない（本体と同じく、
@@ -1884,6 +1922,12 @@ export function mountEpisodeScreen(
       // 板を開いたまま話を開くと、本文より先に板を描いて付箋が0件のまま残る（2026-12-09 iPad 0.9.1）。本文を入れたあとに描き直す
       paintBoard();
       if (options.initialCaret !== undefined && options.initialCaret <= shown.length) pane.placeCaret(options.initialCaret);
+      else if (options.workRoot && pane.restoreCaret) {
+        // 前に開いたときのカーソルの所へ（焦点は当てない。キーボードは出さず、見える所まで送るだけ。引継ぎ書 331章）
+        const offset = restoreOffset(readEpisodeCaret(globalThis.localStorage, options.workRoot, path), shown.length);
+        const restoring = pane;
+        if (offset !== undefined && offset > 0) requestAnimationFrame(() => pane === restoring && !destroyed && restoring.restoreCaret?.(offset));
+      }
       applyWorkTerms();
       void loadPlot();
       history.clear();
@@ -1966,6 +2010,12 @@ export function mountEpisodeScreen(
       destroyed = true;
       document.removeEventListener("selectionchange", onPlotCaret);
       clearTimeout(plotCaretTimer);
+      // 離れる前のカーソルを覚える（待っている字を入れる前の位置。入れても字の番号は同じか後ろへ1つ）
+      noteCaretNow();
+      document.removeEventListener("selectionchange", noteCaret);
+      document.removeEventListener("visibilitychange", onCaretHidden);
+      for (const type of ["pointerup", "keyup", "input"] as const) host.removeEventListener(type, noteCaret, true);
+      stopCaretBackground();
       stopAloud();
       stopPinch();
       stopLandscapeKeyboard();

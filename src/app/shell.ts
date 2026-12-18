@@ -141,6 +141,7 @@ import { applyOutcomeText, applyProposal } from "../platform/applyProposal";
 import { CONFIG_UNREADABLE_REASON, UNSURE_TARGET_REASON, SAME_LINE_OVERLAP_REASON, setLineChangeFollower } from "../platform/sameLine";
 import { lineAfter } from "../platform/applyBulk";
 import { readLastEpisode, readRecentEpisodes, readWrittenEpisodes, rememberLastEpisode, rememberWrittenEpisode, renderWriteLead, type LastEpisode, type TimedEpisode } from "./lastEpisode";
+import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./episodeCaret";
 
 /**
  * アプリの外枠（下のタブ4つと、画面の切り替え）。設計書 4.3 の狭い段。
@@ -875,6 +876,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       toast(`「${route.root.split("/")[0]}」はいま同期しています。済んでから開いてください（ほかの作品は開けます）`);
       return;
     }
+    // 作り直されたら戻す話（話の画面にいるあいだだけ覚える。`episodeCaret.ts`。引継ぎ書 331章）
+    setResumeEpisode(globalThis.localStorage, route.kind === "episode" ? { root: route.root, path: route.path } : undefined);
     const full = route.kind === "tategaki" || route.kind === "check" || route.kind === "episode";
     tabbar.hidden = full;
     const currentTab =
@@ -1217,12 +1220,28 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (list.some((item) => item.lineText === change.lineBefore)) writeProposals(globalThis.localStorage, followLineText(list, path, change.line, change.lineBefore, lineAfter(change)));
   });
   setBodyWriteGuard(reviewLockGuard(store, () => readEditorMode(globalThis.localStorage)));
+  // 話の画面にいるあいだに作り直されたら、その話へ戻す（覚えは render が書き替えるので、先に読む。`episodeCaret.ts`。引継ぎ書 331章）
+  const resumeEntry = readResumeEpisode(globalThis.localStorage);
+  const resumeAtStart = shouldResumeEpisode(location.hash, resumeEntry) ? resumeEntry : undefined;
   window.addEventListener("hashchange", render);
   render();
   // GitHub のサインインを待っている途中でアプリが作り直されたら（端末のメモリーが足りず、ほかのアプリにいるあいだに止められる）、
   // コードの画面へ戻して続きから待つ（2026-12-13 AQUOS。引継ぎ書 326章）
-  void readPending(githubPendingStore(), Date.now()).then((pending) => {
-    if (pending && parseRoute(location.hash).kind !== "github") location.hash = pending.start ? GITHUB_START_HASH : SCREEN_HASH.github;
+  void readPending(githubPendingStore(), Date.now()).then(async (pending) => {
+    if (pending && parseRoute(location.hash).kind !== "github") {
+      location.hash = pending.start ? GITHUB_START_HASH : SCREEN_HASH.github;
+      return;
+    }
+    if (!resumeAtStart) return;
+    const hash = episodeHash(resumeAtStart.root, resumeAtStart.path);
+    if (parseRoute(hash).kind !== "episode") return;
+    // 話が無くなっていたら（名前を変えた・受信で消えた）戻さない
+    const there = await store.readFile(resumeAtStart.path).then(
+      () => true,
+      () => false
+    );
+    // 待つあいだに作者がほかの画面へ移っていたら戻さない
+    if (there && shouldResumeEpisode(location.hash, resumeAtStart)) location.hash = hash;
   });
   // 取り寄せてある明朝を使う（照らして合うときだけ。引継ぎ書 68章）
   void loadInstalledFont();

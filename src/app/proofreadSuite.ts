@@ -230,7 +230,8 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
   const scope = deps.choice.scope;
   const ids = deps.choice[scope];
   const title = scope === "work" ? "作品全体を校正" : "この話を校正";
-  screen.innerHTML = `${renderAppBar(title, { back: true })}<div id="suiteSlot" aria-busy="true"></div>`;
+  // 見積もりが出るまで、作品全体では数秒かかる（端末は話を1つずつ橋を通して読む）。そのあいだ空にしない（引継ぎ書 332章）
+  screen.innerHTML = `${renderAppBar(title, { back: true })}<div id="suiteSlot" aria-busy="true"><p class="suite-busy" role="status">数えています…</p></div>`;
   const slot = screen.querySelector<HTMLElement>("#suiteSlot")!;
   const abort = new AbortController();
   const fail = (error: unknown) => {

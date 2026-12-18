@@ -1440,7 +1440,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     return [...seen.values()];
   };
   /** 渡す・採否を返す（同じ写しを送る。返すときは写しを作らない） */
-  const runShare = async (workRoot: string, editorLogin: string, allowCreate: boolean): Promise<void> => {
+  const runShare = async (workRoot: string, editorLogin: string | undefined, allowCreate: boolean): Promise<void> => {
     const token = await editorToken();
     if (!token) return;
     const user = await editorUser(token);
@@ -1538,7 +1538,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (!workRoot || pulling || editorBusy || !readEditorShareEnabled(globalThis.localStorage)) return;
     void (async () => {
       const site = await readEditingSite(store, workRoot);
-      if (!site.editorLogin) return toast("渡した相手の名前が分かりません。作品の長押し →［編集部へ渡す］で渡し直してください");
+      // 相手の名前は無くてよい（送り先は写しの場所で決まる。持ち主自身は招待を断られて名前を覚えないので、名前を求めると返せなかった。
+      // 引継ぎ書 335章）。写しを覚えていなければ、送る所が「写しが無い」と出す
       await runShare(workRoot, site.editorLogin, false);
     })();
   });

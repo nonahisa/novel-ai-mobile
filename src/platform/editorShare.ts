@@ -67,8 +67,12 @@ export interface ShareDeps {
   workRoot: string;
   token: string;
   author: CommitIdentity;
-  /** 渡す相手（GitHub の名前）。前に招いていれば editing.json の名前 */
-  editorLogin: string;
+  /**
+   * 渡す相手（GitHub の名前）。前に招いていれば editing.json の名前。
+   * 採否を返すとき（`allowCreate: false`）は無くてよい：送り先は写しの場所で決まり、招かない
+   * （持ち主自身は GitHub が招待を断るので名前を覚えず、返せなくなっていた。2026-12-19 本物の試し。引継ぎ書 335章）
+   */
+  editorLogin?: string | undefined;
   /** 写しが無ければ作るか（採否を返すときは作らない） */
   allowCreate: boolean;
   scanOptions?: ScanOptions;
@@ -267,10 +271,10 @@ export async function shareWithEditor(deps: ShareDeps): Promise<ShareResult> {
     break;
   }
 
-  // 招くのは名前を覚えていないときだけ（本体と同じ。2台目でも editing.json の名前を見る）
+  // 招くのは渡すときだけ・名前を覚えていないときだけ（本体と同じ。2台目でも editing.json の名前を見る）
   let invite: "invited" | "already" | { failed: string } | undefined;
   let editorLogin = site.editorLogin;
-  if (!editorLogin || editorLogin.toLowerCase() !== deps.editorLogin.toLowerCase()) {
+  if (deps.allowCreate && deps.editorLogin && editorLogin?.toLowerCase() !== deps.editorLogin.toLowerCase()) {
     invite = await inviteEditor(deps, ref, deps.editorLogin);
     if (invite === "invited" || invite === "already") editorLogin = deps.editorLogin;
   }

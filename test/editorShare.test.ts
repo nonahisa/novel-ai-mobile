@@ -108,6 +108,30 @@ describe("編集部へ渡す", () => {
     expect(site).toEqual({ remoteUrl: "https://github.com/sakka/novel-20261208-editing.git", editorLogin: "henshu" });
   });
 
+  it("持ち主自身で招待が断られ、名前を覚えていなくても、採否を返せる（招き直さない。2026-12-19 本物の試しで止まった形）", async () => {
+    const copy = new CopyGitHub();
+    await copy.setup();
+    const store = await workStore({ ".aiwriter/config.json": JSON.stringify({ workTitle: "灯台守の手紙_確認用" }), "本文/第1話 手紙.txt": "姉から手紙が届いた。\n" });
+    // GitHub は持ち主自身の招待を 422 で断る
+    const refusing: ApiFetch = async (url, init) =>
+      init.method === "PUT" && url.includes("/collaborators/") ? { status: 422, json: async () => ({ message: "Repository owner cannot be a collaborator" }) } : copy.fetch(url, init);
+    const shared = await shareWithEditor({ ...base, editorLogin: "sakka", store, workRoot: WORK, allowCreate: true, fetcher: refusing });
+    expect(shared.ok && typeof shared.invite === "object").toBe(true);
+    const site = JSON.parse(new TextDecoder().decode(await store.readFile(`${WORK}/.aiwriter/editing.json`))) as Record<string, unknown>;
+    expect(site.editorLogin).toBeUndefined();
+    // 編集部の提案を採った作者が、採否を返す（相手の名前なし）
+    const decision = `${JSON.stringify({ kind: "decision", proposalId: "p1", time: "t", decidedBy: "sakka", status: "accepted", note: "" })}\n`;
+    store.putExternally(`${WORK}/.aiwriter/proposals/proposals.jsonl`, enc(decision));
+    store.putExternally(`${WORK}/本文/第1話 手紙.txt`, enc("姉からてがみが届いた。\n"));
+    const result = await shareWithEditor({ ...base, editorLogin: undefined, store, workRoot: WORK, allowCreate: false, fetcher: copy.fetch });
+    expect(result).toMatchObject({ ok: true, sent: true, created: false });
+    expect(result.ok && result.invite).toBeFalsy();
+    expect(copy.invited).toEqual([]);
+    const files = await copy.gh.files();
+    expect(files[".aiwriter/proposals/proposals.jsonl"]).toBe(decision);
+    expect(files["本文/第1話 手紙.txt"]).toBe("姉からてがみが届いた。\n");
+  });
+
   it("2回目：同じ写しへ送り、作らず招かない。消した話は写しからも消し、校閲中の話は置き換えない。写しの提案は残し、作者の行を足す", async () => {
     const copy = new CopyGitHub();
     await copy.setup();

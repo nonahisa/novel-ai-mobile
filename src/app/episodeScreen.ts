@@ -739,7 +739,9 @@ function episodeLog(line: string): void {
 function paneScrollLine(el: HTMLElement | null, caret: number | undefined, length: number | undefined): string {
   if (!el) return "欄なし";
   const vertical = el.classList.contains("vertical") ? "縦" : "横";
-  return `${vertical} 送り 上${Math.round(el.scrollTop)} 左${Math.round(el.scrollLeft)} 高さ${el.scrollHeight}/${el.clientHeight} 幅${el.scrollWidth}/${el.clientWidth} カーソル${caret ?? "?"}/${length ?? "?"}`;
+  const vv = window.visualViewport;
+  const page = `頁${Math.round(window.scrollY)} 見える${vv ? `${Math.round(vv.offsetTop)}/${Math.round(vv.height)}` : "?"} 窓${window.innerHeight}`;
+  return `${page} ${vertical} 送り 上${Math.round(el.scrollTop)} 左${Math.round(el.scrollLeft)} 高さ${el.scrollHeight}/${el.clientHeight} 幅${el.scrollWidth}/${el.clientWidth} カーソル${caret ?? "?"}/${length ?? "?"}`;
 }
 
 /** 画面を離れる前に済ませること（`shell.ts` の LeaveGuard の形） */
@@ -1364,6 +1366,18 @@ export function mountEpisodeScreen(
     logPane("縦の送り");
   };
   host.addEventListener("scroll", onPaneScroll, true);
+  /** ページごと送られたら（列の頭が上のバーの下に隠れる形。336章）、0.5秒に1行まで */
+  let lastPageTop = 0;
+  let pageLogAt = 0;
+  const onPageScroll = () => {
+    const top = Math.round(window.scrollY + (window.visualViewport?.offsetTop ?? 0));
+    if (top === lastPageTop || Date.now() - pageLogAt < 500) return;
+    lastPageTop = top;
+    pageLogAt = Date.now();
+    logPane("頁の送り");
+  };
+  window.addEventListener("scroll", onPageScroll, { passive: true });
+  window.visualViewport?.addEventListener("scroll", onPageScroll);
   /*
     「校正・メモ」（2026-11-20 夜 作者の答え「本体と同じく位置の順に1列」。`noteBoard.ts`）：付箋は欄の本文から、編集者の提案は
     作品の台帳から（開いたときに1回読む）、AI の指摘は端末から。メモの印が読めない作品は付箋を出さない（本体と同じく、
@@ -2100,6 +2114,8 @@ export function mountEpisodeScreen(
       stopCaretBackground();
       document.removeEventListener("visibilitychange", onLogVisibility);
       host.removeEventListener("scroll", onPaneScroll, true);
+      window.removeEventListener("scroll", onPageScroll);
+      window.visualViewport?.removeEventListener("scroll", onPageScroll);
       stopAloud();
       stopPinch();
       stopLandscapeKeyboard();

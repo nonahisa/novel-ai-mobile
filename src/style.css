@@ -213,6 +213,21 @@ button {
 .screen {
   padding: 0 0 16px;
 }
+/*
+  話の画面：欄と道具帯で窓にぴったり収まる高さなのに、隠している下のタブの分などの余白でページが 100px ほど送れた。
+  iOS はカーソルを見せようとそのページを送り、縦書きの列の頭が上のバーの下に隠れた（2026-12-14 作者の報告・2026-12-19 Mac の
+  シミュレーターで再現。引継ぎ書 329章・336章）。送れる余地を無くす。帯などで中身が窓より高くなったときは、今までどおり送れる
+*/
+:root[data-episode] body {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+:root[data-episode] .shell {
+  min-height: 0;
+  padding-bottom: 0;
+}
+:root[data-episode] .screen {
+  padding-bottom: 0;
+}
 .appbar {
   position: sticky;
   top: 0;

@@ -880,6 +880,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     setResumeEpisode(globalThis.localStorage, route.kind === "episode" ? { root: route.root, path: route.path } : undefined);
     const full = route.kind === "tategaki" || route.kind === "check" || route.kind === "episode";
     tabbar.hidden = full;
+    // 話の画面は窓にぴったり収め、ページを送れないようにする（`style.css` の data-episode。引継ぎ書 336章）
+    document.documentElement.toggleAttribute("data-episode", route.kind === "episode");
     const currentTab =
       route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "episode" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
     const seq = ++renderSeq;

@@ -17,6 +17,12 @@
   .ms-backdrop .tcy { text-combine-upright: all; }
   /* 案2-小：1字だけは少し小さく立て、前後の字に触れないようにする */
   .small .ms-backdrop .tcy.one { font-size: 0.9em; }
+  /*
+    案2-よけ（2026-12-19 作者「案２だけど３時がちょっと重なってます」）：1字の立てた字は寝かせた場所より長く、前後の字に触れる。
+    前後に間を足すと、下の textarea と並びの長さ・折り返しが合わなくなる。なので並びは替えず、前後3字ずつの**描く位置だけ**を
+    よけさせる（position: relative。隣ほど大きく、離れるほど小さく）。字の大きさも替えない
+  */
+  .ms-backdrop .away { position: relative; }
   /* 長さの測り（画面の外。裏の層と同じ字の形） */
   #probe { position: fixed; left: -9999px; top: 0; height: auto; width: auto; min-height: 0; padding: 0; }
   body { margin: 0; padding: 12px; background: var(--bg, #f2f3f7); }
@@ -39,8 +45,10 @@
     "長い列：灯台守の手紙は、霧笛の鳴る港で、毎朝10時に届く。",
   ].join("\n");
   const mode = new URLSearchParams(location.search).get("mode") ?? "plan2"; // plan2 | small | now
+  /** 1字の立てた字の前後の字をよけさせる量（字の大きさに対する割合。0 ならよけない。?away=0.1） */
+  const away = Number(new URLSearchParams(location.search).get("away") ?? 0);
   if (mode === "small") document.body.classList.add("small");
-  document.getElementById("label").textContent = mode === "now" ? "いま（左の欄。英数字は寝る）" : mode === "small" ? "案2-小（1字は少し小さく立てる）" : "案2（左の欄でも立てる）";
+  document.getElementById("label").textContent = mode === "now" ? "いま（左の欄。英数字は寝る）" : mode === "small" ? "案2-小（1字は少し小さく立てる）" : away ? `案2-よけ ${away}` : "案2（左の欄でも立てる）";
 
   /** 統合の tcyRuns の決まりの写し：半角の英数字・!? の1〜2字。前後が半角の英数字なら立てない（3字以上は寝たまま） */
   function tcyRuns(text) {
@@ -68,17 +76,40 @@
     }
     return gaps.get(key);
   }
+  /** 位置ごとの、よける量（em。負は前＝上へ）。立てた字・寝た英数字・改行の向こうはよけさせない */
+  const shifts = new Map();
+  if (away) {
+    const plain = (c) => c !== undefined && !/[A-Za-z0-9!?\n]/.test(c);
+    for (const run of tcyRuns(TEXT)) {
+      if (run.end - run.start !== 1) continue;
+      for (const dir of [-1, 1]) {
+        for (let k = 0; k < 3; k++) {
+          const i = dir < 0 ? run.start - 1 - k : run.end + k;
+          if (!plain(TEXT[i])) break;
+          shifts.set(i, (shifts.get(i) ?? 0) + (dir * away * (3 - k)) / 3);
+        }
+      }
+    }
+  }
+  const plainHtml = (from, to) => {
+    let out = "";
+    for (let i = from; i < to; i++) {
+      const shift = shifts.get(i);
+      out += shift ? `<span class="away" style="top:${shift.toFixed(3)}em">${esc(TEXT[i])}</span>` : esc(TEXT[i]);
+    }
+    return out;
+  };
   let html = "";
   let at = 0;
   if (mode !== "now") {
     for (const run of tcyRuns(TEXT)) {
-      html += esc(TEXT.slice(at, run.start));
+      html += plainHtml(at, run.start);
       const t = TEXT.slice(run.start, run.end);
       html += `<span class="tcy${t.length === 1 ? " one" : ""}" style="margin-inline:${gapOf(t).toFixed(2)}px">${esc(t)}</span>`;
       at = run.end;
     }
   }
-  html += esc(TEXT.slice(at));
+  html += plainHtml(at, TEXT.length);
   back.innerHTML = html;
 
   /** 裏の層の本文の位置 i の字の四角（立てた字の中の字は数えない） */

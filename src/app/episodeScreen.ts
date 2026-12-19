@@ -1363,7 +1363,9 @@ export function mountEpisodeScreen(
       const measure = keepMeasureOf(el);
       if (!measure) return trace?.skipped("測れない");
       trace?.keeping();
-      trace?.kept(showKeepAnchor(el, measure, { offset: measure.caret(), place: "caret" }));
+      // 送り直しは記録の呼び出しの中に書かない（記録が無い端末では `?.` が中身ごと飛ばし、送り直さなくなる。E2E で見つけた）
+      const sent = showKeepAnchor(el, measure, { offset: measure.caret(), place: "caret" });
+      trace?.kept(sent);
     });
   });
   keepCaretOnResize.observe(host);

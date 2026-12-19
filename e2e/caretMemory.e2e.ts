@@ -145,6 +145,29 @@ for (const kind of ["left", "sink"] as const) {
       await expect(page.locator(".appbar-back")).toBeInViewport();
     });
 
+    test("行を押してキーボードが出る（欄が縮んで列が組み直される）と、押した所が見えたまま。触っていなければ動かさない", async ({ page }) => {
+      await page.setViewportSize({ width: 744, height: 1133 });
+      await openLong(page, kind);
+      // 話の途中まで送ってから、見えている左の端のほうの列を押す（組み直すと、左の列ほど左へずれる）
+      const at = await page.locator("#msEditor").evaluate((el) => {
+        el.scrollLeft = -(el.scrollWidth - el.clientWidth) / 2;
+        const r = el.getBoundingClientRect();
+        return { x: r.left + 40, y: r.top + r.height * 0.4 };
+      });
+      await page.mouse.click(at.x, at.y);
+      expect((await caretState(page, kind)).shown).toBe(true);
+      await page.setViewportSize({ width: 744, height: 600 });
+      await page.waitForTimeout(400);
+      expect(await caretState(page, kind)).toMatchObject({ shown: true, focused: true });
+      // 2秒より前に触ったきりなら、読んでいる所を動かさない
+      await page.waitForTimeout(2200);
+      const scroll = () => page.locator("#msEditor").evaluate((el) => Math.round(el.scrollLeft));
+      await page.locator("#msEditor").evaluate((el) => (el.scrollLeft = 0));
+      await page.setViewportSize({ width: 744, height: 640 });
+      await page.waitForTimeout(400);
+      expect(await scroll()).toBe(0);
+    });
+
     test("一覧にいて作り直されたら、一覧のまま", async ({ page }) => {
       await openLong(page, kind);
       await page.locator(".appbar-back").click();

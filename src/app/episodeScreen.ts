@@ -1333,10 +1333,30 @@ export function mountEpisodeScreen(
     clearTimeout(caretTimer);
     caretTimer = setTimeout(noteCaretNow, 800);
   };
+  /** 最後に欄を押した・打った時刻（下の keepCaretOnResize が、キーボードが出たための組み直しかを見分ける） */
+  let caretTouchedAt = 0;
   const touchCaret = () => {
     caretTouched = true;
+    caretTouchedAt = Date.now();
     noteCaret();
   };
+  /*
+    行を押してキーボードが出ると欄が縮み、縦書きの列が組み直されて、押した列が画面の外へ出ることがあった（2026-12-19 Mac の
+    シミュレーターで左右とも。引継ぎ書 336章）。欄の大きさが変わったとき、直前に触っていて焦点があれば、カーソルの所を見せる。
+    見えていれば送らない。触っていないとき（読むために送っているあいだ）は動かさない
+  */
+  let resizeFrame = 0;
+  const keepCaretOnResize = new ResizeObserver(() => {
+    if (Date.now() - caretTouchedAt > 2000) return;
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(() => {
+      const el = host.querySelector<HTMLElement>("#msEditor");
+      if (!el || !el.contains(document.activeElement)) return;
+      const measure = el instanceof HTMLTextAreaElement ? textareaMeasure(el) : el.querySelector("[data-i]") ? paneMeasure(el) : undefined;
+      if (measure) showKeepAnchor(el, measure, { offset: measure.caret(), place: "caret" });
+    });
+  });
+  keepCaretOnResize.observe(host);
   const onCaretHidden = () => {
     if (document.visibilityState === "hidden") noteCaretNow();
   };
@@ -2108,6 +2128,8 @@ export function mountEpisodeScreen(
       clearTimeout(plotCaretTimer);
       // 離れる前のカーソルを覚える（待っている字を入れる前の位置。入れても字の番号は同じか後ろへ1つ）
       noteCaretNow();
+      keepCaretOnResize.disconnect();
+      cancelAnimationFrame(resizeFrame);
       document.removeEventListener("selectionchange", noteCaret);
       document.removeEventListener("visibilitychange", onCaretHidden);
       for (const type of ["pointerup", "keyup", "input"] as const) host.removeEventListener(type, touchCaret, true);

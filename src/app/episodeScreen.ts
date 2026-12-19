@@ -58,7 +58,8 @@ import type { TermFinder } from "./editContextPane";
 import { traceTouch, wantsIosTextareaFixes, watchTextareaLongPress } from "./textareaLongPress";
 import { watchOwnCaret } from "./textareaCaret";
 import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from "./verticalInputCheck";
-import { paneMeasure, showKeepAnchor, switchKeeping, textareaMeasure } from "./orientKeep";
+import { keepMeasureOf, paneMeasure, showKeepAnchor, switchKeeping, textareaMeasure } from "./orientKeep";
+import { watchCaretTrace } from "./caretTrace";
 import { readEpisodeCaret, rememberEpisodeCaret, restoreOffset } from "./episodeCaret";
 import { pressAiOff, type AiAction, type AiBlock } from "./aiReach";
 import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
@@ -730,7 +731,10 @@ function episodeLog(line: string): void {
       2000,
       "episode-log"
     );
-    episodeLogLine = (text) => file.add(`${new Date().toLocaleTimeString("ja-JP", { hour12: false })} ${text}`);
+    episodeLogLine = (text) => {
+      const at = new Date();
+      file.add(`${at.toLocaleTimeString("ja-JP", { hour12: false })}.${String(at.getMilliseconds()).padStart(3, "0")} ${text}`);
+    };
   }
   episodeLogLine(line);
 }
@@ -1346,14 +1350,20 @@ export function mountEpisodeScreen(
     見えていれば送らない。触っていないとき（読むために送っているあいだ）は動かさない
   */
   let resizeFrame = 0;
+  // 送り直した・しなかった訳と、そのあと誰が送ったかの記録（iOS だけ。336章の残りの × を見分ける。動きは変えない）
+  const trace = wantsIosTextareaFixes(Capacitor.getPlatform(), window.localStorage) ? watchCaretTrace(host, episodeLog) : undefined;
   const keepCaretOnResize = new ResizeObserver(() => {
-    if (Date.now() - caretTouchedAt > 2000) return;
+    const since = Date.now() - caretTouchedAt;
+    trace?.resized(caretTouchedAt ? since : undefined);
+    if (since > 2000) return trace?.skipped("2秒切れ");
     cancelAnimationFrame(resizeFrame);
     resizeFrame = requestAnimationFrame(() => {
       const el = host.querySelector<HTMLElement>("#msEditor");
-      if (!el || !el.contains(document.activeElement)) return;
-      const measure = el instanceof HTMLTextAreaElement ? textareaMeasure(el) : el.querySelector("[data-i]") ? paneMeasure(el) : undefined;
-      if (measure) showKeepAnchor(el, measure, { offset: measure.caret(), place: "caret" });
+      if (!el || !el.contains(document.activeElement)) return trace?.skipped("焦点なし");
+      const measure = keepMeasureOf(el);
+      if (!measure) return trace?.skipped("測れない");
+      trace?.keeping();
+      trace?.kept(showKeepAnchor(el, measure, { offset: measure.caret(), place: "caret" }));
     });
   });
   keepCaretOnResize.observe(host);
@@ -2129,6 +2139,7 @@ export function mountEpisodeScreen(
       // 離れる前のカーソルを覚える（待っている字を入れる前の位置。入れても字の番号は同じか後ろへ1つ）
       noteCaretNow();
       keepCaretOnResize.disconnect();
+      trace?.stop();
       cancelAnimationFrame(resizeFrame);
       document.removeEventListener("selectionchange", noteCaret);
       document.removeEventListener("visibilitychange", onCaretHidden);

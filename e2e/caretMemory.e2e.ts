@@ -100,6 +100,23 @@ const caretState = (page: Page, kind: Kind) =>
     return { at, shown, focused: el.contains(document.activeElement) };
   }, kind);
 
+/** 端末に書いた記録（`trial-log/episode-log-*.txt`）を全部つなげて読む（ブラウザでは Filesystem が IndexedDB に書く） */
+const readEpisodeLog = (page: Page): Promise<string> =>
+  page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("Disc");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const rows = await new Promise<{ path: string; content?: string }[]>((resolve, reject) => {
+      const request = db.transaction("FileStorage").objectStore("FileStorage").getAll();
+      request.onsuccess = () => resolve(request.result as { path: string; content?: string }[]);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return rows.filter((row) => row.path.includes("/trial-log/episode-log-")).map((row) => row.content ?? "").join("\n");
+  });
+
 for (const kind of ["left", "sink"] as const) {
   test.describe(kind === "left" ? "左傍線（textarea）" : "右傍線（受け口）", () => {
     test("話を閉じて開き直すと、前のカーソルの所が見えていて、焦点は当たっていない", async ({ page }) => {
@@ -166,6 +183,29 @@ for (const kind of ["left", "sink"] as const) {
       await page.setViewportSize({ width: 744, height: 640 });
       await page.waitForTimeout(400);
       expect(await scroll()).toBe(0);
+    });
+
+    test("iOS の記録：送り直した訳と数が残り、原稿の字は入らない。動きは同じ", async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem("novelai.test.iosTextarea", "1"));
+      await page.setViewportSize({ width: 744, height: 1133 });
+      await openLong(page, kind);
+      const at = await page.locator("#msEditor").evaluate((el) => {
+        el.scrollLeft = -(el.scrollWidth - el.clientWidth) / 2;
+        const r = el.getBoundingClientRect();
+        return { x: r.left + 40, y: r.top + r.height * 0.4 };
+      });
+      await page.mouse.click(at.x, at.y);
+      await page.waitForTimeout(500);
+      await page.setViewportSize({ width: 744, height: 600 });
+      await page.waitForTimeout(400);
+      expect(await caretState(page, kind)).toMatchObject({ shown: true, focused: true });
+      await expect.poll(() => readEpisodeLog(page), { timeout: 10_000 }).toMatch(/［跡］1000ms後 .*側0/);
+      const log = await readEpisodeLog(page);
+      expect(log).toMatch(/［跡］離した /);
+      expect(log).toMatch(/［跡］大きさが変わった 触ってから\d+ms /);
+      expect(log).toMatch(/［跡］送る前 .*側1/);
+      expect(log).toMatch(/［跡］送ったあと 送る量-\d+,0 .*側0/);
+      expect(log).not.toMatch(/灯台|手紙|霧笛|行目の文/);
     });
 
     test("一覧にいて作り直されたら、一覧のまま", async ({ page }) => {

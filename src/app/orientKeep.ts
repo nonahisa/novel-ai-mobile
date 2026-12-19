@@ -118,8 +118,9 @@ export function readKeepAnchor(el: HTMLElement, measure: KeepMeasure): KeepAncho
   }
 }
 
-export function showKeepAnchor(el: HTMLElement, measure: KeepMeasure, anchor: KeepAnchor | undefined): void {
-  if (!anchor) return;
+/** 目じるしを見せる。送った量を返す（記録のため。`caretTrace.ts`） */
+export function showKeepAnchor(el: HTMLElement, measure: KeepMeasure, anchor: KeepAnchor | undefined): { dx: number; dy: number } {
+  if (!anchor) return { dx: 0, dy: 0 };
   const probe = measure.open();
   let delta: { dx: number; dy: number };
   try {
@@ -129,6 +130,23 @@ export function showKeepAnchor(el: HTMLElement, measure: KeepMeasure, anchor: Ke
   }
   if (delta.dx) el.scrollLeft += delta.dx;
   if (delta.dy) el.scrollTop += delta.dy;
+  return delta;
+}
+
+/** カーソルの字が欄の見える所より前（-1）・中（0）・後ろ（1）のどこか（記録のため。送らない） */
+export function caretSide(el: HTMLElement, measure: KeepMeasure): -1 | 0 | 1 {
+  const probe = measure.open();
+  try {
+    return sideOf(probe.rectAt(measure.caret()), visibleBox(el), orientationOf(el));
+  } finally {
+    probe.done();
+  }
+}
+
+/** 欄の種類に合う測り方（左傍線は textarea の写し、右傍線は字の span）。どちらでもなければ undefined */
+export function keepMeasureOf(el: HTMLElement): KeepMeasure | undefined {
+  if (el instanceof HTMLTextAreaElement) return textareaMeasure(el);
+  return el.querySelector("[data-i]") ? paneMeasure(el) : undefined;
 }
 
 /**

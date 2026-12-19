@@ -55,11 +55,13 @@ export function firstShown(count: number, sideAt: (index: number) => -1 | 0 | 1)
 
 /**
  * 目じるしの字を見せるための送りの量（`scrollLeft`・`scrollTop` に足す）。
- * カーソルは、見えていれば送らず、見えなければ欄の真ん中へ。頭の字は、欄の頭（縦書きは右の端、横書きは上の端）へ
+ * カーソルは、見えていれば送らず、見えなければ（半分より切れていても）欄の真ん中へ。頭の字は、欄の頭（縦書きは右の端、横書きは上の端）へ
  */
 export function keepScrollDelta(rect: Rect, box: Rect, orientation: Orientation, place: KeepAnchor["place"]): { dx: number; dy: number } {
   if (place === "caret") {
-    if (sideOf(rect, box, orientation) === 0) return { dx: 0, dy: 0 };
+    // 端で列（行）が半分より切れていたら、見えていないのと同じに扱う（2026-12-19 Mac：閉じたあと、カーソルの列が端で切れて見えなかった）
+    const middle: Rect = { left: (rect.left + rect.right) / 2, right: (rect.left + rect.right) / 2, top: (rect.top + rect.bottom) / 2, bottom: (rect.top + rect.bottom) / 2 };
+    if (sideOf(middle, box, orientation) === 0) return { dx: 0, dy: 0 };
     return orientation === "vertical"
       ? { dx: (rect.left + rect.right) / 2 - (box.left + box.right) / 2, dy: 0 }
       : { dx: 0, dy: (rect.top + rect.bottom) / 2 - (box.top + box.bottom) / 2 };

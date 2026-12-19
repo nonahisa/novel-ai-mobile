@@ -36,6 +36,10 @@ describe("keepScrollDelta（目じるしを見せる送り）", () => {
     expect(keepScrollDelta(at(200, 1290), box, "horizontal", "caret")).toEqual({ dx: 0, dy: 1000 });
     expect(keepScrollDelta(at(-750, 200), box, "vertical", "caret")).toEqual({ dx: -990, dy: 0 });
   });
+  it("端で半分より切れたカーソルも、真ん中へ送る（半分より見えていれば送らない）", () => {
+    expect(keepScrollDelta(at(85, 200), box, "vertical", "caret")).toEqual({ dx: -155, dy: 0 });
+    expect(keepScrollDelta(at(95, 200), box, "vertical", "caret")).toEqual({ dx: 0, dy: 0 });
+  });
   it("頭の字は欄の頭へ（横書きは上の端、縦書きは右の端）", () => {
     expect(keepScrollDelta(at(200, 900), box, "horizontal", "start")).toEqual({ dx: 0, dy: 800 });
     expect(keepScrollDelta(at(-500, 200), box, "vertical", "start")).toEqual({ dx: -880, dy: 0 });

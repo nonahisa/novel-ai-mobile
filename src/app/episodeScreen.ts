@@ -58,8 +58,9 @@ import type { TermFinder } from "./editContextPane";
 import { traceTouch, wantsIosTextareaFixes, watchTextareaLongPress } from "./textareaLongPress";
 import { watchOwnCaret } from "./textareaCaret";
 import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from "./verticalInputCheck";
-import { keepMeasureOf, paneMeasure, showKeepAnchor, switchKeeping, textareaMeasure } from "./orientKeep";
+import { caretSide, keepMeasureOf, paneMeasure, showKeepAnchor, switchKeeping, textareaMeasure } from "./orientKeep";
 import { watchCaretTrace } from "./caretTrace";
+import { createCaretFollow } from "./caretFollow";
 import { readEpisodeCaret, rememberEpisodeCaret, restoreOffset } from "./episodeCaret";
 import { pressAiOff, type AiAction, type AiBlock } from "./aiReach";
 import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
@@ -1337,7 +1338,7 @@ export function mountEpisodeScreen(
     clearTimeout(caretTimer);
     caretTimer = setTimeout(noteCaretNow, 800);
   };
-  /** 最後に欄を押した・打った時刻（下の keepCaretOnResize が、キーボードが出たための組み直しかを見分ける） */
+  /** 最後に欄を押した・打った時刻（記録のため。`caretTrace.ts`） */
   let caretTouchedAt = 0;
   const touchCaret = () => {
     caretTouched = true;
@@ -1346,16 +1347,58 @@ export function mountEpisodeScreen(
   };
   /*
     行を押してキーボードが出ると欄が縮み、縦書きの列が組み直されて、押した列が画面の外へ出ることがあった（2026-12-19 Mac の
-    シミュレーターで左右とも。引継ぎ書 336章）。欄の大きさが変わったとき、直前に触っていて焦点があれば、カーソルの所を見せる。
-    見えていれば送らない。触っていないとき（読むために送っているあいだ）は動かさない
+    シミュレーターで左右とも。引継ぎ書 336章）。欄の大きさが変わったとき（キーボードの出入り・画面の回転）、焦点があって、
+    作者がカーソルの所を離れて読んでいるのでなければ（`caretFollow.ts`）、カーソルの所を見せる。見えていれば送らない
   */
+  /** 押した所へこちらが置く前の位置（iOS。`textareaLongPress.ts`）。無ければ undefined */
+  const pendingCaret = (el: HTMLElement) => (el.dataset.tapPending === undefined ? undefined : Number(el.dataset.tapPending));
+  /** いまの並びで見ている欄の大きさ（違えば組み直しの途中。大きさが変わったための送りを、作者の送りと取り違えない） */
+  let keptSize = "";
+  const sizeOf = (el: HTMLElement) => `${el.clientWidth}x${el.clientHeight}`;
+  /** こちらが送ったあとの送りの量 */
+  let keptScroll = "";
+  const scrollOf = (el: HTMLElement) => `${Math.round(el.scrollLeft)},${Math.round(el.scrollTop)}`;
+  const follow = createCaretFollow({
+    shown: () => {
+      const el = host.querySelector<HTMLElement>("#msEditor");
+      if (!el || pendingCaret(el) !== undefined || sizeOf(el) !== keptSize) return undefined;
+      const measure = keepMeasureOf(el);
+      return measure ? caretSide(el, measure) === 0 : undefined;
+    },
+    setTimer: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimer: (id) => window.clearTimeout(id),
+  });
+  const onFollowScroll = (event: Event) => {
+    const el = event.target as HTMLElement | null;
+    if (!el || el.id !== "msEditor" || sizeOf(el) !== keptSize || scrollOf(el) === keptScroll) return;
+    keptScroll = "";
+    follow.scrolled();
+  };
+  const onFollowRange = () => {
+    if (!pane || !host.contains(document.activeElement)) return;
+    const { start, end } = pane.selection();
+    if (start !== end) follow.ranged();
+  };
+  const followEvents: [string, () => void][] = [
+    ["pointerdown", follow.down],
+    ["pointerup", follow.up],
+    ["pointercancel", follow.moved],
+    ["touchmove", follow.moved],
+    ["wheel", follow.moved],
+    ["keyup", follow.typed],
+    ["input", follow.typed],
+  ];
+  for (const [type, fn] of followEvents) host.addEventListener(type, fn, { capture: true, passive: true });
+  host.addEventListener("scroll", onFollowScroll, true);
+  document.addEventListener("selectionchange", onFollowRange);
   let resizeFrame = 0;
-  // 送り直した・しなかった訳と、そのあと誰が送ったかの記録（iOS だけ。336章の残りの × を見分ける。動きは変えない）
+  // 送り直した・しなかった訳と、そのあと誰が送ったかの記録（iOS だけ。336章）
   const trace = wantsIosTextareaFixes(Capacitor.getPlatform(), window.localStorage) ? watchCaretTrace(host, episodeLog) : undefined;
   const keepCaretOnResize = new ResizeObserver(() => {
-    const since = Date.now() - caretTouchedAt;
-    trace?.resized(caretTouchedAt ? since : undefined);
-    if (since > 2000) return trace?.skipped("2秒切れ");
+    trace?.resized(caretTouchedAt ? Date.now() - caretTouchedAt : undefined);
+    const now = host.querySelector<HTMLElement>("#msEditor");
+    if (now) keptSize = sizeOf(now);
+    if (!follow.on) return trace?.skipped(caretTouchedAt ? "カーソルの所を離れて読んでいる" : "まだ触っていない");
     cancelAnimationFrame(resizeFrame);
     resizeFrame = requestAnimationFrame(() => {
       const el = host.querySelector<HTMLElement>("#msEditor");
@@ -1364,7 +1407,8 @@ export function mountEpisodeScreen(
       if (!measure) return trace?.skipped("測れない");
       trace?.keeping();
       // 送り直しは記録の呼び出しの中に書かない（記録が無い端末では `?.` が中身ごと飛ばし、送り直さなくなる。E2E で見つけた）
-      const sent = showKeepAnchor(el, measure, { offset: measure.caret(), place: "caret" });
+      const sent = showKeepAnchor(el, measure, { offset: pendingCaret(el) ?? measure.caret(), place: "caret" });
+      if (sent.dx || sent.dy) keptScroll = scrollOf(el);
       trace?.kept(sent);
     });
   });
@@ -2141,6 +2185,10 @@ export function mountEpisodeScreen(
       // 離れる前のカーソルを覚える（待っている字を入れる前の位置。入れても字の番号は同じか後ろへ1つ）
       noteCaretNow();
       keepCaretOnResize.disconnect();
+      follow.stop();
+      for (const [type, fn] of followEvents) host.removeEventListener(type, fn, true);
+      host.removeEventListener("scroll", onFollowScroll, true);
+      document.removeEventListener("selectionchange", onFollowRange);
       trace?.stop();
       cancelAnimationFrame(resizeFrame);
       document.removeEventListener("selectionchange", noteCaret);

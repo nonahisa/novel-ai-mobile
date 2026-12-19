@@ -176,13 +176,36 @@ for (const kind of ["left", "sink"] as const) {
       await page.setViewportSize({ width: 744, height: 600 });
       await page.waitForTimeout(400);
       expect(await caretState(page, kind)).toMatchObject({ shown: true, focused: true });
-      // 2秒より前に触ったきりなら、読んでいる所を動かさない
-      await page.waitForTimeout(2200);
+      // 指（ここでは車輪）で送って離れて読んでいるあいだは、大きさが変わっても動かさない
       const scroll = () => page.locator("#msEditor").evaluate((el) => Math.round(el.scrollLeft));
-      await page.locator("#msEditor").evaluate((el) => (el.scrollLeft = 0));
+      const before = await scroll();
+      await page.mouse.move(at.x, 300);
+      await page.mouse.wheel(1500, 0);
+      await expect.poll(scroll).toBeGreaterThan(before + 1000);
+      await page.waitForTimeout(400);
+      expect((await caretState(page, kind)).shown).toBe(false);
+      const reading = await scroll();
       await page.setViewportSize({ width: 744, height: 640 });
       await page.waitForTimeout(400);
-      expect(await scroll()).toBe(0);
+      expect(await scroll()).toBe(reading);
+    });
+
+    // 2026-12-19 Mac の 0.9.39 の記録：× の4回は全部、欄が縮むのが押して2秒を過ぎていた（引継ぎ書 336章）
+    test("押して3秒あとに欄が縮んでも、閉じて広がっても、横へ回しても、押した所が見えたまま", async ({ page }) => {
+      await page.setViewportSize({ width: 744, height: 1133 });
+      await openLong(page, kind);
+      const at = await page.locator("#msEditor").evaluate((el) => {
+        el.scrollLeft = -(el.scrollWidth - el.clientWidth) / 2;
+        const r = el.getBoundingClientRect();
+        return { x: r.left + 40, y: r.top + r.height * 0.4 };
+      });
+      await page.mouse.click(at.x, at.y);
+      await page.waitForTimeout(3000);
+      for (const size of [{ width: 744, height: 600 }, { width: 744, height: 1133 }, { width: 1133, height: 744 }, { width: 1133, height: 330 }, { width: 1133, height: 744 }]) {
+        await page.setViewportSize(size);
+        await page.waitForTimeout(400);
+        expect(await caretState(page, kind), `${size.width}×${size.height}`).toMatchObject({ shown: true, focused: true });
+      }
     });
 
     test("iOS の記録：送り直した訳と数が残り、原稿の字は入らない。動きは同じ", async ({ page }) => {

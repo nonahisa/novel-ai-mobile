@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { createCaretFollow, SETTLE_MS } from "../src/app/caretFollow";
+
+function setup() {
+  let now = 0;
+  let next = 1;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  const view: { shown: boolean | undefined } = { shown: true };
+  const follow = createCaretFollow({
+    shown: () => view.shown,
+    setTimer: (fn, ms) => {
+      timers.set(next, { at: now + ms, fn });
+      return next++;
+    },
+    clearTimer: (id) => timers.delete(id),
+  });
+  const wait = (ms: number) => {
+    now += ms;
+    for (const [id, t] of [...timers]) if (t.at <= now) (timers.delete(id), t.fn());
+  };
+  const tap = () => (follow.down(), follow.up());
+  const sweep = () => (follow.down(), follow.moved(), follow.scrolled());
+  return { follow, view, wait, tap, sweep };
+}
+
+describe("createCaretFollow（大きさが変わったとき、カーソルの所を見せ直してよいか）", () => {
+  it("触るまでは見せ直さない。押したら、何秒たっても見せ直す", () => {
+    const { follow, wait, tap } = setup();
+    expect(follow.on).toBe(false);
+    tap();
+    wait(60_000);
+    expect(follow.on).toBe(true);
+  });
+  it("指で送ったら、その場で見せ直さない側へ。カーソルが外のまま止まれば、そのまま", () => {
+    const { follow, view, wait, tap, sweep } = setup();
+    tap();
+    view.shown = false;
+    sweep();
+    expect(follow.on).toBe(false);
+    wait(SETTLE_MS);
+    expect(follow.on).toBe(false);
+  });
+  it("送ってもカーソルが見えていれば、止まったら見せ直す側へ戻る", () => {
+    const { follow, wait, tap, sweep } = setup();
+    tap();
+    sweep();
+    expect(follow.on).toBe(false);
+    wait(SETTLE_MS);
+    expect(follow.on).toBe(true);
+  });
+  it("送ったあと行を押せば、見せ直す側へ（送りの止まりを待たない。前の見直しも取り消す）", () => {
+    const { follow, view, wait, tap, sweep } = setup();
+    view.shown = false;
+    sweep();
+    tap();
+    expect(follow.on).toBe(true);
+    wait(SETTLE_MS);
+    expect(follow.on).toBe(true);
+  });
+  it("送った指を離しただけでは、押したことにしない", () => {
+    const { follow, view, wait, tap, sweep } = setup();
+    tap();
+    view.shown = false;
+    sweep();
+    follow.up();
+    expect(follow.on).toBe(false);
+    wait(SETTLE_MS);
+    expect(follow.on).toBe(false);
+  });
+  it("指が少しぶれただけ（送られていない）なら、押したこと", () => {
+    const { follow } = setup();
+    follow.down();
+    follow.moved();
+    follow.up();
+    expect(follow.on).toBe(true);
+  });
+  it("指でない送り（読み上げの追いかけなど）は、止まってから見て決める。決められなければ前のまま", () => {
+    const { follow, view, wait, tap } = setup();
+    tap();
+    view.shown = undefined;
+    follow.scrolled();
+    wait(SETTLE_MS);
+    expect(follow.on).toBe(true);
+    view.shown = false;
+    follow.scrolled();
+    expect(follow.on).toBe(true);
+    wait(SETTLE_MS);
+    expect(follow.on).toBe(false);
+  });
+  it("全部選んでカーソルが外の終わりにあれば見せ直さない。打てば戻る", () => {
+    const { follow, view, wait, tap } = setup();
+    tap();
+    view.shown = false;
+    follow.ranged();
+    wait(SETTLE_MS);
+    expect(follow.on).toBe(false);
+    follow.typed();
+    expect(follow.on).toBe(true);
+  });
+});

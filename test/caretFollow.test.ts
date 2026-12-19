@@ -87,6 +87,15 @@ describe("createCaretFollow（大きさが変わったとき、カーソルの�
     wait(SETTLE_MS);
     expect(follow.on).toBe(false);
   });
+  it("指の送りが止まったあとの、指でない送り（端末の分）では、すぐには読んでいる側へ移らない", () => {
+    const { follow, wait, tap, sweep } = setup();
+    tap();
+    sweep();
+    wait(SETTLE_MS);
+    expect(follow.on).toBe(true);
+    follow.scrolled();
+    expect(follow.on).toBe(true);
+  });
   it("全部選んでカーソルが外の終わりにあれば見せ直さない。打てば戻る", () => {
     const { follow, view, wait, tap } = setup();
     tap();

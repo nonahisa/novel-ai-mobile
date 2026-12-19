@@ -1380,7 +1380,15 @@ export function mountEpisodeScreen(
     if (start !== end) follow.ranged();
   };
   const followEvents: [string, () => void][] = [
-    ["pointerdown", follow.down],
+    [
+      "pointerdown",
+      () => {
+        // 見張り（#msHost の大きさ）に出ずに欄だけが変わっていても、押す時の並びに合わせ直す
+        const el = host.querySelector<HTMLElement>("#msEditor");
+        if (el) keptSize = sizeOf(el);
+        follow.down();
+      },
+    ],
     ["pointerup", follow.up],
     ["pointercancel", follow.moved],
     ["touchmove", follow.moved],

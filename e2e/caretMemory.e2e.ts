@@ -176,11 +176,11 @@ for (const kind of ["left", "sink"] as const) {
       await page.setViewportSize({ width: 744, height: 600 });
       await page.waitForTimeout(400);
       expect(await caretState(page, kind)).toMatchObject({ shown: true, focused: true });
-      // 指（ここでは車輪）で送って離れて読んでいるあいだは、大きさが変わっても動かさない
+      // 指で送って離れて読んでいるあいだは、大きさが変わっても動かさない
       const scroll = () => page.locator("#msEditor").evaluate((el) => Math.round(el.scrollLeft));
       const before = await scroll();
-      await page.mouse.move(at.x, 300);
-      await page.mouse.wheel(1500, 0);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.synthesizeScrollGesture", { x: at.x + 100, y: 300, xDistance: -1400, speed: 3000, gestureSourceType: "touch", preventFling: true });
       await expect.poll(scroll).toBeGreaterThan(before + 1000);
       await page.waitForTimeout(400);
       expect((await caretState(page, kind)).shown).toBe(false);

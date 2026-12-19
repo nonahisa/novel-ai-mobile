@@ -53,6 +53,13 @@ export function firstShown(count: number, sideAt: (index: number) => -1 | 0 | 1)
   return lo < count && sideAt(lo) === 0 ? lo : undefined;
 }
 
+/** 四角の真ん中の点（端で切れた列・行が、半分より見えているかを見るため） */
+function middleOf(rect: Rect): Rect {
+  const x = (rect.left + rect.right) / 2;
+  const y = (rect.top + rect.bottom) / 2;
+  return { left: x, right: x, top: y, bottom: y };
+}
+
 /**
  * 目じるしの字を見せるための送りの量（`scrollLeft`・`scrollTop` に足す）。
  * カーソルは、見えていれば送らず、見えなければ（半分より切れていても）欄の真ん中へ。頭の字は、欄の頭（縦書きは右の端、横書きは上の端）へ
@@ -60,8 +67,7 @@ export function firstShown(count: number, sideAt: (index: number) => -1 | 0 | 1)
 export function keepScrollDelta(rect: Rect, box: Rect, orientation: Orientation, place: KeepAnchor["place"]): { dx: number; dy: number } {
   if (place === "caret") {
     // 端で列（行）が半分より切れていたら、見えていないのと同じに扱う（2026-12-19 Mac：閉じたあと、カーソルの列が端で切れて見えなかった）
-    const middle: Rect = { left: (rect.left + rect.right) / 2, right: (rect.left + rect.right) / 2, top: (rect.top + rect.bottom) / 2, bottom: (rect.top + rect.bottom) / 2 };
-    if (sideOf(middle, box, orientation) === 0) return { dx: 0, dy: 0 };
+    if (sideOf(middleOf(rect), box, orientation) === 0) return { dx: 0, dy: 0 };
     return orientation === "vertical"
       ? { dx: (rect.left + rect.right) / 2 - (box.left + box.right) / 2, dy: 0 }
       : { dx: 0, dy: (rect.top + rect.bottom) / 2 - (box.top + box.bottom) / 2 };
@@ -135,11 +141,12 @@ export function showKeepAnchor(el: HTMLElement, measure: KeepMeasure, anchor: Ke
   return delta;
 }
 
-/** カーソルの字が欄の見える所より前（-1）・中（0）・後ろ（1）のどこか（記録のため。送らない） */
-export function caretSide(el: HTMLElement, measure: KeepMeasure): -1 | 0 | 1 {
+/** カーソルの字が欄の見える所より前（-1）・中（0）・後ろ（1）のどこか（送らない）。`half` なら、半分より切れていれば外とみなす */
+export function caretSide(el: HTMLElement, measure: KeepMeasure, half = false): -1 | 0 | 1 {
   const probe = measure.open();
   try {
-    return sideOf(probe.rectAt(measure.caret()), visibleBox(el), orientationOf(el));
+    const rect = probe.rectAt(measure.caret());
+    return sideOf(half ? middleOf(rect) : rect, visibleBox(el), orientationOf(el));
   } finally {
     probe.done();
   }

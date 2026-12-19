@@ -47,7 +47,7 @@ export function traceState(el: HTMLElement, withSide: boolean): string {
     area?.dataset.tapPending !== undefined ? `置く所${area.dataset.tapPending}` : "",
     area?.dataset.tapPressing !== undefined ? "指あり" : "",
     el.contains(document.activeElement) ? "焦点○" : "焦点×",
-    withSide && measure ? `側${caretSide(el, measure)}` : "",
+    withSide && measure ? `側${caretSide(el, measure, true)}` : "",
     `見える${vv ? `${Math.round(vv.offsetTop)}/${Math.round(vv.height)}` : "?"}`,
     `窓${window.innerHeight}`,
     root.dataset.compact ? "低い段" : "",

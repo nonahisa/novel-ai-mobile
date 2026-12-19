@@ -53,6 +53,8 @@ export function createCaretFollow(deps: CaretFollowDeps): CaretFollow {
     cancel();
     timer = deps.setTimer(() => {
       timer = undefined;
+      // 惰性の送りまで止まった。このあとの送りは、もう指の分ではない
+      moving = false;
       on = deps.shown() ?? on;
     }, SETTLE_MS);
   };

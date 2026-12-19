@@ -180,8 +180,15 @@ for (const kind of ["left", "sink"] as const) {
       const scroll = () => page.locator("#msEditor").evaluate((el) => Math.round(el.scrollLeft));
       const before = await scroll();
       const cdp = await page.context().newCDPSession(page);
-      await cdp.send("Input.synthesizeScrollGesture", { x: at.x + 100, y: 300, xDistance: -1400, speed: 3000, gestureSourceType: "touch", preventFling: true });
-      await expect.poll(scroll).toBeGreaterThan(before + 1000);
+      const finger = (type: "touchStart" | "touchMove" | "touchEnd", x: number) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 300 }] });
+      for (let sweep = 0; sweep < 2; sweep += 1) {
+        await finger("touchStart", at.x + 350);
+        for (let step = 1; step <= 10; step += 1) await finger("touchMove", at.x + 350 - step * 35);
+        await page.waitForTimeout(60);
+        await finger("touchEnd", at.x);
+      }
+      await expect.poll(scroll).toBeGreaterThan(before + 550);
       await page.waitForTimeout(400);
       expect((await caretState(page, kind)).shown).toBe(false);
       const reading = await scroll();

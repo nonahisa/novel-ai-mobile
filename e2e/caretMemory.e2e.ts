@@ -189,7 +189,16 @@ for (const kind of ["left", "sink"] as const) {
         await finger("touchEnd", at.x);
       }
       await expect.poll(scroll).toBeGreaterThan(before + 550);
-      await page.waitForTimeout(400);
+      // 指を離したあとの惰性は1〜1.6秒続くことがある（2026-12-19 に測った）。止まってから、読んでいる所とみなす
+      let last = Number.NaN;
+      await expect
+        .poll(async () => {
+          const now = await scroll();
+          const still = now === last;
+          last = now;
+          return still;
+        }, { intervals: [300] })
+        .toBe(true);
       expect((await caretState(page, kind)).shown).toBe(false);
       const reading = await scroll();
       await page.setViewportSize({ width: 744, height: 640 });

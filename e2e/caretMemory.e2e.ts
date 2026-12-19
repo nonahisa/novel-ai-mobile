@@ -13,8 +13,8 @@ import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
  */
 
 const EPISODE = "灯台守_確認用/本文/第1話 手紙.txt";
-/** 欄に入りきらない長さの本文（行ごとに違う字にして、どこを見せているか分かるように） */
-const LONG = Array.from({ length: 80 }, (_, n) => `${String(n).padStart(2, "0")}行目の文。姉から手紙が届いた、灯台の階段をのぼる。`).join("\n") + "\n";
+/** 欄に入りきらない長さの本文（行ごとに違う字にして、どこを見せているか分かるように）。1行は、キーボードで欄が縮むと列が組み直される長さ */
+const LONG = Array.from({ length: 80 }, (_, n) => `${String(n).padStart(2, "0")}行目の文。姉から手紙が届いた、灯台の階段をのぼる。窓の外では霧笛が鳴り、港の灯りがひとつずつ消えていくのを、足を止めて数え直した。`).join("\n") + "\n";
 const MIDDLE = LONG.indexOf("60行目") + 3;
 
 type Kind = "left" | "sink";

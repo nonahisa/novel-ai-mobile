@@ -22,8 +22,8 @@ import type { TermSpan } from "./termHighlight";
  */
 export const AWAY_EM = 0.1;
 /** まとまりの端の字が動いてよい量（カーソルとのずれの上限） */
-export const AWAY_MAX_EM = 0.3;
-/** まとまりの外で、元の位置へ戻していく1字あたりの量 */
+export const AWAY_MAX_EM = 0.35;
+/** まとまりの外で、元の位置へ戻していく1字あたりの量（ほかのまとまりの、間を空けた所では戻さない。空けた間が縮む） */
 const BACK_EM = AWAY_EM / 3;
 
 /** 半角の字（寝ている並び）と改行。よけさせず、ここでまとまりを切る */
@@ -78,9 +78,15 @@ export function awayShifts(text: string, runs: readonly TcyRun[], awayOf: AwayOf
         offsets[n]! += sum;
         sum += need(n) * scale;
       }
-      for (let n = 1; edge - n * BACK_EM > 0.001; n += 1) {
-        if (k - n >= 0) offsets[k - n]! -= edge - n * BACK_EM;
-        if (last + 1 + n < units.length) offsets[last + 1 + n]! += edge - n * BACK_EM;
+      for (let n = k - 1, rest = edge; n >= 0; n -= 1) {
+        if (!need(n)) rest -= BACK_EM;
+        if (rest < 0.001) break;
+        offsets[n]! -= rest;
+      }
+      for (let n = last + 2, rest = edge; n < units.length; n += 1) {
+        if (!need(n - 1)) rest -= BACK_EM;
+        if (rest < 0.001) break;
+        offsets[n]! += rest;
       }
       k = last;
     }

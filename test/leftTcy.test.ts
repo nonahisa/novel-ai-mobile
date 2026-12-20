@@ -17,14 +17,26 @@ describe("awayShifts（立てた1字のまわりの字をよけさせる量）",
     const at = [0, 1, 2, 3, 4].map((i) => shifts.get(i) ?? 0);
     for (let i = 1; i < at.length; i += 1) expect(at[i]! - at[i - 1]!).toBeCloseTo(0.1, 5);
   });
-  it("長く続いても、端の字は 0.3em より動かない", () => {
+  it("長く続いても、端の字は 0.35em より動かない", () => {
     const text = "後1年2月3日4時5分6秒に";
-    for (const em of awayShifts(text, tcyRuns(text)).values()) expect(Math.abs(em)).toBeLessThanOrEqual(0.3001);
+    for (const em of awayShifts(text, tcyRuns(text)).values()) expect(Math.abs(em)).toBeLessThanOrEqual(0.3501);
   });
   it("寝た幅が狭い字（!）のまわりは、その分だけ広く空ける", () => {
     const text = "あ!い";
     const shifts = awayShifts(text, tcyRuns(text), (one) => (one === "!" ? 0.24 : 0.1));
     expect([0, 1, 2].map((i) => shifts.get(i) ?? 0)).toEqual([-0.24, 0, 0.24]);
+  });
+  it("近くに別のまとまりがあっても、空けた間は縮まない（2026-12-20 Mac：「6秒に、あ!い」の「あ!」がまだ触れた）", () => {
+    const text = "後1年2月3日4時5分6秒に、あ!い";
+    const wide = (one: string) => (one === "!" ? 0.24 : 0.1);
+    const shifts = awayShifts(text, tcyRuns(text), wide);
+    const at = (i: number) => shifts.get(i) ?? 0;
+    const bang = text.indexOf("!");
+    expect(at(bang) - at(bang - 1)).toBeCloseTo(0.24, 5);
+    expect(at(bang + 1) - at(bang)).toBeCloseTo(0.24, 5);
+    // 数字のまとまりの間は、どこも同じ
+    const gaps = [...text.slice(0, text.indexOf("秒"))].map((_, i) => at(i + 1) - at(i));
+    for (const gap of gaps) expect(gap).toBeCloseTo(gaps[0]!, 5);
   });
   it("2字（11・!?）は場所に収まるので、まわりをよけさせない", () => {
     expect(shiftsOf("朝の11時に")).toEqual({});

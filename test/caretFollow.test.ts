@@ -111,6 +111,21 @@ describe("createCaretFollow（大きさが変わったとき、カーソルの�
     wait(SETTLE_MS);
     expect(read).toEqual([true, false]);
   });
+  it("離れて読んでいるあいだは、指でない送りのあとでカーソルがたまたま見えても、読んでいる側のまま", () => {
+    const { follow, view, wait, tap, sweep } = setup();
+    tap();
+    view.shown = false;
+    sweep();
+    wait(SETTLE_MS);
+    view.shown = true;
+    follow.scrolled();
+    wait(SETTLE_MS);
+    expect(follow.on).toBe(false);
+    // 指で送って見える所へ戻れば、いる側へ
+    sweep();
+    wait(SETTLE_MS);
+    expect(follow.on).toBe(true);
+  });
   it("カーソルが見えている・行を押したなら、読んでいる所は覚えない", () => {
     const { view, read, wait, tap, sweep } = setup();
     sweep();

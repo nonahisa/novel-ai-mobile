@@ -57,13 +57,15 @@ export function createCaretFollow(deps: CaretFollowDeps): CaretFollow {
     if (timer !== undefined) deps.clearTimer(timer);
     timer = undefined;
   };
-  const look = () => {
+  /** `back` は、カーソルが見えていれば「いる」側へ戻してよいか（作者が送った・選んだとき） */
+  const look = (back: boolean) => {
     cancel();
     timer = deps.setTimer(() => {
       timer = undefined;
       // 惰性の送りまで止まった。このあとの送りは、もう指の分ではない
       moving = false;
-      on = deps.shown() ?? on;
+      // 回して欄が広がると、離れた所のカーソルがたまたま見えることがある。それでは戻さない（次に回したとき、読んでいた所を見失う）
+      on = (deps.shown() ?? on) && (back || on);
       if (!on) deps.reading?.(byHand);
       byHand = false;
     }, SETTLE_MS);
@@ -87,7 +89,7 @@ export function createCaretFollow(deps: CaretFollowDeps): CaretFollow {
       moving = true;
     },
     up() {
-      if (swept) look();
+      if (swept) look(true);
       else stay();
     },
     typed: stay,
@@ -97,9 +99,9 @@ export function createCaretFollow(deps: CaretFollowDeps): CaretFollow {
         byHand = true;
         on = false;
       }
-      look();
+      look(byHand);
     },
-    ranged: look,
+    ranged: () => look(true),
     stop: cancel,
   };
 }

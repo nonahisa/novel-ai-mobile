@@ -234,7 +234,6 @@ for (const kind of ["left", "sink"] as const) {
         expect(now.top, note).toBeLessThanOrEqual(reading.bottom + 1);
         expect(now.bottom, note).toBeGreaterThanOrEqual(reading.top - 1);
       }
-      expect((await caretState(page, kind)).shown).toBe(false);
     });
 
     // 2026-12-19 Mac の 0.9.39 の記録：× の4回は全部、欄が縮むのが押して2秒を過ぎていた（引継ぎ書 336章）

@@ -137,7 +137,8 @@ export function readReadingAnchor(el: HTMLElement, measure: KeepMeasure, kept?: 
   try {
     // 覚えた字がまだ見えていれば、そのまま（大きさが変わるたびに列の頭の字へ覚え直すと、少しずつ前へずれる）
     if (kept && kept.offset <= measure.length() && sideOf(probe.rectAt(kept.offset), box, orientation) === 0) return kept;
-    const first = firstShown(measure.length() + 1, (i) => sideOf(probe.rectAt(i), box, orientation));
+    // 端で半分より切れている列（行）は数えない（その字を頭に出すと、読んでいた所が1列ずれる）
+    const first = firstShown(measure.length() + 1, (i) => sideOf(middleOf(probe.rectAt(i)), box, orientation));
     return first === undefined ? undefined : { offset: first, place: "start" };
   } finally {
     probe.done();
@@ -220,6 +221,12 @@ function mirrorOf(area: HTMLTextAreaElement): HTMLElement {
   return mirror;
 }
 
+/**
+ * textarea は本文が改行で終わると、終わりの空の行も1列として並べるが、写しの div は並べない。足さないと写しのほうが1列短く、
+ * 送りが端まで来ているときに写しだけ送りが足りず、1列ずれて測る（2026-12-20。回して欄が広がり、送りが端で止まった形で見つけた）
+ */
+const lastLineOf = (text: string) => (text.endsWith("\n") ? "\u200b" : "");
+
 const textareaCaretAt = (area: HTMLTextAreaElement) => (area.selectionDirection === "backward" ? area.selectionStart : area.selectionEnd);
 
 /** 写しの字そのものの四角。改行は四角が無いので、次の字（後ろに無ければ前の字）で代える */
@@ -231,7 +238,7 @@ function textareaGlyphMeasure(area: HTMLTextAreaElement): KeepMeasure {
       const mirror = mirrorOf(area);
       const text = area.value;
       const node = document.createTextNode(text);
-      mirror.replaceChildren(node);
+      mirror.replaceChildren(node, lastLineOf(text));
       mirror.scrollTop = area.scrollTop;
       mirror.scrollLeft = area.scrollLeft;
       const range = document.createRange();
@@ -269,7 +276,7 @@ export function textareaMeasure(area: HTMLTextAreaElement): KeepMeasure {
       marker.textContent = "​";
       return {
         rectAt(offset) {
-          mirror.replaceChildren(text.slice(0, offset), marker, text.slice(offset));
+          mirror.replaceChildren(text.slice(0, offset), marker, text.slice(offset), lastLineOf(text));
           mirror.scrollTop = area.scrollTop;
           mirror.scrollLeft = area.scrollLeft;
           return marker.getBoundingClientRect();

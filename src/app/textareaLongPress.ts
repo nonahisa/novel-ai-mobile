@@ -1,3 +1,4 @@
+import { matchMirrorFont } from "./mirrorFont";
 import { caretFromPoint, charFromPoint, readCharBoxes, type CharBox } from "./tapCaret";
 import { LONG_PRESS_MS, MOVE_TOLERANCE_PX, wordAround } from "./rangeGestures";
 
@@ -280,6 +281,7 @@ export function mountMirror(area: HTMLTextAreaElement): HTMLDivElement {
     whiteSpace: "pre-wrap",
   });
   document.body.appendChild(mirror);
+  matchMirrorFont(mirror, area);
   return mirror;
 }
 

@@ -11,6 +11,8 @@
  * カーソル・範囲・焦点・本文には触らない（送りだけを変える）。
  */
 
+import { matchMirrorFont } from "./mirrorFont";
+
 export type Orientation = "vertical" | "horizontal";
 
 export interface Rect {
@@ -218,6 +220,7 @@ function mirrorOf(area: HTMLTextAreaElement): HTMLElement {
   });
   mirror.setAttribute("aria-hidden", "true");
   document.body.appendChild(mirror);
+  matchMirrorFont(mirror, area);
   return mirror;
 }
 

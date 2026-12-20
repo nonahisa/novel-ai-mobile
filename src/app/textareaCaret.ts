@@ -17,8 +17,10 @@ import { mountMirror, syncMirrorScroll, TAP_PLACED_EVENT } from "./textareaLongP
  * - 短く押してからこちらが置くまで（`data-tap-pending`）は、端末の置いた所ではなく、こちらが置く所に描く
  *   （端末の置いた所に出てから跳んでいた。置くまで消すと、押してから出るまで空いた。153章）
  * - 動かしたら、点いた所から点滅し直す（消えている時に動くと見えなかった）
+ *
+ * `shiftOf` は、縦書きの進む向きへのずらし（px）。立てた数字のまわりで、裏の層がよけさせた字と字の間に線を合わせる（`leftTcy.ts`）
  */
-export function watchOwnCaret(area: HTMLTextAreaElement): () => void {
+export function watchOwnCaret(area: HTMLTextAreaElement, shiftOf: (offset: number) => number = () => 0): () => void {
   const caret = document.createElement("div");
   caret.className = "own-caret textarea-caret";
   caret.setAttribute("aria-hidden", "true");
@@ -61,7 +63,7 @@ export function watchOwnCaret(area: HTMLTextAreaElement): () => void {
     if (vertical) {
       const width = Math.max(m.width, fontSize);
       const center = m.left + m.width / 2 - p.left + parent.scrollLeft;
-      Object.assign(caret.style, { left: `${center - width / 2}px`, top: `${top}px`, width: `${width}px`, height: "2px" });
+      Object.assign(caret.style, { left: `${center - width / 2}px`, top: `${top + shiftOf(offset)}px`, width: `${width}px`, height: "2px" });
     } else {
       Object.assign(caret.style, { left: `${left}px`, top: `${top}px`, width: "2px", height: `${Math.max(m.height, fontSize)}px` });
     }

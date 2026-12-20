@@ -290,7 +290,7 @@ function mountWritingPane(
   // iPad は縦書きの textarea のカーソルの印をずれた所に描く（実機だけ）。印をこちらで描く（`textareaCaret.ts`）
   const iosFixes = wantsIosTextareaFixes(Capacitor.getPlatform(), window.localStorage);
   const stopLongPress = iosFixes ? watchTextareaLongPress(area) : undefined;
-  const stopOwnCaret = iosFixes ? watchOwnCaret(area) : undefined;
+  const stopOwnCaret = iosFixes ? watchOwnCaret(area, (offset) => backdrop?.caretShift(offset) ?? 0) : undefined;
   const stopInputCheck = onVerticalBroken
     ? watchVerticalInput(area, { vertical: () => area.classList.contains("vertical"), warn: onVerticalBroken, storage: window.localStorage })
     : undefined;
@@ -530,6 +530,8 @@ function mountTermBackdrop(host: HTMLElement, area: HTMLTextAreaElement, orienta
   refresh();
   return {
     refresh,
+    /** カーソルを、よけさせた字と字の間に描くためのずらし。変換中は寝た字を見せているので、ずらさない */
+    caretShift: (offset: number) => (wrap.classList.contains("composing") ? 0 : painter.caretShift(area.value, offset)),
     setTerms(next: TermFinder) {
       find = next;
       refresh();

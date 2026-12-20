@@ -151,3 +151,38 @@ test("変換中は、打っている段落だけ下の欄の字（寝たまま�
   await expect.poll(look).toEqual({ first: true, second: true, area: false, fits: false });
   await expect.poll(() => compare(page)).toEqual(MATCH);
 });
+
+test("iOS の手当て：カーソルの線は、よけさせた字と字の間に出る（数字のそばで字に食い込まない）", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("novelai.test.iosTextarea", "1"));
+  const body = "　1年2月3日4時5分6秒に、あ!い?う。\n　午後3時、3月5日は雨。\n";
+  await open(page, body);
+  const editor = page.locator("#msEditor");
+  for (const at of ["1|年", "年|2", "2|月", "4|時", "6|秒", "あ|!", "!|い", "後|3", "3|時", "午|後", "は|雨"]) {
+    const offset = body.indexOf(at.replace("|", "")) + at.indexOf("|");
+    await editor.evaluate((el: HTMLTextAreaElement, i) => (el.focus(), el.setSelectionRange(i, i)), offset);
+    await settle(page);
+    const seen = await page.evaluate((i) => {
+      const back = document.querySelector<HTMLElement>(".ms-backdrop")!;
+      const middle = (index: number) => {
+        const walker = document.createTreeWalker(back, NodeFilter.SHOW_TEXT);
+        let left = index;
+        for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+          if (left < node.length) {
+            const range = document.createRange();
+            range.setStart(node, left);
+            range.setEnd(node, left + 1);
+            const q = range.getBoundingClientRect();
+            return q.top + q.height / 2;
+          }
+          left -= node.length;
+        }
+        return Number.NaN;
+      };
+      const caret = document.querySelector<HTMLElement>(".textarea-caret")!.getBoundingClientRect();
+      // カーソルから、前の字と次の字の真ん中までの長さ
+      return { prev: caret.top + 1 - middle(i - 1), next: middle(i) - caret.top - 1 };
+    }, offset);
+    expect(Math.abs(seen.prev - seen.next), `${at} ${JSON.stringify(seen)}`).toBeLessThanOrEqual(3);
+    expect(Math.min(seen.prev, seen.next), `${at} ${JSON.stringify(seen)}`).toBeGreaterThan(5);
+  }
+});

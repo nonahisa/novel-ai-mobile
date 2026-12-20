@@ -16,7 +16,10 @@ import type { TermSpan } from "./termHighlight";
  * - 「3月5日」のように続くときは、「月」が両側から押されて動けない。続きをひとまとまりに見て、真ん中から外へ順に広げる
  */
 
-/** 立てた1字と隣の字の間に足す間（字の大きさに対する割合。作者の答え「小」） */
+/**
+ * 立てた1字と隣の字の間に足す間（字の大きさに対する割合。作者の答え「小」）。数字の分。寝た幅が数字より狭い字（「!」など）は、
+ * 場所からのはみ出しが大きいので、その分を足す（{@link AwayOf}。2026-12-20 Mac：「あ!い」の「あ」と「!」が触れた）
+ */
 export const AWAY_EM = 0.1;
 /** まとまりの端の字が動いてよい量（カーソルとのずれの上限） */
 export const AWAY_MAX_EM = 0.3;
@@ -30,8 +33,11 @@ const OPEN_AFTER = /[\s　、。，．」』）】〕〉》｝］]/;
 /** 前の半分が空いている字（この前の立てた字とは触れない） */
 const OPEN_BEFORE = /[\s　「『（【〔〈《｛［]/;
 
+/** 立てた1字のまわりに足す間（em）。字ごと */
+export type AwayOf = (text: string) => number;
+
 /** 位置ごとの、描く位置のよけ（em。負は前＝縦書きの上へ）。立てた字は頭の位置で引く。よけない字は入れない */
-export function awayShifts(text: string, runs: readonly TcyRun[]): Map<number, number> {
+export function awayShifts(text: string, runs: readonly TcyRun[], awayOf: AwayOf = () => AWAY_EM): Map<number, number> {
   const shifts = new Map<number, number>();
   const runAt = new Map(runs.map((run) => [run.start, run]));
   let done = -1;
@@ -40,34 +46,38 @@ export function awayShifts(text: string, runs: readonly TcyRun[]): Map<number, n
     // この立てた字を含む、半角の並びと改行で区切られた一続き
     let from = first.start;
     while (from > 0 && !HARD.test(text[from - 1]!)) from -= 1;
-    const units: { at: number; one: boolean; char: string }[] = [];
+    const units: { at: number; one: string; char: string }[] = [];
     let i = from;
     while (i < text.length) {
       const run = runAt.get(i);
       if (run) {
-        units.push({ at: i, one: run.end - run.start === 1, char: "" });
+        units.push({ at: i, one: run.end - run.start === 1 ? text[i]! : "", char: "" });
         i = run.end;
       } else if (HARD.test(text[i]!)) break;
-      else units.push({ at: i, one: false, char: text[i]! }), (i += 1);
+      else units.push({ at: i, one: "", char: text[i]! }), (i += 1);
     }
     done = i;
-    /** k 番目と k+1 番目の間に、すき間が要るか */
-    const need = (k: number): boolean => {
+    /** k 番目と k+1 番目の間に足す間（要らなければ 0） */
+    const need = (k: number): number => {
       const a = units[k];
       const b = units[k + 1];
-      if (!a || !b) return false;
-      return (a.one && !OPEN_BEFORE.test(b.char)) || (b.one && !OPEN_AFTER.test(a.char));
+      if (!a || !b) return 0;
+      return Math.max(a.one && !OPEN_BEFORE.test(b.char) ? awayOf(a.one) : 0, b.one && !OPEN_AFTER.test(a.char) ? awayOf(b.one) : 0);
     };
     const offsets = new Array<number>(units.length).fill(0);
     for (let k = 0; k < units.length - 1; k += 1) {
       if (!need(k)) continue;
       let last = k;
-      while (need(last + 1)) last += 1;
+      let total = need(k);
+      while (need(last + 1)) total += need((last += 1));
       // k 〜 last+1 番目がひとまとまり。真ん中から外へ順に広げる
-      const count = last - k + 1;
-      const step = Math.min(AWAY_EM, (2 * AWAY_MAX_EM) / count);
-      const edge = (count * step) / 2;
-      for (let n = 0; n <= count; n += 1) offsets[k + n]! += n * step - edge;
+      const scale = Math.min(1, (2 * AWAY_MAX_EM) / total);
+      const edge = (total * scale) / 2;
+      let sum = -edge;
+      for (let n = k; n <= last + 1; n += 1) {
+        offsets[n]! += sum;
+        sum += need(n) * scale;
+      }
       for (let n = 1; edge - n * BACK_EM > 0.001; n += 1) {
         if (k - n >= 0) offsets[k - n]! -= edge - n * BACK_EM;
         if (last + 1 + n < units.length) offsets[last + 1 + n]! += edge - n * BACK_EM;
@@ -91,8 +101,8 @@ export type GapOf = (text: string) => number;
  * 立てた字の途中で用語が始まる・終わるときは、立てた字ごと色を付ける（途中で切ると立てられない）。
  * 立てた字があるなら、ブラウザーに折り返させず、`breaks`（列の変わり目）で列を切る（層の `.columns`）
  */
-export function paragraphHtml(text: string, spans: readonly TermSpan[], runs: readonly TcyRun[], gapOf: GapOf, breaks: readonly number[]): string {
-  const shifts = awayShifts(text, runs);
+export function paragraphHtml(text: string, spans: readonly TermSpan[], runs: readonly TcyRun[], gapOf: GapOf, breaks: readonly number[], awayOf?: AwayOf): string {
+  const shifts = awayShifts(text, runs, awayOf);
   const runAt = new Map(runs.map((run) => [run.start, run]));
   const cuts = new Set(breaks);
   // 立てた字・よけた字・列の変わり目の位置（前から順）
@@ -164,16 +174,36 @@ interface Drawn {
  * 2026-12-20 に約8万字で測った）。段落はいつも列の頭から始まるので、箱に分けても並びは textarea と変わらない。
  * 箱の字は段落と改行（層の字をつなぐと本文と同じ）
  */
-export function createBackdropPainter(layer: HTMLElement, area: HTMLElement): { paint(text: string, spans: readonly TermSpan[]): void; forget(): void } {
+export interface BackdropPainter {
+  paint(text: string, spans: readonly TermSpan[]): void;
+  /** 書体を読み込み終えた（長さを測り直す） */
+  forget(): void;
+  /** 本文の位置 `offset` のカーソルを、よけさせた字と字の間に描くためのずらし（px。縦書きで下が正） */
+  caretShift(text: string, offset: number): number;
+}
+
+export function createBackdropPainter(layer: HTMLElement, area: HTMLElement): BackdropPainter {
   const gaps = createTcyGaps(layer);
   let drawn: Drawn[] = [];
   let wasVertical: boolean | undefined;
   let fonts = 0;
+  /** 欄のいまの形（高さ・書体）。変わったら測り直す */
+  const lookNow = (): { look: string; size: number } => {
+    const style = getComputedStyle(layer);
+    return {
+      look: [fonts, area.clientHeight, style.paddingTop, style.paddingBottom, style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight].join("|"),
+      size: parseFloat(style.fontSize) || 16,
+    };
+  };
+  /** 立てる字の余白と、1字のまわりに足す間。間は、寝た幅が数字より狭い分（場所からよけいにはみ出す分）だけ数字より広くする */
+  const sizesOf = (texts: readonly string[], look: string, size: number): { gapOf: GapOf; awayOf: AwayOf } => {
+    const gapOf = gaps.measure(texts.length ? [...texts, "0"] : texts, look);
+    return { gapOf, awayOf: (one) => AWAY_EM + Math.max(0, gapOf("0") - gapOf(one)) / size };
+  };
   return {
     paint(text, spans) {
       const vertical = layer.classList.contains("vertical");
-      const style = getComputedStyle(layer);
-      const look = [fonts, area.clientHeight, style.paddingTop, style.paddingBottom, style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight].join("|");
+      const { look, size } = lookNow();
       if (vertical !== wasVertical || layer.children.length !== drawn.length) {
         layer.replaceChildren();
         drawn = [];
@@ -195,7 +225,7 @@ export function createBackdropPainter(layer: HTMLElement, area: HTMLElement): { 
         todo.push({ n, runs: vertical ? tcyRuns(parts[n]!.text) : [] });
       }
       const standing = todo.filter((item) => item.runs.length);
-      const gapOf = gaps.measure(standing.flatMap(({ n, runs }) => runs.map((run) => parts[n]!.text.slice(run.start, run.end))), look);
+      const { gapOf, awayOf } = sizesOf(standing.flatMap(({ n, runs }) => runs.map((run) => parts[n]!.text.slice(run.start, run.end))), look, size);
       const breaks = measureColumns(layer, area, [...new Set(standing.map(({ n }) => parts[n]!.text))]);
       const fresh = todo.map(({ n, runs }) => {
         const box = document.createElement("div");
@@ -203,7 +233,7 @@ export function createBackdropPainter(layer: HTMLElement, area: HTMLElement): { 
         const line = parts[n]!.text;
         if (runs.length) box.className = "columns";
         // 終わりの改行のあとにも行があることを、textarea と同じに見せる（空の終わりの段落には幅の無い字を置く）
-        box.innerHTML = paragraphHtml(line, parts[n]!.spans, runs, gapOf, breaks.get(line) ?? []) + (last ? (line ? "" : "\u200b") : "\n");
+        box.innerHTML = paragraphHtml(line, parts[n]!.spans, runs, gapOf, breaks.get(line) ?? [], awayOf) + (last ? (line ? "" : "\u200b") : "\n");
         return { n, box, record: { text: line, terms: terms[n]!, last, look: runs.length ? look : "" } satisfies Drawn };
       });
       if (inPlace) {
@@ -224,7 +254,37 @@ export function createBackdropPainter(layer: HTMLElement, area: HTMLElement): { 
     forget() {
       fonts += 1;
     },
+    caretShift(text, offset) {
+      if (!layer.classList.contains("vertical")) return 0;
+      const start = text.lastIndexOf("\n", offset - 1) + 1;
+      const found = text.indexOf("\n", offset);
+      const line = text.slice(start, found < 0 ? text.length : found);
+      const runs = tcyRuns(line);
+      if (!runs.length) return 0;
+      const { look, size } = lookNow();
+      const { gapOf, awayOf } = sizesOf(runs.map((run) => line.slice(run.start, run.end)), look, size);
+      return caretShiftEm(line, offset - start, runs, awayOf, (one) => -gapOf(one) / size) * size;
+    },
   };
+}
+
+/** 立てた字の箱（1em）の上下の、字の無い所の見積もり（em） */
+const INK_MARGIN_EM = 0.14;
+
+/**
+ * 段落の位置 `at` のカーソルのずらし（em）：前の字の見えている終わりと、次の字の見えている頭の、真ん中。`over` は立てた1字の箱が
+ * 場所から片側にはみ出す長さ（em）。立てた2字の途中はずらさない
+ */
+export function caretShiftEm(text: string, at: number, runs: readonly TcyRun[], awayOf: AwayOf, over: (one: string) => number): number {
+  if (runs.some((run) => run.start < at && at < run.end)) return 0;
+  const shifts = awayShifts(text, runs, awayOf);
+  const spill = (run: TcyRun | undefined) => (run && run.end - run.start === 1 ? Math.max(0, over(text[run.start]!) - INK_MARGIN_EM) : 0);
+  const prev = runs.find((run) => run.end === at);
+  const next = runs.find((run) => run.start === at);
+  const ends: number[] = [];
+  if (at > 0) ends.push((shifts.get(prev ? prev.start : at - 1) ?? 0) + spill(prev));
+  if (at < text.length) ends.push((shifts.get(at) ?? 0) - spill(next));
+  return ends.length ? ends.reduce((a, b) => a + b, 0) / ends.length : 0;
 }
 
 /**

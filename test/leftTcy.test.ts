@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { awayShifts, paragraphHtml, splitParagraphs } from "../src/app/leftTcy";
+import { awayShifts, caretShiftEm, paragraphHtml, splitParagraphs } from "../src/app/leftTcy";
 import { tcyRuns } from "../src/shared";
 
 /** 字ごとのよけ（em を千分の1で。よける字だけ） */
@@ -20,6 +20,11 @@ describe("awayShifts（立てた1字のまわりの字をよけさせる量）",
   it("長く続いても、端の字は 0.3em より動かない", () => {
     const text = "後1年2月3日4時5分6秒に";
     for (const em of awayShifts(text, tcyRuns(text)).values()) expect(Math.abs(em)).toBeLessThanOrEqual(0.3001);
+  });
+  it("寝た幅が狭い字（!）のまわりは、その分だけ広く空ける", () => {
+    const text = "あ!い";
+    const shifts = awayShifts(text, tcyRuns(text), (one) => (one === "!" ? 0.24 : 0.1));
+    expect([0, 1, 2].map((i) => shifts.get(i) ?? 0)).toEqual([-0.24, 0, 0.24]);
   });
   it("2字（11・!?）は場所に収まるので、まわりをよけさせない", () => {
     expect(shiftsOf("朝の11時に")).toEqual({});
@@ -59,6 +64,20 @@ describe("paragraphHtml（裏の層の1段落の中身）", () => {
   });
   it("3字以上と、半角が続く並びは立てない", () => {
     expect(html("120段とNo.1と12:30")).toBe("120段とNo.1と12:30");
+  });
+});
+
+describe("caretShiftEm（カーソルを、よけた字と字の間に描く）", () => {
+  const at = (text: string, i: number) => caretShiftEm(text, i, tcyRuns(text), () => 0.1, () => 0.22);
+  it("前の字の終わりと次の字の頭の、真ん中", () => {
+    // 後（-0.1）｜3（0、はみ出し 0.08）｜時（+0.1）
+    expect(at("後3時", 1)).toBeCloseTo((-0.1 - 0.08) / 2, 5);
+    expect(at("後3時", 2)).toBeCloseTo((0.08 + 0.1) / 2, 5);
+  });
+  it("段落の頭と終わりは、ある側の字だけで決める。立てた2字の途中はずらさない", () => {
+    expect(at("あ3", 2)).toBeCloseTo(0.05 + 0.08, 5);
+    expect(at("11時", 1)).toBe(0);
+    expect(at("あいう", 2)).toBe(0);
   });
 });
 

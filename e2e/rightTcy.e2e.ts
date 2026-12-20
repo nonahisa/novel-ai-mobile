@@ -95,8 +95,3 @@ for (const build of ["sink", "ec"] as const) {
     });
   });
 }
-  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
-  await page.locator(".ep-list .ep").first().click();
-  await expect(page.locator("textarea#msEditor")).toHaveValue(BODY);
-  await expect(page.locator(".tcy")).toHaveCount(0);
-});

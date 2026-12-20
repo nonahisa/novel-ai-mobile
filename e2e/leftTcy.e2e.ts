@@ -62,6 +62,10 @@ const compare = (page: Page) =>
     const want = boxes(mirror);
     const got = boxes(back);
     mirror.remove();
+    const same = back.textContent === text + (text.endsWith("\n") ? "\u200b" : "") || (text === "" && back.textContent === "\u200b");
+    const columns = back.scrollWidth - area.scrollWidth;
+    // まだ描き直していない（字が違う）なら、字の位置は比べられない
+    if (!same) return { same, wrong: [] as string[], columns, close: false };
     const wrong: string[] = [];
     let worst = 0;
     for (let i = 0; i < text.length; i += 1) {
@@ -69,8 +73,11 @@ const compare = (page: Page) =>
       if (Math.abs(want[i]!.x - got[i]!.x) > 3) wrong.push(text.slice(Math.max(0, i - 5), i + 3));
       else worst = Math.max(worst, Math.abs(want[i]!.y - got[i]!.y));
     }
-    return { same: back.textContent === text + (text.endsWith("\n") ? "\u200b" : ""), wrong: wrong.slice(0, 3), worst: Math.round(worst * 10) / 10, columns: back.scrollWidth - area.scrollWidth };
+    return { same, wrong: wrong.slice(0, 3), columns, close: worst <= 1 };
   });
+const MATCH = { same: true, wrong: [], columns: 0, close: true };
+/** 描き終わるまで待つ（こまを2つ） */
+const settle = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 
 test("1〜2字だけ立つ（3・11・OK・!?）。3字以上と、半角が続くものは寝たまま。横書きでは立てない", async ({ page }) => {
   await open(page);
@@ -89,15 +96,16 @@ test("欄の高さを変えても、折り返しと字の位置が textarea と�
   const { width } = page.viewportSize()!;
   for (let height = 480; height <= 1000; height += 26) {
     await page.setViewportSize({ width, height });
-    await expect.poll(() => compare(page), { message: `高さ ${height}` }).toMatchObject({ same: true, wrong: [], columns: 0 });
-    expect((await compare(page)).worst, `高さ ${height}`).toBeLessThanOrEqual(1);
+    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(height);
+    await settle(page);
+    expect(await compare(page), `高さ ${height}`).toEqual(MATCH);
   }
 });
 
 test("打つ・改行・まとめて消す・元に戻すのあとも、裏の層が本文と同じで、並びも違わない", async ({ page }) => {
   await open(page);
   const editor = page.locator("#msEditor");
-  const check = () => expect.poll(() => compare(page)).toMatchObject({ same: true, wrong: [], columns: 0 });
+  const check = () => expect.poll(() => compare(page)).toEqual(MATCH);
   const caret = (at: number, to = at) => editor.evaluate((el: HTMLTextAreaElement, [a, b]) => (el.focus(), el.setSelectionRange(a!, b!)), [at, to]);
   await caret(30);
   await page.keyboard.type("7時に");
@@ -141,5 +149,5 @@ test("変換中は、打っている段落だけ下の欄の字（寝たまま�
   await cdp.send("Input.imeSetComposition", { text: "灯台", selectionStart: 2, selectionEnd: 2 });
   await cdp.send("Input.insertText", { text: "灯台" });
   await expect.poll(look).toEqual({ first: true, second: true, area: false, fits: false });
-  await expect.poll(() => compare(page)).toMatchObject({ same: true, wrong: [], columns: 0 });
+  await expect.poll(() => compare(page)).toEqual(MATCH);
 });

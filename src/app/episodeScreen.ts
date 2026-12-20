@@ -515,7 +515,11 @@ function mountTermBackdrop(host: HTMLElement, area: HTMLTextAreaElement, orienta
   area.addEventListener("scroll", syncScroll);
   area.addEventListener("compositionstart", onCompStart);
   area.addEventListener("compositionend", onCompEnd);
-  const resize = new ResizeObserver(refresh);
+  // 大きさが変わったら、その場で（同じこまのうちに）描き直す。次のこまへ回すと、古い折り返しのまま1こま見える
+  const resize = new ResizeObserver(() => {
+    cancelAnimationFrame(frame);
+    paint();
+  });
   resize.observe(area);
   // 書体を読み込み終えると字の幅が変わる。立てた字の余白を測り直す
   const onFonts = () => {

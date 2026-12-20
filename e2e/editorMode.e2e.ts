@@ -29,6 +29,18 @@ test("作者モードは作者の作品だけ。編集者モードは編集部�
   await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" })).toHaveCount(0);
 });
 
+// 2026-12-19 Mac のシミュレーター：作者のとき、設定資料の作品の並びに編集部の作品が出た（引継ぎ書 336章）
+test("設定資料の作品の並びも［作品］と同じ：作者のときは自分の作品だけ、編集者のときは編集部の作品だけ", async ({ page }) => {
+  await openWithWorks(page, "#/materials", WORKS);
+  await expect(page.locator(".materials-work", { hasText: "灯台守の手紙_確認用" })).toBeVisible();
+  await expect(page.locator(".materials-work", { hasText: COPY })).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem("novelai.editorMode", "on"));
+  await page.evaluate(() => (location.hash = "#/other"));
+  await page.evaluate(() => (location.hash = "#/materials"));
+  await expect(page.locator(".materials-work", { hasText: COPY })).toBeVisible();
+  await expect(page.locator(".materials-work", { hasText: "灯台守の手紙_確認用" })).toHaveCount(0);
+});
+
 test("編集部の作品の話は読むだけで開く：打てない・道具帯と［⚑］が無い・［…］の書き換える項目は押すと訳。長押しの題の変更も訳", async ({ page }) => {
   await openWithWorks(page, "#/works", WORKS);
   await page.evaluate(() => localStorage.setItem("novelai.editorMode", "on"));

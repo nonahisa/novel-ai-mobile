@@ -100,6 +100,29 @@ const caretState = (page: Page, kind: Kind) =>
     return { at, shown, focused: el.contains(document.activeElement) };
   }, kind);
 
+/** 欄の頭（縦書きの右の端）の列の、いちばん上と下の字の本文の位置。作りの測り方とは別に、その点を押したときの位置で見る */
+const headColumn = (page: Page, kind: Kind) =>
+  page.locator("#msEditor").evaluate((el, which) => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + el.clientLeft + el.clientWidth - parseFloat(getComputedStyle(el).lineHeight || "28") / 2;
+    const at = (y: number) => {
+      if (which === "left") {
+        const hit = (document as unknown as { caretPositionFromPoint(x: number, y: number): { offset: number } }).caretPositionFromPoint(x, y);
+        return hit.offset;
+      }
+      let best = { far: Infinity, i: -1 };
+      for (const span of el.querySelectorAll<HTMLElement>("[data-i]")) {
+        const q = span.getBoundingClientRect();
+        if (q.right < x - 60 || q.left > x + 60) continue;
+        const far = Math.abs((q.left + q.right) / 2 - x) * 10 + Math.abs((q.top + q.bottom) / 2 - y);
+        if (far < best.far) best = { far, i: Number(span.dataset.i) };
+      }
+      return best.i;
+    };
+    const top = r.top + el.clientTop;
+    return { top: at(top + 4), bottom: at(top + el.clientHeight - 4) };
+  }, kind);
+
 /** 端末に書いた記録（`trial-log/episode-log-*.txt`）を全部つなげて読む（ブラウザでは Filesystem が IndexedDB に書く） */
 const readEpisodeLog = (page: Page): Promise<string> =>
   page.evaluate(async () => {
@@ -176,7 +199,7 @@ for (const kind of ["left", "sink"] as const) {
       await page.setViewportSize({ width: 744, height: 600 });
       await page.waitForTimeout(400);
       expect(await caretState(page, kind)).toMatchObject({ shown: true, focused: true });
-      // 指で送って離れて読んでいるあいだは、大きさが変わっても動かさない
+      // 指で送って離れて読んでいるあいだは、大きさが変わってもカーソルへ飛ばさない
       const scroll = () => page.locator("#msEditor").evaluate((el) => Math.round(el.scrollLeft));
       const before = await scroll();
       const cdp = await page.context().newCDPSession(page);
@@ -200,10 +223,18 @@ for (const kind of ["left", "sink"] as const) {
         }, { intervals: [300] })
         .toBe(true);
       expect((await caretState(page, kind)).shown).toBe(false);
-      const reading = await scroll();
-      await page.setViewportSize({ width: 744, height: 640 });
-      await page.waitForTimeout(400);
-      expect(await scroll()).toBe(reading);
+      // カーソルへは飛ばず、読んでいた所（頭の列）が見えたまま（2026-12-20。前は送りの量がそのままで、32〜40段目が 10〜13段目になった）
+      const reading = await headColumn(page, kind);
+      for (const size of [{ width: 744, height: 640 }, { width: 1133, height: 744 }, { width: 1133, height: 330 }, { width: 1133, height: 744 }, { width: 744, height: 1133 }]) {
+        await page.setViewportSize(size);
+        await page.waitForTimeout(500);
+        const now = await headColumn(page, kind);
+        const note = `${size.width}×${size.height}：前 ${JSON.stringify(reading)} 今 ${JSON.stringify(now)}`;
+        // 見えていた頭の字が、いまの頭の列にある
+        expect(now.top, note).toBeLessThanOrEqual(reading.bottom + 1);
+        expect(now.bottom, note).toBeGreaterThanOrEqual(reading.top - 1);
+      }
+      expect((await caretState(page, kind)).shown).toBe(false);
     });
 
     // 2026-12-19 Mac の 0.9.39 の記録：× の4回は全部、欄が縮むのが押して2秒を過ぎていた（引継ぎ書 336章）

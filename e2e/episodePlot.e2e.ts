@@ -155,6 +155,25 @@ test("広い段では、板の［単話プロット］のタブで見る。帯�
   await expect(body).toBeHidden();
 });
 
+// 2026-12-19 Mac の iPad mini シミュレーター：板の札を押すとキーボードが下がった（引継ぎ書 336章）
+test("広い段で、書いている途中に板の札を押しても、欄の焦点が外れない（続けて打てる）", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openWithWorks(page, "#/works", WITH_PLOT);
+  await openEpisode(page, "手紙");
+  if ((await page.locator("#boardToggle").getAttribute("aria-pressed")) !== "true") await page.locator("#boardToggle").click();
+  await page.locator("#msEditor").click();
+  await page.evaluate(() => {
+    (window as unknown as { blurs: number }).blurs = 0;
+    document.getElementById("msEditor")!.addEventListener("blur", () => ((window as unknown as { blurs: number }).blurs += 1));
+  });
+  for (const tab of ["plot", "term", "proposals"]) {
+    await page.locator(`[data-board-tab="${tab}"]`).click();
+    await expect(page.locator(`[data-board-tab="${tab}"]`)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#msEditor")).toBeFocused();
+  }
+  expect(await page.evaluate(() => (window as unknown as { blurs: number }).blurs)).toBe(0);
+});
+
 test("広い段で、プロットの無い話は「まだありません」と出す", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWithWorks(page, "#/works", WITH_PLOT);

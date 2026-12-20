@@ -126,6 +126,24 @@ export function readKeepAnchor(el: HTMLElement, measure: KeepMeasure): KeepAncho
   }
 }
 
+/**
+ * 見えている頭の字だけを目じるしにする（カーソルを離れて読んでいる所。2026-12-20）。
+ * 測り方は {@link readingMeasureOf} で、見せるとき（`showKeepAnchor`）も同じ物を使う
+ */
+export function readReadingAnchor(el: HTMLElement, measure: KeepMeasure, kept?: KeepAnchor): KeepAnchor | undefined {
+  const box = visibleBox(el);
+  const orientation = orientationOf(el);
+  const probe = measure.open();
+  try {
+    // 覚えた字がまだ見えていれば、そのまま（大きさが変わるたびに列の頭の字へ覚え直すと、少しずつ前へずれる）
+    if (kept && kept.offset <= measure.length() && sideOf(probe.rectAt(kept.offset), box, orientation) === 0) return kept;
+    const first = firstShown(measure.length() + 1, (i) => sideOf(probe.rectAt(i), box, orientation));
+    return first === undefined ? undefined : { offset: first, place: "start" };
+  } finally {
+    probe.done();
+  }
+}
+
 /** 目じるしを見せる。送った量を返す（記録のため。`caretTrace.ts`） */
 export function showKeepAnchor(el: HTMLElement, measure: KeepMeasure, anchor: KeepAnchor | undefined): { dx: number; dy: number } {
   if (!anchor) return { dx: 0, dy: 0 };
@@ -158,6 +176,12 @@ export function keepMeasureOf(el: HTMLElement): KeepMeasure | undefined {
   return el.querySelector("[data-i]") ? paneMeasure(el) : undefined;
 }
 
+/** 読んでいる所の測り方。左傍線は字そのものの四角で測る（印を挟まないので、並べるのは1回で済み、列の頭の字が前の列の終わりと取り違わない） */
+export function readingMeasureOf(el: HTMLElement): KeepMeasure | undefined {
+  if (el instanceof HTMLTextAreaElement) return textareaGlyphMeasure(el);
+  return el.querySelector("[data-i]") ? paneMeasure(el) : undefined;
+}
+
 /**
  * 目じるしを決めてから向きを替え（`flip`）、欄の中を送って目じるしを見せ、そのあとで `after` を呼ぶ。
  * 右傍線は `after` で描き直す。描き直しはカーソルが見える所へページを送る（`revealCaret`）ので、
@@ -177,26 +201,69 @@ export function switchKeeping(el: HTMLElement, measure: KeepMeasure, flip: () =>
  * textarea の字の位置は読めないので、同じ見た目の写しを置いて測る（`textareaCaret.ts` と同じ考え）。
  * 写しは送り棒の出方も textarea と同じにする（送り棒の分だけ折り返しが変わるため）
  */
-export function textareaMeasure(area: HTMLTextAreaElement): KeepMeasure {
+function mirrorOf(area: HTMLTextAreaElement): HTMLElement {
+  const mirror = document.createElement("div");
+  const style = getComputedStyle(area);
+  for (const name of Array.from(style)) mirror.style.setProperty(name, style.getPropertyValue(name));
+  const r = area.getBoundingClientRect();
+  Object.assign(mirror.style, {
+    position: "fixed",
+    left: `${r.left}px`,
+    top: `${r.top}px`,
+    margin: "0",
+    visibility: "hidden",
+    pointerEvents: "none",
+    whiteSpace: "pre-wrap",
+  });
+  mirror.setAttribute("aria-hidden", "true");
+  document.body.appendChild(mirror);
+  return mirror;
+}
+
+const textareaCaretAt = (area: HTMLTextAreaElement) => (area.selectionDirection === "backward" ? area.selectionStart : area.selectionEnd);
+
+/** 写しの字そのものの四角。改行は四角が無いので、次の字（後ろに無ければ前の字）で代える */
+function textareaGlyphMeasure(area: HTMLTextAreaElement): KeepMeasure {
   return {
-    caret: () => (area.selectionDirection === "backward" ? area.selectionStart : area.selectionEnd),
+    caret: () => textareaCaretAt(area),
     length: () => area.value.length,
     open() {
-      const mirror = document.createElement("div");
-      const style = getComputedStyle(area);
-      for (const name of Array.from(style)) mirror.style.setProperty(name, style.getPropertyValue(name));
-      const r = area.getBoundingClientRect();
-      Object.assign(mirror.style, {
-        position: "fixed",
-        left: `${r.left}px`,
-        top: `${r.top}px`,
-        margin: "0",
-        visibility: "hidden",
-        pointerEvents: "none",
-        whiteSpace: "pre-wrap",
-      });
-      mirror.setAttribute("aria-hidden", "true");
-      document.body.appendChild(mirror);
+      const mirror = mirrorOf(area);
+      const text = area.value;
+      const node = document.createTextNode(text);
+      mirror.replaceChildren(node);
+      mirror.scrollTop = area.scrollTop;
+      mirror.scrollLeft = area.scrollLeft;
+      const range = document.createRange();
+      return {
+        rectAt(offset) {
+          let at = offset;
+          while (at < text.length && text[at] === "\n") at += 1;
+          if (at >= text.length) {
+            at = text.length - 1;
+            while (at > 0 && text[at] === "\n") at -= 1;
+          }
+          if (at < 0) return mirror.getBoundingClientRect();
+          // 2つで1字の後ろの半分なら、字の頭から測る
+          const code = text.charCodeAt(at);
+          if (code >= 0xdc00 && code <= 0xdfff && at > 0) at -= 1;
+          const lead = text.charCodeAt(at);
+          range.setStart(node, at);
+          range.setEnd(node, Math.min(text.length, at + (lead >= 0xd800 && lead <= 0xdbff ? 2 : 1)));
+          return range.getBoundingClientRect();
+        },
+        done: () => mirror.remove(),
+      };
+    },
+  };
+}
+
+export function textareaMeasure(area: HTMLTextAreaElement): KeepMeasure {
+  return {
+    caret: () => textareaCaretAt(area),
+    length: () => area.value.length,
+    open() {
+      const mirror = mirrorOf(area);
       const text = area.value;
       const marker = document.createElement("span");
       marker.textContent = "​";

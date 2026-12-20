@@ -6,8 +6,10 @@ function setup() {
   let next = 1;
   const timers = new Map<number, { at: number; fn: () => void }>();
   const view: { shown: boolean | undefined } = { shown: true };
+  const read: boolean[] = [];
   const follow = createCaretFollow({
     shown: () => view.shown,
+    reading: (byHand) => read.push(byHand),
     setTimer: (fn, ms) => {
       timers.set(next, { at: now + ms, fn });
       return next++;
@@ -20,7 +22,7 @@ function setup() {
   };
   const tap = () => (follow.down(), follow.up());
   const sweep = () => (follow.down(), follow.moved(), follow.scrolled());
-  return { follow, view, wait, tap, sweep };
+  return { follow, view, read, wait, tap, sweep };
 }
 
 describe("createCaretFollow（大きさが変わったとき、カーソルの所を見せ直してよいか）", () => {
@@ -95,6 +97,29 @@ describe("createCaretFollow（大きさが変わったとき、カーソルの�
     expect(follow.on).toBe(true);
     follow.scrolled();
     expect(follow.on).toBe(true);
+  });
+  it("指の送りが止まって離れていれば、読んでいる所を覚えてもらう（指の分か、そうでない送りかを伝える）", () => {
+    const { follow, view, read, wait, tap, sweep } = setup();
+    tap();
+    view.shown = false;
+    sweep();
+    expect(read).toEqual([]);
+    wait(SETTLE_MS);
+    expect(read).toEqual([true]);
+    // そのあとの、大きさが変わったための送り
+    follow.scrolled();
+    wait(SETTLE_MS);
+    expect(read).toEqual([true, false]);
+  });
+  it("カーソルが見えている・行を押したなら、読んでいる所は覚えない", () => {
+    const { view, read, wait, tap, sweep } = setup();
+    sweep();
+    wait(SETTLE_MS);
+    view.shown = false;
+    sweep();
+    tap();
+    wait(SETTLE_MS);
+    expect(read).toEqual([]);
   });
   it("全部選んでカーソルが外の終わりにあれば見せ直さない。打てば戻る", () => {
     const { follow, view, wait, tap } = setup();

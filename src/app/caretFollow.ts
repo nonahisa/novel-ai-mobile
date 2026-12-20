@@ -7,6 +7,7 @@
  *
  * - 押した・打った → カーソルの所にいる（大きさが変わったら見せ直す。何秒あとでも）
  * - 指や車輪で送った → 読んでいる（すぐ動かさない側へ）。送りが止まったら見て、カーソルが見えていれば、いる側へ戻す
+ *   見えていなければ、その時の読んでいる所を覚えてもらう（`reading`。大きさが変わったら、そこを見せる。2026-12-20）
  * - 範囲を選んだ → 止まったら見る（全部選ぶと、カーソルは見えない終わりにある。大きさが変わっても飛ばさない）
  *
  * 大きさが変わったための送りや、こちらが送った分は、呼ぶ側が除く（`episodeScreen.ts`）
@@ -18,6 +19,11 @@ export const SETTLE_MS = 200;
 export interface CaretFollowDeps {
   /** いまカーソルが見えているか。決められないとき（押した所へ置く前・組み直しの途中）は undefined */
   shown(): boolean | undefined;
+  /**
+   * 送りが止まり、カーソルの所を離れて読んでいる（いま見えている所を覚える時）。`byHand` は作者が指・車輪で送ったとき。
+   * そうでない送り（読み上げの追いかけ・大きさが変わったための送り）は、覚えた所がまだ見えていれば覚え直さなくてよい
+   */
+  reading?(byHand: boolean): void;
   setTimer(fn: () => void, ms: number): number;
   clearTimer(id: number): void;
 }
@@ -44,6 +50,8 @@ export function createCaretFollow(deps: CaretFollowDeps): CaretFollow {
   let on = false;
   let moving = false;
   let swept = false;
+  /** 作者が送ったあと、まだ止まりを見ていない */
+  let byHand = false;
   let timer: number | undefined;
   const cancel = () => {
     if (timer !== undefined) deps.clearTimer(timer);
@@ -56,6 +64,8 @@ export function createCaretFollow(deps: CaretFollowDeps): CaretFollow {
       // 惰性の送りまで止まった。このあとの送りは、もう指の分ではない
       moving = false;
       on = deps.shown() ?? on;
+      if (!on) deps.reading?.(byHand);
+      byHand = false;
     }, SETTLE_MS);
   };
   const stay = () => {
@@ -63,6 +73,7 @@ export function createCaretFollow(deps: CaretFollowDeps): CaretFollow {
     on = true;
     moving = false;
     swept = false;
+    byHand = false;
   };
   return {
     get on() {
@@ -83,6 +94,7 @@ export function createCaretFollow(deps: CaretFollowDeps): CaretFollow {
     scrolled() {
       if (moving) {
         swept = true;
+        byHand = true;
         on = false;
       }
       look();

@@ -58,7 +58,7 @@ import type { TermFinder } from "./editContextPane";
 import { traceTouch, wantsIosTextareaFixes, watchTextareaLongPress } from "./textareaLongPress";
 import { watchOwnCaret } from "./textareaCaret";
 import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from "./verticalInputCheck";
-import { caretSide, keepMeasureOf, paneMeasure, showKeepAnchor, switchKeeping, textareaMeasure } from "./orientKeep";
+import { caretSide, keepMeasureOf, paneMeasure, readingMeasureOf, readReadingAnchor, showKeepAnchor, switchKeeping, textareaMeasure, type KeepAnchor } from "./orientKeep";
 import { watchCaretTrace } from "./caretTrace";
 import { createCaretFollow } from "./caretFollow";
 import { createBackdropPainter } from "./leftTcy";
@@ -1303,9 +1303,19 @@ export function mountEpisodeScreen(
     if (tab === "proposals") paintBoard();
     if (tab === "plot") paintPlotTab();
   };
-  screen.querySelector<HTMLElement>(".board-tabs")!.addEventListener("click", (event) => {
+  // 札を押しても欄の焦点を外さない（キーボードが下がり、欄の大きさが変わった。2026-12-19 Mac の iPad mini シミュレーター・336章）。
+  // iOS は指を離すと焦点を外すことがあるので、押す前に書いていて外れたときだけ戻す（`episodePlotStrip.ts` と同じ）
+  const boardTabs = screen.querySelector<HTMLElement>(".board-tabs")!;
+  let writingAtBoardPress = false;
+  boardTabs.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    writingAtBoardPress = host.contains(document.activeElement);
+  });
+  boardTabs.addEventListener("click", (event) => {
     const tab = (event.target as HTMLElement).closest<HTMLElement>("[data-board-tab]")?.dataset.boardTab;
     if (tab === "proposals" || tab === "term" || tab === "plot") showBoardTab(tab);
+    if (writingAtBoardPress && !host.contains(document.activeElement)) pane?.refocus?.();
+    writingAtBoardPress = false;
   });
   /*
     単話プロット（2026-12-12。`episodePlotView.ts`・引継ぎ書 318章）：開いたときに1回読み、合本ならカーソルの話が替わったときに読み直す。
@@ -1381,7 +1391,9 @@ export function mountEpisodeScreen(
   /*
     行を押してキーボードが出ると欄が縮み、縦書きの列が組み直されて、押した列が画面の外へ出ることがあった（2026-12-19 Mac の
     シミュレーターで左右とも。引継ぎ書 336章）。欄の大きさが変わったとき（キーボードの出入り・画面の回転）、焦点があって、
-    作者がカーソルの所を離れて読んでいるのでなければ（`caretFollow.ts`）、カーソルの所を見せる。見えていれば送らない
+    作者がカーソルの所を離れて読んでいるのでなければ（`caretFollow.ts`）、カーソルの所を見せる。見えていれば送らない。
+    離れて読んでいるなら、読んでいた所（見えていた頭の字）を見せる（横へ回すと、32〜40段目を読んでいたのが 10〜13段目に
+    なった。2026-12-20 Mac のシミュレーター）
   */
   /** 押した所へこちらが置く前の位置（iOS。`textareaLongPress.ts`）。無ければ undefined */
   const pendingCaret = (el: HTMLElement) => (el.dataset.tapPending === undefined ? undefined : Number(el.dataset.tapPending));
@@ -1391,7 +1403,14 @@ export function mountEpisodeScreen(
   /** こちらが送ったあとの送りの量 */
   let keptScroll = "";
   const scrollOf = (el: HTMLElement) => `${Math.round(el.scrollLeft)},${Math.round(el.scrollTop)}`;
+  /** カーソルを離れて読んでいる所の頭の字（送りが止まったときに覚える） */
+  let readingAt: KeepAnchor | undefined;
   const follow = createCaretFollow({
+    reading: (byHand) => {
+      const el = host.querySelector<HTMLElement>("#msEditor");
+      const measure = el && sizeOf(el) === keptSize ? readingMeasureOf(el) : undefined;
+      readingAt = el && measure ? readReadingAnchor(el, measure, byHand ? undefined : readingAt) : undefined;
+    },
     shown: () => {
       const el = host.querySelector<HTMLElement>("#msEditor");
       if (!el || pendingCaret(el) !== undefined || sizeOf(el) !== keptSize) return undefined;
@@ -1439,8 +1458,20 @@ export function mountEpisodeScreen(
     trace?.resized(caretTouchedAt ? Date.now() - caretTouchedAt : undefined);
     const now = host.querySelector<HTMLElement>("#msEditor");
     if (now) keptSize = sizeOf(now);
-    if (!follow.on) return trace?.skipped(caretTouchedAt ? "カーソルの所を離れて読んでいる" : "まだ触っていない");
     cancelAnimationFrame(resizeFrame);
+    if (!follow.on) {
+      trace?.skipped(caretTouchedAt ? "カーソルの所を離れて読んでいる" : "まだ触っていない");
+      if (!readingAt) return;
+      resizeFrame = requestAnimationFrame(() => {
+        const el = host.querySelector<HTMLElement>("#msEditor");
+        const measure = el ? readingMeasureOf(el) : undefined;
+        if (!el || !measure || follow.on) return;
+        const sent = showKeepAnchor(el, measure, readingAt);
+        if (sent.dx || sent.dy) keptScroll = scrollOf(el);
+        trace?.kept(sent);
+      });
+      return;
+    }
     resizeFrame = requestAnimationFrame(() => {
       const el = host.querySelector<HTMLElement>("#msEditor");
       if (!el || !el.contains(document.activeElement)) return trace?.skipped("焦点なし");

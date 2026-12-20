@@ -1,5 +1,6 @@
 import type { FileStore } from "../platform/fileStore";
 import { readMaterialRelations, type MaterialRelations } from "../platform/materialRelations";
+import { classifyWorks, readEditorMode } from "../platform/editorWorkspace";
 import { findMaterial, readWorkMaterials, type MaterialItem, type WorkMaterials } from "../platform/workMaterials";
 import { findWorkRoots, readWorkLayout } from "../platform/workScan";
 import { escapeHtml, renderAppBar } from "./menuScreen";
@@ -143,7 +144,9 @@ export function mountMaterialsScreen(
   };
   void (async () => {
     if (route.root === undefined) {
-      const roots = await findWorkRoots(store).catch((): string[] => []);
+      // ［作品］と同じ分け方（編集者モードでは編集部として受け取った作品だけ、作者のときは自分の作品だけ。設計書 13.2）
+      const kinds = await classifyWorks(store, await findWorkRoots(store).catch((): string[] => []));
+      const roots = readEditorMode(globalThis.localStorage) ? kinds.editor : kinds.author;
       const rows = await Promise.all(
         roots.map(async (root) => ({ root, title: await readWorkLayout(store, root).then((layout) => layout.title, () => root) }))
       );

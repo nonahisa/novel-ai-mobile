@@ -1474,7 +1474,10 @@ export function mountEpisodeScreen(
     }
     resizeFrame = requestAnimationFrame(() => {
       const el = host.querySelector<HTMLElement>("#msEditor");
-      if (!el || !el.contains(document.activeElement)) return trace?.skipped("焦点なし");
+      if (!el) return trace?.skipped("欄なし");
+      // 焦点が無くても見せる：板を開け閉めするボタンを押すと焦点が外れ、そのあと欄の幅と高さが変わって、カーソルの所を
+      // 見失った（2026-12-20 Mac の 0.9.43。［提案］を押すと表示が終わりまで飛んだ）。右の欄は、カーソルの印があるときだけ測れる
+      if (!(el instanceof HTMLTextAreaElement) && !el.querySelector(".caret")) return trace?.skipped("カーソルの印なし");
       const measure = keepMeasureOf(el);
       if (!measure) return trace?.skipped("測れない");
       trace?.keeping();

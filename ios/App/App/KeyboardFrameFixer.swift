@@ -14,7 +14,7 @@ import WebKit
 
  - iPad だけ（部品の計算が分かれるのは iPad だけ）
  - キーボードが画面の下に着いていないとき（浮かせた・分けた）や、知らせの枠が回す前の向きのままのときは、触らない
- - 重なりが画面の高さの2割に満たないとき（外付けキーボードの帯）は、部品と同じく、無いものとして扱う
+ - キーボードの高さか重なりが画面の高さの2割に満たないとき（外付けキーボードの帯）は、部品と同じく、無いものとして扱う
  - キーボードが隠れているときは、前にここでそろえた分を戻すだけ（部品が覚えている高さが 0 だと、部品は戻さない）
 
  起動の引数に `-novelaiKeyboardTrace` があるときだけ、数（枠と重なり。本文は入らない）を端末の記録（NSLog）に出す。
@@ -68,7 +68,11 @@ final class KeyboardFrameFixer: NSObject {
 
     /** 見える高さ。測れないとき（下に着いていない・回す前の向きの枠）は nil */
     static func overlap(keyboard: CGRect, screen: CGRect, window: CGRect) -> CGFloat? {
-        guard keyboard.width >= screen.width * 0.9, abs(keyboard.maxY - screen.maxY) <= 20 else { return nil }
+        guard keyboard.width >= screen.width * 0.9 else { return nil }
+        // 外付けキーボードの帯だけ。画面のキーボードを閉じて帯に替わると、下の端から離れた所（高さ 66・下の端まで 75〜117）に出る。
+        // 前は「下に着いていない」と見て触らず、縮めたままの下半分が黒く残った（2026-12-20 Mac の 0.9.43）
+        if keyboard.height < screen.height * 0.2 { return 0 }
+        guard abs(keyboard.maxY - screen.maxY) <= 20 else { return nil }
         // 窓の座標での重なり（窓が画面いっぱいでないとき〔並べて使う・Stage Manager〕も合う）
         let covered = max(0, window.maxY - max(keyboard.minY, window.minY))
         return covered / screen.height < 0.2 ? 0 : covered

@@ -61,6 +61,7 @@ import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from ".
 import { caretSide, keepMeasureOf, paneMeasure, showKeepAnchor, switchKeeping, textareaMeasure } from "./orientKeep";
 import { watchCaretTrace } from "./caretTrace";
 import { createCaretFollow } from "./caretFollow";
+import { createBackdropPainter } from "./leftTcy";
 import { readEpisodeCaret, rememberEpisodeCaret, restoreOffset } from "./episodeCaret";
 import { pressAiOff, type AiAction, type AiBlock } from "./aiReach";
 import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
@@ -462,21 +463,13 @@ function mountTermBackdrop(host: HTMLElement, area: HTMLTextAreaElement, orienta
   host.appendChild(wrap);
   let find: TermFinder | undefined;
   let frame = 0;
+  const painter = createBackdropPainter(back, area);
   const paint = () => {
     frame = 0;
     const text = area.value;
     const spans = find ? find(text) : [];
-    let html = "";
-    let at = 0;
-    for (const span of spans) {
-      if (span.start < at) continue;
-      html += escapeHtml(text.slice(at, span.start));
-      html += `<span class="term-${span.kind}">${escapeHtml(text.slice(span.start, span.end))}</span>`;
-      at = span.end;
-    }
-    html += escapeHtml(text.slice(at));
-    // 終わりの改行のあとにも行があることを、textarea と同じに見せる
-    back.innerHTML = html + (text.endsWith("\n") || text === "" ? "​" : "");
+    // 縦書きでは半角の1〜2字を立てる。並びと折り返しは textarea の寝た字と同じに保つ（`leftTcy.ts`）
+    painter.paint(text, spans);
     syncScroll();
   };
   const refresh = () => {
@@ -485,10 +478,37 @@ function mountTermBackdrop(host: HTMLElement, area: HTMLTextAreaElement, orienta
   const syncScroll = () => {
     back.scrollTop = area.scrollTop;
     back.scrollLeft = area.scrollLeft;
+    showComposing();
   };
-  const onCompStart = () => wrap.classList.add("composing");
+  /**
+   * 変換中は textarea の字（寝たまま）を見せるので、立てた字が画面中でいっせいに寝て、打つたびにちらつく。立てた字があるときは、
+   * 打っている段落だけ textarea を見せ、ほかは裏の層のまま残す。段落は縦書きでは横にひと続きなので、textarea をその幅だけに
+   * マスクで絞る（`clip-path` は押した所まで切るので使わない）
+   */
+  const showComposing = () => {
+    const part = wrap.classList.contains("composing") && back.classList.contains("vertical") && back.querySelector(".tcy") !== null;
+    const box = part ? back.children[area.value.slice(0, area.selectionStart).split("\n").length - 1] : undefined;
+    for (const was of back.querySelectorAll(":scope > .here")) if (was !== box) was.classList.remove("here");
+    wrap.classList.toggle("composing-part", box !== undefined);
+    box?.classList.add("here");
+    let mask = "";
+    if (box) {
+      const at = box.getBoundingClientRect();
+      const base = area.getBoundingClientRect();
+      const left = `${Math.floor(at.left - base.left)}px`;
+      const right = `${Math.ceil(at.right - base.left)}px`;
+      mask = `linear-gradient(to right, transparent ${left}, #000 ${left}, #000 ${right}, transparent ${right})`;
+    }
+    area.style.setProperty("-webkit-mask-image", mask);
+    area.style.setProperty("mask-image", mask);
+  };
+  const onCompStart = () => {
+    wrap.classList.add("composing");
+    showComposing();
+  };
   const onCompEnd = () => {
     wrap.classList.remove("composing");
+    showComposing();
     refresh();
   };
   area.addEventListener("input", refresh);
@@ -497,6 +517,12 @@ function mountTermBackdrop(host: HTMLElement, area: HTMLTextAreaElement, orienta
   area.addEventListener("compositionend", onCompEnd);
   const resize = new ResizeObserver(refresh);
   resize.observe(area);
+  // 書体を読み込み終えると字の幅が変わる。立てた字の余白を測り直す
+  const onFonts = () => {
+    painter.forget();
+    refresh();
+  };
+  document.fonts?.addEventListener?.("loadingdone", onFonts);
   refresh();
   return {
     refresh,
@@ -516,6 +542,7 @@ function mountTermBackdrop(host: HTMLElement, area: HTMLTextAreaElement, orienta
       area.removeEventListener("scroll", syncScroll);
       area.removeEventListener("compositionstart", onCompStart);
       area.removeEventListener("compositionend", onCompEnd);
+      document.fonts?.removeEventListener?.("loadingdone", onFonts);
       area.classList.remove("ms-editor-over");
       wrap.remove();
     },

@@ -1217,6 +1217,17 @@ a.menu-item {
   pointer-events: none;
   user-select: none;
 }
+/* 左の欄の縦中横（`src/app/leftTcy.ts`）。並びの長さは下の textarea と同じに保ち、まわりの字は描く位置だけをよけさせる */
+.ms-backdrop.vertical .tcy {
+  text-combine-upright: all;
+}
+.ms-backdrop.vertical .away {
+  position: relative;
+}
+/* 立てた字のある段落は、textarea と同じ所で `<br>` で列を切ってある。ブラウザーには折り返させない */
+.ms-backdrop.vertical .columns {
+  white-space: pre;
+}
 .ms-editor-wrap .ms-editor-over {
   position: absolute;
   inset: 0;
@@ -1239,8 +1250,10 @@ a.menu-item {
 .ms-editor-wrap.composing .ms-editor-over {
   color: var(--ink);
 }
-.ms-editor-wrap.composing .ms-backdrop,
-.ms-editor-wrap.composing .ms-backdrop * {
+.ms-editor-wrap.composing:not(.composing-part) .ms-backdrop,
+.ms-editor-wrap.composing:not(.composing-part) .ms-backdrop *,
+.ms-editor-wrap.composing-part .ms-backdrop .here,
+.ms-editor-wrap.composing-part .ms-backdrop .here * {
   color: transparent;
 }
 /*

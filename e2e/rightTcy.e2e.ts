@@ -7,7 +7,7 @@ import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
  *
  * - 立てた字は1つの字として描く（`span.tcy`）。カーソルはその中に止まらない（矢印・Shift の範囲・押した所）
  * - 3字以上・前後に半角が続くものは立てない。横書きでは立てない
- * - 左傍線（既定。端末の入力欄）には入れない
+ * - 左傍線（既定。端末の入力欄）は別の作り（`leftTcy.e2e.ts`）
  *
  * 受け口（iOS）と EditContext（Android）の両方で見る。作品は作り物（`_確認用`）だけ
  */
@@ -95,9 +95,6 @@ for (const build of ["sink", "ec"] as const) {
     });
   });
 }
-
-test("左傍線（既定）には入れない", async ({ page }) => {
-  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [EPISODE]: BODY });
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
   await page.locator(".ep-list .ep").first().click();
   await expect(page.locator("textarea#msEditor")).toHaveValue(BODY);

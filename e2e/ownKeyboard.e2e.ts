@@ -133,7 +133,7 @@ test("iPad mini 横：両脇に12キーが2つ、真ん中は下まで原稿。�
   await flick(page, 2, 40, 0, ".own-kb-right");
   expect(await composing(page)).toBe("かせ");
   await act(page, "settings").click();
-  await page.locator(".dialog-choices button", { hasText: "12キーを右だけ" }).click();
+  await page.locator(".dialog-choices button", { hasText: "シングルフリック（右）" }).click();
   await expect(page.locator(".own-kb-left")).toBeHidden();
   await expect(page.locator(".own-kb-right .kb-pad")).toBeVisible();
   await act(page, "hide").click();

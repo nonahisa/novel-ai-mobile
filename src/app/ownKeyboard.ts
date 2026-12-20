@@ -214,21 +214,24 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   };
   const openSettings = async (): Promise<void> => {
     const now = (on: boolean) => (on ? "（いま）" : "");
+    // タブレットは、1つだけ（シングル）と左右2つ（ダブル）を、名前で一度に選ぶ（2026-12-20 作者「シングルフリックとダブルフリック両方」。
+    // 前は「12キーを左右2つ」が別の行で、1つだけの形があると気づきにくかった）。置くのは右か左の端（同じ日の作者の答え）
+    const pads = (kind: "flick" | "toggle", name: string): [string, string, Partial<KeyboardPrefs>][] =>
+      tablet()
+        ? [
+            [`${kind}-both`, `ダブル${name}`, { kind, sides: "both" }],
+            [`${kind}-right`, `シングル${name}（右）`, { kind, sides: "right" }],
+            [`${kind}-left`, `シングル${name}（左）`, { kind, sides: "left" }],
+          ]
+        : [[kind, name, { kind }]];
     const kinds: [string, string, Partial<KeyboardPrefs>][] = [
-      ["flick", "フリック", { kind: "flick" }],
-      ["toggle", "トグル", { kind: "toggle" }],
+      ...pads("flick", "フリック"),
+      ...pads("toggle", "トグル"),
       ["qwerty", "キーボード：ローマ字", { kind: "keys", layout: "qwerty" }],
       ["gojuu", "キーボード：五十音", { kind: "keys", layout: "gojuu" }],
       ["jis", "キーボード：JIS かな", { kind: "keys", layout: "jis" }],
     ];
-    const sides: [string, string, Partial<KeyboardPrefs>][] = tablet()
-      ? [
-          ["both", "12キーを左右2つ", { sides: "both" }],
-          ["right", "12キーを右だけ", { sides: "right" }],
-          ["left", "12キーを左だけ", { sides: "left" }],
-        ]
-      : [];
-    const items = [...kinds, ...sides].map(([id, label, change]) => ({ id, change, label: label + now(Object.entries(change).every(([key, value]) => prefs[key as keyof KeyboardPrefs] === value)) }));
+    const items = kinds.map(([id, label, change]) => ({ id, change, label: label + now(Object.entries(change).every(([key, value]) => prefs[key as keyof KeyboardPrefs] === value)) }));
     const answer = await chooseFrom(items, "やめる", "キーボードの形");
     const change = items.find((item) => item.id === answer)?.change;
     if (change) {

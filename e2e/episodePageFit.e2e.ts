@@ -28,7 +28,7 @@ for (const kind of ["left", "right"] as const) {
     await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
     await page.locator("#episodeSlot .ep-list .ep").first().click();
     await expect(page.locator("#msTools")).toBeVisible();
-    for (const [width, height] of [[744, 1133], [744, 794], [1133, 744], [1133, 400], [360, 800], [360, 480], [320, 640]] as const) {
+    for (const [width, height] of [[744, 1133], [744, 794], [1133, 744], [1133, 400], [360, 800], [360, 480], [320, 640], [320, 368]] as const) {
       await page.setViewportSize({ width, height });
       await expect.poll(() => pageRoom(page), { message: `${width}×${height} でページが送れる` }).toBe(0);
       const tools = (await page.locator("#msTools").boundingBox())!;
@@ -40,3 +40,19 @@ for (const kind of ["left", "right"] as const) {
     expect(await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".shell")!).paddingBottom))).toBeGreaterThanOrEqual(64);
   });
 }
+
+// 2026-12-20 AQUOS：単話プロットの帯がある話でキーボードを出すと、ページが 74px 送れて列の頭が上のバーの下に隠れた（引継ぎ書 341章）
+test("単話プロットの帯が出ていても、電話の縦でキーボードが出た高さでページを送れない", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 675 });
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [EPISODE]: LONG, "灯台守_確認用/設定/episode-plots/第1話.md": "# 第1話\n\n## 展開（箇条書き）\n- 手紙が届く\n- 霧が出る\n" });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator("#episodeSlot .ep-list .ep").first().click();
+  await expect(page.locator("#plotStrip")).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 368 });
+  await expect.poll(() => pageRoom(page)).toBe(0);
+  const bar = (await page.locator(".appbar").boundingBox())!;
+  const editor = (await page.locator("#msEditor").boundingBox())!;
+  expect(editor.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+  const tools = (await page.locator("#msTools").boundingBox())!;
+  expect(tools.y + tools.height).toBeLessThanOrEqual(369);
+});

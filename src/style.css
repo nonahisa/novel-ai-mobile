@@ -1168,6 +1168,13 @@ a.menu-item {
   resize: none;
   outline: none;
 }
+/*
+  話の画面は窓に収める。下限が 240px だと、電話の縦でキーボードが出たとき（AQUOS は見える高さ 368px）に話の画面が窓より高くなり、
+  列の頭が上のバーの下に隠れ、道具帯も半分切れた（帯なしで 10px・単話プロットの帯ありで 74px。2026-12-20 AQUOS。引継ぎ書 341章）
+*/
+:root[data-episode] .ms-editor {
+  min-height: 120px;
+}
 .ms-editor.vertical {
   writing-mode: vertical-rl;
   text-orientation: mixed;

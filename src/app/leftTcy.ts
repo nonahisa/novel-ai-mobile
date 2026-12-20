@@ -23,6 +23,12 @@ import type { TermSpan } from "./termHighlight";
 export const AWAY_EM = 0.1;
 /** まとまりの端の字が動いてよい量（カーソルとのずれの上限） */
 export const AWAY_MAX_EM = 0.35;
+/**
+ * 段落の頭（字下げのすぐ後ろを含む）から始まるまとまりの、上へ・下へ動いてよい量。上へ広げると、頭の字が隣の段落より高くなり、
+ * 字下げが浅く見える（2026-12-20 Mac：「　1年2月3日4時…」の「1」が約10px 高かった）
+ */
+export const HEAD_UP_EM = AWAY_EM / 2;
+export const HEAD_DOWN_EM = 0.45;
 /** まとまりの外で、元の位置へ戻していく1字あたりの量（ほかのまとまりの、間を空けた所では戻さない。空けた間が縮む） */
 const BACK_EM = AWAY_EM / 3;
 
@@ -71,19 +77,21 @@ export function awayShifts(text: string, runs: readonly TcyRun[], awayOf: AwayOf
       let total = need(k);
       while (need(last + 1)) total += need((last += 1));
       // k 〜 last+1 番目がひとまとまり。真ん中から外へ順に広げる
-      const scale = Math.min(1, (2 * AWAY_MAX_EM) / total);
-      const edge = (total * scale) / 2;
-      let sum = -edge;
+      const head = from === 0 || text[from - 1] === "\n" ? units.slice(0, k).every((unit) => /\s/.test(unit.char)) : false;
+      const scale = Math.min(1, (head ? HEAD_UP_EM + HEAD_DOWN_EM : 2 * AWAY_MAX_EM) / total);
+      const up = head ? Math.min(HEAD_UP_EM, (total * scale) / 2) : (total * scale) / 2;
+      const down = total * scale - up;
+      let sum = -up;
       for (let n = k; n <= last + 1; n += 1) {
         offsets[n]! += sum;
         sum += need(n) * scale;
       }
-      for (let n = k - 1, rest = edge; n >= 0; n -= 1) {
+      for (let n = k - 1, rest = up; n >= 0; n -= 1) {
         if (!need(n)) rest -= BACK_EM;
         if (rest < 0.001) break;
         offsets[n]! -= rest;
       }
-      for (let n = last + 2, rest = edge; n < units.length; n += 1) {
+      for (let n = last + 2, rest = down; n < units.length; n += 1) {
         if (!need(n - 1)) rest -= BACK_EM;
         if (rest < 0.001) break;
         offsets[n]! += rest;

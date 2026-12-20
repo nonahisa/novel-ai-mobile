@@ -18,13 +18,23 @@ describe("awayShifts（立てた1字のまわりの字をよけさせる量）",
     for (let i = 1; i < at.length; i += 1) expect(at[i]! - at[i - 1]!).toBeCloseTo(0.1, 5);
   });
   it("長く続いても、端の字は 0.35em より動かない", () => {
-    const text = "後1年2月3日4時5分6秒に";
+    const text = "その後1年2月3日4時5分6秒に";
     for (const em of awayShifts(text, tcyRuns(text)).values()) expect(Math.abs(em)).toBeLessThanOrEqual(0.3501);
   });
   it("寝た幅が狭い字（!）のまわりは、その分だけ広く空ける", () => {
-    const text = "あ!い";
+    const text = "、あ!い";
     const shifts = awayShifts(text, tcyRuns(text), (one) => (one === "!" ? 0.24 : 0.1));
-    expect([0, 1, 2].map((i) => shifts.get(i) ?? 0)).toEqual([-0.24, 0, 0.24]);
+    expect([1, 2, 3].map((i) => shifts.get(i) ?? 0)).toEqual([-0.24, 0, 0.24]);
+  });
+  it("段落の頭から続く数字は、上へはほとんど動かさず、下へ広げる（字下げが浅く見えない）", () => {
+    for (const text of ["　1年2月3日4時5分6秒に", "3月5日は雨", "　3時に"]) {
+      const shifts = awayShifts(text, tcyRuns(text));
+      const values = [...text].map((_, i) => shifts.get(i) ?? 0);
+      expect(Math.min(...values), text).toBeGreaterThanOrEqual(-0.0501);
+      expect(Math.max(...values), text).toBeLessThanOrEqual(0.4501);
+    }
+    const at = awayShifts("3月5日は雨", tcyRuns("3月5日は雨"));
+    expect(at.get(3)! - at.get(2)!).toBeCloseTo(0.1, 5);
   });
   it("近くに別のまとまりがあっても、空けた間は縮まない（2026-12-20 Mac：「6秒に、あ!い」の「あ!」がまだ触れた）", () => {
     const text = "後1年2月3日4時5分6秒に、あ!い";
@@ -83,8 +93,8 @@ describe("caretShiftEm（カーソルを、よけた字と字の間に描く）"
   const at = (text: string, i: number) => caretShiftEm(text, i, tcyRuns(text), () => 0.1, () => 0.22);
   it("前の字の終わりと次の字の頭の、真ん中", () => {
     // 後（-0.1）｜3（0、はみ出し 0.08）｜時（+0.1）
-    expect(at("後3時", 1)).toBeCloseTo((-0.1 - 0.08) / 2, 5);
-    expect(at("後3時", 2)).toBeCloseTo((0.08 + 0.1) / 2, 5);
+    expect(at("午後3時", 2)).toBeCloseTo((-0.1 - 0.08) / 2, 5);
+    expect(at("午後3時", 3)).toBeCloseTo((0.08 + 0.1) / 2, 5);
   });
   it("段落の頭と終わりは、ある側の字だけで決める。立てた2字の途中はずらさない", () => {
     expect(at("あ3", 2)).toBeCloseTo(0.05 + 0.08, 5);

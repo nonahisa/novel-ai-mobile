@@ -149,13 +149,43 @@ describe("端末で起動した瞬間に落ちないか（androidReach）", () =
     // モバイル版の CSP は script-src 'self' だけなので、端末では EvalError で止まる。単体の試験は Node で走り
     // CSP が掛からないので、ここで見張る。本体の決まりは `src/platform/editorRulesBuilt.ts` に書き出して使う
     // （本体 `core/editorRules.ts` の `editorRules()` は new Function で作るので、それを読まない。引継ぎ書 258章）
+    //
+    // 統合 1.19.0 から、書き出しの変換（`core/postingConvert`）が `noteMarkdown` → `noteLines` → `editorRules` を読む。読むのは
+    // 決まりの定数と文字列だけで、new Function は `editorRules()`・`noteLineRules()` の**中**（最初に呼ばれたときだけ）にある。
+    // そこで、この2つのファイルは「new Function がその関数の中にしか無い」ことを確かめて通し、代わりに**その関数を読む所が
+    // 届く先に無い**ことを見張る（読み込んだだけでは動かない。呼べば端末で止まる。引継ぎ書 322章）
+    const LAZY: Readonly<Record<string, string>> = { "editorRules.ts": "editorRules", "noteLines.ts": "noteLineRules" };
+    const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+    const coreDir = path.join(SHARED_ROOT, "src", "core");
+    const onlyInside = (file: string, fn: string) => {
+      const text = strip(fs.readFileSync(file, "utf8"));
+      const start = text.indexOf(`export function ${fn}(`);
+      if (start < 0) return false;
+      const end = text.indexOf("\n}\n", start);
+      const hits = [...text.matchAll(/\bnew Function\s*\(|\beval\s*\(/g)].map((match) => match.index!);
+      return hits.length > 0 && hits.every((at) => at > start && at < end);
+    };
     const offenders = [...reached.files]
-      .filter((file) => /\bnew Function\s*\(|\beval\s*\(/.test(fs.readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "")))
+      .filter((file) => /\bnew Function\s*\(|\beval\s*\(/.test(strip(fs.readFileSync(file, "utf8"))))
+      .filter((file) => !(path.dirname(file) === coreDir && LAZY[path.basename(file)] && onlyInside(file, LAZY[path.basename(file)]!)))
       .map(name);
     expect(offenders).toEqual([]);
-    // 見張りが当たる：本体の editorRules から歩けば咎める
-    const rules = path.join(SHARED_ROOT, "src", "core", "editorRules.ts");
-    expect(/\bnew Function\s*\(/.test(fs.readFileSync(rules, "utf8"))).toBe(true);
+    // その関数（文字列から作る口）を、届く先のどこも読んでいない
+    const callers = [...reached.files].filter((file) =>
+      [...strip(fs.readFileSync(file, "utf8")).matchAll(/import\s+(?!type\b)\{([^}]*)\}\s*from\s*["']([^"']+)["']/g)].some(([, names, spec]) => {
+        const target = spec!.startsWith(".") ? path.resolve(path.dirname(file), spec!) : spec!.startsWith("novel-ai-assistant/") ? path.join(SHARED_ROOT, spec!.slice("novel-ai-assistant/".length)) : "";
+        const base = path.basename(target).replace(/\.ts$/, "");
+        const fn = path.dirname(target) === coreDir ? LAZY[`${base}.ts`] : undefined;
+        return fn !== undefined && names!.split(",").some((entry) => entry.replace(/^\s*type\s+/, "").split(/\s+as\s+/)[0]!.trim() === fn && !/^\s*type\s/.test(entry));
+      })
+    );
+    expect(callers.map(name)).toEqual([]);
+    // 見張りが当たる：本体の editorRules と noteLines は new Function を持ち、それは関数の中だけ
+    for (const [base, fn] of Object.entries(LAZY)) {
+      const file = path.join(coreDir, base);
+      expect(/\bnew Function\s*\(/.test(fs.readFileSync(file, "utf8")), base).toBe(true);
+      expect(onlyInside(file, fn), base).toBe(true);
+    }
   });
 
   test("見張りが当たる（端末に無いものを読む本体の部品を、実際に咎める）", () => {

@@ -35,6 +35,10 @@ export interface TypoFinding {
   suggestion: string;
   reason: string;
   confidence: "high" | "medium" | "low";
+  /** 原文の中で直す語が始まる位置。`-1` は「どの語か決められない」（並べるが、当てない）。無ければ最初に出る語 */
+  targetOffset?: number;
+  /** 見つけたときの行の文（同じ語が並ぶ行だけ）。行がこれと違えば当てない。**原文・位置と必ず一緒に運ぶ** */
+  lineAtDetection?: string;
 }
 
 export interface TypoCheckFailure {
@@ -124,6 +128,8 @@ export async function checkEpisodeTypos(input: TypoCheckInput, call: ModelCall, 
         suggestion: issue.suggestion,
         reason: issue.reason,
         confidence: issue.confidence,
+        ...(issue.targetOffset === undefined ? {} : { targetOffset: issue.targetOffset }),
+        ...(issue.lineAtDetection === undefined ? {} : { lineAtDetection: issue.lineAtDetection }),
       });
     }
   }

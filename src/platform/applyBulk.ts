@@ -26,6 +26,8 @@ export interface BulkItem {
   suggestion: string;
   /** 原文の中で直す語が始まる位置（同じ語が並ぶ行だけ） */
   targetOffset?: number;
+  /** 見つけたときの行の文（同じ語が並ぶ行だけ。行が違えば当てない） */
+  lineAtDetection?: string;
   /** 覚えた時刻（`sameLine.ts` の付け替えに使う） */
   at?: string;
   /** 見つけたときの、その行の文。無ければまとめて採らない */

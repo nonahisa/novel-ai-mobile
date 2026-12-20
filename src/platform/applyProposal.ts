@@ -1,7 +1,7 @@
 import { containsConflictMarkers } from "../shared";
 import type { FileStore } from "./fileStore";
 import { readTextFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
-import { SAME_LINE_OVERLAP_REASON, applyFindingCarrying, recordLineChange } from "./sameLine";
+import { AMBIGUOUS_AI_REASON, SAME_LINE_OVERLAP_REASON, applyFindingCarrying, recordLineChange } from "./sameLine";
 import type { TypoFinding } from "./typoCheck";
 
 /**
@@ -16,6 +16,8 @@ export type ApplyOutcome =
   | { kind: "stale" }
   /** 同じ行の別の直しと重なる。当てずに残す（`sameLine.ts`） */
   | { kind: "overlap" }
+  /** 同じ語が並んでいて、どの語への指摘か決められない。当てずに残す */
+  | { kind: "unsureTarget" }
   | { kind: "conflict" }
   | { kind: "failed"; reason: WriteTextFailureReason | "read_failed"; detail?: string };
 
@@ -25,7 +27,7 @@ export type ApplyOutcome =
  */
 const backedUp = new Set<string>();
 
-export async function applyProposal(store: FileStore, finding: TypoFinding & { at?: string; targetOffset?: number }, beforeWrite?: (path: string) => Promise<void>): Promise<ApplyOutcome> {
+export async function applyProposal(store: FileStore, finding: TypoFinding & { at?: string }, beforeWrite?: (path: string) => Promise<void>): Promise<ApplyOutcome> {
   let content;
   try {
     content = await readTextFile(store, finding.path);
@@ -56,6 +58,8 @@ export function applyOutcomeText(outcome: ApplyOutcome): string {
       return "本文が変わっていて、直す所が見つかりません。この指摘は外しました";
     case "overlap":
       return SAME_LINE_OVERLAP_REASON;
+    case "unsureTarget":
+      return AMBIGUOUS_AI_REASON;
     case "conflict":
       return "競合が残っている話には当てません";
     case "failed":

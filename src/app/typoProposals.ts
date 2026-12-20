@@ -24,9 +24,10 @@ export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation" | "dev
  * 伏線の候補は、台帳へ書く中身 `foreshadow` を持つ（［採る］の代わりに［登録］。`foreshadowAccept.ts`）。
  * 伏線の回収の候補は `resolution` を持つ（［回収済み］。在る伏線1件の状態を替える）
  * 表記ゆれは、まとめて採るための `group`（「よい → 良い」）と、見つけたときの行の文 `lineText` を持つ（`platform/applyBulk.ts`）。
- * 同じ語が並ぶ行の指摘は、原文が行ぜんたいで、語の位置 `targetOffset` を持つ（本体 1.17.2。`platform/sameLine.ts`）
+ * 同じ語が並ぶ行の指摘は、原文が行ぜんたいで語の位置 `targetOffset` を持つか、見つけたときの行 `lineAtDetection` を持つ
+ * （本体 1.17.2・1.17.3。`platform/sameLine.ts`）
  */
-export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; compare?: ComparedLine[]; foreshadow?: ForeshadowDraft; resolution?: ResolutionDraft; targetOffset?: number };
+export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; compare?: ComparedLine[]; foreshadow?: ForeshadowDraft; resolution?: ResolutionDraft };
 
 export interface TypoProposal extends ProposalFinding {
   /** 作品（置き場の根から） */
@@ -50,7 +51,8 @@ export function kindOf(item: Pick<TypoProposal, "kind">): ProposalKind {
  */
 export function proposalId(finding: Pick<TypoFinding, "path" | "line" | "target" | "suggestion"> & { original?: string; reason?: string; targetOffset?: number; resolution?: Pick<ResolutionDraft, "id"> }, kind: ProposalKind = "typo"): string {
   // 同じ語が並ぶ行の指摘は、原文が行ぜんたいで同じになる。語の位置も入れないと、片方が落ちる（引継ぎ書 315章）
-  const at = finding.targetOffset === undefined ? "" : `@${finding.targetOffset}`;
+  // `-1`（どの語か決められない）は位置ではないので入れない（本体の `proposalId` と同じ）
+  const at = finding.targetOffset === undefined || finding.targetOffset < 0 ? "" : `@${finding.targetOffset}`;
   // 矛盾検知は、同じ文に別の観点の食い違いが重なることがある（呼び方と場所など）。観点も番号に入れ、片方が落ちないようにする
   if (kind === "contradiction") return `矛盾検知:${finding.path}#${finding.line}#${finding.reason ?? ""}#${finding.target}`;
   // 1つの文が、2つの伏線を回収していることがある。伏線の番号も入れる
@@ -117,10 +119,10 @@ export function parseProposals(raw: string | null | undefined): TypoProposal[] {
         isCompared((item as Record<string, unknown>).compare) &&
         isLedgerDraft((item as Record<string, unknown>).foreshadow, ["label", "note", "quote"]) &&
         isLedgerDraft((item as Record<string, unknown>).resolution, ["id", "label", "quote"]) &&
-        // 語の位置の壊れた指摘は読まない（位置だけ捨てると、最初に出る同じ語へ当たる）
+        // 語の位置・見つけたときの行の壊れた指摘は読まない（それだけ捨てると、最初に出る同じ語や、次の同じ語へ当たる）
         ((item as Record<string, unknown>).targetOffset === undefined || Number.isInteger((item as Record<string, unknown>).targetOffset)) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).explanation) &&
-        ["at", "group", "lineText"].every((key) => ["undefined", "string"].includes(typeof (item as Record<string, unknown>)[key])) &&
+        ["at", "group", "lineText", "lineAtDetection"].every((key) => ["undefined", "string"].includes(typeof (item as Record<string, unknown>)[key])) &&
         [undefined, "proofread", "ijidokun", "notation", "deviation", "contradiction", "foreshadow", "resolution"].includes((item as Record<string, unknown>).kind as string | undefined)
     );
   } catch {

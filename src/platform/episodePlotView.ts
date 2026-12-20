@@ -1,4 +1,4 @@
-import { chapterAtManuscriptLine, EPISODE_PLOTS_DIR, episodePlotFileName, parseEpisodePlot, parseEpisodeFileName, type EpisodePlotDoc } from "../shared";
+import { EPISODE_PLOTS_DIR, episodePlotFileName, manuscriptEpisodePlotChapter as chapterOfManuscript, parseEpisodePlot, type EpisodePlotDoc } from "../shared";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import { readTextFile } from "./textFile";
 
@@ -19,10 +19,8 @@ export type EpisodePlotView =
   | { kind: "ok"; chapter: number; text: string; doc: EpisodePlotDoc };
 
 /**
- * 原稿の、いまの話の話数（単話プロットの置き場を決める話数）。統合の `features/episodePlotNav.ts` の
- * `manuscriptEpisodePlotChapter` と同じ順（そちらは vscode に頼るので借りられない）：
- * 合本はカーソルの行の話（`chapterAtManuscriptLine`）→ 走査の結果（`chapterEnd ?? chapterStart`。統合の `plotMode.ts` の
- * `episodePlotChapterOf` と同じ。`plotMode` は作品の台帳まで引き込むので借りない）→ ファイル名。読めなければ null（推測で埋めない）
+ * 原稿の、いまの話の話数（単話プロットの置き場を決める話数）。決め方は統合の core の `manuscriptEpisodePlotChapter`（1.19.2 で
+ * 借りられるようになった）：合本はカーソルの行の話 → 走査の結果 → ファイル名。読めなければ null（推測で埋めない）
  */
 export function manuscriptEpisodePlotChapter(
   fileName: string,
@@ -32,11 +30,8 @@ export function manuscriptEpisodePlotChapter(
   /** 走査（`scanWorkFolder`）が返したこの話。無ければ undefined */
   scanned: { chapterStart?: number | null; chapterEnd?: number | null } | undefined
 ): number | null {
-  const inCollected = chapterAtManuscriptLine(rawText, line);
-  if (inCollected !== undefined) return inCollected;
-  if (scanned) return scanned.chapterEnd ?? scanned.chapterStart ?? null;
-  const parsed = parseEpisodeFileName(fileName);
-  return parsed.chapterEnd ?? parsed.chapterStart ?? null;
+  const episodes = scanned ? [{ filePath: fileName, chapterStart: scanned.chapterStart ?? null, chapterEnd: scanned.chapterEnd ?? null }] : [];
+  return chapterOfManuscript(fileName, rawText, line, episodes);
 }
 
 /** その話の単話プロットの置き場 */

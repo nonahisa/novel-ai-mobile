@@ -3304,7 +3304,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
         }
         const outcome = await applyProposal(store, proposal, touchedRecorder(store));
         // 同じ行の別の直しと重なるときの理由は長いので、窓で出す（指摘は残す）
-        if (outcome.kind === "overlap" || (outcome.kind === "failed" && outcome.reason === "review_locked")) void tell(applyOutcomeText(outcome));
+        if (outcome.kind === "overlap" || outcome.kind === "unsureTarget" || (outcome.kind === "failed" && outcome.reason === "review_locked")) void tell(applyOutcomeText(outcome));
         else toast(applyOutcomeText(outcome));
         // 当てた・当てられなくなった指摘は外す。書けなかった（外で変わった など）・重なったときは残す
         if (outcome.kind === "applied" || outcome.kind === "stale") repaint(withoutProposal(readProposals(globalThis.localStorage), accept));

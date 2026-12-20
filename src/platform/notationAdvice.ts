@@ -1,8 +1,7 @@
 import {
   buildNotationAdvicePrompt,
   buildNotationAdviceSchema,
-  NOTATION_ADVICE_EXCERPT_MAX_CHARS,
-  NOTATION_ADVICE_EXCERPTS_PER_FORM,
+  notationMaterial,
   NOTATION_ADVICE_SYSTEM_PROMPT,
   NOTATION_ADVICE_TEMPERATURE,
   notationAdviceChoices,
@@ -27,23 +26,8 @@ export type NotationAdviceOutcome =
   | { kind: "unreadable" }
   | { kind: "cancelled" };
 
-/**
- * AI へ渡す材料（統合の `features/checkNotation.ts` の `notationMaterial` と同じ。そちらは vscode に頼るので借りられない）。
- * 数と出現例の両方を渡す。本文は送らず、渡すのはこの組の出てくる行だけ（書き方ごとに3行まで・1行80字まで）
- */
-export function notationAdviceMaterial(group: NotationVariantGroup): NotationAdviceGroup {
-  return {
-    label: group.label,
-    forms: group.forms.map((form) => ({
-      surface: form.surface,
-      count: form.occurrences.length,
-      excerpts: form.occurrences
-        .slice(0, NOTATION_ADVICE_EXCERPTS_PER_FORM)
-        .map((occurrence) => occurrence.lineText.trim().slice(0, NOTATION_ADVICE_EXCERPT_MAX_CHARS))
-        .filter(Boolean),
-    })),
-  };
-}
+/** AI へ渡す材料（統合の core の `notationMaterial`。本文は送らず、渡すのはこの組の出てくる行だけ。1.24.4 の取り込みで写しをやめた） */
+export const notationAdviceMaterial: (group: NotationVariantGroup) => NotationAdviceGroup = notationMaterial;
 
 /** 確認の窓に出す字数（頼みの文の中の、抜粋の字の数） */
 export function notationAdviceExcerptChars(material: NotationAdviceGroup): number {
@@ -71,7 +55,7 @@ export async function adviseNotation(material: NotationAdviceGroup, workTitle: s
 }
 
 /**
- * 画面の1行（本体の `describeNotationAdvice` と同じ言い方。そちらは vscode に頼るので借りられない）。
+ * 画面の1行（本体の `describeNotationAdvice` と同じ言い方。揃える先の見せ方 `shown` を足してあるので、借りずに持つ）。
  * `shown` は揃える先の、画面のボタンと同じ名前（書き方と見せ方が違う組があるため）
  */
 export function describeNotationAdvice(advice: NotationAdvice, shown: (surface: string) => string = (surface) => surface): string {

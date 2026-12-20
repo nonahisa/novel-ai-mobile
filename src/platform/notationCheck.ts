@@ -20,6 +20,8 @@ import {
   type NotationOccurrence,
   type NotationSource,
   type NotationVariantGroup,
+  detectionLineOf,
+  type CarriedAim,
 } from "../shared";
 import type { FileStore } from "./fileStore";
 import { toStorePath } from "./paths";
@@ -164,7 +166,7 @@ export function notationFixCount(group: NotationVariantGroup, keep: string): num
 }
 
 export interface NotationFindings {
-  findings: (TypoFinding & { explanation?: string; group: string; lineText: string; targetOffset?: number })[];
+  findings: (TypoFinding & { explanation?: string; group: string; lineText: string })[];
   /** 同じ行に同じ語が続いていて、その1か所だけを指せなかった数（ほかを直してから、もう一度走らせれば出る） */
   unplaced: number;
 }
@@ -213,20 +215,22 @@ const MAX_PAD = 16;
  * 変えて探す。どう広げても決まらなければ、原文を行ぜんたいにして、語の位置を数で持つ（本体 1.17.2 の `targetOffset`。行が一字でも
  * 違えば当たらない）。それでもその位置に語が無ければ undefined（別の所を替えるより、出さない）
  */
-function placeOf(occurrence: NotationOccurrence, target: string, suggestion: string): { original: string; targetOffset?: number } | undefined {
+function placeOf(occurrence: NotationOccurrence, target: string, suggestion: string): CarriedAim | undefined {
   const { lineText, column } = occurrence;
+  // 窓だけで指す指摘には、同じ語（か、直したあとの形）が行にほかにもあるときだけ、見つけたときの行を添える（本体と同じ）
+  const seen = detectionLineOf(lineText, column, target, suggestion);
   const hits = (original: string, targetOffset?: number): boolean => {
     const applied = applyFindingToText(lineText, { line: 1, original, target, suggestion, ...(targetOffset === undefined ? {} : { targetOffset }) });
     return applied.kind === "applied" && applied.at === column;
   };
   const shared = buildUniqueContext(lineText, column, target.length);
-  if (hits(shared)) return { original: shared };
+  if (hits(shared)) return { original: shared, ...seen };
   for (let pad = 1; pad <= MAX_PAD * 2; pad++) {
     for (let left = Math.min(pad, MAX_PAD); left >= 0; left--) {
       const right = pad - left;
       if (right > MAX_PAD) break;
       const original = lineText.slice(Math.max(0, column - left), column + target.length + right);
-      if (hits(original)) return { original };
+      if (hits(original)) return { original, ...seen };
     }
   }
   return hits(lineText, column) ? { original: lineText, targetOffset: column } : undefined;

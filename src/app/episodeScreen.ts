@@ -39,7 +39,7 @@ import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./term
 import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
-import { CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, UNSURE_TARGET_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
+import { AMBIGUOUS_AI_REASON, CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, UNSURE_TARGET_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
 import { reviewLockNoticeFor } from "../platform/reviewLockGate";
 import { wantsOwnKeyboard } from "./kanaKeys";
 import { mountOwnKeyboard } from "./ownKeyboard";
@@ -1659,6 +1659,7 @@ export function mountEpisodeScreen(
     const applied = applyFindingCarrying(path, proposal, proposal.at, text);
     // 同じ行の別の直しと重なる：当てずに残し、理由を出す（外さない）
     if (applied.kind === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
+    if (applied.kind === "unsureTarget") return void tell(AMBIGUOUS_AI_REASON);
     writeProposals(globalThis.localStorage, withoutProposal(all, proposal.id));
     if (applied.kind !== "applied") {
       options.toast("本文が変わっていて、直す所が見つかりません。この指摘は外しました");

@@ -244,9 +244,9 @@ export {
   TYPO_DICTIONARY_LIMIT,
 } from "novel-ai-assistant/src/prompts/typoCheck";
 export { parseTypoCheckResult, validateTypoIssues, looksArchaicText, type AcceptedTypoIssue } from "novel-ai-assistant/src/core/typoCheckValidation";
-export { applyFindingToText, type LineEdit } from "novel-ai-assistant/src/core/findingApply";
+export { applyFindingToText, carriedAimOf, type CarriedAim, type LineEdit } from "novel-ai-assistant/src/core/findingApply";
 // 同じ行に指摘・提案が2件あるときの付け替え（本体 1.15.2。設計書 6.96.5。`platform/sameLine.ts` が呼ぶ）
-export { LineEditJournal, SAME_LINE_OVERLAP_REASON, carryAroundDetection } from "novel-ai-assistant/src/core/lineEditJournal";
+export { AMBIGUOUS_AI_REASON, LineEditJournal, SAME_LINE_OVERLAP_REASON, carryAroundDetection } from "novel-ai-assistant/src/core/lineEditJournal";
 export { toOpenAIJsonSchema, toGeminiSchema } from "novel-ai-assistant/src/ai/jsonSchema";
 // 推敲（段2。2026-11-18）：頼みの文・スキーマ・答えの読み方と確かめ・作品の作法・直さない語
 export {
@@ -343,7 +343,7 @@ export { detectNotationVariants, dialogueOnlySurfaces, type NotationOccurrence, 
 export { describeKoyobunReference } from "novel-ai-assistant/src/core/koyobunNotationTable";
 export { DIGIT_WIDTH_FULL, DIGIT_WIDTH_HALF, digitWidthReplacement, isDigitWidthTarget, isFullWidthDigit, isHalfWidthDigit } from "novel-ai-assistant/src/core/digitWidth";
 export { buildUniqueContext } from "novel-ai-assistant/src/core/uniqueContext";
-export { describeTargetOrdinal, originalStartIn, targetOffsetIn } from "novel-ai-assistant/src/models/targetOffset";
+export { describeTargetOrdinal, detectionLineOf, originalStartIn, targetOffsetIn } from "novel-ai-assistant/src/models/targetOffset";
 // 作者が足した項目の定義（`設定/custom_fields.json`。設定資料の1件に出す。2026-11-21）
 export { parseCustomFieldSet, fieldsFor, type CustomFieldDefinition, type CustomFieldSet } from "novel-ai-assistant/src/models/customField";
 // 各話あらすじ（段2。2026-11-18）：台帳の形・差し込み・頼みの文・答えの確かめ・本文の分け方とハッシュ
@@ -387,7 +387,7 @@ export { postingSiteInfo, siteProfile, type PostingSiteId } from "novel-ai-assis
   編集者の提案と決定の突き合わせは本体と同じものを使う（`app/noteBoard.ts`・`platform/editorProposals.ts`）
 */
 export { parseMemos, type SceneMemo } from "novel-ai-assistant/src/core/sceneMemo";
-export { buildHandProposal, describeDecisionCounts, handProposalTarget, isOpinionOnly, locateProposal, proposalId, resolveProposals, summarizeDecisions, type ProposalDecisionStatus, type ProposalLine, type ProposalView } from "novel-ai-assistant/src/models/proposal";
+export { buildHandProposal, describeDecisionCounts, handProposalTarget, isOpinionOnly, locateProposal, proposalId, resolveProposals, summarizeDecisions, type Proposal, type ProposalDecisionStatus, type ProposalLine, type ProposalView } from "novel-ai-assistant/src/models/proposal";
 // 設定資料の1件を本文から読み直す（本体の［AIで再読込］と同じ頼み・検算・反映。2026-11-22）
 export {
   MISATTRIBUTED_KEY,
@@ -518,7 +518,7 @@ export { LOCK_REFRESH_INTERVAL_MS, decideLockRefresh } from "novel-ai-assistant/
 export { reviewLockBannerText, reviewLockDetail, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage } from "novel-ai-assistant/src/core/reviewLockMessages";
 // 編集者の提案を、届いたときの行の文で探す（本体 1.15.8。設計書 6.96.5。`platform/sameLine.ts`・`platform/editorProposals.ts` が呼ぶ）
 export { arrivalLineOf, locateProposalLine, proposalLineNeedsLookup } from "novel-ai-assistant/src/core/proposalLineShift";
-export { decisionLinesOf, parseProposalLines, proposalLinesOf } from "novel-ai-assistant/src/core/proposalLines";
+export { decisionLinesOf, parseProposalLines, proposalLinesOf, withFreeId } from "novel-ai-assistant/src/core/proposalLines";
 export { handProposalCategory, handProposalHistory, handSelectionOf, isOpinionOnlyAnswer, matchesSavedText, quoteHandTarget, type HandProposalKind } from "novel-ai-assistant/src/core/handProposalRules";
 export { editHistoryEntry } from "novel-ai-assistant/src/core/editHistoryFormat";
 /** 作者の側：編集用の写しとの行き来（設計書 13.5.1。段 4-6） */
@@ -530,7 +530,7 @@ export { editorLockedFiles, hasLockedUnder, isInsideRecoveryDirectory, isLockedF
 // 単話プロットを書きながら見る（2026-12-12。引継ぎ書 318章）。置き場は `設定/episode-plots/第N話.md`
 export { parseEpisodePlot, type EpisodePlotDoc } from "novel-ai-assistant/src/core/episodePlotDoc";
 export { EPISODE_PLOTS_DIR, episodePlotFileName } from "novel-ai-assistant/src/core/resumeSheet";
-export { chapterAtManuscriptLine } from "novel-ai-assistant/src/core/episodePlotOrder";
+export { manuscriptEpisodePlotChapter } from "novel-ai-assistant/src/core/episodePlotOrder";
 // 表記ゆれの助言（どちらへ揃えるかを AI に1回訊く。2026-12-12。引継ぎ書 320章）：頼みの文と検算は統合のまま。材料の組み方は `platform/notationAdvice.ts`
 export {
   buildNotationAdvicePrompt,
@@ -542,4 +542,5 @@ export {
   notationAdviceChoices,
   type NotationAdviceGroup,
 } from "novel-ai-assistant/src/prompts/notationAdvice";
+export { notationMaterial } from "novel-ai-assistant/src/core/notationAdviceMaterial";
 export { parseNotationAdvice, type NotationAdvice } from "novel-ai-assistant/src/core/notationAdviceValidation";

@@ -17,6 +17,8 @@ import {
   type HandProposalKind,
   type ProposalDecisionStatus,
   type ProposalView,
+  withFreeId,
+  type Proposal,
 } from "../shared";
 import { appendLedger } from "./editorLedger";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
@@ -169,7 +171,7 @@ export async function acceptMarkersFor(store: FileStore, workRoot: string, propo
  * 検出の指摘を提案として置くときの、届いたときの行の手がかり（本体の提案パネルの `savedLineOf` と同じ）。保存してある本文が
  * 読めない・その行に原文が無い（検出のあとで本文が変わった）ときは持たせない（違う文を持たせると、採る側がその文の行を探しに行く）
  */
-async function savedLineOf(store: FileStore, workRoot: string, path: string, line: number, original: string): Promise<ReturnType<typeof arrivalLineOf>> {
+async function savedLineOf(store: FileStore, workRoot: string, path: string, line: number, original: string, lineAtDetection?: string): Promise<ReturnType<typeof arrivalLineOf>> {
   let text: string;
   try {
     text = (await readTextFile(store, path)).text.replace(/\r\n?/g, "\n");
@@ -178,6 +180,7 @@ async function savedLineOf(store: FileStore, workRoot: string, path: string, lin
   }
   const lineText = text.split("\n")[line - 1];
   if (lineText === undefined || original === "" || !lineText.includes(original)) return {};
+  if (lineAtDetection !== undefined && lineText !== lineAtDetection) return {};
   return arrivalLineOf(text, line, await readWorkMemoMarkers(store, workRoot).catch(() => undefined));
 }
 
@@ -193,7 +196,7 @@ export async function placeDetectedProposal(input: {
   workRoot: string;
   /** 置き場の根からの道 */
   path: string;
-  finding: { line: number; original: string; target: string; suggestion: string; reason: string; targetOffset?: number };
+  finding: { line: number; original: string; target: string; suggestion: string; reason: string; targetOffset?: number; lineAtDetection?: string };
   kind: keyof typeof DETECTION_CATEGORY;
   editor: string;
   now?: Date;
@@ -201,9 +204,12 @@ export async function placeDetectedProposal(input: {
   const now = (input.now ?? new Date()).toISOString();
   const file = input.path.startsWith(`${input.workRoot}/`) ? input.path.slice(input.workRoot.length + 1) : input.path;
   const category = DETECTION_CATEGORY[input.kind];
-  const { line, original, target, suggestion, reason, targetOffset } = input.finding;
-  const arrival = await savedLineOf(input.store, input.workRoot, input.path, line, original);
-  await appendLedger(input.store, input.workRoot, EDITOR_PROPOSALS_PATH, proposalLinesOf([{ id: bodyProposalId(file, line, target, suggestion, targetOffset), time: now, proposer: input.editor, file, line, original, target, suggestion, reason, category, ...(targetOffset === undefined ? {} : { targetOffset }), ...arrival }]));
+  const { line, original, target, suggestion, reason, targetOffset, lineAtDetection } = input.finding;
+  const arrival = await savedLineOf(input.store, input.workRoot, input.path, line, original, lineAtDetection);
+  const proposal: Proposal = { id: bodyProposalId(file, line, target, suggestion, targetOffset), time: now, proposer: input.editor, file, line, original, target, suggestion, reason, category, ...(targetOffset === undefined ? {} : { targetOffset }), ...arrival };
+  // 番号は行・直す語・直し方から作るので、「よい。よい。」の1つめと2つめが同じになる。台帳にほかの所への提案があれば、別の番号にする（本体の決まり）
+  const placed = withFreeId(await readEditorProposals(input.store, input.workRoot), proposal);
+  await appendLedger(input.store, input.workRoot, EDITOR_PROPOSALS_PATH, proposalLinesOf([placed]));
   await appendLedger(input.store, input.workRoot, EDIT_HISTORY_PATH, [
     editHistoryEntry({ time: now, actor: "editor", actorName: input.editor, action: `${category}の修正を提案した`, file, detail: `${line}行 「${target}」→「${suggestion}」`, editorLogin: input.editor }),
   ]);

@@ -1,13 +1,16 @@
 import {
+  AMBIGUOUS_AI_REASON,
   LineEditJournal,
   SAME_LINE_OVERLAP_REASON,
   applyFindingToText,
+  carriedAimOf,
   carryAroundDetection,
   locateProposal,
   locateProposalLine,
   originalStartIn,
   proposalLineNeedsLookup,
   targetOffsetIn,
+  type CarriedAim,
   type LineEdit,
   type MemoMarkers,
 } from "../shared";
@@ -23,6 +26,8 @@ import {
  * - 付け替えるのは、控えの鎖が一続きで、最後の控えのあと誰もその行に手を入れていないときだけ（作者が手で直した行には当てない）
  * - **原文の中で直す語が始まる位置（`targetOffset`。本体 1.17.2）は、原文と必ず一緒に運ぶ**。同じ語が1行に並ぶ行の指摘だけが持つ。
  *   落とすと、最初に出る同じ語を替えてしまう（「よい、よい、よい」の3つめを採って1つめが替わる。引継ぎ書 315章）
+ * - **見つけたときの行の文（`lineAtDetection`。本体 1.17.3）も、原文・位置と一緒に運ぶ**。同じ語が行に2つ以上ある指摘と、直したあとの形が
+ *   もう行にある指摘だけが持ち、行が一字でも違えば当てない。落とすと、作者が手で直したあとの行で、次の同じ語を替えてしまう（343章）
  * - 2つの直しが重なる（直す字が書き換わった・前に同じ句ができた）ときは、当てずに残して理由を出す（`overlap`）
  * - 時刻の無い AI の指摘（0.9.2 までに覚えたもの）は付け替えない（どの控えからたどってよいか決められない）。今までどおり外れる
  * - 台帳（proposals.jsonl）と端末の覚えの原文は書き換えない。付け替えるのは当てる計算だけ
@@ -52,7 +57,9 @@ export type SameLineOutcome =
   /** 同じ行の別の直しと重なる。当てずに残す */
   | { kind: "overlap" }
   /** 本文が変わっていて、直す所が見つからない */
-  | { kind: "stale" };
+  | { kind: "stale" }
+  /** 同じ語が並んでいて、どの語への指摘か決められない。当てずに残す */
+  | { kind: "unsureTarget" };
 
 interface Replacement {
   line: number;
@@ -61,18 +68,17 @@ interface Replacement {
   suggestion: string;
   /** 原文の中で直す語が始まる位置。無ければ最初に出る語 */
   targetOffset?: number;
+  /** 見つけたときの行の文。あれば、行がこれと同じときだけ当てる */
+  lineAtDetection?: string;
 }
 
-/** 原文と、その中の語の位置を、いつも組で扱う（片方だけ移さない） */
-interface Placed {
-  original: string;
-  targetOffset?: number;
-}
-const offsetOf = (item: Placed): { targetOffset?: number } => (item.targetOffset === undefined ? {} : { targetOffset: item.targetOffset });
-const movedTo = <T extends Placed>(item: T, carried: Placed): T => {
-  const { targetOffset: _old, ...rest } = item;
-  return { ...rest, original: carried.original, ...offsetOf(carried) } as T;
-};
+/** 原文・その中の語の位置・見つけたときの行を、いつも組で扱う（どれかだけ移さない。本体の `CarriedAim`） */
+const aimOf = (item: CarriedAim): CarriedAim => ({
+  original: item.original,
+  ...(item.targetOffset === undefined ? {} : { targetOffset: item.targetOffset }),
+  ...(item.lineAtDetection === undefined ? {} : { lineAtDetection: item.lineAtDetection }),
+});
+const movedTo = <T extends CarriedAim>(item: T, carried: CarriedAim): T => ({ ...item, ...carriedAimOf(carried) });
 
 function outcomeAt(text: string, item: Replacement, atInLine: number, appliedText: string): SameLineOutcome {
   const lines = text.split("\n");
@@ -94,8 +100,9 @@ function outcomeAt(text: string, item: Replacement, atInLine: number, appliedTex
  * @param time 指摘を覚えた時刻（ISO 8601）。無ければ付け替えない
  */
 export function applyFindingCarrying(path: string, finding: Replacement, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): SameLineOutcome {
+  if (finding.targetOffset !== undefined && targetOffsetIn(finding) === -1) return { kind: "unsureTarget" };
   let applied = applyFindingToText(text, finding);
-  const query = { original: finding.original, target: finding.target, line: finding.line, ...offsetOf(finding) };
+  const query = { ...aimOf(finding), target: finding.target, line: finding.line };
   if (applied.kind === "originalMissing") {
     if (time === undefined) return { kind: "stale" };
     const carried = carryAroundDetection(journal, keyOf(path), query, time, text, false);
@@ -120,8 +127,11 @@ export interface PlacedProposal extends Replacement {
 /** 作品のメモの印。読めなかった（作品の設定が壊れている）ときは "unreadable" */
 export type AcceptMarkers = MemoMarkers | "unreadable";
 
+/** AI の指摘で、どの語への指摘か決められずに断ったときの知らせ（本体の文。見つけ直しても同じなので、そうは言わない） */
+export { AMBIGUOUS_AI_REASON };
+
 /** 設定ファイルが読めないので当てられない（作者の決定 2026-12-10「設定が読めないときは断る」） */
-export type AcceptOutcome = SameLineOutcome | { kind: "configUnreadable" } | { kind: "unsureTarget" };
+export type AcceptOutcome = SameLineOutcome | { kind: "configUnreadable" };
 
 /** 直す語の位置が読めない・その位置に語が無い提案を断ったときの知らせ（本体の `reviewProposals.ts` と同じ考え：最初に出る語へ倒さない） */
 export const UNSURE_TARGET_REASON =
@@ -160,7 +170,7 @@ export function acceptProposalCarrying(path: string, placed: PlacedProposal, tim
   if (line === "refuse") return { kind: "stale" };
   const proposal = { ...placed, line };
   let located = locateProposal(text, proposal);
-  const query = { original: proposal.original, target: proposal.target, line: proposal.line, ...offsetOf(proposal) };
+  const query = { ...aimOf(proposal), target: proposal.target, line: proposal.line };
   if (located.kind === "originalMissing" && time !== undefined) {
     const carried = carryAroundDetection(journal, keyOf(path), query, time, text, false);
     if (carried.kind === "broken") return { kind: "overlap" };
@@ -203,14 +213,14 @@ export function proposalPlaceShown(path: string, proposal: PlacedProposal, time:
 
 /**
  * 画面に出すときの原文（電話の全画面の蛍光ペン）。原文がその行にまだ在ればそのまま。消えていて、控えから付け替えられるなら
- * 付け替えた原文（直す語の位置も一緒に）。どちらでもなければ元の原文（呼ぶ側は、見つからなければ行ぜんたいに印を付ける）
+ * 付け替えた原文（直す語の位置・見つけたときの行も一緒に）。どちらでもなければ元の原文（呼ぶ側は、見つからなければ行ぜんたいに印を付ける）
  */
-export function shownOriginal(path: string, item: { line: number; original: string; target: string; targetOffset?: number }, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): { original: string; targetOffset?: number } {
+export function shownOriginal(path: string, item: CarriedAim & { line: number; target: string }, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): CarriedAim {
   const lineText = text.split("\n")[item.line - 1] ?? "";
-  const own = { original: item.original, ...offsetOf(item) };
+  const own = aimOf(item);
   if (originalStartIn(lineText, item) !== -1 || time === undefined) return own;
   const carried = carryAroundDetection(journal, keyOf(path), { ...own, target: item.target, line: item.line }, time, text, false);
-  return carried.kind === "carried" ? { original: carried.original, ...offsetOf(carried) } : own;
+  return carried.kind === "carried" ? aimOf(carried) : own;
 }
 
 let follower: ((path: string, change: LineChange) => void) | undefined;

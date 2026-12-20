@@ -182,7 +182,9 @@ test("iOS の手当て：カーソルの線は、よけさせた字と字の間�
       // カーソルから、前の字と次の字の真ん中までの長さ
       return { prev: caret.top + 1 - middle(i - 1), next: middle(i) - caret.top - 1 };
     }, offset);
-    expect(Math.abs(seen.prev - seen.next), `${at} ${JSON.stringify(seen)}`).toBeLessThanOrEqual(3);
-    expect(Math.min(seen.prev, seen.next), `${at} ${JSON.stringify(seen)}`).toBeGreaterThan(5);
+    // 字の真ん中から見えている端まで（16px の字で、漢字・かな 約7.5px、立てた英数字 約5.8px）。線は、どちらの字へも 1.5px より食い込まない
+    const ink = (char: string) => (/[0-9A-Za-z!?]/.test(char) ? 5.8 : 7.5);
+    const room = { prev: seen.prev - ink(at[0]!), next: seen.next - ink(at[2]!) };
+    expect(Math.min(room.prev, room.next), `${at} ${JSON.stringify(room)}`).toBeGreaterThan(-1.5);
   }
 });

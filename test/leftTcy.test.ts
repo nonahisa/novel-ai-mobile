@@ -29,6 +29,10 @@ describe("awayShifts（立てた1字のまわりの字をよけさせる量）",
   it("段落の頭から続く数字は、上へはほとんど動かさず、下へ広げる（字下げが浅く見えない）", () => {
     for (const text of ["　1年2月3日4時5分6秒に", "3月5日は雨", "　3時に"]) {
       const shifts = awayShifts(text, tcyRuns(text));
+      // 後ろに別のまとまりがあっても、「、」の空きで吸うので、頭の数字はほとんど押し上げられない
+      const more = `${text}、あ!い?う`;
+      const first = text.search(/[0-9]/);
+      expect(awayShifts(more, tcyRuns(more), (one) => (one === "!" ? 0.24 : 0.1)).get(first) ?? 0, more).toBeGreaterThanOrEqual(-0.16);
       const values = [...text].map((_, i) => shifts.get(i) ?? 0);
       expect(Math.min(...values), text).toBeGreaterThanOrEqual(-0.0501);
       expect(Math.max(...values), text).toBeLessThanOrEqual(0.4501);

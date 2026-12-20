@@ -31,6 +31,8 @@ export const HEAD_UP_EM = AWAY_EM / 2;
 export const HEAD_DOWN_EM = 0.45;
 /** まとまりの外で、元の位置へ戻していく1字あたりの量（ほかのまとまりの、間を空けた所では戻さない。空けた間が縮む） */
 const BACK_EM = AWAY_EM / 3;
+/** 「、」の後ろなど、もともと半字ぶん空いている所で戻してよい量（両側のまとまりが使っても、空きの中に収まる） */
+const BACK_OPEN_EM = 0.2;
 
 /** 半角の字（寝ている並び）と改行。よけさせず、ここでまとまりを切る */
 const HARD = /[!-~｡-ﾟ\n]/;
@@ -70,6 +72,11 @@ export function awayShifts(text: string, runs: readonly TcyRun[], awayOf: AwayOf
       if (!a || !b) return 0;
       return Math.max(a.one && !OPEN_BEFORE.test(b.char) ? awayOf(a.one) : 0, b.one && !OPEN_AFTER.test(a.char) ? awayOf(b.one) : 0);
     };
+    /** k 番目と k+1 番目の間で、元の位置へ戻してよい量 */
+    const back = (k: number): number => {
+      if (need(k)) return 0;
+      return OPEN_AFTER.test(units[k]!.char) || OPEN_BEFORE.test(units[k + 1]!.char) ? BACK_OPEN_EM : BACK_EM;
+    };
     const offsets = new Array<number>(units.length).fill(0);
     for (let k = 0; k < units.length - 1; k += 1) {
       if (!need(k)) continue;
@@ -87,12 +94,12 @@ export function awayShifts(text: string, runs: readonly TcyRun[], awayOf: AwayOf
         sum += need(n) * scale;
       }
       for (let n = k - 1, rest = up; n >= 0; n -= 1) {
-        if (!need(n)) rest -= BACK_EM;
+        rest -= back(n);
         if (rest < 0.001) break;
         offsets[n]! -= rest;
       }
       for (let n = last + 2, rest = down; n < units.length; n += 1) {
-        if (!need(n - 1)) rest -= BACK_EM;
+        rest -= back(n - 1);
         if (rest < 0.001) break;
         offsets[n]! += rest;
       }

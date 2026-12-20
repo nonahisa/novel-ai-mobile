@@ -74,7 +74,7 @@ jobs:
             echo "iOS に関わるファイルが変わらないので、ios を飛ばす"
           fi
   ios:
-    # iOS の土台（ios/）へ写せるかを見る。Xcode でのビルドは署名が要るので、ここでは行わない。
+    # iOS の土台（ios/）へ写せるかと、Swift が組めるか（シミュレーター向け・署名なし。2026-12-20）を見る。署名の要る実機向けは Mac で組む。
     # iOS に関わるファイルが変わらない PR では飛ばす（飛ばした確かめは、マージの決まりでは通ったものとして数える）
     needs: changes
     if: needs.changes.outputs.ios == 'true'
@@ -89,6 +89,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run sync:ios
+      - name: シミュレーター向けに組む（署名なし）
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build
   e2e:
     # 画面の自動テスト（pnpm run e2e。Playwright。作者 2026-11-12「CI に載せる」）。写真の撮影（shots）は入れない
     # windows-latest には Edge が入っているので、playwright.config.ts の channel: "msedge" でブラウザを取り寄せずに走る

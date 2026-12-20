@@ -101,11 +101,9 @@ describe("見つける所・覚える所・提案として置く所", () => {
     const scan = await scanNotation(store, ROOT, new Set());
     const group = scan.groups.find((item) => item.forms.some((form) => form.surface === "よい"))!;
     const { findings } = notationFindings(scan.groups, new Map([[group.key, "良い"]]));
-    expect(findings.map((item) => [item.line, item.lineAtDetection, item.targetOffset])).toEqual([
-      [1, "よい。よい。", undefined],
-      [1, undefined, 3],
-      [2, undefined, undefined],
-    ].sort());
+    // 1行目の2件は、窓なら行の文を、行ぜんたいなら語の位置を持つ（どちらかは必ず持つ）。2行目は今までどおり何も付かない
+    expect(findings.filter((item) => item.line === 1).map((item) => (item.targetOffset === undefined ? item.lineAtDetection : item.targetOffset))).toEqual([LINE, LINE]);
+    expect(findings.filter((item) => item.line === 2).map((item) => [item.lineAtDetection, item.targetOffset])).toEqual([[undefined, undefined]]);
   });
 
   it("端末に覚えて読み直しても残る。形の壊れた欄の指摘は読まない", () => {

@@ -4,9 +4,10 @@ import WebKit
 /**
  **キーボードが出終わったあと、WebView の高さを本当に見える高さにそろえる**（2026-12-20。引継ぎ書 338章）。
 
- iPad でキーボードを出したまま縦から横へ回すと、`@capacitor/keyboard`（8.0.6。9.0.0 も同じ）が、回している途中の WebView の枠から
- キーボードの高さを計算し、その値を使い続ける。シミュレーターでは引く高さが 428 のはずが 221 になり、本文の欄の下半分がキーボードの
- 陰に隠れたまま、閉じるまで直らなかった。
+ iPad でキーボードを出したまま回すと、iOS は回している途中に、仮の枠（横へ回すとき 高さ 221・幅 493、縦へ戻すとき 高さ 279）を
+ 「出る」と知らせ、回し終わってすぐ正しい枠（428・340）を知らせ直す。`@capacitor/keyboard`（8.0.6。9.0.0 も同じ）は、はじめの
+ 知らせから出した高さを、隠れるまで使い続ける（`stageManagerOffset`）。そのため、本文の欄の下半分がキーボードの陰に隠れたまま、
+ 閉じるまで直らなかった（2026-12-20 Mac のシミュレーターの記録で確かめた）。
 
  ここでは部品の計算を替えず、落ち着いたあとにキーボードの枠（端末が知らせる、終わりの枠）と窓の重なりを測り、WebView の枠が
  それと違うときだけそろえる。どうして違ったかは見ない（回した・キーボードの種類を替えた、のどれでも同じに直る）。
@@ -24,6 +25,8 @@ final class KeyboardFrameFixer: NSObject {
     static let settle: TimeInterval = 0.35
     /** 端末が重いと部品の分が遅れて届くことがあるので、もう一度見る */
     static let again: TimeInterval = 0.8
+    /** 隠れるときは、部品（0.01秒あと）と同じくすぐ戻す。待つと、閉じたあと下が空いて見える */
+    static let hide: TimeInterval = 0.02
     /** これより小さいずれは直さない（部品は高さの端数を落とす） */
     static let tolerance: CGFloat = 1
 
@@ -80,15 +83,17 @@ final class KeyboardFrameFixer: NSObject {
         }
         trace("知らせ \(note.name.rawValue)")
         let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0
-        schedule(after: duration)
+        // 隠れるときに戻すのは、ここでそろえた分だけ（`fit`）。回している途中の「隠れる」では何もしない
+        schedule(after: duration, early: shown ? nil : Self.hide)
     }
 
-    /** 前の予約は取り消して、落ち着いたころに2回見る */
-    private func schedule(after duration: TimeInterval) {
+    /** 前の予約は取り消して、落ち着いたころに2回見る（`early` があれば、その前にもう1回） */
+    private func schedule(after duration: TimeInterval, early: TimeInterval? = nil) {
         pending.forEach { $0.cancel() }
-        pending = [Self.settle, Self.settle + Self.again].map { delay in
+        let delays = [early, duration + Self.settle, duration + Self.settle + Self.again].compactMap { $0 }
+        pending = delays.map { delay in
             let work = DispatchWorkItem { [weak self] in self?.fit() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + duration + delay, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
             return work
         }
     }

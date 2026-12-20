@@ -18,7 +18,17 @@ import Capacitor
  2026-11-29 作者の答え「(ア) 書き出す口を足す」）。引数が無ければ何も足さない
  */
 class MainViewController: CAPBridgeViewController {
+    /** キーボードを出したまま回したあとの、WebView の高さの直し（引継ぎ書 338章） */
+    private var keyboardFixer: KeyboardFrameFixer?
+
+    override open func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        keyboardFixer?.turn(true)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.keyboardFixer?.turn(false) }
+    }
+
     override open func capacitorDidLoad() {
+        if let webView = bridge?.webView { keyboardFixer = KeyboardFrameFixer(webView: webView) }
         bridge?.registerPluginInstance(AiWorkPlugin())
         // 読み上げ（AVSpeechSynthesizer。端末で入れた拡張の声も使える。2026-11-29 作者の答え「声を Swift で読む」）
         bridge?.registerPluginInstance(ReadAloudPlugin())

@@ -2917,6 +2917,9 @@ html:has(.pull-zone) body {
   min-height: 96px;
   height: calc(100dvh - 52px - 24px - 52px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--kb-h, 0px) - var(--plot-strip-h, 0px));
 }
+.ms-layout[data-kb-symbols="on"] :is([data-tool="brackets"], [data-tool="dash"], [data-tool="ellipsis"]) {
+  display: none;
+}
 .ms-layout[data-kb-sides="on"] {
   display: block;
 }
@@ -3171,6 +3174,13 @@ html:has(.pull-zone) body {
   background: var(--accent);
   color: var(--surface);
   font-weight: 600;
+}
+/* 「数字記号」は4字なので、キーの幅に収める */
+.kb-type > span:nth-of-type(4) {
+  padding-inline: 1px;
+  font-size: 10px;
+  letter-spacing: -0.5px;
+  white-space: nowrap;
 }
 .kb-type .kb-pop {
   position: static;

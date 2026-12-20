@@ -14,7 +14,7 @@ export type KeyboardSides = "both" | "right" | "left";
 export type PadType = "kana" | "kata" | "latin" | "symbol";
 /** 字種キーを押すたびに進む順。フリックの向き（左・上・右・下）でも、この順に直に選べる */
 export const PAD_TYPES: readonly PadType[] = ["kana", "kata", "latin", "symbol"];
-export const PAD_TYPE_LABEL: Readonly<Record<PadType, string>> = { kana: "かな", kata: "カナ", latin: "英字", symbol: "数字" };
+export const PAD_TYPE_LABEL: Readonly<Record<PadType, string>> = { kana: "かな", kata: "カナ", latin: "英字", symbol: "数字記号" };
 
 export interface KeyboardPrefs {
   /** 左右の12キーの字種。1つだけ出すときは、出している側のもの */
@@ -45,20 +45,23 @@ export const FLICK_KANA: readonly string[][] = [
   ["、", "。", "？", "！", "…"],
 ];
 
-/** 記号の12キー（数字と、小説で使う印） */
+/**
+ * 数字記号の12キー：真ん中は数字、まわりは小説でよく使う印（2026-12-20 夜 作者の頼みと答え「数字が真ん中」）。
+ * 三点リーダーとダッシュは、1回で2つ分（小説の書き方。道具帯のボタンと同じ字）
+ */
 export const FLICK_SYMBOLS: readonly string[][] = [
-  ["1", "（", "「", "）", "」"],
-  ["2", "『", "【", "』", "】"],
-  ["3", "〈", "《", "〉", "》"],
+  ["1", "「", "『", "」", "』"],
+  ["2", "（", "〈", "）", "〉"],
+  ["3", "《", "【", "》", "】"],
   ["4", "！", "‼", "？", "⁉"],
-  ["5", "…", "・", "：", "；"],
-  ["6", "―", "〜", "＝", "＋"],
-  ["7", "♪", "☆", "★", "※"],
+  ["5", "……", "・", "――", "〜"],
+  ["6", "：", "＝", "；", "＋"],
+  ["7", "♪", "☆", "※", "★"],
   ["8", "％", "＆", "＠", "＃"],
   ["9", "￥", "＄", "／", "＼"],
   ["＊", "", "", "", ""],
-  ["0", "", "", "", ""],
-  ["、", "。", "？", "！", "…"],
+  ["0", "　", "", "", ""],
+  ["、", "。", "？", "！", "……"],
 ];
 
 /** 英字の12キー。10番目は［⇧］、空の字の向きには何も入らない */
@@ -292,7 +295,8 @@ export function readKeyboardPrefs(storage: Pick<Storage, "getItem"> | undefined)
     kind: oneOf(saved.kind, ["flick", "toggle", "keys"], "flick"),
     layout: oneOf(saved.layout, ["qwerty", "gojuu", "jis"], "qwerty"),
     sides: oneOf(saved.sides, ["both", "right", "left"], "both"),
-    left: oneOf(saved.left, PAD_TYPES, "kana"),
+    // 左右2つのはじめは、左が数字記号・右がかな（2026-12-20 夜 作者の答え）
+    left: oneOf(saved.left, PAD_TYPES, "symbol"),
     right: oneOf(saved.right, PAD_TYPES, "kana"),
   };
 }

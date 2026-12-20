@@ -36,6 +36,9 @@ import type { OwnKeyboardPane } from "./ownKeyboardPane";
  * - 指は1本ずつ番号で追う（両手で同時に押せる）。入れる順は押した順（`PressQueue`）
  */
 
+/** キーに見せる字。空白は見えないので名前で、2つ分の印は1つ分で（真ん中の数字に触れるため。入るのは2つ分） */
+const keyFace = (ch: string): string => (ch === "　" ? "空" : ch === "……" || ch === "――" ? ch[0]! : ch);
+
 /** この幅と高さがどちらも要る（スマホを横にしても、左右2つにはしない） */
 const TABLET_MIN = 600;
 
@@ -93,7 +96,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
           html += type === "latin" ? act("shift", "⇧", upper[id] ? "held" : "") : act("cycle", "゛゜小");
           continue;
         }
-        const around = prefs.kind === "flick" || type === "symbol" ? chars.slice(1).map((ch, d) => (ch ? `<small class="d${d + 1}">${escapeHtml(ch)}</small>` : "")).join("") : "";
+        const around = prefs.kind === "flick" || type === "symbol" ? chars.slice(1).map((ch, d) => (ch ? `<small class="d${d + 1}">${escapeHtml(keyFace(ch))}</small>` : "")).join("") : "";
         html += `<button type="button" tabindex="-1" class="kb-key" data-flick="${i}">${escapeHtml(chars[0]!)}${around}</button>`;
       }
       html += right[r] ?? "";
@@ -140,6 +143,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     root.dataset.kb = !shown ? "off" : sides ? (two ? "both" : onLeft ? "left" : "right") : "band";
     // 両脇に置くとき・左右2つを並べるときは、話の一覧と横の板をしまう（原稿と鍵盤の幅を残す。閉じれば元に戻る）
     if (layout) layout.dataset.kbSides = shown && (sides || two) ? "on" : "off";
+    // 左右のどちらかに数字記号が出ていれば、道具帯の「」・――・…… は要らない（フリックで入る。2026-12-20 夜 作者の頼み）
+    if (layout) layout.dataset.kbSymbols = shown && two && (prefs.left === "symbol" || prefs.right === "symbol") ? "on" : "off";
     parts.left.innerHTML = shown && sides && onLeft ? strip() + pad("left") : "";
     parts.right.innerHTML = shown && sides && onRight ? (two ? '<div class="kb-strip"></div>' : strip()) + pad("right") : "";
     parts.band.innerHTML = !shown || sides ? "" : two ? `<div class="kb-two">${pad("left")}<div class="kb-mid">${strip()}</div>${pad("right")}</div>` : `${strip()}${padKind ? `<div class="kb-one ${onLeft ? "left" : "right"}">${pad(onLeft ? "left" : "right")}</div>` : board()}`;
@@ -219,9 +224,9 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const pads = (kind: "flick" | "toggle", name: string): [string, string, Partial<KeyboardPrefs>][] =>
       tablet()
         ? [
-            [`${kind}-both`, `ダブル${name}`, { kind, sides: "both" }],
-            [`${kind}-right`, `シングル${name}（右）`, { kind, sides: "right" }],
-            [`${kind}-left`, `シングル${name}（左）`, { kind, sides: "left" }],
+            [`${kind}-both`, `ダブル${name}`, { kind, sides: "both", left: "symbol", right: "kana" }],
+            [`${kind}-right`, `シングル${name}（右）`, { kind, sides: "right", right: "kana" }],
+            [`${kind}-left`, `シングル${name}（左）`, { kind, sides: "left", left: "kana" }],
           ]
         : [[kind, name, { kind }]];
     const kinds: [string, string, Partial<KeyboardPrefs>][] = [
@@ -231,7 +236,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       ["gojuu", "キーボード：五十音", { kind: "keys", layout: "gojuu" }],
       ["jis", "キーボード：JIS かな", { kind: "keys", layout: "jis" }],
     ];
-    const items = kinds.map(([id, label, change]) => ({ id, change, label: label + now(Object.entries(change).every(([key, value]) => prefs[key as keyof KeyboardPrefs] === value)) }));
+    const items = kinds.map(([id, label, change]) => ({ id, change, label: label + now(Object.entries(change).every(([key, value]) => key === "left" || key === "right" || prefs[key as keyof KeyboardPrefs] === value)) }));
     const answer = await chooseFrom(items, "やめる", "キーボードの形");
     const change = items.find((item) => item.id === answer)?.change;
     if (change) {
@@ -323,7 +328,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const typeKey = key.dataset.typeKey !== undefined;
     if (!typeKey && (i === undefined || (prefs.kind === "toggle" && typeOf(id) !== "symbol"))) return;
     const chars = typeKey ? ["", ...PAD_TYPES.map((type) => PAD_TYPE_LABEL[type])] : padKeys(typeOf(id))[Number(i)]!;
-    key.insertAdjacentHTML("beforeend", `<span class="kb-pop">${chars.map((ch, d) => (ch && d > 0 ? `<i class="d${d}${d === direction ? " pick" : ""}">${escapeHtml(ch)}</i>` : "")).join("")}</span>`);
+    key.insertAdjacentHTML("beforeend", `<span class="kb-pop">${chars.map((ch, d) => (ch && d > 0 ? `<i class="d${d}${d === direction ? " pick" : ""}">${escapeHtml(keyFace(ch))}</i>` : "")).join("")}</span>`);
   };
   const release = (id: number): Press | undefined => {
     const press = presses.get(id);
@@ -399,6 +404,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       delete root.dataset.kb;
       root.style.removeProperty("--kb-h");
       if (layout) delete layout.dataset.kbSides;
+      if (layout) delete layout.dataset.kbSymbols;
     },
   };
 }

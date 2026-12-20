@@ -10,14 +10,15 @@ const PATH = "灯台守_確認用/本文/第1話 手紙.txt";
 const BODY = "姉から手紙が届いた。";
 type Prefs = { kind?: string; layout?: string; sides?: string; left?: string; right?: string };
 
-async function open(page: Page, size: [number, number], prefs: Prefs = {}): Promise<void> {
+async function open(page: Page, size: [number, number], prefs: Prefs | null = {}): Promise<void> {
   await page.setViewportSize({ width: size[0], height: size[1] });
   await page.addInitScript((saved) => {
     if (sessionStorage.getItem("seeded")) return;
     localStorage.setItem("novelai.debug.ownKeyboard", "on");
     localStorage.setItem("novelai.ownKeyboard.prefs", JSON.stringify(saved));
     sessionStorage.setItem("seeded", "1");
-  }, prefs);
+    // 両手でかなを打つ試験が多いので、左もかなで始める。null なら覚えの無いはじめの形
+  }, prefs === null ? {} : { left: "kana", ...prefs });
   await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY });
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
   await page.locator(".ep-list .ep").first().click();
@@ -157,7 +158,7 @@ test("左右の鍵盤は字種を別々に切り替えられる（作者の頼�
   const now = (part: string) => page.locator(`${part} .kb-type .now`);
   // 左だけを下へ動かして数字に。右はかなのまま
   await pressType(page, ".own-kb-left", 0, 40);
-  await expect(now(".own-kb-left")).toHaveText("数字");
+  await expect(now(".own-kb-left")).toHaveText("数字記号");
   await expect(now(".own-kb-right")).toHaveText("かな");
   await flick(page, 1, 0, 0, ".own-kb-right");
   expect(await composing(page)).toBe("か");
@@ -177,8 +178,37 @@ test("左右の鍵盤は字種を別々に切り替えられる（作者の頼�
   expect(await shown(page)).toBe(`${BODY}か3バAb`);
   await page.locator(".appbar-back").click();
   await page.locator(".ep-list .ep").first().click();
-  await expect(now(".own-kb-left")).toHaveText("数字");
+  await expect(now(".own-kb-left")).toHaveText("数字記号");
   await expect(now(".own-kb-right")).toHaveText("英字");
+});
+
+test("ダブルフリックのはじめは、左が数字記号・右がかな。……と――は1回で2つ分入り、道具帯の同じボタンは出ない。シングルでは出る", async ({ page }) => {
+  await open(page, TABLET, null);
+  const now = (part: string) => page.locator(`${part} .kb-type .now`);
+  await expect(now(".own-kb-left")).toHaveText("数字記号");
+  await expect(now(".own-kb-right")).toHaveText("かな");
+  await flick(page, 4, -40, 0, ".own-kb-left");
+  await flick(page, 4, 40, 0, ".own-kb-left");
+  await flick(page, 0, -40, 0, ".own-kb-left");
+  await flick(page, 0, 40, 0, ".own-kb-left");
+  await flick(page, 4, 0, 0, ".own-kb-left");
+  await flick(page, 10, -40, 0, ".own-kb-left");
+  expect(await shown(page)).toBe(`${BODY}……――「」5　`);
+  for (const id of ["brackets", "dash", "ellipsis"]) await expect(page.locator(`[data-tool="${id}"]`)).toBeHidden();
+  await expect(page.locator('[data-tool="ruby"]')).toBeVisible();
+  // 左もかなにすれば、記号の打ち場所が無くなるので、道具帯に戻る
+  await pressType(page, ".own-kb-left", -40, 0);
+  await expect(page.locator('[data-tool="dash"]')).toBeVisible();
+  // ［形］でダブルフリックを選び直すと、はじめの形に戻る。シングルにすると道具帯に戻る
+  await act(page, "settings").click();
+  await page.locator(".dialog-choices button", { hasText: "ダブルフリック" }).click();
+  await expect(now(".own-kb-left")).toHaveText("数字記号");
+  await expect(page.locator('[data-tool="dash"]')).toBeHidden();
+  if (process.env.KB_SHOT) await page.screenshot({ path: process.env.KB_SHOT });
+  await act(page, "settings").click();
+  await page.locator(".dialog-choices button", { hasText: "シングルフリック（左）" }).click();
+  await expect(now(".own-kb-left")).toHaveText("かな");
+  await expect(page.locator('[data-tool="dash"]')).toBeVisible();
 });
 
 test("両手：左の指を離す前に右の指で打っても、押した順に入る", async ({ page }) => {

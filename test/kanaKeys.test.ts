@@ -160,8 +160,8 @@ describe("両手で打つ", () => {
 
 test("覚えが壊れていれば既定（フリック・QWERTY・左右2つ）", () => {
   const read = (value: string | null) => readKeyboardPrefs({ getItem: () => value });
-  const usual = { kind: "flick", layout: "qwerty", sides: "both", left: "kana", right: "kana" };
+  const usual = { kind: "flick", layout: "qwerty", sides: "both", left: "symbol", right: "kana" };
   expect(read(null)).toEqual(usual);
   expect(read("{ 壊れ")).toEqual(usual);
-  expect(read('{"kind":"keys","layout":"jis","sides":"upside","left":"symbol","right":"hangul"}')).toEqual({ ...usual, kind: "keys", layout: "jis", left: "symbol" });
+  expect(read('{"kind":"keys","layout":"jis","sides":"upside","left":"latin","right":"hangul"}')).toEqual({ ...usual, kind: "keys", layout: "jis", left: "latin" });
 });

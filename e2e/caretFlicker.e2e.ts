@@ -147,3 +147,21 @@ function charBox(editor: Locator, i: number) {
     return { x: b.x, y: b.y, w: b.width, h: b.height };
   }, i);
 }
+
+// 2026-12-21 作者の iPad・Mac のシミュレーター：横書きで、こちらが押した所へ置き直すと、写しの折り返しの1字ずつずれた所へ
+// 上書きし、印も字から離れた所に出た。置き違えるのは縦書きだけなので、横書きは端末のカーソルと印のままにする（引継ぎ書 344章）
+test("横書きでは、押した所へ置き直さず、印もこちらで描かない。縦書きへ替えると、こちらで描く", async ({ page }) => {
+  const editor = await open(page);
+  if (!(await editor.evaluate((el) => el.classList.contains("horizontal")))) await page.locator("#orientToggle").click();
+  await expect(editor).toHaveClass(/horizontal/);
+  await editor.click({ position: { x: 60, y: 30 } });
+  await page.waitForTimeout(600);
+  expect(await editor.evaluate((el) => el.dataset.tapPending)).toBeUndefined();
+  await expect(editor).not.toHaveClass(/own-caret-shown/);
+  await expect(page.locator(".textarea-caret")).toBeHidden();
+  await page.locator("#orientToggle").click();
+  await expect(editor).toHaveClass(/vertical/);
+  await editor.click({ position: { x: 200, y: 60 } });
+  await expect(editor).toHaveClass(/own-caret-shown/);
+  await expect(page.locator(".textarea-caret")).toBeVisible();
+});

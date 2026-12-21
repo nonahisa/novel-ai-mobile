@@ -129,6 +129,9 @@ export function watchTextareaLongPress(area: HTMLTextAreaElement): () => void {
       lastTap !== undefined && e.timeStamp - lastTap.at < DOUBLE_TAP_MS && Math.hypot(pressAt.x - lastTap.x, pressAt.y - lastTap.y) <= DOUBLE_TAP_PX;
     lastTap = doubleTap ? undefined : { at: e.timeStamp, x: pressAt.x, y: pressAt.y };
     if (composing) return;
+    // 横書きでは押した所へ置き直さない：iPad は横書きなら正しい所へ置き、こちらの写しで測ると折り返しの1字ずつずれた所へ
+    // 上書きしていた（2026-12-21 作者の iPad・Mac のシミュレーター：5行目の頭を押して3字前）。置き違えるのは縦書きだけ
+    if (!getComputedStyle(area).writingMode.startsWith("vertical")) return;
     if (doubleTap) {
       // 2度押しの語の選びもこちらで（2026-11-20 iPad mini 実機 0.1.128 の T3：1度目の後に触らないようにしても、語が選ばれず
       // カーソルが置かれただけ。実機の iOS は、縦書きの textarea では長押しと同じく2度押しでも語を選ばないと見る）。

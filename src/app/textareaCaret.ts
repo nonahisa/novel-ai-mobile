@@ -29,7 +29,6 @@ export function watchOwnCaret(area: HTMLTextAreaElement, shiftOf: (offset: numbe
 
   const host = (): HTMLElement | null => area.parentElement;
   let lastAt = "";
-  area.classList.add("own-caret-shown");
   const hide = () => {
     caret.hidden = true;
     lastAt = "";
@@ -39,6 +38,11 @@ export function watchOwnCaret(area: HTMLTextAreaElement, shiftOf: (offset: numbe
     const parent = host();
     const pending = area.dataset.tapPending;
     // 指を置いているあいだは描き直さない（端末が置いた所へ1こま描くと、離してからこちらの所へ跳ぶ。`textareaLongPress.ts`）
+    // 横書きは iPad の印のままにする（ずれるのは縦書きだけ。写しの折り返しが欄と1字ずつ違い、横書きでは印が字から離れた所に
+    // 出た。2026-12-21 作者の iPad・Mac のシミュレーター）。縦書きのときだけ iOS の印を透明にして、こちらで描く
+    const own = getComputedStyle(area).writingMode.startsWith("vertical");
+    area.classList.toggle("own-caret-shown", own);
+    if (!own) return hide();
     if (area.dataset.tapPressing !== undefined && pending === undefined) return;
     const offset = pending !== undefined ? Math.min(Number(pending), area.value.length) : area.selectionStart;
     if (!parent || document.activeElement !== area || (pending === undefined && area.selectionStart !== area.selectionEnd)) return hide();
@@ -100,10 +104,14 @@ export function watchOwnCaret(area: HTMLTextAreaElement, shiftOf: (offset: numbe
   area.addEventListener(TAP_PLACED_EVENT, refresh);
   const resize = new ResizeObserver(refresh);
   resize.observe(area);
+  // 縦書き⇔横書きを替えたら、どちらの印を出すかを決め直す
+  const flip = new MutationObserver(refresh);
+  flip.observe(area, { attributes: true, attributeFilter: ["class", "style"] });
   window.visualViewport?.addEventListener("resize", refresh);
   return () => {
     cancelAnimationFrame(frame);
     resize.disconnect();
+    flip.disconnect();
     document.removeEventListener("selectionchange", onSelectionChange);
     area.removeEventListener("input", refresh);
     area.removeEventListener("focus", refresh);

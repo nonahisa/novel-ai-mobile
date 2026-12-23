@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ja" data-look="washi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AIに相談の案</title>
+<!-- ［AIに相談］の画面の案（2026-12-23。docs/AIに相談の案.md）。絵だけで、押せない。色と釦の形はアプリの本物の見た目を読む。
+  本文とやり取りは作り物。字数は、部品（src/platform/consult.ts）で同じくらいの大きさの作品を組んで数えたもの。
+  末尾に #1 #2 #3 #tablet を付けると、その1枚だけを出す（写真を撮るため） -->
+<link rel="stylesheet" href="../../src/style.css" />
+<link rel="stylesheet" href="../../src/looks.css" />
+<style>
+  :root { color-scheme: light; }
+  body { background: #cfc8ba; padding: 16px; margin: 0; max-width: none; width: max-content; display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  .dev { width: 360px; height: 720px; position: relative; overflow: hidden; background: var(--paper); border: 1px solid #a79f8f; border-radius: 16px; display: flex; flex-direction: column; box-sizing: border-box; }
+  .dev.wide { width: 1133px; height: 744px; }
+  .dev .appbar { position: static; margin: 0; flex: none; }
+  .appbar .end { margin-left: auto; display: flex; align-items: center; }
+  .icon { width: 44px; height: 44px; display: grid; place-items: center; color: var(--ink); }
+  .icon svg { width: 22px; height: 22px; }
+  .page { flex: 1; min-height: 0; overflow: hidden; background: var(--surface); padding: 14px 18px; font-family: var(--font-ms); font-size: 17px; line-height: 2; position: relative; }
+  .page p { margin: 0; }
+  .page mark { background: var(--select); color: inherit; }
+  .page .sel-band { font-family: system-ui, sans-serif; line-height: 1.2; }
+  .sel-band .new { color: var(--accent); font-weight: 700; }
+  .talk { flex: 1; min-height: 0; overflow: hidden; padding: 14px 16px; display: flex; flex-direction: column; gap: 11px; }
+  .talk p { margin: 0; font-size: 15px; line-height: 1.75; }
+  .me { align-self: flex-end; max-width: 84%; background: var(--accent-soft); border-radius: 14px 14px 4px 14px; padding: 10px 14px; }
+  .me .quote { font-family: var(--font-ms); font-size: 13px; color: var(--muted); border-left: 3px solid var(--accent); padding-left: 8px; margin-bottom: 6px; }
+  .ai { background: var(--surface); border: 1px solid var(--line); border-radius: 14px 14px 14px 4px; padding: 10px 14px; }
+  .where { align-self: center; font-size: 12px; color: var(--muted); }
+  .foot { flex: none; background: var(--surface); border-top: 1px solid var(--line); padding: 8px 12px 14px; }
+  .send-what { display: flex; justify-content: space-between; align-items: center; min-height: 44px; font-size: 13px; color: var(--muted); padding: 0 4px; }
+  .send-what b { color: var(--accent); font-weight: 700; }
+  .ask { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+  .ask .box { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); min-height: 26px; padding: 10px 12px; font-size: 16px; line-height: 1.6; }
+  .ask .go { background: var(--accent); color: #fff; border-radius: 12px; min-height: 48px; padding: 0 18px; display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+  .veil { position: absolute; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--paper); border-radius: 16px 16px 0 0; padding: 14px 16px 18px; }
+  .sheet h2 { font-size: 16px; margin: 0 0 8px; border: 0; padding: 0; }
+  .sheet ul { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+  .sheet li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 46px; padding: 4px 14px; border-bottom: 1px solid var(--line); font-size: 15px; margin: 0; }
+  .sheet li:last-child { border-bottom: 0; }
+  .sheet li small { display: block; font-size: 12px; color: var(--muted); }
+  .sheet .n { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+  .sheet .total { display: flex; justify-content: space-between; font-weight: 700; font-size: 15px; padding: 12px 14px 0; }
+  .tick { width: 20px; height: 20px; border-radius: 5px; background: var(--accent); color: #fff; display: grid; place-items: center; }
+  .tick svg { width: 14px; height: 14px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 420px; flex: 1; min-height: 0; }
+  .side { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--paper); }
+  .side h2 { font-size: 15px; margin: 0; padding: 12px 16px 0; border: 0; }
+</style>
+</head>
+<body>
+<script>
+  const svg = (d, w = 1.8) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const back = `<span class="icon">${svg('<path d="M15 5l-7 7 7 7"/>')}</span>`;
+  const more = `<span class="icon">${svg('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>')}</span>`;
+  const bar = (title, end = more) => `<header class="appbar">${back}<span class="appbar-title">${title}</span><span class="end">${end}</span></header>`;
+  const LINES = ["　霧の中で、灯りが二つ見えた。", "　ひとつは灯台、もうひとつは舟のものだった。", "　ミナトは霧笛の綱に手をかけたまま、動かなかった。", "　灯台の階段は百二十段ある。数えながら上がるのが、父からの習いだった。", "　途中の小窓から、海は見えない。霧が窓の高さまで来ている。", "　油の量を量る。", "　針は半分より少し下を指していた。", "　舟の灯りが、ひとつ揺れて、消えた。"];
+  const CHOSEN = 2;
+  const page = (band) => `<div class="page">${LINES.map((l, i) => `<p>${i === CHOSEN ? `　<mark>${l.trim()}</mark>` : l}</p>`).join("")}${band ? `<div class="sel-band" style="top:${band}px;left:56px"><div class="sel-band-row"><button>ルビ</button><button>傍点</button><button>資料を見る</button></div><div class="sel-band-row"><button>コピー</button><button>貼り付け</button><button class="new">AIに相談</button></div></div>` : ""}</div>`;
+  const me = (t, q) => `<div class="me">${q ? `<p class="quote">${q}</p>` : ""}<p>${t}</p></div>`;
+  const ai = (t) => `<div class="ai"><p>${t}</p></div>`;
+  const talk = `<div class="talk"><span class="where">第4話 霧の夜</span>` +
+    me("ミナトが動かない理由、読む人に伝わりますか？", LINES[CHOSEN].trim()) +
+    ai("迷っていることは伝わると思います。綱に「手をかけたまま」なので、鳴らすつもりはあった、と読めるからです。何を迷っているかは、読む人によって分かれそうです。") +
+    me("わざとぼかしています") +
+    ai("二つに分かれるくらいなら、引きとして働くと思います。前の話のあらすじに「舟の主を知っている」とあるので、続けて読む人は、相手を知っているほうへ寄るはずです。") + `</div>`;
+  const foot = (q) => `<div class="foot"><div class="send-what"><span>Claude（有料）</span><b>送る物　約3,700字</b></div><div class="ask"><div class="box">${q}</div><div class="go">送信</div></div></div>`;
+  const tick = `<span class="tick">${svg('<path d="M5 12l5 5 9-10"/>', 3)}</span>`;
+  const li = (name, n, sub = "", can = true) => `<li>${can ? tick : "<span></span>"}<span>${name}${sub ? `<small>${sub}</small>` : ""}</span><span class="n">${n}字</span></li>`;
+  const sheet = `<div class="veil"><div class="sheet"><h2>送る物</h2><ul>` +
+    li("選んだ所", "24", "", false) + li("プロット", "1,207") + li("前後の話のあらすじ", "541") + li("登場人物の名前", "45") + li("設定資料", "436", "ミナト・霧笛") + li("これまでのやり取り", "259", "2回分", false) + li("質問", "19", "", false) + li("AI への頼み方", "1,166", "", false) +
+    `</ul><div class="total"><span>合わせて</span><span>約3,700字</span></div></div></div>`;
+  const q = "この一文の前に、何か置いたほうがいい？";
+  const dev = (id, inner, wide) => `<div class="dev${wide ? " wide" : ""}" id="d${id}">${inner}</div>`;
+  const all = {
+    1: dev(1, bar("第4話 霧の夜") + page(228)),
+    2: dev(2, bar("AIに相談") + talk + foot(q)),
+    3: dev(3, bar("AIに相談") + talk + foot(q) + sheet),
+    tablet: dev("tablet", bar("第4話 霧の夜") + `<div class="cols">${page(0)}<div class="side"><h2>AIに相談</h2>${talk}${foot(q)}</div></div>`, true),
+  };
+  const only = location.hash.slice(1);
+  document.body.innerHTML = only ? all[only] : Object.values(all).join("");
+</script>
+</body>
+</html>

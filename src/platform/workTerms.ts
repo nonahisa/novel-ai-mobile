@@ -205,7 +205,7 @@ export async function readSeriesTerms(store: FileStore, workRoot: string): Promi
 const READ_PARALLEL = 8;
 
 /** いくつかのファイルを並べて読む。結果は渡した順。読めなかったものは訳を返す（ほかは読む） */
-async function readAllSettled(store: FileStore, paths: readonly string[]): Promise<({ ok: true; bytes: Uint8Array } | { ok: false; error: unknown })[]> {
+export async function readAllSettled(store: FileStore, paths: readonly string[]): Promise<({ ok: true; bytes: Uint8Array } | { ok: false; error: unknown })[]> {
   const results: ({ ok: true; bytes: Uint8Array } | { ok: false; error: unknown })[] = new Array(paths.length);
   let next = 0;
   const reader = async () => {

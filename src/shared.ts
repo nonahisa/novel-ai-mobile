@@ -569,7 +569,11 @@ export { extractNarratorNotesFor } from "novel-ai-assistant/src/core/sceneNarrat
 export { mergeAdjacentChunks } from "novel-ai-assistant/src/core/chunker";
 export { diffCharacter, type FieldChange } from "novel-ai-assistant/src/core/characterDiff";
 export { diffSettingsRecord } from "novel-ai-assistant/src/core/pendingSettingsMerge";
-export { abilityFileName } from "novel-ai-assistant/src/models/ability";
-export { locationFileName } from "novel-ai-assistant/src/models/location";
-export { organizationFileName } from "novel-ai-assistant/src/models/organization";
-export { worldItemFileName } from "novel-ai-assistant/src/models/world";
+export { abilityFileName, emptyAbility, normalizeAbilityName } from "novel-ai-assistant/src/models/ability";
+export { locationFileName, emptyLocation, normalizeLocationName } from "novel-ai-assistant/src/models/location";
+export { organizationFileName, emptyOrganization, normalizeOrganizationName } from "novel-ai-assistant/src/models/organization";
+export { worldItemFileName, emptyWorldItem, normalizeWorldItemName } from "novel-ai-assistant/src/models/world";
+export { emptyCharacter } from "novel-ai-assistant/src/models/character";
+export { normalizeName as normalizeCharacterName } from "novel-ai-assistant/src/core/characterMerge";
+export { isFatalProviderFailure } from "novel-ai-assistant/src/ai/types";
+export { describeSharedFirstPersonNotices, findSharedFirstPersonNotices } from "novel-ai-assistant/src/core/sharedFirstPersonNotice";

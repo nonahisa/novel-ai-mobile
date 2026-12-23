@@ -107,6 +107,7 @@ import { keyPrompt, LOCAL_ADDRESS_PROMPT, removeQuestion, renderAiScreen, render
 import { checkLocalAi, LOCAL_AI_KIND_LABELS, LOCAL_MACHINES_KEY, localAiCheckText, localAiLabel, parseLocalAddress, readLocalMachines, replacedBy, withLocalMachine, withoutLocalMachine, type LocalAiKind } from "../platform/localAi";
 import { PAID_ASSIGN_NOTICE, describeChoice, featureRows, readAiChoices, saveDefaultChoice, saveFeatureChoice } from "../platform/aiAssignment";
 import { DeviceSettings, capacitorPreferencesBackend } from "../platform/deviceSettings";
+import { forgetConsult } from "./consultSession";
 import { markAiOff, pressAiOff, readAiBlocks, type AiAction, type AiBlock } from "./aiReach";
 import type { AssignableFeature } from "../shared";
 import { MINCHO_FONT, downloadFont, readVerifiedFont, useFont } from "../platform/fontDownload";
@@ -644,6 +645,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     await removeWorkFolder(backend, workRoot);
     writeProposals(globalThis.localStorage, readProposals(globalThis.localStorage).filter((proposal) => proposal.root !== workRoot));
     followBulkRecords(globalThis.localStorage, workRoot);
+    // 相談のやり取りも消す（消せなくても、作品はもう外れている）
+    await forgetConsult(store, workRoot).catch((error: unknown) => noteFailure("相談のやり取りの消去", error));
     // 編集部として受け取った作品なら、その覚えも外す（「この作品の編集終了」。設計書 13.4）
     if (editor) rememberEditorWork(globalThis.localStorage, workRoot, false);
   };
@@ -1012,6 +1015,12 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             aiBlocks: aiBlocksNow,
             runAi: (kind) => {
               location.hash = kind === "synopsis" ? synopsisHash(episodeRoot, route.path) : checkHash(kind, episodeRoot, route.path);
+            },
+            // 字を選んだときの帯・［…］→ AIに相談
+            consult: {
+              settings: () => DeviceSettings.load(capacitorPreferencesBackend).then(({ settings }) => settings),
+              vault: secretVault(),
+              undecidedConflicts: () => undecidedConflictPaths(store, episodeRoot),
             },
             // 上のバーの［校正］：窓で選んだら、まとめ実行の画面へ（離れるときに書きかけは保存される。引継ぎ書 332章）
             runSuite: () => {

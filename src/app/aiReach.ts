@@ -15,11 +15,11 @@ import { askChoice } from "./dialog";
  * - 釦は灰色で残し（`off` と `aria-disabled`）、押すとその場でもう一度確かめ、使えればそのまま始める。
  *   使えなければ窓で訳を出す。言い方と押し口は統合（パソコン版）にそろえる（2026-11-30 母艦経由）：
  *   AI が無い →［AIの設定］、届かない →［再試行］
- * - 灰色にする所：話の画面の［…］、話の一覧の長押し、［提案］の頭、設定資料の［本文から読み直し］。
+ * - 灰色にする所：話の画面の［…］、字を選んだときの帯の［AIに相談］、話の一覧の長押し、［提案］の頭、設定資料の［本文から読み直し］。
  *   ［すべての機能］の行は［提案］を開くだけ（AI を使わずに一覧を見られる）なので灰色にしない
  */
 
-export type AiAction = "typo" | "proofread" | "ijidokun" | "deviation" | "contradiction" | "foreshadow" | "resolution" | "synopsis" | "enrich" | "notationAdvice";
+export type AiAction = "typo" | "proofread" | "ijidokun" | "deviation" | "contradiction" | "foreshadow" | "resolution" | "synopsis" | "enrich" | "notationAdvice" | "consult";
 /** 使えない訳。届かないときは、使うはずの AI の名前（「Claude」「Ollama」） */
 export type AiBlock = { kind: "none" } | { kind: "offline"; ai: string };
 
@@ -38,9 +38,10 @@ const FEATURE: Readonly<Record<AiAction, Parameters<typeof decideFeatureAI>[0]>>
   enrich: "extract",
   // 表記ゆれの助言は誤字脱字の割り当て（本体の `features/notationAdvice.ts` と同じ）
   notationAdvice: "typo",
+  consult: "chat",
 };
 /** 窓の文の機能の名前（統合の「誤字脱字の検知に使う AI がありません。」にそろえる） */
-const LABEL: Readonly<Record<AiAction, string>> = { typo: "誤字脱字の検知", proofread: "推敲", ijidokun: "異字同訓", deviation: "プロット逸脱", contradiction: "矛盾検知", foreshadow: "伏線検知", resolution: "伏線回収確認", synopsis: "あらすじ", enrich: "本文から読み直し", notationAdvice: "表記ゆれの助言" };
+const LABEL: Readonly<Record<AiAction, string>> = { typo: "誤字脱字の検知", proofread: "推敲", ijidokun: "異字同訓", deviation: "プロット逸脱", contradiction: "矛盾検知", foreshadow: "伏線検知", resolution: "伏線回収確認", synopsis: "あらすじ", enrich: "本文から読み直し", notationAdvice: "表記ゆれの助言", consult: "相談" };
 
 /** 押したときの窓の文（統合と同じ形。圏外は、なぜ届かないかが分かるように頭に添える） */
 export function aiBlockedText(action: AiAction, block: AiBlock): string {

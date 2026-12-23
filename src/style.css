@@ -3101,6 +3101,16 @@ html:has(.pull-zone) body {
 }
 /* iPad の横：左に一覧、右に本文と押した1件。左右は別々に送る */
 @media (min-width: 840px) {
+  /* 一覧と本文で窓にぴったり収まるので、外枠の余白を取らない（ページが送れると、上のバーごとずれる。話の画面と同じ。336章） */
+  body:has(#proposalsRoot) {
+    padding-bottom: 0;
+  }
+  .shell:has(#proposalsRoot) {
+    min-height: 0;
+  }
+  .screen:has(#proposalsRoot) {
+    padding-bottom: 0;
+  }
   #proposalsRoot {
     display: grid;
     grid-template-columns: 380px minmax(0, 1fr);

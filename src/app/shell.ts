@@ -59,6 +59,7 @@ import { buildUnsentExport, unsentExportName } from "../platform/editorWorkExpor
 import { placeTextFile } from "./placeTextFile";
 import { watchLongPress } from "./longPress";
 import { registerForeshadow } from "./foreshadowAccept";
+import { finishMemo } from "./memoDone";
 import { mountOrphanDrafts } from "./orphanDrafts";
 import { createDraftJournal, shouldRestore } from "./draftJournal";
 import { findWorkRoots, listWorks, readWorkLayout, scanWorkFolder, scanWorkItem, type ScanOptions, type ScannedWork, type WorkListItem } from "../platform/workScan";
@@ -3138,7 +3139,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     if (shown.editorWork) {
       for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
       for (const button of panel.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
-      for (const button of panel.querySelectorAll<HTMLElement>("[data-foreshadow]")) button.remove();
+      for (const button of panel.querySelectorAll<HTMLElement>("[data-foreshadow], [data-memo-done]")) button.remove();
     }
     // 本文の欄の中だけを送る（scrollIntoView は、iPad の横で一覧ごとページを動かす）
     const text = panel.querySelector<HTMLElement>(".note-focus-text")!;
@@ -3229,6 +3230,24 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       const rows = shownGroups.find((item) => item.path === shownNote?.path)?.rows ?? [];
       const next = rows[rows.findIndex((row) => noteKey(row) === shownNote?.key) + Number(step)];
       if (shownNote && next) void openNote(shownNote.path, noteKey(next));
+      return;
+    }
+    // 付箋の［済み］：確かめてから、その行を本文から消す。照らすのは、いま画面に出している付箋の文（押したあとで読み直さない）
+    if (focus && target.closest("[data-memo-done]")) {
+      const shown = shownGroups.find((item) => item.path === shownNote?.path);
+      const row = shown?.rows.find((item) => noteKey(item) === shownNote?.key);
+      if (!shown || row?.kind !== "memo" || shown.editorWork || busy) return;
+      busy = true;
+      const beforeWrite = touchedRecorder(store);
+      const deps = { store, storage: globalThis.localStorage, toast, busyRepos, undecidedConflicts: (work: string) => undecidedConflictPaths(store, work), ...(beforeWrite ? { beforeWrite } : {}) };
+      void finishMemo(deps, shown.root, shown.path, row.memo)
+        .then((done) => {
+          if (done) closeNote();
+          return paint();
+        })
+        .finally(() => {
+          busy = false;
+        });
       return;
     }
     if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-foreshadow], button[data-editor-decide]")) queueMicrotask(closeNote);

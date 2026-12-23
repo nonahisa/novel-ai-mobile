@@ -4,6 +4,7 @@ import type { ForeshadowDraft } from "../platform/foreshadowCheck";
 import type { ResolutionDraft } from "../platform/foreshadowResolve";
 import type { TypoFinding } from "../platform/typoCheck";
 import { targetOffsetIn } from "../shared";
+import { shownOriginal } from "../platform/sameLine";
 import { noteMark } from "./noteIcons";
 
 /**
@@ -189,6 +190,30 @@ export function addProposals(list: readonly TypoProposal[], root: string, findin
 export function followLineText(list: readonly TypoProposal[], path: string, line: number, before: string, after: string): TypoProposal[] {
   const key = path.normalize("NFC");
   return list.map((item) => (item.lineText === before && item.line === line && item.path.normalize("NFC") === key ? { ...item, lineText: after } : item));
+}
+
+/** 本文から消した行：消す前の本文（LF）・消した頭の行（1始まり）・行の数 */
+export interface RemovedLines {
+  text: string;
+  line: number;
+  count: number;
+}
+
+/**
+ * 付箋の行を消して本文が短くなったら、その下の行の指摘の番号を詰める。指摘は行の番号で当てるので、詰めないと下の指摘が全部
+ * 「本文が変わっていて」外れる。同じ行の別の直しを先に採っていた指摘は、控え（`sameLine.ts`。行の番号で引く）が当たらなく
+ * なるので、いまの原文に付け替えてから詰める。消した行そのものへの指摘は外す
+ */
+export function followRemovedLines(list: readonly TypoProposal[], path: string, gone: RemovedLines, now: Date = new Date()): TypoProposal[] {
+  const key = path.normalize("NFC");
+  return list.flatMap((item) => {
+    if (item.path.normalize("NFC") !== key || item.line < gone.line) return [item];
+    if (item.line < gone.line + gone.count) return [];
+    const aim = shownOriginal(path, item, item.at, gone.text);
+    const carried = aim.original !== item.original || aim.lineAtDetection !== item.lineAtDetection;
+    const moved: TypoProposal = { ...item, ...aim, line: item.line - gone.count, ...(carried ? { at: now.toISOString() } : {}) };
+    return [{ ...moved, id: proposalId(moved, kindOf(moved)) }];
+  });
 }
 
 export function withoutProposal(list: readonly TypoProposal[], id: string): TypoProposal[] {

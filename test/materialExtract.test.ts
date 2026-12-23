@@ -331,13 +331,15 @@ describe("守り：作者の書いた設定資料を変えない", () => {
   it("読めない資料が1件でもあれば、AI を呼ぶ前に止める。書く前にも見る", async () => {
     const broken = { [`${SET}/locations/loc_009_灯台.json`]: "{ 壊れた" };
     await expect(prepare(storeWith(broken))).rejects.toThrow("読めない設定資料があるので、抽出しません：locations/loc_009_灯台.json");
-    const store = storeWith();
+    // 番号の決め方を渡し、在る資料への追加も選ぶ（渡さないと、この守りが無くても新しい資料は書かれない）
+    const store = storeWith({ [MINATO]: minato({}) });
     const outcome = await run(store);
     store.putExternally(`${SET}/locations/loc_009_灯台.json`, enc("{ 壊れた"));
-    const result = await write(store, outcome.proposals, outcome.proposals.map((proposal) => proposal.key));
+    const result = await write(store, outcome.proposals, outcome.proposals.map((proposal) => proposal.key), testId);
     expect(result.written).toEqual([]);
     expect(result.notice).toContain("何も書いていません");
-    expect(await filesIn(store, "characters")).toEqual([]);
+    expect(await filesIn(store, "characters")).toEqual(["char_001_ミナト.json"]);
+    expect(dec(store.peek(MINATO)!)).toBe(minato({}));
   });
 
   it("パソコンで承認待ちの案がある人物は、選べない印を付け、選んでも書かない", async () => {

@@ -106,7 +106,7 @@ import { readErrorMessage, readKind } from "./workTerms";
 
 export type EnrichKind = SettingsKind;
 
-const DIRECTORY: Record<EnrichKind, string> = {
+export const DIRECTORY: Record<EnrichKind, string> = {
   character: "characters",
   ability: "abilities",
   organization: "organizations",
@@ -114,7 +114,7 @@ const DIRECTORY: Record<EnrichKind, string> = {
   world: "world",
 };
 
-const PARSE: Record<EnrichKind, (raw: unknown) => EnrichRecord> = {
+export const PARSE: Record<EnrichKind, (raw: unknown) => EnrichRecord> = {
   character: parseCharacter,
   ability: parseAbility,
   organization: parseOrganization,

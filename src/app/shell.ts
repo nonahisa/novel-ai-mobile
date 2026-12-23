@@ -74,7 +74,7 @@ import { collectNoteGroups, renderNoteFocus, renderNoteGroups, type NoteGroup } 
 import { nextAction } from "../platform/githubCommitApi";
 import { copyRepoOf, mergeCopyLedgers, newProposalCount, readAuthorProposals, readCopyFile, readCopyLedgers, readEditingSite, unreturnedDecisionCount } from "../platform/editorCopy";
 import { shareFailureText, shareWithEditor } from "../platform/editorShare";
-import { editorHeadline, noteKey } from "./noteBoard";
+import { editorHeadline, nextAfterDecision, noteKey } from "./noteBoard";
 import { locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../platform/editorLedger";
 import { toStorePath } from "../platform/paths";
 import { renderEditorMenu } from "./editorMenu";
@@ -944,6 +944,20 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       case "work":
         lastTabHash = "#/works";
         mountEpisodeList(screen, store, route.root, scanOptions, stillHere, (slot) => void showEditorCopyBanner(slot, route.root, stillHere));
+        // 右下の［＋］：新しい話（2026-12-23 作者の答え「話の一覧から新しい話を作る」）。編集部から受け取った作品では出さない
+        void isEditorWork(store, route.root).then((editor) => {
+          if (editor !== false || !stillHere()) return;
+          const add = document.createElement("button");
+          add.className = "fab";
+          add.id = "addEpisode";
+          add.setAttribute("aria-label", "新しい話");
+          add.textContent = "＋";
+          add.addEventListener("click", () => {
+            if (busyRepos().includes(route.root.split("/")[0]!)) return toast("この作品はいま同期しています。済んでから押してください");
+            void addEpisode(route.root);
+          });
+          screen.appendChild(add);
+        });
         return;
       case "conflict":
         // ［←］は同期の画面へ
@@ -1807,7 +1821,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (!workRoot) return;
     await tell(
       "話の一覧で話を長押しするか、原稿の右上の［…］から、誤字脱字・推敲・異字同訓を実行します（AI はこの端末に登録した鍵で動きます）。" +
-        "指摘は［提案］のタブと原稿の［校正・メモ］に並び、［提案として置く］を押すと作者への提案になります（本文は書き換えません）。"
+        "指摘は［校正・メモ］に並び、［提案として置く］を押すと作者への提案になります（本文は書き換えません）。"
     );
     location.hash = `#/work/${encodeURIComponent(workRoot)}`;
   };
@@ -3072,6 +3086,9 @@ function mountDisplayScreen(screen: HTMLElement, stillHere: () => boolean): void
 
 /* ---------- 提案（D）：誤字脱字の指摘を採る・見送る（段2） ---------- */
 
+/** 次の1件へ自動で移ったあと、ボタンを押せなくしておく長さ（2度押しの間はふつう 0.3 秒まで） */
+const NEXT_NOTE_GUARD_MS = 400;
+
 /** まとめて採る・戻すが走っているあいだ（自動の受信を始めない） */
 let bulkRunning = false;
 
@@ -3120,8 +3137,15 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     shownBulk = bulkGroupsOf(readProposals(globalThis.localStorage), roots);
     slot.innerHTML = renderBulkRows(shownBulk, readBulkRecords(globalThis.localStorage), roots) + renderNoteGroups(groups);
     slot.removeAttribute("aria-busy");
-    // 1件を出したまま一覧が替わったら（iPad の横でまとめて採ったときなど）、同じ1件を出し直す。もう無ければ閉じる
-    if (shownNote && host.querySelector(".note-focus")) void openNote(shownNote.path, shownNote.key);
+    // 1件を出したまま一覧が替わったら、同じ1件を出し直す。その1件をここで決めたのなら次の1件へ（最後なら閉じる）。決めていないのに
+    // 無くなった（iPad の横でまとめて採ったときなど）なら閉じる
+    if (shownNote && host.querySelector(".note-focus")) {
+      const { path, key } = shownNote;
+      const rows = groups.find((item) => item.path === path)?.rows ?? [];
+      const next = decided?.key === key && !rows.some((row) => noteKey(row) === key) ? nextAfterDecision(rows, decided.before) : undefined;
+      if (next) void openNote(path, noteKey(next), true);
+      else void openNote(path, key);
+    }
     // 編集部の作品：AI の指摘は［提案として置く］、編集者の提案（自分が置いたもの）に採否のボタンは出さない
     for (const group of slot.querySelectorAll<HTMLElement>("[data-editor-work]")) {
       editorRootsSeen.add(group.dataset.noteRoot!);
@@ -3133,6 +3157,12 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
   };
   /** いま1件の画面に出している行（描き直しても・矢印で送っても、位置でなくこの印で引く） */
   let shownNote: { path: string; key: string } | undefined;
+  /** 1件の画面で決めた行と、それより前の行の印。一覧から消えたら次の1件を出す（`nextAfterDecision`） */
+  let decided: { key: string; before: ReadonlySet<string> } | undefined;
+  const noteDecision = () => {
+    const keys = (shownGroups.find((item) => item.path === shownNote?.path)?.rows ?? []).map(noteKey);
+    if (shownNote) decided = { key: shownNote.key, before: new Set(keys.slice(0, Math.max(0, keys.indexOf(shownNote.key)))) };
+  };
   let focusSeq = 0;
   /** iPad の横では一覧が左に残るので、出している行に印を付ける */
   const markShown = () => {
@@ -3148,8 +3178,11 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     host.querySelector(".note-focus")?.remove();
     markShown();
   };
-  /** 1件を出す（電話の幅は全画面、iPad の横は一覧の右。`noteTab.ts` の `renderNoteFocus`）。本文は毎回読み直す */
-  const openNote = async (path: string, key: string) => {
+  /**
+   * 1件を出す（電話と iPad の縦は全画面、iPad の横は一覧の右。`noteTab.ts` の `renderNoteFocus`）。本文は毎回読み直す。
+   * `advanced` は、前の1件を決めて自動で移ってきたとき：同じ所にボタンが並ぶので、2度押しで次の1件まで決めないように少しのあいだ押せなくする
+   */
+  const openNote = async (path: string, key: string, advanced = false) => {
     const seq = ++focusSeq;
     const shown = shownGroups.find((item) => item.path === path);
     const index = shown?.rows.findIndex((row) => noteKey(row) === key) ?? -1;
@@ -3172,6 +3205,13 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
       for (const button of panel.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
       for (const button of panel.querySelectorAll<HTMLElement>("[data-foreshadow], [data-memo-done]")) button.remove();
+    }
+    if (advanced) {
+      const buttons = [...panel.querySelectorAll<HTMLButtonElement>(".note-focus-item button")];
+      for (const button of buttons) button.disabled = true;
+      setTimeout(() => {
+        for (const button of buttons) button.disabled = false;
+      }, NEXT_NOTE_GUARD_MS);
     }
     // 本文の欄の中だけを送る（scrollIntoView は、iPad の横で一覧ごとページを動かす）
     const text = panel.querySelector<HTMLElement>(".note-focus-text")!;
@@ -3257,7 +3297,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
         });
       return;
     }
-    // 電話の幅の全画面（`noteTab.ts` の `renderNoteFocus`）：［←］で閉じる。中のボタンを押したら、動いたあとで閉じる（一覧が描き直る）
+    // 1件の画面（`noteTab.ts` の `renderNoteFocus`）：［‹ 一覧］で閉じる。中のボタンで決めたら、一覧を描き直したあとで次の1件へ
     const focus = target.closest<HTMLElement>(".note-focus");
     if (target.closest("[data-note-focus-close]")) return closeNote();
     const step = target.closest<HTMLElement>("[data-note-step]")?.dataset.noteStep;
@@ -3273,26 +3313,24 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       const row = shown?.rows.find((item) => noteKey(item) === shownNote?.key);
       if (!shown || row?.kind !== "memo" || shown.editorWork || busy) return;
       busy = true;
+      noteDecision();
       const beforeWrite = touchedRecorder(store);
       const deps = { store, storage: globalThis.localStorage, toast, busyRepos, undecidedConflicts: (work: string) => undecidedConflictPaths(store, work), ...(beforeWrite ? { beforeWrite } : {}) };
       void finishMemo(deps, shown.root, shown.path, row.memo)
-        .then((done) => {
-          if (done) closeNote();
-          return paint();
-        })
+        .then(() => paint())
         .finally(() => {
           busy = false;
         });
       return;
     }
-    if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-foreshadow], button[data-editor-decide]")) queueMicrotask(closeNote);
+    if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-foreshadow], button[data-editor-decide]")) noteDecision();
     const group = target.closest<HTMLElement>("[data-note-path]");
     /*
-      行を押すと、その1件と本文を上下に並べる：電話の幅は全画面、iPad の横は一覧の右（2026-12-12 作者が選んだ絵）。
-      あいだの幅（iPad の縦など）は絵に無いので、前のまま話を開く
+      行を押すと、その1件と本文を上下に並べる：電話と iPad の縦は全画面、iPad の横は一覧の右（2026-12-12 作者が選んだ絵・
+      iPad の縦は 2026-12-23 の答え「電話と同じ形」）
     */
     const rowEl = target.closest<HTMLElement>(".note-row");
-    if (!focus && group && rowEl && !target.closest("button") && globalThis.matchMedia?.("(max-width: 599px), (min-width: 840px)").matches) {
+    if (!focus && group && rowEl && !target.closest("button")) {
       const row = shownGroups.find((item) => item.path === group.dataset.notePath)?.rows[[...group.querySelectorAll(".note-row")].indexOf(rowEl)];
       if (row) void openNote(group.dataset.notePath!, noteKey(row));
       return;
@@ -3336,8 +3374,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
         });
       return;
     }
-    // 話の名前を押すと、その話を開く。付箋・提案の行（ボタン以外）を押しても開く
-    if (group && (target.closest("[data-note-open]") || (target.closest("[data-note-line]") && !target.closest("button")))) {
+    // 話の名前か、1件の画面の［開く］を押すと、その話を開く
+    if (group && target.closest("[data-note-open]")) {
       location.hash = episodeHash(group.dataset.noteRoot!, group.dataset.notePath!);
       return;
     }

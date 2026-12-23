@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FAKE_WORKS, openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
+import { FAKE_WORKS, backToNotes, openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **下のタブ［校正・メモ］**（2026-12-08 作者の答え「下のタブも［校正・メモ］に揃える」。引継ぎ書 279章）。
@@ -51,8 +51,10 @@ test("話の名前を押すと、その話を開く", async ({ page }) => {
 });
 
 // 2026-12-08 作者「モバイル版でチェックする時は、全画面パネルにして、項目を選ぶと上半分に本文蛍光ペン状態、下に選択した指摘と選択肢ボタンを表示してください」「スマホ版だけです」
-test("電話の幅：行を押すと全画面で、上に本文（選んだ字に蛍光ペン）、下にその1件とボタン。［採る］で直して一覧へ。［←］で閉じる", async ({ page }) => {
+test("電話の幅：行を押すと全画面で、上に本文（選んだ字に蛍光ペン）、下にその1件とボタン。［採る］で直して次の1件へ。［‹ 一覧］で閉じる", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
+  // 最後に開いた話は、指摘が無くなっても付箋が一覧に残る
+  await page.addInitScript(([root, path]) => localStorage.setItem("novelai.lastEpisode", JSON.stringify({ root, path })), [ROOT, PATH]);
   await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: BODY, [LEDGER]: `${editor}\n` });
   await page.evaluate(() => localStorage.setItem("novelai.github.login", "sakka"));
   await page.locator(".note-group .note-editor").click();
@@ -72,7 +74,7 @@ test("電話の幅：行を押すと全画面で、上に本文（選んだ字�
   await page.locator(".note-group .note-editor").click();
   await page.locator('.note-focus [data-editor-decide="accepted"]').click();
   await expect(page.locator("#toast")).toHaveText("採りました");
-  await expect(page.locator(".note-focus")).toHaveCount(0);
+  await expect(focus.locator(".note-focus-mark")).toHaveText("// 確認：灯台の高さ");
   expect(await readFakeFile(page, PATH)).toBe("姉から手紙がが届いた。\n靄が出た。\n// 確認：灯台の高さ\n");
 });
 
@@ -97,7 +99,8 @@ test("付箋の［済み］：確かめてから、その行だけを本文か�
   await page.locator(".note-focus [data-memo-done]").click();
   await page.locator('.dialog [data-answer="yes"]').click();
   await expect(page.locator("#toast")).toHaveText("付箋を消しました");
-  await expect(page.locator(".note-focus")).toHaveCount(0);
+  // 次の1件（1つ上の行へ詰まった、AI の指摘）が出る
+  await expect(page.locator(".note-focus .note-focus-mark")).toHaveText("がが");
   await expect(memo).toHaveCount(0);
   expect(await readFakeFile(page, PATH)).toBe("霧が出た。\n姉から手紙がが届いた。\n");
 
@@ -185,12 +188,78 @@ test("iPad の横：左に一覧を残したまま、右に本文と押した1�
   expect(await readFakeFile(page, PATH)).toBe(BODY.replace("がが", "が"));
 });
 
-test("あいだの幅（iPad の縦）は前のまま：行に［採る］があり、行を押すとその話を開く", async ({ page }) => {
+// 2026-12-23 作者の答え「電話と同じ形」
+test("iPad の縦は電話と同じ形：一覧にボタンは無く、行を押すと全画面で本文とその1件", async ({ page }) => {
   await openThree(page, 744, 1133);
-  await expect(page.locator(".note-group .note-row.proposal [data-accept]")).toBeVisible();
-  await page.locator(".note-group .note-editor .proposal-line").click();
-  await expect(page.locator(".note-focus")).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/episode\//);
+  await expect(page.locator(".note-group .note-row button:visible")).toHaveCount(0);
+  await page.locator(".note-group .note-editor").click();
+  const focus = page.locator(".note-focus");
+  await expect(focus.locator(".note-focus-mark")).toHaveText("霧");
+  expect(await focus.boundingBox()).toEqual({ x: 0, y: 0, width: 744, height: 1133 });
+  await focus.getByText("一覧", { exact: true }).click();
+  await expect(focus).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/proposals$/);
+});
+
+// 2026-12-23 作者の答え「決めたら次の1件を出す」（12-08 の「いまのまま一覧に戻る」から変わった）
+for (const [name, width, height] of [["電話", 360, 760], ["iPad の縦", 744, 1133], ["iPad の横", 1133, 744]] as const) {
+  test(`${name}：決めると次の1件が出て、最後の1件を決めると閉じる。種類が混ざっていても本文の順`, async ({ page }) => {
+    await page.addInitScript(([root, path]) => localStorage.setItem("novelai.lastEpisode", JSON.stringify({ root, path })), [ROOT, PATH]);
+    await openThree(page, width, height);
+    await page.locator(".note-group .note-row").first().click();
+    const focus = page.locator(".note-focus");
+    await focus.locator("[data-accept]").click();
+    await expect(focus.locator(".note-focus-mark")).toHaveText("霧");
+    await expect(focus.locator(".note-count")).toHaveText("1 / 2");
+    await focus.locator('[data-editor-decide="rejected"]').click();
+    await expect(focus.locator(".note-focus-mark")).toHaveText("// 確認：灯台の高さ");
+    await focus.locator("[data-memo-done]").click();
+    await page.locator('.dialog [data-answer="yes"]').click();
+    await expect(focus).toHaveCount(0);
+    await expect(page.locator(".note-group .note-row")).toHaveCount(0);
+    expect(await readFakeFile(page, PATH)).toBe("姉から手紙が届いた。\n霧が出た。\n");
+  });
+}
+
+test("途中の1件を決めると、前の1件でなく次へ。続きが無ければ一覧へ戻り、前の1件は残る", async ({ page }) => {
+  await openThree(page, 360, 760);
+  await page.locator(".note-group .note-row").nth(1).click();
+  const focus = page.locator(".note-focus");
+  await focus.locator('[data-editor-decide="rejected"]').click();
+  await expect(focus.locator(".note-focus-mark")).toHaveText("// 確認：灯台の高さ");
+  await focus.locator("[data-memo-done]").click();
+  await page.locator('.dialog [data-answer="yes"]').click();
+  await expect(focus).toHaveCount(0);
+  await expect(page.locator(".note-group .note-row")).toHaveCount(1);
+  expect(await readFakeFile(page, PATH)).toBe("姉から手紙がが届いた。\n霧が出た。\n");
+});
+
+test("［採る］の2度押しで、次の1件まで採らない（出てすぐは押せず、少しして押せる）", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  const second = { ...ai, id: "a2", original: "霧がが出た。", line: 2 };
+  await page.addInitScript((list) => localStorage.setItem("novelai.proposals.typo", JSON.stringify(list)), [ai, second]);
+  await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: "姉から手紙がが届いた。\n霧がが出た。\n" });
+  await page.locator(".note-group .note-row").first().click();
+  const focus = page.locator(".note-focus");
+  await expect(focus.locator(".note-count")).toHaveText("1 / 2");
+  // 次の1件が出たその瞬間に、同じ所をもう一度押す（いちばん当たりやすい2度押し）
+  await page.evaluate(() => {
+    const press = () => document.querySelector<HTMLElement>(".note-focus [data-accept]")!.click();
+    new MutationObserver((_, watcher) => {
+      if (document.querySelector('.note-focus [data-accept="a2"]')) {
+        watcher.disconnect();
+        press();
+        (window as { __pressed?: boolean }).__pressed = true;
+      }
+    }).observe(document.querySelector("#proposalsRoot")!, { childList: true, subtree: true });
+    press();
+  });
+  await page.waitForFunction(() => (window as { __pressed?: boolean }).__pressed === true);
+  await expect(focus.locator('[data-accept="a2"]')).toBeEnabled();
+  expect(await readFakeFile(page, PATH)).toBe("姉から手紙が届いた。\n霧がが出た。\n");
+  await focus.locator('[data-accept="a2"]').click();
+  await expect(focus).toHaveCount(0);
+  expect(await readFakeFile(page, PATH)).toBe("姉から手紙が届いた。\n霧が出た。\n");
 });
 
 test("頭の［AI で見る］［作品を見る］：下から窓が出て、［閉じる］・背景・端末の［戻る］で閉じる", async ({ page }) => {
@@ -237,6 +306,7 @@ test("電話の幅：同じ行の編集者の提案を採ったあと、AI の�
   expect(await readFakeFile(page, PATH)).toBe("兄から手紙がが届いた。\n霧が出た。\n// 確認：灯台の高さ\n");
 
   // 2件目：同じ行の AI の指摘。行は「兄から…」に変わっているが、直す字「がが」に蛍光ペンが付き、採れる
+  await backToNotes(page);
   await page.locator(".note-group .note-row.proposal").click();
   const focus = page.locator(".note-focus");
   await expect(focus.locator(".note-focus-line.current")).toHaveText("兄から手紙がが届いた。");

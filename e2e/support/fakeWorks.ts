@@ -125,13 +125,18 @@ export async function openCheckEntry(page: Page, kind: string) {
   return page.locator(`.note-sheet [data-check="${kind}"]`);
 }
 
+/** 全画面の1件が出ていれば、［‹ 一覧］で一覧へ戻る（iPad の横は一覧が左に見えているので、そのまま） */
+export async function backToNotes(page: Page): Promise<void> {
+  // 決めた直後の描き直しと重なって、押す前に閉じることがある
+  if (await page.locator("[data-note-focus-close]").isVisible()) await page.evaluate(() => document.querySelector<HTMLElement>("[data-note-focus-close]")?.click());
+}
+
 /**
- * ［校正・メモ］の一覧の1件で、［採る］［見送る］などを押す。電話の幅と iPad の横では、行を押して1件の画面を出してから押す
- * （一覧にボタンは無い。2026-12-23 から）。あいだの幅では行のボタンを直に押す
+ * ［校正・メモ］の一覧の1件で、［採る］［見送る］などを押す。行を押して1件の画面を出してから押す（一覧にボタンは無い）。前の1件を
+ * 決めたあとは次の1件が出ているので（2026-12-23 から）、全画面なら先に一覧へ戻る
  */
 export async function pressOnNote(page: Page, row: Locator, button: string): Promise<void> {
-  const compact = await page.evaluate(() => matchMedia("(max-width: 599px), (min-width: 840px)").matches);
-  if (!compact) return row.locator(button).click();
+  await backToNotes(page);
   await row.click();
   await page.locator(".note-focus").locator(button).click();
 }

@@ -3,6 +3,7 @@ import { FileExistsError, FileNotFoundError, joinStorePath, type FileStore } fro
 import { readTextFile, writeTextFilePreservingFormat } from "./textFile";
 import { readWorkLayout } from "./workScan";
 import { ledgerShapeProblem } from "./ledgerShapeGate";
+import { newWorkConfig } from "./newWork";
 
 /**
  * **作品の題を変える**（作品の長押し → 題を変える。設計書 4.4.1。本体の `features/renameWork.ts` と同じ考え）。
@@ -14,8 +15,10 @@ import { ledgerShapeProblem } from "./ledgerShapeGate";
  * **フォルダー名は変えない**（GitHub の同期先・書庫の並びが切れる。本体と同じ）。
  *
  * 【決定】2026-11-18 作者の答え：**設定ファイルが無い作品では、題を変えるときに設定ファイルを作る**（本体は作らないが、
- * モバイル版には登録の帳面が無く、題の置き場がここしか無いため）。作るのは題だけ（`schemaVersion`・`workTitle`）で、本文と設定の
- * 置き場は書かない（書くと既定の置き場で固定される。本体の心配）。「無いときだけ作る」で作り、そのあいだに外でできていたら上書きしない。
+ * モバイル版には登録の帳面が無く、題の置き場がここしか無いため）。形は「新規作成」と同じ5欄（`newWorkConfig`。本体が登録のときに
+ * 作るのと同じ）。前は題だけ（`schemaVersion`・`workTitle`）で作っていたが、本体の `parseWorkConfig` は本文と設定の置き場・作った日も
+ * 求めるので、同期したあとパソコンでその作品を開けなかった（2026-12-23。`test/workRenameSharedConfig.test.ts`）。置き場を書いても、
+ * 書かないときの既定と同じなので読む話は変わらない。「無いときだけ作る」で作り、そのあいだに外でできていたら上書きしない。
  * 書き換えは `writeTextFilePreservingFormat`（ハッシュの照らし合わせ・**元を退避**・改行の形を保つ）。ほかの欄は変えない。
  * 壊れた設定ファイルは直さずに止める
  */
@@ -25,10 +28,7 @@ export type RenameOutcome =
   | { kind: "unchanged" }
   | { kind: "failed"; message: string };
 
-/** 設定ファイルを新しく作るときの形（本体の `NEW_CONFIG_FORMAT`：LF・末尾に改行なし） */
-const NEW_CONFIG_FORMAT = { useCrlf: false, finalNewline: false } as const;
-
-export async function renameWork(store: FileStore, root: string, rawTitle: string): Promise<RenameOutcome> {
+export async function renameWork(store: FileStore, root: string, rawTitle: string, now: Date = new Date()): Promise<RenameOutcome> {
   const newTitle = rawTitle.trim();
   if (!newTitle) return { kind: "failed", message: "題を入れてください" };
   let layout;
@@ -64,7 +64,7 @@ export async function renameWork(store: FileStore, root: string, rawTitle: strin
   } else {
     try {
       await store.createDirectory(joinStorePath(root, AIWRITER_DIR));
-      await store.writeFile(configPath, new TextEncoder().encode(formatJsonForFile({ schemaVersion: "0.1", workTitle: newTitle }, NEW_CONFIG_FORMAT)), { mode: "create" });
+      await store.writeFile(configPath, new TextEncoder().encode(newWorkConfig(newTitle, now)), { mode: "create" });
     } catch (error) {
       return {
         kind: "failed",

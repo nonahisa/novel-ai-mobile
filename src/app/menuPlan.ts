@@ -99,7 +99,7 @@ export const TABS: readonly PlannedTab[] = [
         title: "上のバーの［…］",
         items: [
           { label: "新しい話" },
-          { label: "章の追加", action: "章立て提案" },
+          { label: "章の追加" },
           { label: "書き出し" },
           { label: "AI の実行" },
           { label: "AI に相談", action: "AIに相談" },
@@ -217,7 +217,7 @@ export interface ActionEntry {
  */
 export const HIDDEN_ON_MOBILE: Readonly<Record<string, string>> = {
   // 電子出版等（PDF・EPUB）は 2026-12-12 作者の答え「統合の形が決まってから作る（統合の部品を借りる）」で隠すのをやめた。作るまでは「未」で出す
-  "作品管理/編集者連携": "編集者連携は最初の版では作らない（3章 #13）",
+  "作品管理/編集者連携": "［ほか］→ 設定 → 編集者モード にまとめてある",
   未登録作品検索: "端末ではフォルダーを選ばない（4.4.3）",
   フォルダー登録: "端末ではフォルダーを選ばない（4.4.3）",
   "Claude Code接続": "MCP サーバーを持たない（3章 #12）",
@@ -230,9 +230,9 @@ export const HIDDEN_ON_MOBILE: Readonly<Record<string, string>> = {
 export const PLACES: Readonly<Record<string, string>> = {
   執筆データ: "［ほか］→ 執筆統計",
   作品管理: "作品を長押し",
-  "作品管理/新規執筆開始": "［作品］の［＋］→ 新しく作る",
+  "作品管理/新規執筆開始": "［作品］の［＋］→ 新規作成",
   "作品管理/既存原稿登録": "［作品］の［＋］",
-  "作品管理/クラウド取得": "［作品］の［＋］→ GitHub から取り寄せる",
+  "作品管理/クラウド取得": "［作品］の［＋］→ GitHub から追加",
   "作品管理/GitHub作品管理": "［ほか］→ 設定 → GitHub と同期",
   "作品管理/作品別設定": "作品を長押し → 作品の設定",
   新作構想: "［ほか］→ プロット",

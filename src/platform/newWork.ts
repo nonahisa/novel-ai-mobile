@@ -151,11 +151,11 @@ export function newWorkResultText(result: Exclude<NewWorkResult, { kind: "create
     case "local_exists":
       return "同じ名前の作品が、もう端末にあります。別の名前にしてください。";
     case "repo_exists":
-      return "同じ名前のリポジトリが、もう GitHub にあります。別の名前にするか、［GitHub から取り寄せる］で取り寄せてください。";
+      return "同じ名前のリポジトリが、もう GitHub にあります。別の名前にするか、［作品］の［＋］→［GitHub から追加］で取り寄せてください。";
     case "bad_name":
       return result.problem;
     case "half":
-      return `GitHub に非公開のリポジトリ「${result.repo}」はできましたが、端末に置けませんでした。［GitHub から取り寄せる］で取り寄せ直せます。`;
+      return `GitHub に非公開のリポジトリ「${result.repo}」はできましたが、端末に置けませんでした。［作品］の［＋］→［GitHub から追加］で取り寄せ直せます。`;
     case "failed":
       return result.reason === "sign_in_again"
         ? "GitHub にサインインし直してください。"

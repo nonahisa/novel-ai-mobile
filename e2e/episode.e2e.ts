@@ -115,6 +115,59 @@ test.describe("原稿エディター（C）の土台", () => {
     expect(await listFakeFiles(page, ".novelai-drafts/")).toEqual([]);
   });
 
+  // 2026-12-23 統合からの共有で見つけた：合わせる計算をしてから開き直すまでに打った字が、画面からも控えからも消えていた
+  for (const typed of ["同じ段落", "別の段落"] as const) {
+    test(`外の変更と合わせているあいだに打った字も残る（${typed}に打つ）`, async ({ page }) => {
+      await page.addInitScript(() => {
+        const slow = globalThis as { __slow?: number };
+        const get = IDBObjectStore.prototype.get;
+        IDBObjectStore.prototype.get = function (key: IDBValidKey) {
+          const real = get.call(this, key);
+          if (!slow.__slow) return real;
+          const late = { result: undefined as unknown, error: null, onsuccess: null as (() => void) | null, onerror: null as (() => void) | null };
+          real.onsuccess = () => {
+            late.result = real.result;
+            setTimeout(() => late.onsuccess?.(), slow.__slow);
+          };
+          real.onerror = () => late.onerror?.();
+          return late as unknown as IDBRequest;
+        };
+      });
+      await openEpisode(page);
+      await replaceExternally(page, "姉から手紙が届いた。\n// 付箋：ここは後で直す\n妹からも届いた。\n");
+      const start = typed === "同じ段落" ? "姉から長い手紙が届いた。" : "姉から長い手紙が届いた。\n\n霧。";
+      // 「外で変わりました」が出てから、少しずつ打ち足し続ける（合わせ終わるまで）
+      await page.evaluate(() => {
+        const state = document.querySelector("#saveState")!;
+        const area = document.querySelector<HTMLTextAreaElement>("#msEditor")!;
+        const w = window as { __typed?: number; __slow?: number };
+        const watch = new MutationObserver(() => {
+          if (state.textContent !== "外で変わりました") return;
+          watch.disconnect();
+          w.__slow = 60;
+          w.__typed = 0;
+          const timer = setInterval(() => {
+            if (w.__typed! >= 8) return clearInterval(timer);
+            const at = area.value.indexOf("届いた。") + 4;
+            area.setRangeText("あ", at, at, "end");
+            area.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "あ" }));
+            w.__typed! += 1;
+          }, 40);
+        });
+        watch.observe(state, { childList: true, characterData: true, subtree: true });
+      });
+      await page.locator("#msEditor").fill(`${start}\n// 付箋：ここは後で直す\n`);
+      await expect(page.locator("#toast")).toHaveText("外の変更と合わせて保存しました", { timeout: 15_000 });
+      await page.waitForFunction(() => (window as { __typed?: number }).__typed === 8);
+      await page.evaluate(() => ((window as { __slow?: number }).__slow = 0));
+      const value = await page.locator("#msEditor").inputValue();
+      expect(value.split("あ").length - 1).toBe(8);
+      expect(value.replaceAll("あ", "")).toBe(`${start}\n// 付箋：ここは後で直す\n妹からも届いた。\n`);
+      await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 8000 });
+      expect(await readFakeFile(page, EPISODE)).toBe(value);
+    });
+  }
+
   test("外の変更と書きかけが重ならなければ、黙って両方を合わせて保存する", async ({ page }) => {
     await openEpisode(page);
     // もとの本文は2行（「姉から手紙が届いた。」「// 付箋：ここは後で直す」）。こちらは1行目を変え、あちらは3行目を足す。

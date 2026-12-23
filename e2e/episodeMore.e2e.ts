@@ -73,6 +73,29 @@ test("［…］→ 新しい話：次の番号の名前を出し、空の話を�
   expect((await listFakeFiles(page, "灯台守_確認用/本文/")).length).toBe(5);
 });
 
+// 2026-12-23 作者の答え「話の一覧から新しい話を作る」
+test("話の一覧の［＋］：話を開かずに新しい話を作って開く。［やめる］なら何も作らない", async ({ page }) => {
+  await openWithWorks(page, `#/work/${encodeURIComponent("灯台守_確認用")}`, FAKE_WORKS);
+  const add = page.locator("#addEpisode");
+  await add.click();
+  const name = await page.locator("#dialogInput").inputValue();
+  expect(name).toMatch(/\.(txt|md)$/);
+  await page.locator('.dialog [data-answer="no"]').click();
+  await expect(page).toHaveURL(/#\/work\//);
+  await add.click();
+  await page.locator('.dialog [data-answer="yes"]').click();
+  await expect(page).toHaveURL(/#\/episode\//);
+  await expect(page.locator("textarea#msEditor")).toHaveValue("");
+  // 空のファイルなので、中身でなく在ることを見る
+  expect(await listFakeFiles(page, "灯台守_確認用/本文/")).toContain(`灯台守_確認用/本文/${name}`);
+});
+
+test("話の一覧の［＋］は、編集部から受け取った作品では出さない", async ({ page }) => {
+  await openWithWorks(page, `#/work/${encodeURIComponent("灯台守_確認用")}`, { ...FAKE_WORKS, "灯台守_確認用/.aiwriter/editor-share-manifest.json": "{}" });
+  await expect(page.locator(".ep-list .ep").first()).toBeVisible();
+  await expect(page.locator("#addEpisode")).toHaveCount(0);
+});
+
 test("［…］→ 章を立てる：その話から始まる章を章立てに置き、左の一覧に出る。既にあれば改名", async ({ page }) => {
   await openWithWorks(page, "#/works", FAKE_WORKS);
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
@@ -137,10 +160,57 @@ test("［…］→ 書き出し：台帳に登録した投稿先が先に並び�
   await expect(dialog.locator("a.dialog-link")).toHaveText("カクヨムの投稿ページを開く");
   await expect(dialog.locator("a.dialog-link")).toHaveAttribute("href", url);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("｜灯台《とうだい》の《《手紙》》が届いた。");
-  // 勝手には開かない。［閉じる］で閉じ、原稿の画面のまま
+  // 勝手には開かない。［閉じる］のあと、続けて投稿の印を訊く（2026-12-23 作者の答え）。［まだ］なら台帳は変わらない
+  const ledger = "灯台守_確認用/設定/投稿状態.json";
+  const before = await readFakeFile(page, ledger);
   await dialog.locator("button", { hasText: "閉じる" }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".dialog-message")).toHaveText(/^カクヨムへ投稿したら、「.+」に投稿の印を付けます。付けた印は、アプリでは外せません。付けますか？$/);
+  await page.locator(".dialog button", { hasText: "まだ" }).click();
+  await expect(page.locator(".dialog")).toHaveCount(0);
   await expect(page.locator("textarea#msEditor")).toBeVisible();
+  expect(await readFakeFile(page, ledger)).toBe(before);
+});
+
+test("［…］→ 書き出しのあと［付ける］で投稿の印が付く。印のあるサイト・範囲だけを写したとき・登録の無いサイトでは訊かない", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const ledger = "灯台守_確認用/設定/投稿状態.json";
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [ledger]: JSON.stringify({ schemaVersion: "1", sites: [{ site: "kakuyomu", newEpisodeUrl: "https://kakuyomu.jp/my/works/1177354054/episodes/new" }], posts: [] }) });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  const editor = page.locator("textarea#msEditor");
+  await editor.fill("灯台の手紙が届いた。\n");
+  const copy = async (label: RegExp) => {
+    await page.locator("#episodeMore").click();
+    await page.locator(".dialog-choices button", { hasText: "書き出し" }).click();
+    await page.locator(".dialog-choices button", { hasText: label }).click();
+  };
+  const posts = async () => (JSON.parse((await readFakeFile(page, ledger))!) as { posts: { site: string }[] }).posts;
+
+  await copy(/^小説家になろう$/);
+  await expect(page.locator("#toast")).toContainText("コピーしました");
+  await expect(page.locator(".dialog")).toHaveCount(0);
+
+  await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 2));
+  const closeLink = async () => {
+    await expect(page.locator(".dialog a.dialog-link")).toBeVisible();
+    await page.locator(".dialog button", { hasText: "閉じる" }).click();
+  };
+  await copy(/^カクヨム$/);
+  await closeLink();
+  await expect(page.locator(".dialog")).toHaveCount(0);
+  expect(await posts()).toHaveLength(0);
+
+  await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+  await copy(/^カクヨム$/);
+  await closeLink();
+  await page.locator(".dialog button", { hasText: "付ける" }).click();
+  await expect.poll(async () => (await posts()).length).toBe(1);
+  expect((await posts())[0]!.site).toBe("kakuyomu");
+
+  await copy(/^カクヨム$/);
+  await closeLink();
+  await expect(page.locator(".dialog")).toHaveCount(0);
+  expect(await posts()).toHaveLength(1);
 });
 
 test("［…］→ 書き出し：台帳の URL がそのサイトのものでなければ、リンクは出さない（知らせだけ）", async ({ page, context }) => {

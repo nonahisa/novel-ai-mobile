@@ -9,6 +9,7 @@ import {
   shouldPersist,
 } from "novel-ai-assistant/src/core/writingStats";
 import { WRITING_STATS_SCHEMA_VERSION, type DeviceWritingStats, type FileCountMap, type WritingMeasurement } from "novel-ai-assistant/src/models/writingStats";
+import { noteFailure } from "./failureLog";
 import { ledgerShapeProblem } from "./ledgerShapeGate";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import { toStorePath } from "./paths";
@@ -33,6 +34,10 @@ import { WRITING_STATS_FOLDER } from "./writingStatsRead";
  *
  * 基準だけを置き直した記録は、送っていない変更に数えず、自動の取得も止めない（`workSync.ts` の `isBaselineOnlyStatsChange`）。
  * 書いてすぐ消しただけで保存の回数だけ増えた記録も同じ（2026-12-05 作者の答え B）。
+ * 記録のファイルが**在るのに読めない**ときは、書かずに残す（空から始め直すと、前の日の字数を消す。2026-12-23）。基準も前のままなので、
+ * その回の字数は、次に読めた保存でまとめて数える。訳は失敗の記録に残す（`noteFailure`）。
+ * **取り込みのあとの置き直しに失敗したら、次の保存・開くときは、数える代わりに置き直す**（そのまま数えると、取り込んだ字が「今日書いた字」に
+ * なる。2026-12-23 統合の 1.31.1 と同じ形）。そのあいだに書いた字は数えない。印はメモリーだけなので、アプリを閉じると消える。
  * 記録に失敗しても書くことは止めない（黙って次の回に任せる）。同じ作品の読み書きは1つずつ（開いた直後の保存と重ならない）
  */
 export function statsFilePath(root: string, deviceId: string): string {
@@ -57,13 +62,17 @@ export function measurementOf(work: ScannedWork): WritingMeasurement {
   return { net: work.stats.totals.net, gross: work.stats.totals.gross, fileCount: work.episodes.length, conflictedCount: work.stats.conflictedCount, files };
 }
 
+/** 記録のファイルが在るのに読めない（「無い」と取って空から始め直さないため） */
+class StatsUnreadableError extends Error {}
+
 async function loadOwn(store: FileStore, root: string, deviceId: string): Promise<DeviceWritingStats> {
   let text: string;
   try {
     text = new TextDecoder().decode(await store.readFile(statsFilePath(root, deviceId)));
-  } catch {
-    // 無い・読めない：新しく始める
-    return emptyDeviceStats(deviceId);
+  } catch (error) {
+    // 無い：新しく始める。在るのに読めない：投げて、記録の口に書かずに終わらせる
+    if (error instanceof FileNotFoundError) return emptyDeviceStats(deviceId);
+    throw new StatsUnreadableError(error instanceof Error ? error.message : String(error));
   }
   /*
     **知らない新しい形の記録は、空から始め直して上書きしない**（2026-11-21 作者の答え「台帳の形が変わったときだけ止める」）。
@@ -74,9 +83,8 @@ async function loadOwn(store: FileStore, root: string, deviceId: string): Promis
   if (newer) throw new Error(newer);
   try {
     return parseDeviceWritingStats(JSON.parse(text)) ?? emptyDeviceStats(deviceId);
-  } catch (error) {
-    // 無い：新しく始める。壊れている（競合の印が混ざったなど）：本体と同じく新しく始める（原稿は無事）
-    if (error instanceof FileNotFoundError) return emptyDeviceStats(deviceId);
+  } catch {
+    // 壊れている（競合の印が混ざったなど）：本体と同じく新しく始める（原稿は無事）
     return emptyDeviceStats(deviceId);
   }
 }
@@ -124,6 +132,31 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
   const tails = new Map<string, Promise<unknown>>();
   /** その日にもう起点を置いた話（開き直しで置き直さない。本体の `OpenDayGate`） */
   const opened = new Map<string, string>();
+  /** 読めないことを失敗の記録に残した作品（保存のたびに同じ失敗で埋めない。読めたら外す） */
+  const unreadable = new Set<string>();
+  const load = async (root: string, id: string): Promise<DeviceWritingStats> => {
+    try {
+      const stats = await loadOwn(deps.store, root, id);
+      unreadable.delete(root);
+      return stats;
+    } catch (error) {
+      if (error instanceof StatsUnreadableError && !unreadable.has(root)) {
+        unreadable.add(root);
+        noteFailure("字数の記録（読み込み）", error.message, { 種別: "読めないので書かずに残した" });
+      }
+      throw error;
+    }
+  };
+  /** 取り込みのあとの置き直しが済んでいない作品 */
+  const owed = new Set<string>();
+  const replaceBaseline = async (root: string): Promise<void> => {
+    owed.add(root);
+    const id = await deps.deviceId();
+    const current = await load(root, id);
+    const next = rebaseline(current, measurementOf(await scan(root)), now());
+    if (!sameBaseline(current.baseline, next.baseline)) await save(deps.store, root, id, next);
+    owed.delete(root);
+  };
   const serial = <T>(root: string, task: () => Promise<T>): Promise<T> => {
     const run = (tails.get(root) ?? Promise.resolve()).then(task, task);
     tails.set(root, run.catch(() => undefined));
@@ -133,8 +166,12 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
     record: (root) =>
       serial(root, async () => {
         try {
+          if (owed.has(root)) {
+            await replaceBaseline(root);
+            return 0;
+          }
           const id = await deps.deviceId();
-          const current = await loadOwn(deps.store, root, id);
+          const current = await load(root, id);
           const result = recordMeasurement(current, measurementOf(await scan(root)), { at: now(), boundaryHour: BOUNDARY_HOUR });
           if (shouldPersist(result)) await save(deps.store, root, id, result.stats);
           return result.counted ? result.delta : 0;
@@ -149,8 +186,9 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
       opened.set(key, day);
       await serial(root, async () => {
         try {
+          if (owed.has(root)) return await replaceBaseline(root);
           const id = await deps.deviceId();
-          const current = await loadOwn(deps.store, root, id);
+          const current = await load(root, id);
           const next = placeOpenBaseline(current, measurementOf(await scan(root)), episodeKey(root, storePath), now());
           if (!sameBaseline(current.baseline, next.baseline)) await save(deps.store, root, id, next);
         } catch {
@@ -161,12 +199,9 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
     rebaseline: (root) =>
       serial(root, async () => {
         try {
-          const id = await deps.deviceId();
-          const current = await loadOwn(deps.store, root, id);
-          const next = rebaseline(current, measurementOf(await scan(root)), now());
-          if (!sameBaseline(current.baseline, next.baseline)) await save(deps.store, root, id, next);
+          await replaceBaseline(root);
         } catch {
-          // 置き直せなくても、次に保存したとき話の数が同じなら差が出る（本体と同じく止めない）
+          // 置き直せなくても止めない。次の保存・開くときに、数える代わりに置き直す（`owed`）
         }
       }),
   };

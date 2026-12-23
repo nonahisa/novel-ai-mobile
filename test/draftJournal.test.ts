@@ -103,6 +103,73 @@ describe("書きかけの控え", () => {
   });
 });
 
+/** 2026-12-24 Windows版の調べから：打つたびに待ち直すだけだと、手が止まるまで1度も書かれない */
+describe("止まらず打ち続けているとき", () => {
+  /** 0.1秒ごとに1字ずつ `seconds` 秒打つ */
+  const keepTyping = async (journal: { note(text: string): void }, seconds: number, from = "") => {
+    let text = from;
+    for (let i = 0; i < seconds * 10; i++) {
+      text += "あ";
+      journal.note(text);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    return text;
+  };
+
+  test("手を止めなくても、2秒ほどごとに書く。落ちても失うのは最後の2秒ほど", async () => {
+    const store = new MemoryFileStore();
+    const journal = createDraftJournal(store, FILE);
+    const typed = await keepTyping(journal, 10);
+    // ここでアプリが落ちたとする：新しく開いた係が読めるもの
+    const kept = await createDraftJournal(store, FILE).read();
+    expect(kept).toBeDefined();
+    expect(typed.length - kept!.length).toBeLessThanOrEqual(21);
+  });
+
+  test("書く回数は、打った数でなく時間で決まる（10秒打っても5回ほど）。止めたら、最後の字まで書く", async () => {
+    const store = new MemoryFileStore();
+    const write = vi.spyOn(store, "writeFile");
+    const journal = createDraftJournal(store, FILE);
+    const typed = await keepTyping(journal, 10);
+    // 初めの1回は、無いのを確かめる分だけ多い
+    expect(write.mock.calls.length).toBeLessThanOrEqual(7);
+    await vi.advanceTimersByTimeAsync(JOURNAL_DELAY_MS);
+    expect(await journal.read()).toBe(typed);
+  });
+
+  test("書くのが遅い端末では、前の1回が済むまで次を積まない。済んだら、いちばん新しい字を書く", async () => {
+    const store = new MemoryFileStore();
+    await createDraftJournal(store, FILE).note("x");
+    await vi.advanceTimersByTimeAsync(JOURNAL_DELAY_MS);
+    const real = store.writeFile.bind(store);
+    let running = 0;
+    let most = 0;
+    const lengths: number[] = [];
+    store.writeFile = async (path, bytes, options) => {
+      most = Math.max(most, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      await real(path, bytes, options);
+      lengths.push(bytes.length);
+      running--;
+    };
+    const journal = createDraftJournal(store, FILE);
+    const typed = await keepTyping(journal, 20);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(most).toBe(1);
+    expect(lengths.length).toBeLessThanOrEqual(5);
+    expect(await journal.read()).toBe(typed);
+  });
+
+  test("保存が済んで控えを消したあとに、待っていた分をあとから書かない", async () => {
+    const store = new MemoryFileStore();
+    const journal = createDraftJournal(store, FILE);
+    journal.note("打った");
+    await journal.clear();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await journal.read()).toBeUndefined();
+  });
+});
+
 describe("控えのもとになった本文", () => {
   test("添えた行は読むと外れ、もとの本文のハッシュになる。添えていない控えは字のまま", () => {
     const raw = encodeJournal("書きかけ\n", "保存した本文\n");

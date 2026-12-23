@@ -266,10 +266,20 @@ test("索引をそろえる途中で投げても、同じ中身で戻せば次�
 });
 
 test("前に止まった分の古い索引が残っていても、1度止まればそろえ直され、次は送れる", async () => {
-  const { gh, fs, dir, input } = await setup();
+  const { backend, gh, fs, dir, input } = await setup();
   await git.remove({ fs, dir, filepath: "原稿/第2話.txt" });
   await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "書き足した\r\n");
-  expect(await pushWork(input())).toMatchObject({ kind: "failed", error: { kind: "hash_mismatch" } });
+  // そろえ直すのは違う所だけ：違わない物（設定）の中身は読まない
+  const reads: string[] = [];
+  const readFile = backend.readFile.bind(backend);
+  const watched: typeof gh.fetch = async (url, init) => {
+    backend.readFile = async (path) => (reads.push(path), readFile(path));
+    return gh.fetch(url, init);
+  };
+  expect(await pushWork(input({ fetcher: watched }))).toMatchObject({ kind: "failed", error: { kind: "hash_mismatch" } });
+  backend.readFile = readFile;
+  expect(reads.some((path) => path.endsWith("第2話.txt"))).toBe(true);
+  expect(reads.some((path) => path.endsWith("characters.json"))).toBe(false);
   expect(await pushWork(input())).toMatchObject({ kind: "pushed", adopted: true });
   expect(await gh.files()).toEqual({ ...start, "原稿/第1話.txt": "書き足した\r\n" });
 });
@@ -282,6 +292,12 @@ describe("競合の印の、送る直前の見張り", () => {
     await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, MARKED);
     expect(await pushWork(input())).toEqual({ kind: "conflict_markers", paths: ["原稿/第1話.txt"] });
     expect(gh.head).toBe(before);
+  });
+  test("GitHub から受け取った印入りの文を、［両方残す］で別ファイルに置いた物では止めない（モバイル版では直せず、抜け出せなくなる）", async () => {
+    const { fs, dir, input } = await setup();
+    await git.writeBlob({ fs, dir, blob: new TextEncoder().encode(MARKED) });
+    await fs.promises.writeFile(`${dir}/原稿/第1話_あちら.txt`, MARKED);
+    expect(await pushWork(input())).toMatchObject({ kind: "pushed" });
   });
   test("前の版からある印と、区切りの線だけ（=======）では止めない", async () => {
     const { fs, dir, input } = await setup();

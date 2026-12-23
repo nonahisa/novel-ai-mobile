@@ -111,7 +111,7 @@ export function outcomeText(outcome: SyncOutcome): string {
     case "mass_delete":
       return `消えた物が多いので送っていません（${massDeletionCount(outcome.found)}）。心当たりがあれば、同期の画面の［GitHub へ送信］で確かめてから送れます`;
     case "conflict_markers":
-      return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）`;
+      return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
     case "failed":
       return nextAction(outcome.reason);
   }

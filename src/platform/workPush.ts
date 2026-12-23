@@ -201,6 +201,23 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
   return massDeletion(before, gone);
 }
 
+/** 索引の中身の名前が、前の版と違う道（原稿は読まない。大きい書庫で1件ずつそろえ直すと、分の単位で止まって見える） */
+async function staleIndexPaths(fs: GitFs, dir: string, ref: string): Promise<string[]> {
+  const stale: string[] = [];
+  await git.walk({
+    fs,
+    cache: gitCache(fs),
+    dir,
+    trees: [git.TREE({ ref }), git.STAGE()],
+    map: async (path, [head, stage]) => {
+      if (path === "." || (await head?.type()) === "tree" || (await stage?.type()) === "tree") return undefined;
+      if ((await head?.oid()) !== (await stage?.oid())) stale.push(path);
+      return undefined;
+    },
+  });
+  return stale;
+}
+
 const TEXT_FILE = /\.(txt|md|json|jsonl)$/i;
 /** 競合の印の組（始まりと終わりの両方）。区切りの線だけ（`=======`）は、作者が場面の切れ目に使うことがあるので数えない */
 const hasMarkers = (bytes: Uint8Array): boolean => {
@@ -209,7 +226,8 @@ const hasMarkers = (bytes: Uint8Array): boolean => {
 };
 /**
  * 競合の印が新しく入った物（送る直前の最後の見張り。2026-12-24。モバイル版の合わせは印を作らないが、統合で印入りの本文を送る形が
- * 見つかった）。**前の版にもう印がある物は数えない**（パソコンから届いた物で、止めると、ほかの話も送れなくなる）
+ * 見つかった）。**前の版にもう印がある物と、同じ中身を GitHub から受け取った物は数えない**（競合の［両方残す］であちらの文を別ファイルに
+ * 置いたときなど。印のある話はモバイル版では開けないので、止めると、ほかの話も送れないまま抜け出せなくなる）
  */
 async function newlyMarked(input: WorkPushInput, head: string, changes: readonly FileChange[]): Promise<string[]> {
   const { fs, dir } = input;
@@ -217,7 +235,13 @@ async function newlyMarked(input: WorkPushInput, head: string, changes: readonly
   for (const change of changes) {
     if ("deleted" in change || !TEXT_FILE.test(change.path) || !hasMarkers(change.bytes)) continue;
     const before = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath: change.path }).catch(() => undefined);
-    if (!before || !hasMarkers(before.blob)) marked.push(change.path);
+    if (before && hasMarkers(before.blob)) continue;
+    // 手元の git に同じ中身がもう在るなら、受け取った物（ここより前では、送る中身を git に書いていない）
+    const known = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: change.oid ?? "" }).then(
+      () => true,
+      () => false
+    );
+    if (!known) marked.push(change.path);
   }
   return marked;
 }
@@ -247,11 +271,11 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
 
   /**
    * 送れなかったら索引を前の版へ戻す（途中で投げたときも）。残すと、消した話を同じ中身で戻したときに、索引にだけ「消した」が残り、
-   * 以後送れなくなる。中身の名前が合わずに止まったときは、前に止まった分の古い索引が残っているかもしれないので、全部の話をそろえ直す
+   * 以後送れなくなる。中身の名前が合わずに止まったときは、前に止まった分の古い索引が残っているかもしれないので、前の版と違う所を全部そろえ直す
    */
   const restoreIndex = async (everything: boolean): Promise<void> => {
     const paths = new Set(changes.map((change) => change.path));
-    if (everything) for (const path of [...(await git.listFiles({ fs, dir, ref: baseCommit })), ...(await git.listFiles({ fs, dir }))]) paths.add(path);
+    if (everything) for (const path of await staleIndexPaths(fs, dir, baseCommit)) paths.add(path);
     for (const path of paths) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: path });
   };
   let result: PushResult;

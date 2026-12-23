@@ -12,6 +12,12 @@ import { FileNotFoundError, joinStorePath, normalizeStorePath, type FileStore } 
  *   （名前は話のパスのハッシュ。原稿の名前を置き場に出さない）
  * - 打つたびに書くと書き込みが多いので、{@link JOURNAL_DELAY_MS} だけ待ってまとめる。裏に回るときは
  *   `flush()` ですぐ書く
+ * - **止まらず打ち続けていても、{@link JOURNAL_MAX_WAIT_MS} ごとに1度は書く**（打つたびに待ち直すだけだと、手が止まるまで
+ *   1度も書かれず、その間に落ちると全部消える。2026-12-24）。前の1回がまだ書き終わっていなければ、済むのを待ってから書く
+ *   （遅い端末で書き込みを積み重ねない）。上限を付けるのは控えだけで、原稿への自動保存は「止めて2秒」のまま（設計書 5.4）
+ * - **変換の途中**：画面の欄には触らないので、書いても変換は切れない。左傍線の欄（textarea）は、変換中のかなも欄の中身に
+ *   入っているので、そのまま控える（戻すと、確定していないかなの形で出る。消えるよりよい）。右傍線の欄は、変換中の字が本文に
+ *   まだ入っていないので、確定した字までを控える
  * - 書き込みは1つずつ。最後に渡した書きかけが必ず最後に書かれる
  * - **控えは保存が済んだら消す**（`clear()`）。作者が書きかけを捨てたときも消す
  * - 控えは UTF-8 で書く（原稿の文字コードとは関係ない。戻すのは本文の字だけ）
@@ -22,6 +28,8 @@ import { FileNotFoundError, joinStorePath, normalizeStorePath, type FileStore } 
 
 export const JOURNAL_DIRECTORY = ".novelai-drafts";
 export const JOURNAL_DELAY_MS = 300;
+/** 打ち続けているあいだの、書くまでの上限 */
+export const JOURNAL_MAX_WAIT_MS = 2000;
 
 export interface JournalTimer {
   setTimeout(callback: () => void, ms: number): unknown;
@@ -50,8 +58,8 @@ export interface JournalEntry {
 /** 控えの頭に添える行。`<ハッシュ>` は本文の SHA-256（16進 64字） */
 export const JOURNAL_BASE_LINE = /^#novelai-draft base=([0-9a-f]{64})\n/;
 
-export function encodeJournal(text: string, baseText: string | undefined): string {
-  return baseText === undefined ? text : `#novelai-draft base=${sha256Text(baseText)}\n${text}`;
+export function encodeJournal(text: string, baseText: string | undefined, hashOf: (text: string) => string = sha256Text): string {
+  return baseText === undefined ? text : `#novelai-draft base=${hashOf(baseText)}\n${text}`;
 }
 
 export function decodeJournal(raw: string): JournalEntry {
@@ -99,6 +107,7 @@ export function createDraftJournal(
   path: string,
   options: {
     delayMs?: number;
+    maxWaitMs?: number;
     timer?: JournalTimer;
     onError?: (error: unknown) => void;
     /** 書きかけのもとになっている本文（書くたびに聞く。保存が済むと変わる） */
@@ -107,9 +116,17 @@ export function createDraftJournal(
 ): DraftJournal {
   const file = journalPathFor(path);
   const delayMs = options.delayMs ?? JOURNAL_DELAY_MS;
+  const maxWaitMs = options.maxWaitMs ?? JOURNAL_MAX_WAIT_MS;
   const timer = options.timer ?? defaultTimer;
+  /** もとの本文は保存が済むまで同じなので、ハッシュは1度だけ数える（長い話で2秒ごとに数え直さない） */
+  let hashed: { text: string; hash: string } | undefined;
+  const hashOf = (text: string): string => (hashed?.text === text ? hashed : (hashed = { text, hash: sha256Text(text) })).hash;
   let pending: string | undefined;
   let handle: unknown;
+  /** 打ち続けているときの上限の時計（書く物が出来てから数える。打っても数え直さない） */
+  let capHandle: unknown;
+  /** 書き終わっていない数 */
+  let writing = 0;
   let queue: Promise<void> = Promise.resolve();
 
   const enqueue = (job: () => Promise<void>): Promise<void> => {
@@ -118,7 +135,7 @@ export function createDraftJournal(
   };
 
   const write = async (text: string, baseText: string | undefined): Promise<void> => {
-    const bytes = new TextEncoder().encode(encodeJournal(text, baseText));
+    const bytes = new TextEncoder().encode(encodeJournal(text, baseText, hashOf));
     try {
       await store.writeFile(file, bytes, { mode: "overwrite" });
     } catch (error) {
@@ -129,9 +146,16 @@ export function createDraftJournal(
   };
 
   const cancelTimer = () => {
-    if (handle === undefined) return;
-    timer.clearTimeout(handle);
-    handle = undefined;
+    if (handle !== undefined) timer.clearTimeout(handle);
+    if (capHandle !== undefined) timer.clearTimeout(capHandle);
+    handle = capHandle = undefined;
+  };
+  const startCap = () => {
+    capHandle = timer.setTimeout(() => {
+      capHandle = undefined;
+      if (writing > 0) startCap();
+      else void flush();
+    }, maxWaitMs);
   };
 
   const flush = (): Promise<void> => {
@@ -141,7 +165,8 @@ export function createDraftJournal(
     pending = undefined;
     // もとの本文は、書きかけを受け取った時点のもの（並んで待つあいだに保存が済んでも変えない）
     const baseText = options.base?.();
-    return enqueue(() => write(text, baseText));
+    writing++;
+    return enqueue(() => write(text, baseText).finally(() => void writing--));
   };
 
   const readEntry = async (): Promise<JournalEntry | undefined> => {
@@ -159,7 +184,8 @@ export function createDraftJournal(
   return {
     note(text) {
       pending = text;
-      cancelTimer();
+      if (handle !== undefined) timer.clearTimeout(handle);
+      if (capHandle === undefined) startCap();
       handle = timer.setTimeout(() => {
         handle = undefined;
         void flush();

@@ -50,3 +50,10 @@ describe("編集部の鍵", () => {
     expect(last).toMatchObject({ kind: "release", file: A, holder: "sakka", holderKind: "author" });
   });
 });
+
+it("鍵の台帳が在るのに読めなければ、「外した」ことにせず投げる（作者の側で校閲中のまま残る）", async () => {
+  const store = new MemoryFileStore();
+  store.putExternally("w/.aiwriter/locks.jsonl", new Uint8Array());
+  store.readFile = async () => Promise.reject(new Error("読めない（作り物）"));
+  await expect(releaseOwnLocks(store, "w", "henshu")).rejects.toThrow("読めない（作り物）");
+});

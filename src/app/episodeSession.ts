@@ -83,10 +83,12 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   }
   if (opened.hasConflictMarkers) return { ok: false, reason: "conflict_markers" };
 
-  // 書きかけのもとになっている本文（開いたときは読んだ本文、保存が済むたびにその字）
-  const base = { text: opened.text };
+  // 書きかけのもとになっている本文（開いたときは読んだ本文、保存が済むたびにその字）。自動保存の係に、最後に保存した字を直に聞く：
+  // 「保存済み」の知らせで覚えると、保存のあいだに1字でも打つと知らせが来ず、保存前の字のまま残る（開き直すと、外で変わっていないのに
+  // 書きかけを戻すかを訊いた。2026-12-24）
+  const base = { text: () => opened.text };
   const realJournal = createDraftJournal(store, path, {
-    base: () => base.text,
+    base: () => base.text(),
     ...(options.timer ? { timer: options.timer } : {}),
     ...(options.onJournalError ? { onError: options.onJournalError } : {}),
   });
@@ -104,11 +106,12 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
     ...(options.timer ? { timer: options.timer } : {}),
     ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
   });
+  base.text = () => autoSave.savedText();
   const decision = restoreDecision(kept, opened.text);
   const restored = decision === "restore" || (decision === "ask" && (options.confirmRestore ? await options.confirmRestore() : true));
   if (restored) autoSave.edit(kept!.text);
   else if (kept !== undefined) await journal.clear();
-  return { ok: true, session: wrap(path, autoSave, journal, restored, base, options.visibility, options.background) };
+  return { ok: true, session: wrap(path, autoSave, journal, restored, options.visibility, options.background) };
 }
 
 /** 控えに書かず・消さない控え（読むのはそのまま） */
@@ -127,15 +130,12 @@ function wrap(
   autoSave: AutoSave,
   journal: DraftJournal,
   restored: boolean,
-  base: { text: string },
   visibility: VisibilitySource | undefined,
   background: BackgroundSource | undefined
 ): EpisodeSession {
-  // 保存が済んだら控えは要らない（保存のあいだに打った字があれば「保存待ち」のままなので消さない）。
-  // 置き場の本文はいまの字になったので、これからの控えのもとはこの字
+  // 保存が済んだら控えは要らない（保存のあいだに打った字があれば「保存待ち」のままなので消さない）
   autoSave.onStatusChange((status) => {
     if (status !== "保存済み") return;
-    base.text = autoSave.draft();
     void journal.clear();
   });
   const source = visibility ?? (globalThis.document as VisibilitySource | undefined);
@@ -157,7 +157,7 @@ function wrap(
     path,
     restored,
     text: () => autoSave.draft(),
-    baseText: () => base.text,
+    baseText: () => autoSave.savedText(),
     discardDraft: () => journal.clear(),
     status: () => autoSave.status(),
     edit(text) {

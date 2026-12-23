@@ -80,6 +80,8 @@ export interface AutoSave {
   status(): AutoSaveStatus;
   /** いまの書きかけ（外で変わって止まったあとも残る） */
   draft(): string;
+  /** 最後に保存した字（まだ保存していなければ、開いたときの字）。保存のあいだに打った字は入らない */
+  savedText(): string;
   /** 最後の保存が失敗した理由（済めば消える） */
   lastFailure(): AutoSaveFailure | undefined;
   /** 書きかけを渡す。打つのを止めて2秒で保存する */
@@ -216,6 +218,7 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
     path,
     status,
     draft: () => draft,
+    savedText: () => savedText,
     lastFailure: () => failure,
     edit(text: string): void {
       draft = text;

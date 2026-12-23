@@ -2073,6 +2073,49 @@ a.gh-open {
   color: var(--ink);
   font-weight: 400;
 }
+/* ［対象外］は、これからの校正すべてに効くので、［見送る］から離して左に置く */
+.proposal-actions .keep-word {
+  margin-inline-end: auto;
+}
+/* 話の画面の横の板は狭いので、3つ並んでも字が折れないように詰める */
+#msBoardBody .proposal-actions button {
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+.keep-words {
+  margin: 8px 0 72px;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.keep-words li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 4px 6px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.keep-words span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.keep-words small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.keep-words button {
+  flex: none;
+  min-height: 44px;
+  padding: 4px 12px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 400;
+}
 .proposal-list .work-empty {
   margin-top: 12px;
 }
@@ -3068,6 +3111,9 @@ html:has(.pull-zone) body {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+}
+.note-sheet-grid.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .note-sheet-grid button {
   display: grid;

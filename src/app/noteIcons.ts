@@ -7,7 +7,7 @@ import type { ProposalKind } from "./typoProposals";
  * 札の字（「付箋」「推敲」など）の代わりに出すので、読み上げのための名前（`aria-label`）を必ず付ける。
  * 人が書いたもの（付箋・編集者の提案）は朱、AI の指摘は藍。表記ゆれと伏線の回収は絵に無かったので、同じ線の太さで足した
  */
-export type NoteIcon = ProposalKind | "memo" | "editor";
+export type NoteIcon = ProposalKind | "memo" | "editor" | "keepWord";
 
 const svg = (path: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
@@ -24,6 +24,7 @@ const ICONS: Readonly<Record<NoteIcon, { name: string; mark: string }>> = {
   contradiction: { name: "矛盾", mark: svg('<path d="M3 8h13l-4-4M21 16H8l4 4"/>') },
   foreshadow: { name: "伏線", mark: svg('<path d="M6 21V4c4-2 7 2 12 0v9c-5 2-8-2-12 0"/>') },
   resolution: { name: "伏線の回収", mark: svg('<path d="M6 21V4c4-2 7 2 12 0v6"/><path d="M6 13c2-.8 3.5-.6 5-.2"/><path d="M12 17l3 3 6-6"/>') },
+  keepWord: { name: "指摘対象外", mark: svg('<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>') },
   memo: { name: "付箋", mark: svg('<path d="M4 4h16v10l-6 6H4z"/><path d="M20 14h-6v6"/>') },
   editor: { name: "編集者の提案", mark: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6 8-6s8 2 8 6"/>') },
 };

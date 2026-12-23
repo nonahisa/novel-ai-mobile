@@ -854,6 +854,8 @@ export function mountEpisodeScreen(
     runAi?: (kind: "typo" | "proofread" | "ijidokun" | "deviation" | "contradiction" | "foreshadow" | "resolution" | "synopsis") => void;
     /** 上のバーの［校正］：窓で選んだ校正を、まとめ実行の画面で走らせる（2026-12-14 作者の答え「案の2」。引継ぎ書 332章） */
     runSuite?: () => void;
+    /** 横の板の指摘の［対象外］（その番号の指摘の、直す字を指摘対象外に足す。`keepWordScreen.ts`） */
+    keepWord?: (id: string) => Promise<void>;
     /** AI が使えない訳（使えない機能だけ）。［…］の AI の3つを灰色にし、押すと訳を出す（`aiReach.ts`） */
     aiBlocks?: (actions: readonly AiAction[]) => Promise<Map<AiAction, AiBlock>>;
     /** AIに相談（字を選んだときの帯と、上のバーの［…］から。`consultPanel.ts`） */
@@ -1625,6 +1627,7 @@ export function mountEpisodeScreen(
     if (readOnly) for (const actions of boardBody.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
     // 伏線の台帳は作者の作品のもの。編集部の作品では登録しない
     if (readOnly) for (const button of boardBody.querySelectorAll<HTMLElement>("[data-foreshadow]")) button.remove();
+    if (readOnly || !options.keepWord) for (const button of boardBody.querySelectorAll<HTMLElement>("[data-keep-word]")) button.remove();
   };
   paintBoard();
   if (options.workRoot) {
@@ -1654,6 +1657,16 @@ export function mountEpisodeScreen(
     if (dismiss) {
       void dismissProposal({ store, storage: globalThis.localStorage, toast: options.toast }, dismiss);
       return paintBoard();
+    }
+    // 直す字を指摘対象外に足す（本文と欄には触れない）
+    const keep = target.closest<HTMLButtonElement>("[data-keep-word]");
+    if (keep) {
+      if (!options.keepWord) return;
+      keep.disabled = true;
+      void options.keepWord(keep.dataset.keepWord!).then(() => {
+        if (!destroyed) paintBoard();
+      });
+      return;
     }
     // 編集者の提案の採否（設計書 13.5）：決定の行を台帳に足す。［採る］は本文のその所を替えてから（本文が変わっていて見つからなければ替えずに訳）
     const decide = target.closest<HTMLElement>("[data-editor-decide]");

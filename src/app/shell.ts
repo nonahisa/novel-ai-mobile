@@ -61,6 +61,7 @@ import { placeTextFile } from "./placeTextFile";
 import { watchLongPress } from "./longPress";
 import { registerForeshadow } from "./foreshadowAccept";
 import { dismissProposal } from "./dismissProposal";
+import { keepProposalWord, mountKeepWords, type KeepWordDeps } from "./keepWordScreen";
 import { finishMemo } from "./memoDone";
 import { mountOrphanDrafts } from "./orphanDrafts";
 import { createDraftJournal, shouldRestore } from "./draftJournal";
@@ -158,6 +159,7 @@ import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./epis
  * | `#/work/<作品>` | 話の一覧（B）。下のタブは出したまま、［←］で作品一覧へ |
  * | `#/notation/<作品>` | 表記ゆれ（作品の全話の書き方の揃っていない組を選ぶ。`notationScreen.ts`） |
  * | `#/foreshadows/<作品>` | 伏線一覧（作品の伏線の台帳を見る・未回収と意図して開けたままを入れ替える。`foreshadowListScreen.ts`） |
+ * | `#/keepwords/<作品>` | 指摘対象外（校正で指摘しない語を見直す・足す・外す。`keepWordScreen.ts`） |
  * | `#/suite/<作品>/<作品の中の場所>` | 上のバーの［校正］のまとめ実行（この話か作品全体は端末に覚えた選び。`proofreadSuite.ts`） |
  * | `#/episode/<作品>/<作品の中の場所>` | 原稿エディター（C）。下のタブを隠し、［←］で話の一覧へ |
  * | `#/all` | すべての機能（検索欄つきの一覧） |
@@ -189,6 +191,7 @@ type Route =
   /** 表記ゆれ（作品の長押し・［校正・メモ］の頭。作品の全話。AI は使わない） */
   | { kind: "notation"; root: string }
   | { kind: "foreshadows"; root: string }
+  | { kind: "keepwords"; root: string }
   /** 上のバーの［校正］のまとめ実行（印と「この話／作品全体」は端末に覚えた選び。引継ぎ書 332章） */
   | { kind: "suite"; root: string; path: string }
   /** 各話あらすじ（話の長押し → あらすじ。台帳へ書く） */
@@ -339,6 +342,15 @@ export function parseRoute(hash: string): Route {
     }
     return { kind: "tab", tab: TABS[0] };
   }
+  if (name.startsWith("keepwords/")) {
+    try {
+      const root = decodeURIComponent(name.slice("keepwords/".length));
+      if (isWorkRoot(root)) return { kind: "keepwords", root };
+    } catch {
+      /* 読めない名前は作品一覧へ */
+    }
+    return { kind: "tab", tab: TABS[0] };
+  }
   if (name.startsWith("sync/")) {
     try {
       const root = decodeURIComponent(name.slice("sync/".length));
@@ -426,6 +438,11 @@ export function notationHash(root: string): string {
 /** 伏線一覧（作品の台帳） */
 export function foreshadowsHash(root: string): string {
   return `#/foreshadows/${encodeURIComponent(root)}`;
+}
+
+/** 指摘対象外の一覧 */
+export function keepWordsHash(root: string): string {
+  return `#/keepwords/${encodeURIComponent(root)}`;
 }
 
 /** 話を原稿エディターで開く場所。`path` は置き場の根から（`root` の中） */
@@ -906,7 +923,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // 話の画面は窓にぴったり収め、ページを送れないようにする（`style.css` の data-episode。引継ぎ書 336章）
     document.documentElement.toggleAttribute("data-episode", route.kind === "episode");
     const currentTab =
-      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "foreshadows" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "episode" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
+      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "foreshadows" || route.kind === "keepwords" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "episode" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
     const seq = ++renderSeq;
     const stillHere = () => seq === renderSeq;
     tabbar.innerHTML = renderTabBar(TABS, currentTab, tabBadges());
@@ -1023,6 +1040,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
               vault: secretVault(),
               undecidedConflicts: () => undecidedConflictPaths(store, episodeRoot),
             },
+            keepWord: (id) => keepProposalWord({ ...keepWordDeps(store, toast, () => busyRepos()), storage: globalThis.localStorage }, id),
             // 上のバーの［校正］：窓で選んだら、まとめ実行の画面へ（離れるときに書きかけは保存される。引継ぎ書 332章）
             runSuite: () => {
               location.hash = suiteHash(episodeRoot, route.path);
@@ -1111,6 +1129,16 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           undecidedConflicts: () => undecidedConflictPaths(store, route.root),
           ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
           store,
+          root: route.root,
+          title: readWorkLayout(store, route.root).then((layout) => layout.title, () => route.root),
+          stillHere,
+        });
+        leaveGuard = { isDirty: () => false, destroy: () => undefined };
+        return;
+      case "keepwords":
+        lastTabHash = "#/proposals";
+        mountKeepWords(screen, {
+          ...keepWordDeps(store, toast, () => busyRepos()),
           root: route.root,
           title: readWorkLayout(store, route.root).then((layout) => layout.title, () => route.root),
           stillHere,
@@ -2127,6 +2155,12 @@ function touchedRecorder(store: FileStore): ((storePath: string) => Promise<void
   if (!(store instanceof CapacitorFileStore)) return undefined;
   recorder ??= createTouchedRecorder(createGitFs(new CapacitorGitFsBackend()));
   return recorder;
+}
+
+/** 指摘対象外を書くときに要る物（一覧の画面と、指摘の［対象外］で同じ） */
+function keepWordDeps(store: FileStore, toast: (text: string) => void, busyRepos: () => readonly string[]): KeepWordDeps {
+  const beforeWrite = touchedRecorder(store);
+  return { store, toast, busyRepos, undecidedConflicts: (root) => undecidedConflictPaths(store, root), ...(beforeWrite ? { beforeWrite } : {}) };
 }
 
 /** 取ってきた版と競合して、まだ選んでいない話の数（作品一覧・話の一覧の印。読めなければ 0） */
@@ -3195,7 +3229,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       editorRootsSeen.add(group.dataset.noteRoot!);
       for (const actions of group.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
       // 伏線の台帳は作者の作品のもの。編集部の作品では登録しない
-      for (const button of group.querySelectorAll<HTMLElement>("[data-foreshadow]")) button.remove();
+      for (const button of group.querySelectorAll<HTMLElement>("[data-foreshadow], [data-keep-word]")) button.remove();
     }
     labelEditorAccepts();
   };
@@ -3248,7 +3282,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     if (shown.editorWork) {
       for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
       for (const button of panel.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
-      for (const button of panel.querySelectorAll<HTMLElement>("[data-foreshadow], [data-memo-done]")) button.remove();
+      for (const button of panel.querySelectorAll<HTMLElement>("[data-foreshadow], [data-keep-word], [data-memo-done]")) button.remove();
     }
     if (advanced) {
       const buttons = [...panel.querySelectorAll<HTMLButtonElement>(".note-focus-item button")];
@@ -3304,6 +3338,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     // 見るだけなので、編集部の作品でも開ける
     const foreshadows = target.closest<HTMLElement>("[data-foreshadows-root]")?.dataset.foreshadowsRoot;
     if (foreshadows) return void (location.hash = foreshadowsHash(foreshadows));
+    const keepWords = target.closest<HTMLElement>("[data-keep-words-root]")?.dataset.keepWordsRoot;
+    if (keepWords) return void (location.hash = keepWordsHash(keepWords));
     // 位置関係の照合：AI を使わず、何も書かない。その場で照らして、指摘を一覧に並べる（編集部の作品でも使える）
     const locations = target.closest<HTMLButtonElement>("[data-locations-root]");
     if (locations) {
@@ -3402,7 +3438,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
         });
       return;
     }
-    if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-foreshadow], button[data-editor-decide]")) noteDecision();
+    if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-keep-word], button[data-foreshadow], button[data-editor-decide]")) noteDecision();
     const group = target.closest<HTMLElement>("[data-note-path]");
     /*
       行を押すと、その1件と本文を上下に並べる：電話と iPad の縦は全画面、iPad の横は一覧の右（2026-12-12 作者が選んだ絵・
@@ -3462,6 +3498,13 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     if (dismiss) {
       void dismissProposal({ store, storage: globalThis.localStorage, toast, busyRepos }, dismiss);
       return void paint();
+    }
+    // 直す字を指摘対象外に足す（本文は替えない）
+    const keep = target.closest<HTMLButtonElement>("[data-keep-word]");
+    if (keep) {
+      keep.disabled = true;
+      void keepProposalWord({ ...keepWordDeps(store, toast, busyRepos ?? (() => [])), storage: globalThis.localStorage }, keep.dataset.keepWord!).then(() => void paint());
+      return;
     }
     // 伏線の候補：台帳へ1件書く（本文は替えない）。続けて押した分は、書く側で1件ずつ並ぶ
     const foreshadow = target.closest<HTMLButtonElement>("[data-foreshadow]");

@@ -2122,6 +2122,26 @@ export function mountEpisodeScreen(
   // 捨てる側（［戻さない］）を「はい」に置く。askChoice の焦点・背景は「いいえ」の側
   const confirmRestore = async () => !(await askChoice(RESTORE_QUESTION, "戻さない", "書きかけを戻す"));
   /** 話を開く（はじめと、外の変更と合わせて保存したあとの開き直し） */
+  /** 外の変更と合わせたときの、合わせる元にした書きかけ。開き直すまでに打ち足した分を見分ける（`mergeExternal`） */
+  let mergedFrom: string | undefined;
+  /**
+   * 合わせる計算をしてから開き直すまでに打った字を、合わせた本文へもう一度合わせる（2026-12-23。前は、書き終えるまでに打った字が画面からも
+   * 控えからも消えていた）。重なる所は、いま打っているほうを残す（合わせた本文は、もうファイルにある）
+   */
+  const keepLive = (live: string): string => {
+    void tell("打ち足した字を残しました。外で変わった本文は、この話の退避（.novelai-recovery）にあります");
+    return live;
+  };
+  const carryTyped = (from: string, merged: string): string => {
+    pane?.settleHeld?.();
+    const live = pane?.value() ?? from;
+    if (live === from) return merged;
+    const planned = planExternalMerge({ base: from, ours: live, theirs: merged });
+    if (planned.kind !== "merge") return keepLive(live);
+    const picks = regionChoices(planned).map((choice) => choice.ours?.option ?? 0);
+    const done = finishMerge(planned, picks, from);
+    return done.ok ? done.text : keepLive(live);
+  };
   const startSession = async () => {
     readOnly = (await options.editorWork?.catch(() => true)) ?? false;
     reviewLock = !readOnly && options.workRoot ? await reviewLockNoticeFor(store, options.workRoot, relPath) : undefined;
@@ -2173,7 +2193,9 @@ export function mountEpisodeScreen(
         remindedVerticalBroken = true;
         options.toast(VERTICAL_INPUT_REMINDER);
       }
-      shown = session.text();
+      shown = mergedFrom === undefined ? session.text() : carryTyped(mergedFrom, session.text());
+      mergedFrom = undefined;
+      if (shown !== session.text()) session.edit(shown);
       pane.setText(shown);
       // 板を開いたまま話を開くと、本文より先に板を描いて付箋が0件のまま残る（2026-12-09 iPad 0.9.1）。本文を入れたあとに描き直す
       paintBoard();
@@ -2228,7 +2250,8 @@ export function mountEpisodeScreen(
         return void tell(EXTERNAL_CHANGE_MESSAGE);
       }
       const base = current.baseText();
-      const planned = external.hasConflictMarkers ? undefined : planExternalMerge({ base, ours: current.text(), theirs: external.text });
+      const ours = current.text();
+      const planned = external.hasConflictMarkers ? undefined : planExternalMerge({ base, ours, theirs: external.text });
       if (!planned || planned.kind !== "merge") return void tell(EXTERNAL_CHANGE_MESSAGE);
       const choices = regionChoices(planned);
       let picks: number[] = [];
@@ -2246,6 +2269,7 @@ export function mountEpisodeScreen(
       if (destroyed) return;
       // 控えを消してから開き直す（合わせた本文がこれからの元になる）
       session = undefined;
+      mergedFrom = ours;
       await current.discardDraft();
       current.dispose();
       await startSession();

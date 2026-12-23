@@ -205,6 +205,11 @@ export function claudeCaller(key: string, model: string, fetcher: <T>(request: J
       throw new Error(`AI がこの本文の処理を断りました${res.stop_details?.explanation ? `（${res.stop_details.explanation}）` : ""}`);
     }
     if (res.stop_reason === "max_tokens") throw new Error("AI の答えが途中で切れました");
+    // Claude 5.6 から。スキーマに合わなかった答えは、途中までの物が読めても使わない（「0件」に見えてしまう）。
+    // 同じ頼みを出し直すと通ることがあるが、1回ごとに料金がかかるので、黙って出し直さず作者に任せる
+    if (res.stop_reason === "schema_enforcement_failed") {
+      throw new Error("AI の答えが決まった形になりませんでした。もう一度実行すると、できることがあります");
+    }
     const text = (res.content ?? []).filter((block) => block.type === "text" && typeof block.text === "string").map((block) => block.text).join("");
     if (!text) throw new Error("AI の答えが空でした");
     return text;

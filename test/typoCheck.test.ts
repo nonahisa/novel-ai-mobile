@@ -106,6 +106,18 @@ describe("Claude へ頼む口", () => {
     await expect(claudeCaller("k", "m", cut as never)({ system: "S", user: "U", schema: {} })).rejects.toThrow(/途中で切れました/);
   });
 
+  test("決まった形にならなかった答え（schema_enforcement_failed）は、読める形でも使わず、もう一度の案内を出す", async () => {
+    // Claude 5.6 から。HTTP 200 で返り、中身は空のことも、途中までのこともある。読めてしまうと「0件」に見える
+    for (const content of [[], [{ type: "text", text: answer([]) }], [{ type: "text", text: "{" }]]) {
+      const fetcher = vi.fn(async () => ({ content, stop_reason: "schema_enforcement_failed", stop_details: null }));
+      const result = await checkEpisodeTypos(INPUT, claudeCaller("k", "m", fetcher as never));
+      expect(result.findings).toEqual([]);
+      expect(result.failures).toEqual([{ chunk: 1, reason: "AI の答えが決まった形になりませんでした。もう一度実行すると、できることがあります" }]);
+      // 1回ごとに料金がかかるので、黙って出し直さない
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    }
+  });
+
   test("スキーマの変換：長さの制約を外し、object に additionalProperties:false", () => {
     expect(toClaudeJsonSchema({ type: "object", properties: { a: { type: "string", maxLength: 3 } } })).toEqual({
       type: "object",

@@ -2838,7 +2838,8 @@ html:has(.pull-zone) body {
 .note-focus {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  /* 上のバー（10）より上・真ん中の窓（.dialog-backdrop の 20）より下。30 にしていたので、付箋の［済み］の確認の窓が裏に隠れて押せなかった */
+  z-index: 15;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   background: var(--paper);

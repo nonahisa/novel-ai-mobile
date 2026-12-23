@@ -1,0 +1,66 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/** 端末の口：「無い」と「在るのに調べられない」を分ける（2026-12-23）。端末の部品は偽物 */
+const device = vi.hoisted(() => ({ files: new Map<string, string>(), statError: undefined as unknown, readError: undefined as unknown, dirError: undefined as unknown }));
+const missing = () => Object.assign(new Error("'stat' failed because file does not exist."), { code: "OS-PLUG-FILE-0008" });
+vi.mock("@capacitor/core", () => ({ Capacitor: { getPlatform: () => "ios" } }));
+vi.mock("@capacitor/filesystem", () => ({
+  Directory: { Data: "DATA" },
+  Filesystem: {
+    stat: async ({ path }: { path: string }) => {
+      if (device.statError) throw device.statError;
+      if (!device.files.has(path)) throw missing();
+      return { type: "file", size: 1, mtime: 1 };
+    },
+    readFile: async ({ path }: { path: string }) => {
+      if (device.readError) throw device.readError;
+      if (!device.files.has(path)) throw missing();
+      return { data: device.files.get(path) };
+    },
+    writeFile: async ({ path, data }: { path: string; data: string }) => void device.files.set(path, data),
+    readdir: async ({ path }: { path: string }) => {
+      if (device.dirError) throw device.dirError;
+      const inside = [...device.files.keys()].filter((file) => file.startsWith(`${path}/`)).map((file) => file.slice(path.length + 1));
+      if (inside.length === 0) throw missing();
+      return { files: inside.filter((name) => !name.includes("/")).map((name) => ({ name: name.normalize("NFD"), type: "file", mtime: 1 })) };
+    },
+  },
+}));
+const { CapacitorFileStore } = await import("../src/platform/capacitorFileStore");
+const { FileExistsError, FileNotFoundError } = await import("../src/platform/fileStore");
+
+const RECORD = "灯台守_確認用/記録が.json";
+const BUSY = Object.assign(new Error("'stat' failed with: いま開けません"), { code: "OS-PLUG-FILE-0013" });
+const store = new CapacitorFileStore();
+beforeEach(() => {
+  device.files.clear();
+  device.files.set(`works/${RECORD}`, btoa("a"));
+  device.statError = device.readError = device.dirError = undefined;
+});
+
+describe("端末の置き場", () => {
+  it("無ければ FileNotFoundError。部品の印でも、印の無い失敗でも（親の一覧に名前が無い・親ごと無い）", async () => {
+    await expect(store.readFile("灯台守_確認用/無い.json")).rejects.toBeInstanceOf(FileNotFoundError);
+    device.statError = BUSY;
+    await expect(store.readFile("灯台守_確認用/無い.json")).rejects.toBeInstanceOf(FileNotFoundError);
+    await expect(store.readFile("無い作品/無い.json")).rejects.toBeInstanceOf(FileNotFoundError);
+  });
+
+  it("在るのに読めないときは、もとの失敗を投げる（「無い」と言わない）。名前の濁点の形が違っても見分ける", async () => {
+    device.statError = BUSY;
+    device.readError = new Error("読めない（作り物）");
+    await expect(store.readFile(RECORD)).rejects.toThrow("読めない（作り物）");
+    device.dirError = BUSY;
+    await expect(store.readFile(RECORD)).rejects.toThrow("読めない（作り物）");
+  });
+
+  it("新しいファイルは、印の無い失敗を返す端末でも作れる。在るファイルは、調べられなくても作り直さない", async () => {
+    device.statError = BUSY;
+    await store.writeFile("灯台守_確認用/新しい.txt", new Uint8Array([97]), { mode: "create" });
+    expect(device.files.get("works/灯台守_確認用/新しい.txt")).toBe(btoa("a"));
+    await expect(store.writeFile(RECORD, new Uint8Array([98]), { mode: "create" })).rejects.toThrow("いま開けません");
+    device.statError = undefined;
+    await expect(store.writeFile(RECORD, new Uint8Array([98]), { mode: "create" })).rejects.toBeInstanceOf(FileExistsError);
+    expect(device.files.get(`works/${RECORD}`)).toBe(btoa("a"));
+  });
+});

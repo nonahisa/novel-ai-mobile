@@ -13,6 +13,7 @@ import { ollamaContextWindow } from "../src/platform/localCallers";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { emptyCharacter } from "novel-ai-assistant/src/models/character";
 import { contradictionNotes, typoResultText } from "../src/app/typoScreen";
+import { checkEpisodeIjiDokun, ijiDokunCandidatesOf, ijiDokunNarrowOf } from "../src/platform/ijiDokunCheck";
 import { adviseNotation, notationAdviceMaterial } from "../src/platform/notationAdvice";
 import { DEFAULT_MEMO_MARKERS, type EpisodeFile } from "../src/shared";
 
@@ -99,6 +100,21 @@ describe.skipIf(!REAL)("本物の Ollama（作り物の本文）", () => {
       expect(result.failures).toEqual([]);
     }
   }, 900_000);
+
+  // 異字同訓（引継ぎ書 270章。実機確認リストの「計る → 量る」）：画面と同じ絞り方で。答えの当たり外れは合否にせず、記録に出す
+  it("異字同訓を、「体重を計る。米を量る。」の話で送り、答えを読める", async () => {
+    const call = ollamaCaller({ kind: "ollama", url: BASE }, MODEL, fetcher);
+    const text = "　体重を計る。米を量る。\n";
+    const input = { path: "作り物_確認用/本文/第1話.txt", text, memoMarkers: DEFAULT_MEMO_MARKERS, keepWords: [], narrow: ijiDokunNarrowOf([text], DEFAULT_MEMO_MARKERS, []) };
+    const started = Date.now();
+    const result = await checkEpisodeIjiDokun(input, call);
+    const record = { model: MODEL, seconds: Math.round((Date.now() - started) / 1000), asked: ijiDokunCandidatesOf(input).map((c) => c.sentence), calls: result.calls, rejected: result.rejected, findings: result.findings.map((f) => [f.target, f.suggestion, f.reason, f.explanation]), failures: result.failures };
+    // vitest は記録の行を出さないことがあるので、ファイルにも残す
+    if (process.env.NOVELAI_REAL_OLLAMA_OUT) writeFileSync(process.env.NOVELAI_REAL_OLLAMA_OUT, JSON.stringify(record, null, 2));
+    console.log(JSON.stringify(record));
+    expect(result.failures).toEqual([]);
+    expect(result.calls).toBe(1);
+  }, 600_000);
 
   // 矛盾検知（引継ぎ書 309章）：設定と食い違う所を2つ仕込んだ話と、食い違いの無い話を1話ずつ。当たり外れは合否にせず、記録に出す
   it("矛盾検知を、食い違いを仕込んだ話と無い話で送り、確かめまで読める", async () => {

@@ -79,6 +79,9 @@ export const CONSULT_HISTORY_CHARS = 6000;
 /** 1つの発言の頭打ち。**問いと答えの2つで合計の内に収まる**ので、すぐ前のやり取りは必ず送れる */
 export const CONSULT_HISTORY_TURN_CHARS = 2000;
 
+/** 控えに残す、選んだ所の頭の長さ */
+export const CONSULT_QUOTE_CHARS = 100;
+
 /* ---------- 作品の材料 ---------- */
 
 /** 作品の中で1度だけ読むもの。無い物は無いまま相談できる */
@@ -223,7 +226,7 @@ export function historyToSend(history: readonly ConsultExchange[]): { turns: Con
   let sent = 0;
   for (const exchange of history.slice(-CONSULT_HISTORY_EXCHANGES).reverse()) {
     const pair: ConsultTurn[] = [
-      { role: "author", text: clipTurn(exchange.question) },
+      { role: "author", text: clipTurn(exchange.quote ? `（選んだ所「${oneLine(exchange.quote)}」について）${exchange.question}` : exchange.question) },
       { role: "assistant", text: clipTurn(exchange.reply) },
     ];
     const chars = pair.reduce((sum, turn) => sum + turn.text.length, 0);
@@ -324,6 +327,8 @@ export interface ConsultRequest {
   /** 送ったときの問いと場所（履歴に残す） */
   question: string;
   placeLabel: string;
+  /** 送ったときに選んでいた所 */
+  selection?: string;
   call: ReplyCall;
   /** **送る前に作品を決めた**履歴（待つあいだに別の作品へ移っても、元の作品に残る） */
   history: Pick<ConsultHistory, "append">;
@@ -353,8 +358,10 @@ export async function runConsult(request: ConsultRequest): Promise<ConsultResult
   }
   if (request.signal?.aborted) return { kind: "aborted" };
   if (!reply) return { kind: "failed", message: "AI の答えが空でした" };
+  const chosen = (request.selection ?? "").replace(/\s+/g, " ").trim();
+  const quote = chosen.length > CONSULT_QUOTE_CHARS ? `${chosen.slice(0, CONSULT_QUOTE_CHARS)}…` : chosen;
   try {
-    await request.history.append({ at: (request.now ?? Date.now)(), place: request.placeLabel, question, reply });
+    await request.history.append({ at: (request.now ?? Date.now)(), place: request.placeLabel, ...(quote ? { quote } : {}), question, reply });
   } catch (error) {
     return { kind: "answered", reply, historyError: error instanceof Error ? error.message : String(error) };
   }

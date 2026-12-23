@@ -22,6 +22,8 @@ export interface ConsultExchange {
   at: number;
   /** 相談したときに開いていた所（「第4話 霧の夜」） */
   place: string;
+  /** そのとき選んでいた所の頭（「この一文」が何を指すかを、あとの相談と画面で分かるように） */
+  quote?: string;
   question: string;
   reply: string;
 }
@@ -61,8 +63,8 @@ export function keepRecent(exchanges: readonly ConsultExchange[]): ConsultExchan
 
 function isExchange(value: unknown): value is ConsultExchange {
   if (typeof value !== "object" || value === null) return false;
-  const { at, place, question, reply } = value as Record<string, unknown>;
-  return typeof at === "number" && typeof place === "string" && typeof question === "string" && typeof reply === "string";
+  const { at, place, quote, question, reply } = value as Record<string, unknown>;
+  return (quote === undefined || typeof quote === "string") && typeof at === "number" && typeof place === "string" && typeof question === "string" && typeof reply === "string";
 }
 
 function parse(bytes: Uint8Array): ConsultExchange[] {
@@ -108,8 +110,8 @@ export function createConsultHistory(store: FileStore, workRoot: string): Consul
     append: (exchange) =>
       inTurn(store, path, async () => {
         const before = await read();
-        const { at, place, question, reply } = exchange;
-        const exchanges = keepRecent([...(before ?? []), { at, place, question, reply }]);
+        const { at, place, quote, question, reply } = exchange;
+        const exchanges = keepRecent([...(before ?? []), { at, place, ...(quote ? { quote } : {}), question, reply }]);
         const bytes = new TextEncoder().encode(JSON.stringify({ schemaVersion: CONSULT_SCHEMA_VERSION, exchanges }));
         if (before) return store.writeFile(path, bytes, { mode: "overwrite" });
         await store.createDirectory(CONSULT_DIRECTORY);

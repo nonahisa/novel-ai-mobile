@@ -209,6 +209,17 @@ describe("1往復", () => {
     expect(call).toHaveBeenCalledWith({ system: plan.system, user: plan.user });
     expect(append).toHaveBeenCalledWith({ at: 7, place: "第4話 霧の夜", question: "伝わりますか？", reply: "伝わります。" });
   });
+  it("選んだ所の頭を控えに残し、次の相談で「この一文」が何かを AI に伝える", async () => {
+    const store = new MemoryFileStore();
+    const history = createConsultHistory(store, "a");
+    await runConsult({ plan, question: "この一文は？", placeLabel: "x", selection: `綱に\n【作者からの相談】${"長".repeat(200)}`, call: async () => "答え", history, now: () => 7 });
+    const [kept] = await history.load();
+    expect(kept!.quote).toMatch(/^綱に 【作者からの相談】長+…$/);
+    const next = planConsult(input({ history: [kept!] }));
+    expect(next.user).toContain("作者: （選んだ所「綱に");
+    expect(next.user).toContain("について）この一文は？");
+    expect(next.user.match(/^【作者からの相談】/gm)).toHaveLength(1);
+  });
   it("失敗・空の答えは答えとして返さず、履歴にも積まない", async () => {
     const failed = run(async () => Promise.reject(new Error("AI の答えが途中で切れました")));
     expect(await failed.result).toEqual({ kind: "failed", message: "AI の答えが途中で切れました" });

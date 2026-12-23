@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { createWritingRecorder, isBaselineOnlyStatsChange, statsFilePath } from "../src/platform/writingStatsRecord";
+import { setFailureLog } from "../src/platform/failureLog";
 import { readWorkWritingDays } from "../src/platform/writingStatsRead";
 
 /**
@@ -144,5 +145,103 @@ describe("この端末の字数の記録：話の名前を変えた", () => {
     await store.deleteFile(`${ROOT}/本文/第1話.txt`);
     expect(await recorder.record(ROOT)).toBe(0);
     expect((await read()).days.every((day: { net: number }) => day.net === 0)).toBe(true);
+  });
+});
+
+/**
+ * **在るのに読めない記録を「無い」と取って、空から始め直さない**（2026-12-23）。壊れた記録（中身は読めたが JSON でない）を
+ * 新しく始めるのは今までどおり（本体と同じ。`writingStatsRecord.ts` の `loadOwn`）で、ここではその動きを留めておく
+ */
+describe("この端末の字数の記録：在るのに読めない", () => {
+  const STATS = statsFilePath(ROOT, "phone1");
+  const EPISODE = `${ROOT}/本文/第1話.txt`;
+  const YESTERDAY = { date: "2026-11-19", net: 900, gross: 950, saves: 3 };
+  const previous = JSON.stringify({
+    schemaVersion: "1",
+    deviceId: "phone1",
+    days: [YESTERDAY],
+    baseline: { net: 5, gross: 5, fileCount: 1, conflictedCount: 0, at: "2026-11-19T03:00:00.000Z", files: { "本文/第1話.txt": { net: 5, gross: 5 } } },
+  });
+
+  async function prepared(stats: string | undefined) {
+    const made = await setup("霧が出た。");
+    if (stats !== undefined) made.store.putExternally(STATS, enc(stats));
+    const broken = { on: false };
+    const readFile = made.store.readFile.bind(made.store);
+    made.store.readFile = async (path) => {
+      if (broken.on && path === STATS) throw new Error("読めない（作り物）");
+      return readFile(path);
+    };
+    const write = (body: string) => made.store.putExternally(EPISODE, enc(body));
+    const stored = () => new TextDecoder().decode(made.store.peek(STATS)!);
+    return { ...made, broken, write, stored };
+  }
+
+  it("読みが失敗したら、保存・開く・取り込みのどれでも書かず、前の記録を1字も変えない", async () => {
+    const { recorder, broken, write, stored } = await prepared(previous);
+    broken.on = true;
+    write("霧が出た。姉が来た。");
+    expect(await recorder.record(ROOT)).toBe(0);
+    expect(stored()).toBe(previous);
+    await recorder.noteOpened(ROOT, EPISODE);
+    expect(stored()).toBe(previous);
+    await recorder.rebaseline(ROOT);
+    expect(stored()).toBe(previous);
+  });
+
+  it("書けなかった分の字数は、次に読めた保存でまとめて数える（前の日も残る）", async () => {
+    const { recorder, broken, write, read } = await prepared(previous);
+    broken.on = true;
+    write("霧が出た。姉が来た。");
+    await recorder.record(ROOT);
+    broken.on = false;
+    write("霧が出た。姉が来た。夜。");
+    expect(await recorder.record(ROOT)).toBe(7);
+    expect((await read()).days).toEqual([expect.objectContaining(YESTERDAY), expect.objectContaining({ date: "2026-11-20", net: 7 })]);
+  });
+
+  it("失敗の記録に残す。直らないあいだは作品ごとに1回だけ、読めたらまた数え直す", async () => {
+    const notes: Array<{ context: string; error: unknown }> = [];
+    setFailureLog({ note: async (context, error) => void notes.push({ context, error }), read: async () => "" });
+    try {
+      const { recorder, broken } = await prepared(previous);
+      broken.on = true;
+      await recorder.record(ROOT);
+      await recorder.record(ROOT);
+      await recorder.rebaseline(ROOT);
+      expect(notes).toHaveLength(1);
+      expect(notes[0]!.context).toBe("字数の記録（読み込み）");
+      expect(String(notes[0]!.error)).toContain("読めない（作り物）");
+      broken.on = false;
+      await recorder.record(ROOT);
+      broken.on = true;
+      await recorder.record(ROOT);
+      expect(notes).toHaveLength(2);
+    } finally {
+      setFailureLog(undefined);
+    }
+  });
+
+  it("無ければ、新しく始める（失敗とは数えない）", async () => {
+    const notes: string[] = [];
+    setFailureLog({ note: async (context) => void notes.push(context), read: async () => "" });
+    try {
+      const { recorder, read } = await prepared(undefined);
+      await recorder.record(ROOT);
+      expect(await read()).toMatchObject({ deviceId: "phone1", days: [], baseline: { net: 5 } });
+      expect(notes).toEqual([]);
+    } finally {
+      setFailureLog(undefined);
+    }
+  });
+
+  it.each([
+    ["競合の印で JSON が壊れている", `<<<<<<< HEAD\n${previous}\n=======\n`],
+    ["途中で切れている", previous.slice(0, 60)],
+    ["空", ""],
+  ])("中身は読めたが%s：今までどおり新しく始める（前の記録は残らない。わざと）", async (_name, stats) => {
+    const { recorder, read } = await prepared(stats);
+    await recorder.record(ROOT);
+    expect(await read()).toMatchObject({ deviceId: "phone1", days: [], baseline: { net: 5 } });
   });
 });

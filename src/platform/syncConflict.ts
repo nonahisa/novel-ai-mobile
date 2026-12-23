@@ -347,10 +347,12 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
 
   lap(`書き込み（${taken.length}件）`);
   const branch = (await git.currentBranch({ fs, dir })) ?? "main";
+  // 索引をあちらの版にそろえる（こちらの文を残した話は、作業の木だけが違う＝送っていない話になる）。**HEAD を進める前に**：
+  // 途中で調べに失敗して止まっても、もう一度受信すればそろえ直せる。先に進めると「最新」になって索引が古いまま残り、
+  // 以後ずっと送れなくなった（中身の名前が合わない。2026-12-23）
+  for (const entry of plan.entries) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: entry.path, ref: plan.theirs });
   await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: plan.theirs, force: true });
   await git.writeRef({ fs, dir, ref: `refs/remotes/origin/${branch}`, value: plan.theirs, force: true });
-  // 索引を新しい HEAD にそろえる（こちらの文を残した話は、作業の木だけが違う＝送っていない話になる）
-  for (const entry of plan.entries) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: entry.path });
   lap(`索引のそろえ（${plan.entries.length}件）`);
   await clearChoices(fs, dir);
 

@@ -306,3 +306,34 @@ test.describe("原稿エディター（C）の土台", () => {
     }
   });
 });
+
+// 2026-12-24：打つたびに待ち直すだけで、手が止まるまで控えが1度も書かれなかった
+test("変換しながら止まらず打ち続けても、途中で控えが書かれる。変換は切れず、確定した字は1度だけ入る", async ({ page, context }) => {
+  await openWithWorks(page, "#/works");
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  const editor = page.locator("#msEditor");
+  await expect(editor).toBeVisible();
+  const before = await editor.inputValue();
+  await editor.focus();
+  await editor.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(0, 0));
+  const ended = await page.evaluateHandle(() => {
+    const seen = { ends: 0 };
+    document.querySelector("#msEditor")!.addEventListener("compositionend", () => seen.ends++);
+    return seen;
+  });
+  const cdp = await context.newCDPSession(page);
+  const kana = "きりのなかであかりがふたつみえた";
+  for (let i = 1; i <= kana.length; i++) {
+    const text = kana.slice(0, i);
+    await cdp.send("Input.imeSetComposition", { text, selectionStart: i, selectionEnd: i });
+    await page.waitForTimeout(180);
+  }
+  // 1度も手を止めていないうちに、控えが在る
+  const drafts = await listFakeFiles(page, ".novelai-drafts/");
+  expect(drafts).toHaveLength(1);
+  expect(await readFakeFile(page, drafts[0]!)).toContain("きりのなか");
+  expect(await ended.evaluate((seen) => seen.ends)).toBe(0);
+  await cdp.send("Input.insertText", { text: "霧の中で灯りが二つ見えた" });
+  await expect(editor).toHaveValue(`霧の中で灯りが二つ見えた${before}`);
+});

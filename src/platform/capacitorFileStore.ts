@@ -176,16 +176,20 @@ export class CapacitorFileStore implements FileStore {
       const name = full.slice(slash + 1).normalize("NFC");
       try {
         const { files } = await Filesystem.readdir({ path: slash < 0 ? "" : full.slice(0, slash), directory: this.directory });
-        if (!files.some((file) => file.name.normalize("NFC") === name)) return true;
+        // 一覧が空のときは決めない（Android の部品は、開けなかったフォルダーも空の一覧で返す）
+        if (files.length > 0 && !files.some((file) => file.name.normalize("NFC") === name)) return true;
       } catch (parent) {
-        if (saysMissing(parent)) return true;
+        // iOS の一覧は、途中で中の1つが消えると、在るフォルダーでも「無い」と返す。親そのものを調べて確かめる
+        const at = normalizeStorePath(path).lastIndexOf("/");
+        if (saysMissing(parent) && at > 0 && (await this.missing(normalizeStorePath(path).slice(0, at)).catch(() => false))) return true;
       }
       throw error;
     }
   }
 }
 
-function saysMissing(error: unknown): boolean {
+/** 端末の部品の失敗が「無い」の印を持つか（git の置き場の口 `gitFs.ts` も同じ決め方を使う） */
+export function saysMissing(error: unknown): boolean {
   const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
   return code === "OS-PLUG-FILE-0008" || (typeof message === "string" && /does not exist/i.test(message));
 }

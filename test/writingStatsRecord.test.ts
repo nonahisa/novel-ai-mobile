@@ -200,6 +200,20 @@ describe("この端末の字数の記録：在るのに読めない", () => {
     expect((await read()).days).toEqual([expect.objectContaining(YESTERDAY), expect.objectContaining({ date: "2026-11-20", net: 7 })]);
   });
 
+  it.each(["保存", "開く"] as const)("取り込みのあとの置き直しが失敗したら、次の%sでは数えずに置き直す（取り込んだ字を今日の字数にしない）", async (next) => {
+    const { recorder, broken, write, read } = await prepared(previous);
+    broken.on = true;
+    write("霧が出た。パソコンで書き足した。");
+    await recorder.rebaseline(ROOT);
+    broken.on = false;
+    if (next === "保存") expect(await recorder.record(ROOT)).toBe(0);
+    else await recorder.noteOpened(ROOT, EPISODE);
+    expect((await read()).days).toEqual([expect.objectContaining(YESTERDAY)]);
+    // 置き直しが済んだので、そのあとに書いた字は数える
+    write("霧が出た。パソコンで書き足した。夜。");
+    expect(await recorder.record(ROOT)).toBe(2);
+  });
+
   it("失敗の記録に残す。直らないあいだは作品ごとに1回だけ、読めたらまた数え直す", async () => {
     const notes: Array<{ context: string; error: unknown }> = [];
     setFailureLog({ note: async (context, error) => void notes.push({ context, error }), read: async () => "" });

@@ -1,39 +1,57 @@
 import { decideSettingsConflict, isSettingsJsonPath } from "../shared";
 
 /**
- * **同期でぶつかった設定資料（`設定/` の JSON）を、項目ごとに合わせる**（2026-12-24）。呼ぶのは `syncConflict.ts`。
- *
- * 決まりは統合の `core/settingsConflictRule.ts` をそのまま使う（作者の裁定 2026-10-01「衝突した時だけ最新優先か聞く、作者が書き換えた
- * 項目は更新しない」）：重ならない変更は両方とも残す・作者が書いた項目が両側で違えば訊く・AI の読みどうしは新しいほう。
+ * **同期でぶつかった設定資料（`設定/` の、1件1ファイルの JSON）を、項目ごとに合わせる**（2026-12-24）。呼ぶのは `syncConflict.ts`。
  * 前は、同じ人物を端末とパソコンで直すとファイル丸ごとで選ぶことになり、選ばなかった側の直しが今のファイルから消えていた。
  *
- * 足した守りは2つ：
- * - 両側で形の番号（`schemaVersion`）が違えば合わせない（新しい形の台帳を、知らないまま書き戻さない。`ledgerShapeGate.ts`）
- * - 分かれる前の版が無い（両方の端末で別々に作った）・読めないなら合わせない。統合は時刻の新しいほうを採るが、同じ番号で別の人物を
- *   起こしていたとき、片方が知らせなく消える
+ * 合わせるのは統合の `core/settingsConflictRule.ts`（作者の裁定 2026-10-01）。ただし**モバイル版は、どちらの直しも1つも消えないと
+ * 確かめられたときだけ**その答えを使い、ほかは今までどおり作者が選ぶ。統合の決まりは、AI の読みとみなした項目では新しいほうを採るが、
+ * 作者が押して決めた値（承認した掘り下げメモ・見取り図の位置・固定した位置関係・伏線の状態）も、そこに入ることがある（引継ぎ書 361章）。
+ *
+ * - 同じ項目を両側が違うように変えていたら合わせない（登場話数は両方の和、更新時刻は新しいほう。この2つは機械が書く）
+ * - 片側だけが変えた項目が、合わせた結果に残っていなければ合わせない
+ * - 1件1ファイルでない台帳（年表・章立て・各話あらすじ など。`id` が無い）は合わせない。項目どうしが指し合っていて、別々に合わせると
+ *   無い時期を指す年表になり、読めなくなる
+ * - 形の番号（`schemaVersion`）が両側で違う・分かれる前の版が無い（両方の端末で別々に作った）・読めないなら合わせない
  */
 export { isSettingsJsonPath };
 
-const versionOf = (text: string): unknown => (JSON.parse(text) as { schemaVersion?: unknown } | null)?.schemaVersion;
+type Fields = Record<string, unknown>;
+/** 機械が書く項目。両側が変えていてよい */
+const MACHINE_KEYS = new Set(["updatedAt", "appearedChapters"]);
 
-/** 合わせた中身。決められない（作者が選ぶ）なら undefined */
-export function mergeSettingsTexts(input: { path: string; base: string; ours: string; theirs: string }): string | undefined {
+const parse = (text: string): Fields | undefined => {
   try {
-    if (versionOf(input.ours) !== versionOf(input.theirs)) return undefined;
-    // 壊れた版を渡すと、統合の決まりは「分かれる前が無い」と同じに扱う
-    if (typeof JSON.parse(input.base) !== "object" || JSON.parse(input.base) === null || Array.isArray(JSON.parse(input.base))) return undefined;
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Fields) : undefined;
   } catch {
     return undefined;
   }
+};
+/** 欄の並びの違いを、値の違いと読まない */
+const stable = (value: unknown): string =>
+  JSON.stringify(value, (_key, inner: unknown) =>
+    typeof inner === "object" && inner !== null && !Array.isArray(inner) ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1))) : inner
+  ) ?? "";
+const same = (a: unknown, b: unknown): boolean => stable(a) === stable(b);
+
+/** 合わせた中身。作者が選ぶべきなら undefined */
+export function mergeSettingsTexts(input: { path: string; base: string; ours: string; theirs: string }): string | undefined {
+  const [base, ours, theirs] = [parse(input.base), parse(input.ours), parse(input.theirs)];
+  if (!base || !ours || !theirs) return undefined;
+  if (typeof base.id !== "string" || base.id !== ours.id || base.id !== theirs.id) return undefined;
+  if (!same(ours.schemaVersion, theirs.schemaVersion)) return undefined;
+
   const decision = decideSettingsConflict(input);
-  switch (decision.side) {
-    case "merged":
-      return decision.text;
-    case "ours":
-      return input.ours;
-    case "theirs":
-      return input.theirs;
-    case "conflict":
-      return undefined;
+  if (decision.side === "conflict") return undefined;
+  const text = decision.side === "merged" ? decision.text : decision.side === "ours" ? input.ours : input.theirs;
+  const merged = parse(text);
+  if (!merged) return undefined;
+  for (const key of new Set([...Object.keys(base), ...Object.keys(ours), ...Object.keys(theirs)])) {
+    if (MACHINE_KEYS.has(key) || same(ours[key], theirs[key])) continue;
+    const [byOurs, byTheirs] = [!same(base[key], ours[key]), !same(base[key], theirs[key])];
+    if (byOurs && byTheirs) return undefined;
+    if (!same(merged[key], byOurs ? ours[key] : theirs[key])) return undefined;
   }
+  return text;
 }

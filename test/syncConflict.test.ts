@@ -649,10 +649,10 @@ describe("指摘対象外の記録がぶつかったら、語で足し合わせ�
 
   test("あちらだけが変えた記録も、話を全部書いたあとに書く（途中で止まり、そのあいだに外した語が戻らない）", async () => {
     const { fs, store, theirs, io } = await setup();
-    // 「設定/」は道の順で「話」のあとに来るので、記録よりあとに並ぶファイルで止める
-    await theirs({ [FILE]: words("はよ"), "設定/zz.json": "{}\n" });
+    // 道の順で、記録よりあとに並ぶファイルで止める
+    await theirs({ [FILE]: words("はよ"), "資料/メモ.txt": "あ\n" });
     const writeFile = store.writeFile.bind(store);
-    store.writeFile = async (path, bytes, options) => (path.endsWith("zz.json") ? Promise.reject(new Error("端末の部品の失敗")) : writeFile(path, bytes, options));
+    store.writeFile = async (path, bytes, options) => (path.endsWith("メモ.txt") ? Promise.reject(new Error("端末の部品の失敗")) : writeFile(path, bytes, options));
     await expect(integrateIncoming(io)).rejects.toThrow("端末の部品の失敗");
     expect(await readWork(fs, FILE)).toBeUndefined();
     store.writeFile = writeFile;

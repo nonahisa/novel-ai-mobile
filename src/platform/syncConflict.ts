@@ -55,8 +55,8 @@ import { collectChanges } from "./workPush";
  * - **指摘対象外の記録（`keep_words.json`）は、語で足し合わせる**（2026-12-24。決まりは統合と同じ。`keepWordMerge.ts`）。扱いは投稿の
  *   台帳と同じ「合わせると決めた」形。片側がファイルごと消した・壊れているなどで合わせられなければ、いつもどおり選ぶ
  *
- * - **設定資料（`設定/` の JSON）は、項目ごとに合わせる**（2026-12-24。決まりは統合のまま。`settingsMerge.ts`）。作者が書いた項目が
- *   両側で違うなど、決められなければ、いつもどおり選ぶ
+ * - **設定資料（`設定/` の JSON）は、項目ごとに合わせる**（2026-12-24。`settingsMerge.ts`）。どちらの直しも1つも消えないと
+ *   確かめられたときだけ。ほかは、いつもどおり選ぶ
  *
  * 選んだ結果（［こちら］［両方残す］）は、端末の中だけの控え（`.git/novelai-conflict-choices.json`。
  * 送らない）に、あちらの版とこちらの中身の名前と一緒に残す。どちらかが変われば控えは効かなくなり、
@@ -347,9 +347,10 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   }
 
   const taken: string[] = [];
-  // 指摘対象外の記録は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
+  // 指摘対象外の記録と設定資料は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
+  const late = (path: string) => isKeepWords(path) || isPlainSettings(path);
   const incoming = plan.entries.filter((entry) => entry.kind === "theirs_only");
-  for (const entry of [...incoming.filter((item) => !isKeepWords(item.path)), ...incoming.filter((item) => isKeepWords(item.path))]) {
+  for (const entry of [...incoming.filter((item) => !late(item.path)), ...incoming.filter((item) => late(item.path))]) {
     // 書く直前にもう一度読む（分けたあとに打った字を潰さない）
     if ((await worktreeOid(fs, dir, entry.path)) !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
     const storePath = joinStorePath(storeDir, entry.path);
@@ -371,7 +372,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   // 指摘対象外の記録と設定資料は、話を全部書いたあとに合わせる。先に書いて途中で止まると、次の受信では、あちらの語が「こちらで足した語」に見え、
   // 止まっているあいだに外した語が戻る（足す・外すを、分かれる前の記録と比べて決めるため）
   for (const entry of merges) {
-    if ((isKeepWords(entry.path) || isPlainSettings(entry.path)) && !(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
+    if (late(entry.path) && !(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
   }
   lap(`書き込み（${taken.length}件）`);
   const branch = (await git.currentBranch({ fs, dir })) ?? "main";

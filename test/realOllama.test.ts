@@ -18,7 +18,7 @@ import { adviseNotation, notationAdviceMaterial } from "../src/platform/notation
 import { DEFAULT_MEMO_MARKERS, type EpisodeFile } from "../src/shared";
 
 /**
- * **本物の Ollama に作り物の本文を1回送る試し**（引継ぎ書 222章。2026-11-30 作者の答え「寝ている間に」）。
+ * **本物の Ollama に作り物の本文を1回送る試し**（引継ぎ書 222章。2026-11-30 作者の答え：PC を使っていないときに）。
  * ふだんは流れない（`NOVELAI_REAL_OLLAMA=1` のときだけ。CI には入れない）。作品は作り物の1行だけ。
  *
  * 手元の AI の札（本体のスキル ai-bench：`%TEMP%\novelai-ollama.lock`。フォルダーを作れたら自分のもの）を、

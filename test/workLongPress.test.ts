@@ -3,6 +3,7 @@ import git from "isomorphic-git";
 import { describe, expect, test } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
+import { newWorkConfig } from "../src/platform/newWork";
 import { renamePlotHeading, renameWork } from "../src/platform/workRename";
 import { checkRemovable, removeWorkFolder } from "../src/platform/workRemove";
 import { journalPathFor } from "../src/app/draftJournal";
@@ -28,10 +29,11 @@ describe("題を変える", () => {
     expect(JSON.parse(after)).toEqual({ schemaVersion: "0.1", workTitle: "霧笛の灯台", manuscriptDir: "本文" });
     expect(after).toContain("\r\n");
   });
-  test("設定ファイルが無ければ、題だけの設定ファイルを作る（本文と設定の置き場は書かない）", async () => {
+  test("設定ファイルが無ければ、「新規作成」と同じ5欄の設定ファイルを作る（本体は置き場と作った日も求める）", async () => {
     const store = new MemoryFileStore();
-    expect((await renameWork(store, ROOT, "霧笛の灯台")).kind).toBe("renamed");
-    expect(JSON.parse(text(store, CONFIG))).toEqual({ schemaVersion: "0.1", workTitle: "霧笛の灯台" });
+    const now = new Date("2026-12-23T03:00:00.000Z");
+    expect((await renameWork(store, ROOT, "霧笛の灯台", now)).kind).toBe("renamed");
+    expect(text(store, CONFIG)).toBe(newWorkConfig("霧笛の灯台", now));
   });
   test("壊れた設定ファイルは直さずに止める（書かない）", async () => {
     const store = new MemoryFileStore();

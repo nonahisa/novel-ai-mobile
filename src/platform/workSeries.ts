@@ -46,7 +46,7 @@ export async function seriesNeighbors(store: FileStore, root: string): Promise<S
 
 export type SeriesRead = { kind: "ok"; series: WorkSeries | undefined } | { kind: "failed"; message: string };
 
-const CONFIG_MISSING = "作品の設定ファイルが無いので、つなげません（先に［題を変える］で題を決めると作られます）";
+const CONFIG_MISSING = "作品の設定ファイルが無いので、つなげません（先に作品の長押し →［題の変更］で題を決めると作られます）";
 const CONFIG_BROKEN = "作品の設定ファイルを読めないので、つなげません";
 
 export async function readWorkSeries(store: FileStore, root: string): Promise<SeriesRead> {

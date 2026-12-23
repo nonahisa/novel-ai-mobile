@@ -22,9 +22,10 @@ describe("メモの印を書く", () => {
     expect(after).toContain("\r\n");
   });
 
-  test("設定ファイルが無ければ作らずに止め、［題を変える］へ案内する", async () => {
+  test("設定ファイルが無ければ作らずに止め、［題の変更］へ案内する（いまの釦の名前で）", async () => {
     const store = new MemoryFileStore();
     expect(await writeWorkMemoMarkers(store, ROOT, ["percent"])).toEqual({ ok: false, message: CONFIG_MISSING_MESSAGE });
+    expect(CONFIG_MISSING_MESSAGE).toContain("［題の変更］");
     expect(store.peek(CONFIG)).toBeUndefined();
   });
 

@@ -32,7 +32,7 @@ import { ledgerShapeProblem } from "./ledgerShapeGate";
  *
  * 本体と同じ決まり：
  * - **本文は1字も書き換えない**（変わるのは、どの行をメモと読むか・これから作る話の雛形と組み方だけ）
- * - **設定ファイルが無い作品では変えない**（本体の `WorkConfigMissingError`。モバイル版では［題を変える］で作られるので、そちらへ案内する）
+ * - **設定ファイルが無い作品では変えない**（本体の `WorkConfigMissingError`。モバイル版では［題の変更］で作られるので、そちらへ案内する）
  * - **壊れた設定は直さずに止める**。書き換えは変える欄だけで、ほかの欄・改行の形は保つ（`writeTextFilePreservingFormat`：ハッシュの照らし合わせ・元を退避）
  * - メモの印の**知らない名前（新しい版の印）は書かれたまま残す**
  * - 新しくオンにする印で始まる行があれば、切り替える前に数えて見せる（呼ぶのは画面。`findMarkedLines`）
@@ -40,7 +40,7 @@ import { ledgerShapeProblem } from "./ledgerShapeGate";
 
 export type SettingsOutcome = { ok: true } | { ok: false; message: string };
 
-export const CONFIG_MISSING_MESSAGE = "この作品には作品の設定ファイル（.aiwriter/config.json）がまだありません。先に作品の長押し →［題を変える］で題を決めると作られます";
+export const CONFIG_MISSING_MESSAGE = "この作品には作品の設定ファイル（.aiwriter/config.json）がまだありません。先に作品の長押し →［題の変更］で題を決めると作られます";
 
 interface LoadedConfig {
   path: string;

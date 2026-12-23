@@ -399,6 +399,35 @@
       "swap": true
     },
     {
+      "name": "日付の前後の空白は、新しい・古いに数えない（同じ日なら訊く）",
+      "base": {
+        "schemaVersion": 1,
+        "words": []
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "こちら",
+            "addedAt": "2026-12-01 "
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "あちら",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
       "name": "合わせるとこちらと同じなら、こちらのまま",
       "base": {
         "schemaVersion": 1,

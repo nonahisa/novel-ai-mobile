@@ -83,7 +83,7 @@ function sameSide(a: Side, b: Side): boolean {
 }
 
 function timeOf(entry: unknown): number | undefined {
-  const at = isRecord(entry) && typeof entry.addedAt === "string" && entry.addedAt.trim() ? Date.parse(entry.addedAt) : Number.NaN;
+  const at = isRecord(entry) && typeof entry.addedAt === "string" && entry.addedAt.trim() ? Date.parse(entry.addedAt.trim()) : Number.NaN;
   return Number.isNaN(at) ? undefined : at;
 }
 

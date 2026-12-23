@@ -334,12 +334,15 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   };
   const merges = plan.conflicts.filter((entry) => entry.decision === "merge" && entry.merged !== undefined);
   for (const entry of merges) {
-    if (!isKeepWords(entry.path) && !(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
+    // あとで書く記録（下）も、こちらで書き換わっていないかは、話に触れる前に見る（話だけ新しくなって止まるのを減らす）
+    const ok = isKeepWords(entry.path) ? (await worktreeOid(fs, dir, entry.path)) === entry.ours : await writeMerged(entry);
+    if (!ok) return { kind: "changed_meanwhile", path: entry.path };
   }
 
   const taken: string[] = [];
-  for (const entry of plan.entries) {
-    if (entry.kind !== "theirs_only") continue;
+  // 指摘対象外の記録は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
+  const incoming = plan.entries.filter((entry) => entry.kind === "theirs_only");
+  for (const entry of [...incoming.filter((item) => !isKeepWords(item.path)), ...incoming.filter((item) => isKeepWords(item.path))]) {
     // 書く直前にもう一度読む（分けたあとに打った字を潰さない）
     if ((await worktreeOid(fs, dir, entry.path)) !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
     const storePath = joinStorePath(storeDir, entry.path);

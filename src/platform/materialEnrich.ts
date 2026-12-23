@@ -498,9 +498,14 @@ export async function placeMisattributed(
       path: file.path,
     };
   }
-  // 行き先の人物が、読めない資料の中にいるのかもしれない（同じ人物をもう1件作らない）
-  if (unreadable.length > 0) return { ok: false, notice: `読めない人物の資料が ${unreadable.length}件あるので、新しく起こしませんでした` };
   const created = planMisattributedRecord(entry, characters);
+  // 行き先の人物が、読めない資料の中にいるのかもしれない（同じ人物をもう1件作らない）。中身に名前の無い、別の人物の壊れた資料では止めない
+  for (const { file } of unreadable) {
+    const text = await store.readFile(joinStorePath(settingsDir, file)).then((bytes) => new TextDecoder().decode(bytes), () => undefined);
+    if (text === undefined || text.includes(created.name) || file.normalize("NFC").includes(created.name)) {
+      return { ok: false, notice: `「${created.name}」の資料かもしれないファイル（${file}）を読めないので、新しく起こしませんでした` };
+    }
+  }
   const dir = joinStorePath(settingsDir, DIRECTORY.character);
   await store.createDirectory(dir);
   const names = await store.listFiles(dir);

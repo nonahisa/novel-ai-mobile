@@ -8,6 +8,7 @@ import { checkRemovable } from "../src/platform/workRemove";
 import { scanWorkFolder } from "../src/platform/workScan";
 import { readWorkKindOf, writePlotBasics } from "../src/platform/workSettings";
 import { createWritingRecorder } from "../src/platform/writingStatsRecord";
+import { placeMisattributed } from "../src/platform/materialEnrich";
 import { renameEpisodeWithLedgers } from "../src/platform/episodeRename";
 import { author } from "./support/fakeGitHub";
 
@@ -69,6 +70,9 @@ describe("登録の解除", () => {
     const store = storeOf({ "本文/第1話.txt": "一" });
     const mine = await checkRemovable(store, await work("設定/メモ.md\n", { "設定/メモ.md": "手で書いた" }), "作品", "/works");
     expect(mine).toMatchObject({ ok: false, reason: expect.stringContaining("設定/メモ.md") });
+    // まだ送っていないだけの新しいファイルは、送れば残る。ここでは断らず、「先に送ってください」の側で言う
+    const unsent = await checkRemovable(store, await work("", { "設定/メモ.md": "まだ送っていない" }), "作品", "/works");
+    expect(unsent).toMatchObject({ ok: false, unsentOnly: true });
     const cache = await work(".aiwriter/cache/\n.novelai-recovery/\n", { ".aiwriter/cache/a.json": "{}", "本文/.novelai-recovery/第1話.bak": "前" });
     expect(await checkRemovable(store, cache, "作品", "/works")).toEqual({ ok: true });
   });
@@ -94,6 +98,23 @@ describe("書き足す記録", () => {
     expect(write).not.toHaveBeenCalled();
     await createFailureLog({ read: async () => undefined, write }).note("保存", new Error("失敗"));
     expect(write).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("はじいた記述を入れる", () => {
+  const entry = { belongsTo: "守人", field: "appearance", value: "髭が白い", evidence: "港の守人は髭が白い" } as never;
+  const place = async (files: Record<string, string>, fail?: string) => {
+    const store = storeOf(files);
+    if (fail) failRead(store, fail);
+    const result = await placeMisattributed(store, "作品/設定", entry, "2026-12-24T00:00:00.000Z");
+    const made = (await store.listFiles("作品/設定/characters")).filter((name) => name.includes("守人") && name !== "char_009_守人.json");
+    return { ok: result.ok, made: made.length };
+  };
+  it("その人物かもしれない資料を読めないときは、もう1件起こさない。関わりの無い壊れた資料では止めない", async () => {
+    expect(await place({ "設定/characters/char_009.json": '{ こわれ "name": "守人"' })).toEqual({ ok: false, made: 0 });
+    expect(await place({ "設定/characters/char_009_守人.json": "{ こわれ" })).toEqual({ ok: false, made: 0 });
+    expect(await place({ "設定/characters/char_009.json": "{}" }, "char_009.json")).toEqual({ ok: false, made: 0 });
+    expect(await place({ "設定/characters/char_009.json": "{ こわれている" })).toEqual({ ok: true, made: 1 });
   });
 });
 

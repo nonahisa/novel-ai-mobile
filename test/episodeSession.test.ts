@@ -350,3 +350,26 @@ describe("控えたあとで本文が変わっていたら訊く（2026-11-16 �
     again.dispose();
   });
 });
+
+// 2026-12-24：保存のあいだに1字でも打つと、控えの「もとの本文」が保存前の字のまま残り、開き直すと、外で変わっていないのに戻すかを訊いた
+test("保存しているあいだに打って、そのあと落ちても、外で変わっていなければ訊かずに書きかけを戻す", async () => {
+  const store = new MemoryFileStore();
+  store.putExternally(FILE, utf8("元"));
+  const opened = await openEpisode(store, FILE, { visibility: new FakeVisibility() });
+  if (!opened.ok) throw new Error("開けない");
+  const real = store.writeFile.bind(store);
+  store.writeFile = async (path, bytes, options) => {
+    // 原稿を書いている最中に、もう1字打つ
+    if (path.startsWith("灯台守") && opened.session.text() === "元あ") opened.session.edit("元あい");
+    return real(path, bytes, options);
+  };
+  opened.session.edit("元あ");
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(opened.session.baseText()).toBe("元あ");
+  // 控えは書かれ、2回目の自動保存の前に落ちたとする
+  await vi.advanceTimersByTimeAsync(500);
+  const confirmRestore = vi.fn(async () => true);
+  const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore });
+  expect(again.ok && again.session.text()).toBe("元あい");
+  expect(confirmRestore).not.toHaveBeenCalled();
+});

@@ -6,30 +6,28 @@
  * `FileOutputStream` で書くだけ）。書いている途中でアプリが止められると、原稿が途中で切れたまま残る。
  *
  * 1. 同じフォルダーの退避のフォルダー（`.novelai-recovery`。送らない・数えない）に一時ファイルを書く
- * 2. 一時ファイルを、元のファイルの名前へ変える（Android は在るファイルを置き換える。2026-11-16 エミュレーターで確かめた）
- * 3. 名前の変更が「在る」で断られたら、元を消してから名前を変える（iOS の部品も在るファイルを置き換えると 2026-11-16 に
- *    Mac のシミュレーターで確かめたので、いまはどちらの端末でも通らない。ほかの部品に替わったときの備え）。
- *    消してから置くまでの隙に止められても、書いた中身は一時ファイルに丸ごと残る
- * 4. 置いたあとに読み直して、書いたバイトと同じかを確かめる
+ * 2. 一時ファイルを読み直して、書いたバイトと同じかを確かめる（違えば、元のファイルに触れずにやめる）
+ * 3. 一時ファイルで、元のファイルを**1手で**置き換える
  *
- * 置く前に失敗したら一時ファイルを消す（元のファイルには触れていない）。
+ * **3 には Filesystem の部品の `rename` を使わない**：Android（ionfilesystem-android 1.1.1）も iOS（ion-ios-filesystem 2.0.1）も、
+ * 置き先を消してから名前を変える2手で、間にアプリが止められると原稿のファイルが無くなり、一覧から消え、次の同期で「消した話」として
+ * 送られうる。「在るファイルを置き換える」と 2026-11-16 に見たのは、終わりの形だけだった（2026-12-24 Mac のレビュー。引継ぎ書 360章）。
+ * 端末では自前の口（`AtomicFilePlugin`。`rename(2)`）を呼ぶ。同じ訳で、「断られたら元を消してから置く」備えも持たない。
+ *
+ * どこで失敗しても、元のファイルには触れていない（一時ファイルは消す）。
  */
 
 export interface ReplaceOps {
   write(path: string, bytes: Uint8Array): Promise<void>;
   read(path: string): Promise<Uint8Array>;
-  rename(from: string, to: string): Promise<void>;
+  /** 在る `to` を `from` で1手で置き換える（間に `to` の無い時間を作らない）。できなければ投げ、`to` には触れない */
+  replace(from: string, to: string): Promise<void>;
   remove(path: string): Promise<void>;
-  exists(path: string): Promise<boolean>;
   mkdir(path: string): Promise<void>;
 }
 
 export class ReplaceError extends Error {
-  constructor(
-    message: string,
-    /** 書いた中身が丸ごと残っている一時ファイル（置けなかったとき） */
-    readonly leftover?: string
-  ) {
+  constructor(message: string) {
     super(message);
     this.name = "ReplaceError";
   }
@@ -60,34 +58,10 @@ export async function replaceViaTemp(ops: ReplaceOps, path: string, bytes: Uint8
   await ops.mkdir(temp.slice(0, temp.lastIndexOf("/")));
   try {
     await ops.write(temp, bytes);
+    if (!sameBytes(await ops.read(temp), bytes)) throw new ReplaceError("書いた中身が、書こうとしたものと違います");
+    await ops.replace(temp, path);
   } catch (error) {
     await ops.remove(temp).catch(() => undefined);
     throw error;
   }
-  try {
-    await ops.rename(temp, path);
-  } catch (first) {
-    // 名前の変更が「在る」で断られた（いまの Android・iOS の部品では起きない。ほかの部品に替わったときの備え）。元を消してから置く
-    if (!(await ops.exists(temp))) throw first;
-    if (await ops.exists(path)) {
-      try {
-        await ops.remove(path);
-      } catch (error) {
-        await ops.remove(temp).catch(() => undefined);
-        throw error;
-      }
-    }
-    try {
-      await ops.rename(temp, path);
-    } catch {
-      throw new ReplaceError(`書き換えを置けませんでした。書いた中身は「${temp}」に残っています`, temp);
-    }
-  }
-  let placed: Uint8Array;
-  try {
-    placed = await ops.read(path);
-  } catch {
-    throw new ReplaceError("書き換えたあとに読み直せませんでした");
-  }
-  if (!sameBytes(placed, bytes)) throw new ReplaceError("書き換えたあとの中身が、書いたものと違います");
 }

@@ -10,7 +10,7 @@ import { collectChanges } from "../src/platform/workPush";
 const MISSING = Object.assign(new Error("'stat' failed because file does not exist."), { code: "OS-PLUG-FILE-0008" });
 const BROKEN = Object.assign(new Error("Unable to do the operation."), { code: "OS-PLUG-FILE-0013" });
 const entry = (name: string) => ({ name, type: "file" as const, size: 7, mtime: 9, uri: "" });
-const device = (over: Partial<Record<"stat" | "readdir" | "readFile", () => Promise<unknown>>>) =>
+const device = (over: Partial<Record<"stat" | "readdir" | "readFile", (options: { path: string }) => Promise<unknown>>>) =>
   new CapacitorGitFsBackend("works", undefined, over as unknown as DeviceFsApi);
 
 describe("調べ（stat）", () => {
@@ -22,9 +22,14 @@ describe("調べ（stat）", () => {
     expect(await at("がくや.txt").stat("/a/がくや.txt")).toEqual({ type: "file", size: 7, mtimeMs: 9 });
     expect(await at("ほか.txt").stat("/a/がくや.txt")).toBeUndefined();
   });
-  test("一覧も読めなければ、もとの失敗を投げる。親のフォルダーごと無いなら、無い", async () => {
+  test("一覧も読めない・一覧が空なら、もとの失敗を投げる（Android は開けなかったフォルダーも空で返す）", async () => {
     await expect(device({ stat: () => Promise.reject(BROKEN), readdir: () => Promise.reject(new Error("x")) }).stat("/a/b.txt")).rejects.toBe(BROKEN);
-    expect(await device({ stat: () => Promise.reject(BROKEN), readdir: () => Promise.reject(MISSING) }).stat("/a/b.txt")).toBeUndefined();
+    await expect(device({ stat: () => Promise.reject(BROKEN), readdir: async () => ({ files: [] }) }).stat("/a/b.txt")).rejects.toBe(BROKEN);
+  });
+  test("親の一覧が「無い」と返ったら親を調べる：親も無ければ無い。親が在れば決めずに投げる（iOS は途中で中の1つが消えるとこう返す）", async () => {
+    const parent = (answer: () => Promise<unknown>) => device({ stat: ({ path }) => (path === "works/a/b.txt" ? Promise.reject(BROKEN) : answer()), readdir: () => Promise.reject(MISSING) });
+    expect(await parent(() => Promise.reject(MISSING)).stat("/a/b.txt")).toBeUndefined();
+    await expect(parent(async () => ({ type: "directory", size: 0, mtime: 0 })).stat("/a/b.txt")).rejects.toBe(BROKEN);
   });
   test("読めなかったとき、調べもできなければ、読みの失敗をそのまま投げる（ENOENT にしない）", async () => {
     const readError = new Error("読めない");
@@ -48,6 +53,18 @@ describe("送る変更を集める", () => {
     const { backend, fs } = await repo();
     await backend.unlink("/a/1.txt");
     expect(await collectChanges(fs, "/a")).toEqual([{ path: "1.txt", deleted: true }]);
+  });
+  test("保存の名前の変更の隙に一瞬だけ無い話は、消した話にしない", async () => {
+    const { backend, fs } = await repo();
+    const stat = backend.stat.bind(backend);
+    // 先に1度数え、名指しされた話を最後に確かめる回（変更を集める所の調べ）だけを隙に当てる
+    let asked = 0;
+    let gap = Infinity;
+    backend.stat = async (path) => (path === "/a/1.txt" && ++asked === gap ? undefined : stat(path));
+    await collectChanges(fs, "/a", ["1.txt"]);
+    [gap, asked] = [asked, 0];
+    expect(await collectChanges(fs, "/a", ["1.txt"])).toEqual([]);
+    expect(asked).toBeGreaterThan(gap);
   });
   test("在るのに調べられない話は、消した話にせず、止める（アプリが書いた道として名指しされていても）", async () => {
     const { backend, fs } = await repo();

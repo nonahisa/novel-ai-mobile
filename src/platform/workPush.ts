@@ -50,6 +50,9 @@ async function headBlobOid(fs: GitFs, dir: string, head: string, filepath: strin
   }
 }
 
+/** 消した話と決める前に待つ長さ（保存の名前の変更が済むまで） */
+const DELETED_RECHECK_MS = 200;
+
 /** 在るか。無い（ENOENT）のほかの失敗は投げる（「消した話」として送らない） */
 async function exists(fs: GitFs, path: string): Promise<boolean> {
   try {
@@ -91,8 +94,13 @@ export async function collectChanges(
   for (const path of [...candidates].sort()) {
     const before = await headBlobOid(fs, dir, head, path);
     if (!(await exists(fs, `${dir}/${path}`))) {
-      if (before) changes.push({ path, deleted: true });
-      continue;
+      if (!before) continue;
+      // 保存は一時のファイルを名前の変更で置くので、端末では一瞬だけ話が無くなる。少し待って、まだ無いものだけを消した話にする
+      await new Promise((resolve) => setTimeout(resolve, DELETED_RECHECK_MS));
+      if (!(await exists(fs, `${dir}/${path}`))) {
+        changes.push({ path, deleted: true });
+        continue;
+      }
     }
     const bytes = new Uint8Array((await fs.promises.readFile(`${dir}/${path}`)) as Uint8Array);
     const { oid } = await git.hashBlob({ object: bytes });

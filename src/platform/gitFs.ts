@@ -209,7 +209,9 @@ export class CapacitorGitFsBackend implements GitFsBackend {
   /**
    * 無ければ undefined。**調べに失敗しただけのものを「無い」と答えない**（在る話を「消した」と数え、送ると GitHub の側でも
    * 消える。2026-12-23。`capacitorFileStore.ts` の `missing` と同じ決め方）。印の無い失敗のときだけ、親の一覧で決める：
-   * 名前が在れば一覧の欄（stat と同じもの）で答え、無ければ無い。一覧も読めなければ、もとの失敗を投げる
+   * 名前が在れば一覧の欄（stat と同じもの）で答え、ほかの名前だけが並んでいれば無い。
+   * 一覧が空のときは決めずに投げる（Android の部品は、開けなかったフォルダーも空の一覧で返す）。親が「無い」と返ったときは、
+   * 親そのものを調べて確かめる（iOS の一覧は、途中で中の1つが消えると、在るフォルダーでも「無い」と返す）
    */
   async stat(path: string): Promise<GitFsStat | undefined> {
     const full = this.full(path);
@@ -222,10 +224,11 @@ export class CapacitorGitFsBackend implements GitFsBackend {
       const name = full.slice(slash + 1).normalize("NFC");
       try {
         const { files } = await this.fsApi.readdir({ path: slash < 0 ? "" : full.slice(0, slash), directory: this.directory });
+        if (files.length === 0) throw error;
         const file = files.find((entry) => entry.name.normalize("NFC") === name);
         return file && { type: file.type === "directory" ? "dir" : "file", size: file.size, mtimeMs: file.mtime };
       } catch (parent) {
-        if (saysMissing(parent)) return undefined;
+        if (saysMissing(parent) && normalizeGitPath(path) !== "/" && !(await this.stat(parentOf(path)))) return undefined;
         throw error;
       }
     }

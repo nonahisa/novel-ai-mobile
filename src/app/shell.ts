@@ -2787,7 +2787,14 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
   const go = await askChoice(`GitHub に非公開のリポジトリ「${repoName.trim()}」を作ります`, "作る", "やめる");
   if (!go) return;
   toast("作っています…");
-  const result = await createNewWork({ backend: new CapacitorGitFsBackend(), store, token, title, repoName });
+  let result: Awaited<ReturnType<typeof createNewWork>>;
+  try {
+    result = await createNewWork({ backend: new CapacitorGitFsBackend(), store, token, title, repoName });
+  } catch (error) {
+    noteFailure("新しい作品を作る", error);
+    await tell("端末の置き場を調べられなかったので、作っていません。もう一度試してください");
+    return;
+  }
   if (result.kind === "created") {
     location.hash = workHash(result.root);
     return;

@@ -544,3 +544,32 @@ export {
 } from "novel-ai-assistant/src/prompts/notationAdvice";
 export { notationMaterial } from "novel-ai-assistant/src/core/notationAdviceMaterial";
 export { parseNotationAdvice, type NotationAdvice } from "novel-ai-assistant/src/core/notationAdviceValidation";
+/*
+  資料の抽出（人物・場所・能力・組織・世界観。`platform/materialExtract.ts`）。頼みの文・答えの確かめ・同じ人物の見分け・在る資料との
+  合わせ方は、全部本体のもの（写しを作らない）。1回の答えに5種類が全部入るので、種類ごとに頼まない（本体と同じ）
+*/
+export {
+  BASE_SYSTEM_PROMPT as EXTRACT_SYSTEM_PROMPT,
+  CHARACTER_EXTRACT_SCHEMA as EXTRACT_SCHEMA,
+  CHARACTER_EXTRACT_TEMPERATURE as EXTRACT_TEMPERATURE,
+  buildCharacterExtractPrompt as buildExtractPrompt,
+  type CharacterExtractResult as ExtractAnswer,
+} from "novel-ai-assistant/src/prompts/characterExtract";
+export { parseResult as parseExtractAnswer } from "novel-ai-assistant/src/core/characterExtractionValidation";
+export {
+  ExtractionReplay,
+  initialAbilityTermOf,
+  planCharacterSave,
+  planSettingsMerge,
+  type ExtractionBaseline,
+} from "novel-ai-assistant/src/core/externalExtractMerge";
+export { SettingsExtractionCollector } from "novel-ai-assistant/src/core/settingsExtractionCollect";
+export { buildKnownCharacterNamesForPrompt } from "novel-ai-assistant/src/core/knownCharacterNames";
+export { extractNarratorNotesFor } from "novel-ai-assistant/src/core/sceneNarrators";
+export { mergeAdjacentChunks } from "novel-ai-assistant/src/core/chunker";
+export { diffCharacter, type FieldChange } from "novel-ai-assistant/src/core/characterDiff";
+export { diffSettingsRecord } from "novel-ai-assistant/src/core/pendingSettingsMerge";
+export { abilityFileName } from "novel-ai-assistant/src/models/ability";
+export { locationFileName } from "novel-ai-assistant/src/models/location";
+export { organizationFileName } from "novel-ai-assistant/src/models/organization";
+export { worldItemFileName } from "novel-ai-assistant/src/models/world";

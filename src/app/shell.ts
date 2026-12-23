@@ -3348,7 +3348,12 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       const beforeWrite = touchedRecorder(store);
       const deps = { store, storage: globalThis.localStorage, toast, busyRepos, undecidedConflicts: (work: string) => undecidedConflictPaths(store, work), ...(beforeWrite ? { beforeWrite } : {}) };
       void finishMemo(deps, shown.root, shown.path, row.memo)
-        .then(() => paint())
+        .then((removed) => {
+          // ［やめる］などで消していなければ、描き直しを待たずにまた押せるようにする（待つあいだの［済み］が黙って無視された。
+          // 2026-12-24 CI で1件）
+          if (!removed) busy = false;
+          return paint();
+        })
         .finally(() => {
           busy = false;
         });

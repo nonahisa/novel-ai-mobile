@@ -1282,9 +1282,9 @@ export function mountEpisodeScreen(
           placeLabel: episodeScreenTitle(path),
           source: () => {
             if (!pane) return undefined;
-            pane.settleHeld?.();
             return { text: pane.value(), ...pane.selection() };
           },
+          settle: () => pane?.settleHeld?.(),
           toast: options.toast,
           onToggle: (open) => {
             screen.querySelector<HTMLElement>("#msLayout")!.dataset.consult = open ? "open" : "closed";
@@ -1359,6 +1359,8 @@ export function mountEpisodeScreen(
   const sheetHome = sheet.parentElement!;
   /** 広い段（840dp 以上）で横の板を開いているか */
   const boardIsWide = () =>
+    // 相談を並べているあいだは板を引っこめている（板へ入れると、紹介がどこにも見えない）
+    screen.querySelector<HTMLElement>("#msLayout")!.dataset.consult !== "open" &&
     screen.querySelector<HTMLElement>("#msLayout")!.dataset.board === "open" && globalThis.matchMedia?.("(min-width: 840px)").matches === true;
   /** 紹介を板の［資料］へ入れるか、もとの引き出しへ戻す */
   const placeSheet = (inBoard: boolean) => {

@@ -170,8 +170,11 @@ test("［送る物］：中身と字数が見え、印を外した物は送ら�
   await page.locator("#consultParts").click();
   await expect(page.locator(".consult-part-name")).toHaveText(["この話の本文", "プロット", "登場人物の名前", "設定資料ミナト", "質問", "AI への頼み方"]);
   await shot(page, "3_送る物");
-  await page.locator('[data-consult-part="plot"]').uncheck();
-  await page.locator('[data-consult-part="settings"]').uncheck();
+  // あらすじの台帳が無いのは「読めなかった」ではない
+  await expect(page.locator(".consult-sheet")).not.toContainText("読めなかった");
+  await page.locator('[data-consult-part="plot"]').click();
+  await expect(page.locator('[data-consult-part="plot"]')).not.toBeChecked();
+  await page.locator('[data-consult-part="settings"]').click();
   await expect(page.locator(".consult-part.out")).toHaveCount(2);
   const less = await total.textContent();
   await page.evaluate(() => document.dispatchEvent(new Event("backbutton")));
@@ -312,6 +315,26 @@ test("iPad の横：相談を開いたまま本文の別の所を選ぶと、次
   await page.locator("#consultClose").click();
   await expect(page.locator("#consult")).toBeHidden();
   await expect(page.locator("#msSide")).toBeVisible();
+});
+
+test("iPad の横：板を開いた覚えのまま相談を並べても、名前の資料は見える所に出る", async ({ page }) => {
+  test.skip(!isWide(page), "板があるのは広い段だけ");
+  await page.addInitScript(() => localStorage.setItem("novelai.episodeBoard", "open"));
+  await setUp(page);
+  await openEpisode(page);
+  await openFromMore(page);
+  await expect(page.locator("#msBoard")).toBeHidden();
+  await expect(page.locator("#boardToggle")).toBeHidden();
+  const at = await page.locator("#msEditor").evaluate((el, i) => {
+    const area = el as HTMLTextAreaElement;
+    area.focus();
+    area.setSelectionRange(i, i);
+    area.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    return area.selectionStart;
+  }, BODY.indexOf("ミナト") + 1);
+  expect(at).toBeGreaterThan(0);
+  await page.locator("#termTag").click();
+  await expect(page.locator("#termSheetTitle")).toBeVisible();
 });
 
 test("AI が無ければ［…］の［AIに相談］は灰色。押すと訳と［AIの設定］", async ({ page }) => {

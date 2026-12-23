@@ -54,6 +54,8 @@ export interface ConsultPanelDeps extends ConsultServices {
   placeLabel: string;
   /** 欄の本文と選び。まだ開けていなければ undefined */
   source: () => ConsultSource | undefined;
+  /** 待たせている字を本文へ入れる（送る直前だけ。字数の数え直しで呼ぶと、打っている途中の字が早く入る） */
+  settle: () => void;
   toast: (text: string) => void;
   /** 開け閉めしたとき */
   onToggle: (open: boolean) => void;
@@ -317,6 +319,7 @@ export function mountConsultPanel(element: HTMLElement, deps: ConsultPanelDeps):
       const choice = choiceNow()!;
       const entry = entryNow()!;
       const question = session.draft;
+      deps.settle();
       const ready = planNow(session.include);
       if (!ready) return;
       const key = `${choice.provider}:${choice.model}`;

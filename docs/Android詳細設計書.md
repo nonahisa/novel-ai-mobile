@@ -502,7 +502,7 @@ Android のために書いたものは、ほぼそのまま持っていける。
 | 作る道具 | Windows の Android Studio | Mac の Xcode | **Mac が要る。** 組み立ては GitHub Actions の Mac でもできる |
 | 配布 | Google Play | App Store。Apple Developer Program（年 99ドル）の登録が要る | 実機での試しは TestFlight で配る |
 
-**いちばん大きな壁はコードではなく、Mac と Apple の登録が要ること**である。iOS 版に取りかかる時期と、Mac をどう用意するか（手元に置く・借りる・GitHub Actions の Mac で組み立てて TestFlight で試す）は、取りかかるときに作者が決める。
+**いちばん大きな壁はコードではなく、Mac と Apple の登録が要ること**である。Mac は、2026-11-05 の作者の答えのとおり手元の Mac の Xcode で組み立てていて、iPad の実機にも入れている（手順は `docs/iOS組み立て手順.md`）。App Store・TestFlight で配るかと、Apple Developer Program の登録は、決めた記録が見つからない（2026-12-23）。
 
 ## 13. 編集者モード（段4。2026-12-06）
 

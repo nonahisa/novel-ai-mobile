@@ -37,6 +37,11 @@ public class AtomicFilePlugin extends Plugin {
                 call.reject("置き先のファイルがありません");
                 return;
             }
+            // 無い一時ファイルを "rw" で開くと、空のファイルができてしまい、それで原稿を置き換える
+            if (!source.isFile()) {
+                call.reject("書いた一時ファイルがありません");
+                return;
+            }
             // 中身を記憶域へ書き切ってから名前を変える（電源が切れたとき、名前だけが先に替わって空にならないように）
             try (RandomAccessFile file = new RandomAccessFile(source, "rw")) {
                 file.getFD().sync();

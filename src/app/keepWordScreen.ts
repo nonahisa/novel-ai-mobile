@@ -47,7 +47,8 @@ const optionsOf = (deps: KeepWordDeps) => (deps.beforeWrite ? { beforeWrite: dep
 
 /**
  * 指摘の［対象外］：直す字を指摘対象外に足し、その指摘と、同じ作品でこの語を含むほかの指摘を一覧から外す
- * （次に走らせても出ない物だけ。本体の `isKeptWord` と同じ見方）。書けなければ指摘は残す
+ * （直す字に含む物だけなので、どれも次に走らせても出ない。推敲と異字同訓の検知は文ぜんたいで見るが、もう出ている、ほかの字への
+ * 指摘までは外さない）。書けなければ指摘は残す
  */
 export async function keepProposalWord(deps: KeepWordDeps & { storage: Pick<Storage, "getItem" | "setItem"> }, id: string): Promise<void> {
   const item = readProposals(deps.storage).find((proposal) => proposal.id === id);

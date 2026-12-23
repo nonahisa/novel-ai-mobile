@@ -84,7 +84,7 @@ export function renderNotation(scan: NotationScan, choices: ReadonlyMap<string, 
     ...(scan.unreadable.length > 0 ? [`読めない話は見ていません：${scan.unreadable.map(episodeName).join("、")}`] : []),
   ].map((text) => `<p class="flag warn long">${escapeHtml(text)}</p>`);
   if (scan.groups.length === 0) {
-    const none = scan.keptGroupCount > 0 ? `揃っていない書き方は ${scan.keptGroupCount}組ありますが、どれも「今後直さない」に入っています` : "揃っていない書き方はありません";
+    const none = scan.keptGroupCount > 0 ? `揃っていない書き方は ${scan.keptGroupCount}組ありますが、どれも「指摘対象外」に入っています` : "揃っていない書き方はありません";
     return `${skipped.join("")}<p class="menu-empty">${none}</p>`;
   }
   const total = notationFixTotal(scan.groups, choices, scan.dismissed);

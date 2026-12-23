@@ -607,7 +607,7 @@ describe("開いている話は、取り込む前に保存を済ませる（2026
   });
 });
 
-describe("指摘対象外の記録がぶつかったら、足した・外したを合わせる（2026-12-24）", () => {
+describe("指摘対象外の記録がぶつかったら、語で足し合わせる（2026-12-24）", () => {
   const FILE = "設定/keep_words.json";
   const words = (...list: string[]) => `${JSON.stringify({ schemaVersion: 1, words: list.map((word) => ({ word, note: "", addedAt: "2026-12-24" })) }, null, 2)}\n`;
   const wordsIn = (text: string | undefined) => (JSON.parse(text!) as { words: { word: string }[] }).words.map((entry) => entry.word);
@@ -618,8 +618,18 @@ describe("指摘対象外の記録がぶつかったら、足した・外した�
     await writeWork(fs, FILE, words("ほな"));
     expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated", kept: [FILE] });
     expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(remote);
-    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["はよ", "ほな"]);
+    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["ほな", "はよ"]);
     expect((await collectChanges(fs, DIR, [])).map((change) => change.path)).toEqual([FILE]);
+  });
+
+  test("並びだけが違うときは、あちらの並びになり、送る物を作らない（2台で別々に合わせても、記録が増え続けない）", async () => {
+    const { fs, theirs, io } = await setup();
+    await theirs({ [FILE]: words("はよ", "ほな") });
+    await writeWork(fs, FILE, words("ほな", "はよ"));
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(textOf(await readWork(fs, FILE))).toBe(words("はよ", "ほな"));
+    expect(await collectChanges(fs, DIR, [FILE])).toEqual([]);
+    expect(await integrateIncoming(io)).toEqual({ kind: "up_to_date" });
   });
 
   test("壊れている・Shift_JIS・片側がファイルごと消したときは、いつもどおり選ぶまで何も動かさない", async () => {

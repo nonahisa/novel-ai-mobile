@@ -8,7 +8,7 @@ import { FileExistsError, dirname, joinStorePath, normalizeStorePath, type FileS
 import type { createGitFs } from "./gitFs";
 import { gitHttp } from "./gitHttp";
 import { POSTING_FILE, mergeProposalJsonl } from "../shared";
-import { mergeKeepWordTexts } from "./keepWordMerge";
+import { decideKeepWords, sameKeepWords } from "./keepWordMerge";
 import { mergePostingLedgerTexts } from "./postingMark";
 import { KEEP_WORDS_FILE } from "./proofreadCheck";
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
@@ -51,7 +51,7 @@ import { collectChanges } from "./workPush";
  *   （あちらの台帳にこちらの印を足して作業の木へ。書く直前に、こちらの中身が分けたときのままか確かめる）。話の競合が残っているあいだは、
  *   台帳も動かさない。作者が台帳を自分で選んだら、そちらが勝つ。合わせられなければ、いつもどおり選ぶ
  *
- * - **指摘対象外の記録（`keep_words.json`）は、両側の足した・外したを当てて合わせる**（2026-12-24。`keepWordMerge.ts`）。扱いは投稿の
+ * - **指摘対象外の記録（`keep_words.json`）は、語で足し合わせる**（2026-12-24。決まりは統合と同じ。`keepWordMerge.ts`）。扱いは投稿の
  *   台帳と同じ「合わせると決めた」形。片側がファイルごと消した・壊れているなどで合わせられなければ、いつもどおり選ぶ
  *
  * 選んだ結果（［こちら］［両方残す］）は、端末の中だけの控え（`.git/novelai-conflict-choices.json`。
@@ -389,7 +389,12 @@ async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Pr
       const [ours, theirs] = [decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array)), await blob(entry.theirs)];
       // 書き戻しはこちらの文字コードで行う。Shift_JIS だと、あちらの字を書けずに受信が止まり続けることがあるので、作者が選ぶ形にする
       if (ours.encoding === "shift_jis") return undefined;
-      return mergeKeepWordTexts(entry.base === null ? undefined : (await blob(entry.base)).text, ours.text, theirs.text);
+      // 並びだけの違いは、あちらの並びをそのまま使う（こちらの並びを残すと「送っていない変更」になり、送るたびに記録が増える）
+      if (sameKeepWords(ours.text, theirs.text)) return theirs.text;
+      const base = entry.base === null ? {} : await blob(entry.base).then(({ text }) => ({ base: text }), () => ({ baseUnreadable: true }));
+      const decision = decideKeepWords({ ...base, ours: ours.text, theirs: theirs.text });
+      if (decision.side === "conflict") return undefined;
+      return decision.side === "merged" ? decision.text : decision.side === "ours" ? ours.text : theirs.text;
     } catch {
       return undefined;
     }

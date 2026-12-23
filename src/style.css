@@ -1697,6 +1697,10 @@ a.gh-open {
   line-height: 1;
   box-shadow: 0 4px 12px color-mix(in srgb, var(--ink) 25%, transparent);
 }
+/* 話の一覧の［＋］が、いちばん下の話の字数や札に重ならないようにあける */
+.screen:has(#addEpisode) #episodeSlot {
+  padding-bottom: 56px;
+}
 /* 1つ選ぶ窓（chooseFrom）。選ぶものを縦に並べ、下に［やめる］ */
 .dialog-list {
   display: flex;
@@ -3045,60 +3049,57 @@ html:has(.pull-zone) body {
 }
 
 /*
-  電話の幅と iPad の横の［校正・メモ］の一覧：本文のその所と直す字だけの、詰めた行（2026-12-12 作者が選んだ絵）。
-  行を押すと1件の画面が出るので、［採る］［見送る］は一覧に置かない。あいだの幅（iPad の縦など）は絵に無く、行を押すと
-  話が開くので、ボタンの付いた前の形のまま
+  ［校正・メモ］の一覧：本文のその所と直す字だけの、詰めた行（2026-12-12 作者が選んだ絵。iPad の縦は 2026-12-23 の答え
+  「電話と同じ形」）。行を押すと1件の画面が出るので、［採る］［見送る］は一覧に置かない
 */
-@media (max-width: 599px), (min-width: 840px) {
-  .note-group .note-list {
-    gap: 0;
-    border-top: 1px solid var(--line);
-  }
-  .note-group .note-list > .note-row {
-    padding: 12px 16px 12px 52px;
-    border: 0;
-    border-bottom: 1px solid var(--line);
-    border-radius: 0;
-    cursor: pointer;
-  }
-  .note-group .note-list > .note-row > .note-icon {
-    left: 16px;
-    top: calc(50% - 12px);
-  }
-  .note-group .note-list > .note-row.on {
-    background: var(--select);
-  }
-  .note-group .proposal-line,
-  .note-group .note-head,
-  .note-group .proposal-fix,
-  .note-group .proposal-why,
-  .note-group .note-short-why {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .note-group .note-short {
-    display: block;
-  }
-  .note-group .note-short-why,
-  .note-group .proposal-why {
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .note-group .proposal-fix {
-    margin-top: 2px !important;
-  }
-  .note-group .note-head {
-    font-family: var(--font-ms);
-  }
-  .note-group .proposal-actions,
-  .note-group .note-where,
-  .note-group .proposal-compare,
-  .note-group .note-memo .proposal-why,
-  .note-group .note-short ~ .proposal-why,
-  .note-group .proposal-fix ~ .proposal-why {
-    display: none;
-  }
+.note-group .note-list {
+  gap: 0;
+  border-top: 1px solid var(--line);
+}
+.note-group .note-list > .note-row {
+  padding: 12px 16px 12px 52px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  cursor: pointer;
+}
+.note-group .note-list > .note-row > .note-icon {
+  left: 16px;
+  top: calc(50% - 12px);
+}
+.note-group .note-list > .note-row.on {
+  background: var(--select);
+}
+.note-group .proposal-line,
+.note-group .note-head,
+.note-group .proposal-fix,
+.note-group .proposal-why,
+.note-group .note-short-why {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.note-group .note-short {
+  display: block;
+}
+.note-group .note-short-why,
+.note-group .proposal-why {
+  font-size: 13px;
+  color: var(--muted);
+}
+.note-group .proposal-fix {
+  margin-top: 2px !important;
+}
+.note-group .note-head {
+  font-family: var(--font-ms);
+}
+.note-group .proposal-actions,
+.note-group .note-where,
+.note-group .proposal-compare,
+.note-group .note-memo .proposal-why,
+.note-group .note-short ~ .proposal-why,
+.note-group .proposal-fix ~ .proposal-why {
+  display: none;
 }
 /* iPad の横：左に一覧、右に本文と押した1件。左右は別々に送る */
 @media (min-width: 840px) {

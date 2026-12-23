@@ -50,6 +50,14 @@ export function noteKey(row: NoteRow): string {
   return row.kind === "memo" ? `memo:${row.line}:${row.memo.text}` : `${row.kind}:${row.proposal.id}`;
 }
 
+/**
+ * 1件を決めたあとに出す、次の1件（2026-12-23 作者の答え「決めたら次の1件を出す」）。決める前には無かった印を飛ばして探すのは、付箋の
+ * 印に行の番号が入っているため（上の付箋を消すと、下の付箋の印が替わる）。`before` は決めた行より前にあった行の印。無ければ undefined
+ */
+export function nextAfterDecision(rows: readonly NoteRow[], before: ReadonlySet<string>): NoteRow | undefined {
+  return rows.find((row) => !before.has(noteKey(row)));
+}
+
 /** 行の種類（アイコン） */
 export function noteIconOf(row: NoteRow): string {
   return noteIcon(row.kind === "ai" ? kindOf(row.proposal) : row.kind);

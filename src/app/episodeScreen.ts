@@ -173,7 +173,7 @@ export function episodeScreenTitle(path: string): string {
 
 /** 道具帯（話を開くまで隠す） */
 function renderToolStrip(): string {
-  const buttons = TOOL_STRIP.map((tool) => `<button type="button" data-tool="${tool.id}">${escapeHtml(tool.label)}</button>`).join("");
+  const buttons = TOOL_STRIP.map((tool) => `<button type="button" data-tool="${tool.id}"${tool.id === "consult" ? " hidden" : ""}>${escapeHtml(tool.label)}</button>`).join("");
   return `<div class="ms-tools" id="msTools" role="toolbar" aria-label="道具" hidden>${buttons}</div>`;
 }
 
@@ -1315,10 +1315,14 @@ export function mountEpisodeScreen(
     if (off && check) void pressAiOff("consult", async () => (await check(["consult"])).get("consult"), openConsult);
     else openConsult();
   };
-  /** 帯の［AIに相談］を、AI が使えなければ灰色にする（開いたとき・つながりが替わったとき） */
+  /** 押し口のうち、いま使うほう：選んだ所の近くの帯（右傍線の欄）が在ればそれ、無ければ道具帯 */
+  const consultButton = () => host.querySelector<HTMLElement>('[data-band="consult"]') ?? screen.querySelector<HTMLElement>('#msTools [data-tool="consult"]');
+  /** ［AIに相談］の押し口を出し、AI が使えなければ灰色にする（開いたとき・つながりが替わったとき） */
   const markConsultBand = () => {
-    const button = host.querySelector<HTMLElement>('[data-band="consult"]');
-    if (!button || !options.aiBlocks) return;
+    const button = consultButton();
+    if (!button) return;
+    if (consultPanel) button.hidden = false;
+    if (!options.aiBlocks) return;
     void options.aiBlocks(["consult"]).then(
       (blocks) => markAiOff(button, blocks.has("consult")),
       () => undefined
@@ -1748,7 +1752,8 @@ export function mountEpisodeScreen(
   });
   strip.addEventListener("click", (event) => {
     const id = (event.target as HTMLElement).closest<HTMLElement>("[data-tool]")?.dataset.tool as ToolId | undefined;
-    if (id && pane) void runTool(id, pane);
+    if (id === "consult") startConsult(consultButton()?.classList.contains("off") ?? false);
+    else if (id && pane) void runTool(id, pane);
   });
   /*
     範囲の近くの帯（右の線の欄。設計書 4.4.1）。［ルビ］［傍点］は道具帯と同じ。［資料を見る］は、選んだ範囲の頭の字を含む
@@ -1766,7 +1771,7 @@ export function mountEpisodeScreen(
     if (!pane) return;
     if (id === "ruby" || id === "emphasis") return void runTool(id, pane);
     if (id === "copy" || id === "paste") return void copyOrPaste(id, pane);
-    if (id === "consult") return startConsult(host.querySelector('[data-band="consult"]')?.classList.contains("off") ?? false);
+    if (id === "consult") return startConsult(consultButton()?.classList.contains("off") ?? false);
     const { start } = pane.selection();
     const entry = termOnChar?.(pane.value(), start);
     if (!entry) return options.toast("選んだ字は、資料の名前ではありません");
@@ -2121,7 +2126,7 @@ export function mountEpisodeScreen(
       options.toast(id === "copy" ? "コピーできませんでした" : "貼り付けられませんでした（端末の写しを読めません）");
     }
   };
-  const runTool = async (id: ToolId, target: WritingPane): Promise<void> => {
+  const runTool = async (id: Exclude<ToolId, "consult">, target: WritingPane): Promise<void> => {
     target.settleHeld?.();
     const text = target.value();
     const { start, end } = target.selection();

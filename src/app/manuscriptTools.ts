@@ -57,12 +57,16 @@ export function toggleEmphasis(text: string, start: number, end: number, mode: N
   return { ok: true, edit: insertText(text, action.start, action.end, action.src) };
 }
 
-/** 道具帯の並び（設計書 5.6 の案のとおり。向きの押し口は上のバー） */
+/**
+ * 道具帯の並び（設計書 5.6 の案のとおり。向きの押し口は上のバー）。［AIに相談］は、選んだ所の近くの帯が無い左傍線の欄だけに出す
+ * （2026-12-24 作者の答え「下の道具帯にも足す」）。送らずに見えるよう、［傍点］のすぐ右に置く
+ */
 export const TOOL_STRIP = [
   { id: "undo", label: "取り消し" },
   { id: "redo", label: "やり直し" },
   { id: "ruby", label: "ルビ" },
   { id: "emphasis", label: "傍点" },
+  { id: "consult", label: "AIに相談" },
   { id: "brackets", label: "「」" },
   { id: "dash", label: "――" },
   { id: "ellipsis", label: "……" },

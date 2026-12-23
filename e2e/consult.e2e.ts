@@ -349,6 +349,38 @@ test("AI が無ければ［…］の［AIに相談］は灰色。押すと訳と
   await expect(page).toHaveURL(/#\/ai$/);
 });
 
+test("左傍線の欄は道具帯から：選んだ所について開く。押しても選びは外れず、送らずに見える", async ({ page }) => {
+  const { bodies } = await setUp(page);
+  await openEpisode(page);
+  await select(page, PICK);
+  const tool = page.locator('#msTools [data-tool="consult"]');
+  await expect(tool).toBeVisible();
+  await expect(tool).not.toHaveClass(/\boff\b/);
+  const box = (await tool.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // 右に続きがあると分かるように、次の押し口が端からのぞく
+  const next = (await page.locator('#msTools [data-tool="brackets"]').boundingBox())!;
+  expect(next.x).toBeLessThanOrEqual(page.viewportSize()!.width - 12);
+  await shot(page, "0_道具帯");
+  await tool.click();
+  await expect(page.locator("#consult")).toBeVisible();
+  await ask(page, "ここは？", true);
+  await expect(replies(page)).toHaveCount(1);
+  expect(bodies[0]!.user).toContain(`作者が選んだ範囲です`);
+  expect(bodies[0]!.user).toContain(PICK);
+  expect(bodies[0]!.user).not.toContain("舟の灯りが");
+  expect(await readFakeFile(page, PATH)).toBe(BODY);
+});
+
+test("AI が無ければ、道具帯の［AIに相談］も灰色。押すと訳", async ({ page }) => {
+  await openWithWorks(page, "#/works", WORKS);
+  await openEpisode(page);
+  const tool = page.locator('#msTools [data-tool="consult"]');
+  await expect(tool).toHaveClass(/\boff\b/);
+  await tool.click({ force: true });
+  await expect(page.locator(".dialog")).toContainText("相談に使う AI がありません。");
+});
+
 test("控えが壊れていれば送らず、訳を出す。書き直しもしない", async ({ page }) => {
   const { bodies } = await setUp(page);
   await openEpisode(page);
@@ -401,6 +433,9 @@ test.describe("右傍線の欄の帯", () => {
     const band = page.locator('.sel-band [data-band="consult"]');
     await expect(band).toHaveText("AIに相談");
     await expect(band).not.toHaveClass(/\boff\b/);
+    // 帯がある欄では、道具帯に同じ押し口を出さない
+    await expect(page.locator('#msTools [data-tool="ruby"]')).toBeVisible();
+    await expect(page.locator('#msTools [data-tool="consult"]')).toBeHidden();
     await shot(page, "0_帯");
     await band.click();
     await ask(page, "この字は？", true);

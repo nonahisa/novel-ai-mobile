@@ -5,7 +5,7 @@ import { TOOL_STRIP, applyRuby, insertText, rubyPlan, toggleEmphasis, wrapBracke
 
 describe("道具帯", () => {
   test("並びは設計書の案のとおり（向きの押し口は上のバー）", () => {
-    expect(TOOL_STRIP.map((t) => t.label)).toEqual(["取り消し", "やり直し", "ルビ", "傍点", "「」", "――", "……"]);
+    expect(TOOL_STRIP.map((t) => t.label)).toEqual(["取り消し", "やり直し", "ルビ", "傍点", "AIに相談", "「」", "――", "……"]);
   });
 
   test("――・…… は2字を1押しで入れ、選んだ字は替える", () => {

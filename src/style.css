@@ -1499,6 +1499,20 @@ a.menu-item {
 .ms-tools button:disabled {
   opacity: 0.45;
 }
+/* 電話の幅で、［AIに相談］までが送らずに見え、次の［「」］が画面の端からのぞく（右に続きがあると分かる）ように */
+@media (max-width: 400px) {
+  .ms-tools {
+    gap: 4px;
+    margin-inline-end: -12px;
+  }
+  .ms-tools button {
+    padding: 0 6px;
+  }
+}
+.ms-tools button.off {
+  color: var(--muted);
+  opacity: 0.6;
+}
 /* 同期済みの印（見本の .flag.ok） */
 .flag.ok {
   background: var(--ok-soft, color-mix(in srgb, var(--ok) 14%, transparent));

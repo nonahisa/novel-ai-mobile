@@ -544,3 +544,6 @@ export {
 } from "novel-ai-assistant/src/prompts/notationAdvice";
 export { notationMaterial } from "novel-ai-assistant/src/core/notationAdviceMaterial";
 export { parseNotationAdvice, type NotationAdvice } from "novel-ai-assistant/src/core/notationAdviceValidation";
+// AIに相談（本体の相談パネル・P-21。`docs/AIに相談の調べ.md`）：本文の切り出しは本体のまま。頼みの文は `prompts/workChat.ts` が
+// vscode の型に届くので借りられず、`platform/consult.ts` に置く（本体と同じ文になるかを `consult.test.ts` が照らす）
+export { buildExcerpt } from "novel-ai-assistant/src/core/chatContext";

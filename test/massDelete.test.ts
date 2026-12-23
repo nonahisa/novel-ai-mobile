@@ -31,6 +31,12 @@ describe("多すぎるか", () => {
     expect(massDeletion(before, ledger)?.others).toEqual(ledger);
     expect(massDeletion(["作品A/設定/plot.md", "作品A/設定/x/a.json", ...Array.from({ length: 9 }, (_, i) => `作品B/設定/${i}/a.json`)], ["作品A/設定/plot.md", "作品A/設定/x/a.json"])).toBeDefined();
   });
+  it("承認待ちの置き場（.aiwriter/pending-…）は数えない。ほかの台帳と一緒に消えても、出すのは台帳だけ", () => {
+    const waiting = [".aiwriter/pending-updates/a.json", ".aiwriter/pending-updates/b.json", "作品/.aiwriter/pending-x.json"];
+    const ledger = [".aiwriter/config.json", ".aiwriter/stats/a.jsonl"];
+    expect(massDeletion([...stories("本文", 10), ...waiting, ...ledger], waiting)).toBeUndefined();
+    expect(massDeletion([...waiting, ...ledger], [...waiting, ...ledger])).toEqual({ stories: [], others: ledger });
+  });
   it("何も消えていなければ訊かない", () => expect(massDeletion(stories("本文", 3), [])).toBeUndefined());
 });
 

@@ -268,6 +268,7 @@ export const ACTION_PLACES: Readonly<Record<string, string>> = {
   伏線回収確認: "話を長押し → 伏線回収確認",
   伏線一覧: "［校正・メモ］→ 作品を見る → 伏線一覧",
   位置関係の照合: "［校正・メモ］→ 作品を見る → 位置関係",
+  指摘対象外管理: "［校正・メモ］→ 作品を見る → 指摘対象外",
   // 話の画面の［校正］の窓で「作品全体」を選ぶ（0.9.34 から動くのに、一覧では「未」だった）
   校正一括実行: "話を開いて［校正］→ 作品全体",
 };
@@ -300,6 +301,7 @@ export const BUILT_ACTIONS: Readonly<Record<string, ScreenId>> = {
   伏線回収確認: "works",
   伏線一覧: "proposals",
   位置関係の照合: "proposals",
+  指摘対象外管理: "proposals",
   校正一括実行: "works",
 };
 

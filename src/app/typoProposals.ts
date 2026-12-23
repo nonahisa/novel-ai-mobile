@@ -102,6 +102,20 @@ export function foreshadowButton(item: Pick<TypoProposal, "id" | "foreshadow" | 
   return enabled && (item.foreshadow || item.resolution) ? `<button data-foreshadow="${escapeHtml(item.id)}">${item.resolution ? "回収済み" : "登録"}</button>` : "";
 }
 
+/**
+ * ［対象外］を出せる指摘か。直す字の部分一致で誤字脱字・推敲・表記ゆれに効くので、その3つだけ（異字同訓は字を1つ通すだけの判断なので、
+ * 効きすぎる。本体と同じ）。2〜20字で、原文に本当に在る字のときだけ（どの語か決められない指摘の字は、断りの文のことがある）
+ */
+export function canKeepWord(item: Pick<TypoProposal, "kind" | "target" | "original">): boolean {
+  const word = item.target.trim();
+  return ["typo", "proofread", "notation"].includes(kindOf(item)) && word.length >= 2 && word.length <= 20 && !/[\r\n]/u.test(word) && item.original.includes(item.target);
+}
+
+/** ［対象外］（出せなければ空）。取り消しにくいので、［見送る］から離して置く（`.keep-word`） */
+export function keepWordButton(item: Pick<TypoProposal, "id" | "kind" | "target" | "original">): string {
+  return canKeepWord(item) ? `<button type="button" class="ghost keep-word" data-keep-word="${escapeHtml(item.id)}">対象外</button>` : "";
+}
+
 /** 並べて見せる2行。一覧の札と、電話の全画面の下で同じ形 */
 export function renderCompared(rows: readonly ComparedLine[]): string {
   return `<dl class="proposal-compare">${rows.map((row) => `<dt>${escapeHtml(row.label)}</dt><dd>${escapeHtml(row.text)}</dd>`).join("")}</dl>`;
@@ -306,7 +320,7 @@ export function renderProposalItem(item: TypoProposal, rowAttrs = "", rowClass =
       : "") +
     // 「2行・推敲・」は、種類のアイコンと本文の所が見える［校正・メモ］の一覧では隠す（`.note-where`）
     `<p class="proposal-why"><span class="note-where">${item.line}行・${WHY_KIND[kindOf(item)] ?? ""}</span>${escapeHtml(proposalWhy(item))}</p>` +
-    `<div class="proposal-actions"><button class="ghost" data-dismiss="${escapeHtml(item.id)}">見送る</button>${item.suggestion ? `<button data-accept="${escapeHtml(item.id)}">採る</button>` : foreshadowButton(item)}</div>` +
+    `<div class="proposal-actions">${keepWordButton(item)}<button class="ghost" data-dismiss="${escapeHtml(item.id)}">見送る</button>${item.suggestion ? `<button data-accept="${escapeHtml(item.id)}">採る</button>` : foreshadowButton(item)}</div>` +
     `</li>`
   );
 }
@@ -362,10 +376,10 @@ export function renderEntrySheet(which: "episode" | "work", last: { root: string
           ).join(""),
         ]
       : // 作品の全話と、伏線の台帳を見るもの（AI は使わない。2026-12-11 作者の答え「両方に置く」）
-        [`作品を見る・${workName}`, `<button type="button" class="ghost" data-notation-root="${root}">${noteMark("notation")}表記ゆれ</button><button type="button" class="ghost" data-foreshadows-root="${root}">${noteMark("foreshadow")}伏線一覧</button><button type="button" class="ghost" data-locations-root="${root}">${noteMark("contradiction")}位置関係</button>`];
+        [`作品を見る・${workName}`, `<button type="button" class="ghost" data-notation-root="${root}">${noteMark("notation")}表記ゆれ</button><button type="button" class="ghost" data-foreshadows-root="${root}">${noteMark("foreshadow")}伏線一覧</button><button type="button" class="ghost" data-locations-root="${root}">${noteMark("contradiction")}位置関係</button><button type="button" class="ghost" data-keep-words-root="${root}">${noteMark("keepWord")}指摘対象外</button>`];
   return (
     `<div class="dialog-backdrop note-sheet"><div class="note-sheet-body" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">` +
     `<div class="note-sheet-head"><h2>${escapeHtml(title)}</h2><button type="button" class="ghost" data-answer="no">閉じる</button></div>` +
-    `<div class="note-sheet-grid">${buttons}</div></div></div>`
+    `<div class="note-sheet-grid${which === "work" ? " two" : ""}">${buttons}</div></div></div>`
   );
 }

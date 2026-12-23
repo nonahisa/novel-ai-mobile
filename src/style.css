@@ -3642,6 +3642,11 @@ html:has(.pull-zone) body {
   font-size: 1rem;
   overflow-wrap: anywhere;
 }
+/* 電話の幅で［意図して開けたまま］の「ま」だけが2行目に落ちないように、幅を字の長さで分ける */
+.foreshadow-card .variant-options button {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
 .foreshadow-card dd,
 .foreshadow-note {
   white-space: pre-wrap;

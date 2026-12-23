@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { ReplaceError, replaceViaTemp, tempPathFor, type ReplaceOps } from "../src/platform/atomicReplace";
+import { ReplaceError, createViaTemp, replaceViaTemp, tempPathFor, type ReplaceOps } from "../src/platform/atomicReplace";
 
 /**
  * 在るファイルを、途中で止められても半分にならず・無くならない形で書き換える（`src/platform/atomicReplace.ts`。引継ぎ書 62章・360章）。
@@ -34,9 +34,10 @@ function fakeStore(options: { failWrite?: boolean; failReplace?: boolean; mangle
         if (!bytes) throw new Error("無い");
         return options.mangle ? utf8("化けた") : bytes;
       }),
-    replace: async (from, to) =>
+    place: async (from, to, target) =>
       step(() => {
         if (options.failReplace) throw new Error("置き換えられない");
+        if (files.has(to) !== (target === "exists")) throw new Error("置き先の在る・無いが違う");
         files.set(to, files.get(from)!);
         files.delete(from);
       }),
@@ -49,6 +50,8 @@ function fakeStore(options: { failWrite?: boolean; failReplace?: boolean; mangle
 describe("途中で止められても、原稿が半分にならず・無くならない書き換え", () => {
   test("一時ファイルは同じフォルダーの退避のフォルダー（送らない・数えない）", () => {
     expect(tempPathFor(PATH, ".tmp-x")).toBe("灯台守_確認用/本文/.novelai-recovery/.tmp-x");
+    // 退避そのものを作るときは、その中（退避の中に退避のフォルダーを作らない）
+    expect(tempPathFor("灯台守_確認用/本文/.novelai-recovery/第1話.bak", ".tmp-x")).toBe("灯台守_確認用/本文/.novelai-recovery/.tmp-x");
   });
 
   test("書き換わり、一時ファイルは残らない。どの1手のあとに止められても、前か新しい原稿の全部が元の道に在る", async () => {
@@ -70,6 +73,26 @@ describe("途中で止められても、原稿が半分にならず・無くな�
       expect([...files.keys()]).toEqual([PATH]);
     }
   });
+});
+
+test("新しく作る：どの1手のあとに止められても、無いか、全部が在るか。失敗したら何も残さない", async () => {
+  const fresh = "灯台守_確認用/本文/第2話.txt";
+  for (const options of [{}, { failWrite: true }, { mangle: true }, { failReplace: true }]) {
+    const { files, ops } = fakeStore(options);
+    const between: (string | undefined)[] = [];
+    for (const key of ["write", "read", "place", "remove"] as const) {
+      const run = ops[key] as (...args: unknown[]) => Promise<unknown>;
+      (ops as unknown as Record<string, unknown>)[key] = async (...args: unknown[]) => run(...args).finally(() => between.push(text(files.get(fresh))));
+    }
+    const done = await createViaTemp(ops, fresh, utf8(NEW)).then(() => true, () => false);
+    expect(done).toBe(Object.keys(options).length === 0);
+    for (const at of between) expect([undefined, NEW]).toContain(at);
+    expect([...files.keys()]).toEqual(done ? [PATH, fresh] : [PATH]);
+  }
+  // 在る物には重ねない
+  const { files, ops } = fakeStore();
+  await expect(createViaTemp(ops, PATH, utf8(NEW))).rejects.toThrow();
+  expect(text(files.get(PATH))).toBe(OLD);
 });
 
 test("自前の口が、両方の端末で登録してある（登録が抜けると、保存が全部失敗する）", () => {

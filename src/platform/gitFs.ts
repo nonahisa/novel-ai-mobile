@@ -1,5 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
+import { AtomicFile, type AtomicPlace } from "./atomicFile";
 import { base64ToBytes, bytesToBase64, saysMissing } from "./capacitorFileStore";
 
 /**
@@ -187,6 +188,9 @@ const parentOf = (path: string): string => {
   return normalized.slice(0, normalized.lastIndexOf("/")) || "/";
 };
 
+/** `.git` の直下に置く一時ファイルの名前の頭（git は見ない） */
+export const GIT_TEMP_PREFIX = "novelai-tmp-";
+
 /**
  * 端末のファイル（`Directory.Data` の下の `root`）に置く。
  * 原稿の置き場（`CapacitorFileStore` の `works`）と同じ所に置けば、git の作業の木が
@@ -199,7 +203,9 @@ export class CapacitorGitFsBackend implements GitFsBackend {
     private readonly root = "works",
     private readonly directory = Directory.Data,
     /** 端末のファイルの口（テストでは、1回の呼び出しの大きさを見張る偽物に替える） */
-    private readonly fsApi: DeviceFsApi = Filesystem
+    private readonly fsApi: DeviceFsApi = Filesystem,
+    /** 書き終えた一時ファイルを1手で置く自前の口（端末だけ。無ければ直に書く） */
+    private readonly place: ((options: AtomicPlace) => Promise<void>) | undefined = Capacitor.isNativePlatform() ? (options) => AtomicFile.replace(options) : undefined
   ) {}
 
   private full(path: string): string {
@@ -252,7 +258,23 @@ export class CapacitorGitFsBackend implements GitFsBackend {
     if (!parent) throw fsError("ENOENT", path);
     // 大きいファイル（取得の pack）は分けて書く。1回で渡すと、端末の側で base64 の字が丸ごと確保され、
     // メモリーの少ない端末で落ちる（2026-12-13 AQUOS、34MB の pack。引継ぎ書 327章）
-    const where = { path: this.full(path), directory: this.directory };
+    const full = this.full(path);
+    const gitDir = /^(.*\/\.git)\/./.exec(full)?.[1];
+    // `.git` の中は、書き終えてから1手で置く。直に書くと、途中で止められたときに索引や版の印が半分・空で残り、送っていない話を
+    // 数えるのも受信も、押し直しても失敗し続ける（引継ぎ書 362章）。数が多いので、記憶域への書き切りは頼まない
+    if (!gitDir || !this.place) return this.writeInParts(full, bytes);
+    const temp = `${gitDir}/${GIT_TEMP_PREFIX}${crypto.randomUUID()}`;
+    try {
+      await this.writeInParts(temp, bytes);
+      await this.place({ from: temp, to: full, target: "any", sync: false });
+    } catch (error) {
+      await this.fsApi.deleteFile({ path: temp, directory: this.directory }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async writeInParts(path: string, bytes: Uint8Array): Promise<void> {
+    const where = { path, directory: this.directory };
     await this.fsApi.writeFile({ ...where, data: bytesToBase64(bytes.subarray(0, DEVICE_PART_BYTES)) });
     for (let at = DEVICE_PART_BYTES; at < bytes.length; at += DEVICE_PART_BYTES) {
       await this.fsApi.appendFile({ ...where, data: bytesToBase64(bytes.subarray(at, at + DEVICE_PART_BYTES)) });

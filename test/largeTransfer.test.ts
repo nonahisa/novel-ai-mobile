@@ -101,6 +101,49 @@ describe("大きいファイルを、橋を1回で通さずに読み書きする
   });
 });
 
+describe("`.git` の中は、書き終えてから1手で置く（引継ぎ書 362章）", () => {
+  const withGit = async () => {
+    const fake = fakeDeviceFs({ honorsRange: true });
+    await fake.api.mkdir({ path: "works/.git" } as never);
+    return fake;
+  };
+  const placing = (fake: ReturnType<typeof fakeDeviceFs>, fail = false) => {
+    const placed: { from: string; to: string; target?: string; sync?: boolean }[] = [];
+    const backend = new CapacitorGitFsBackend("works", undefined, fake.api, async (options) => {
+      if (fail) throw new Error("置けない（作り物）");
+      placed.push(options);
+      fake.files.set(options.to, fake.files.get(options.from)!);
+      fake.files.delete(options.from);
+    });
+    return { backend, placed };
+  };
+  const utf8 = (text: string) => new TextEncoder().encode(text);
+
+  test("索引・版の印・pack は一時ファイルを通る。作業の木のファイルは、今までどおり直に", async () => {
+    const fake = await withGit();
+    const { backend, placed } = placing(fake);
+    await backend.writeFile("/.git/index", utf8("索引"));
+    await backend.writeFile("/.git/index", bigBytes(3 * 1024 * 1024));
+    await backend.writeFile("/第1話.txt", utf8("本文"));
+    expect(placed).toHaveLength(2);
+    for (const one of placed) expect(one).toEqual({ from: expect.stringMatching(/^works\/\.git\/novelai-tmp-/), to: "works/.git/index", target: "any", sync: false });
+    expect([...fake.files.keys()].sort()).toEqual(["works/.git/index", "works/第1話.txt"]);
+    expect(fake.files.get("works/.git/index")!.length).toBe(3 * 1024 * 1024);
+  });
+
+  test("書いている途中で止まっても・置けなくても、前の中身のまま", async () => {
+    const fake = await withGit();
+    fake.files.set("works/.git/index", utf8("前の索引"));
+    await expect(placing(fake, true).backend.writeFile("/.git/index", utf8("新しい索引"))).rejects.toThrow("置けない");
+    expect([...fake.files.keys()]).toEqual(["works/.git/index"]);
+    const append = fake.api.appendFile;
+    fake.api.appendFile = async () => Promise.reject(new Error("途中で止まった"));
+    await expect(placing(fake).backend.writeFile("/.git/index", bigBytes(3 * 1024 * 1024))).rejects.toThrow("途中で止まった");
+    fake.api.appendFile = append;
+    expect(new TextDecoder().decode(fake.files.get("works/.git/index"))).toBe("前の索引");
+  });
+});
+
 describe("git の取得の答え（pack）を、橋を1回で通さずに受け取る", () => {
   function fakeStream(body: Uint8Array, status = 200) {
     let largest = 0;

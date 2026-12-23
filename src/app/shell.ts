@@ -834,6 +834,19 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   };
   /** 全体同期が走っているか（描き直してもボタンを押せないままにする。引き下げ・自動の取得と重ねない） */
   let syncingAll = false;
+  /**
+   * 受け取りのあとの描き直しで、読み終わるまで前の一覧を出したままにする（一覧が約0.1秒空になった。作品が多いと長くなる。
+   * 2026-12-23 Mac の 0.9.56 の録画）。外した・題を変えたあとの描き直しでは使わない（もう無い作品を押せてしまう）
+   */
+  let keepWorkList = false;
+  const renderKeepingList = () => {
+    keepWorkList = true;
+    try {
+      render();
+    } finally {
+      keepWorkList = false;
+    }
+  };
   const render = () => {
     if (leaveGuard?.beforeLeave && !leaveConfirmed) {
       // 原稿エディター：URL を戻して保存を済ませ、済んだら（済まなければ訊いて）移る
@@ -902,6 +915,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     switch (route.kind) {
       case "tab":
         lastTabHash = `#/${route.tab.id}`;
+        const shownList = keepWorkList && route.tab.id === "works" ? screen.querySelector("#workListSlot")?.innerHTML : undefined;
         screen.innerHTML = renderTab(
           route.tab,
           route.tab.id === "other" ? `モバイル版 ${__APP_VERSION__}（本体の部品 ${SHARED_VERSION}）` : undefined,
@@ -915,6 +929,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         );
         if (route.tab.id === "proposals") wireProposals(screen, store, toast, () => busyRepos());
         if (route.tab.id === "works") {
+          if (shownList) screen.querySelector<HTMLElement>("#workListSlot")!.innerHTML = shownList;
           mountWorkList(screen.querySelector<HTMLElement>("#workListSlot")!, store, scanOptions, stillHere);
           // 上のバーの［全体同期］（2026-12-03 作者「上のバーに全体同期のボタン」。引継ぎ書 247章。`syncAll.ts`）
           const syncAll = document.createElement("button");
@@ -1280,7 +1295,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const backend = new CapacitorGitFsBackend();
     const repos: string[] = [];
     for (const name of await backend.readdir("/").catch(() => [] as string[])) {
-      if (!name.startsWith(".") && (await backend.stat(`/${name}/.git`))) repos.push(name);
+      if (!name.startsWith(".") && (await backend.stat(`/${name}/.git`).catch(() => undefined))) repos.push(name);
     }
     return repos;
   };
@@ -1387,7 +1402,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           workListCache?.cache.clear();
           if (onWorkList() && !leaveGuard) {
             toast("自動の受信が済みました");
-            render();
+            renderKeepingList();
           }
         });
         return;
@@ -1413,7 +1428,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           pullHint(undefined);
           // 札（同期済み・競合・未投稿）と字数を出し直す。引き下げは「最新にする」ので、覚えた一覧も全部読み直す
           workListCache?.cache.clear();
-          if (onWorkList() && !leaveGuard) render();
+          if (onWorkList() && !leaveGuard) renderKeepingList();
         });
     },
   });
@@ -1961,7 +1976,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         pullHint(undefined);
         // 札（送り済み・競合・未投稿）と字数を出し直す。ボタンも押せるように戻る（話の一覧にいても。自動の受信と同じ）
         const kind = parseRoute(location.hash).kind;
-        if ((onWorkList() || kind === "work") && !leaveGuard) render();
+        if ((onWorkList() || kind === "work") && !leaveGuard) renderKeepingList();
         else screen.querySelector<HTMLButtonElement>("#syncAll")?.removeAttribute("disabled");
       });
   });
@@ -1969,7 +1984,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     void autoFetch.run().then((result) => {
       // 取り込んだら、一覧の画面だけ描き直す（印と最後に書いた日を新しくする）
       const kind = parseRoute(location.hash).kind;
-      if (result && result.fetched.length > 0 && !leaveGuard && (kind === "tab" || kind === "work")) render();
+      if (result && result.fetched.length > 0 && !leaveGuard && (kind === "tab" || kind === "work")) renderKeepingList();
     });
   autoFetchNow();
   // 話の画面から一覧（作品一覧・話の一覧）へ戻ったときにも取る（2026-11-29 作者の答え「両方」。5分に1回までは同じ。
@@ -2773,7 +2788,14 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
   const go = await askChoice(`GitHub に非公開のリポジトリ「${repoName.trim()}」を作ります`, "作る", "やめる");
   if (!go) return;
   toast("作っています…");
-  const result = await createNewWork({ backend: new CapacitorGitFsBackend(), store, token, title, repoName });
+  let result: Awaited<ReturnType<typeof createNewWork>>;
+  try {
+    result = await createNewWork({ backend: new CapacitorGitFsBackend(), store, token, title, repoName });
+  } catch (error) {
+    noteFailure("新しい作品を作る", error);
+    await tell("作り終えられませんでした。GitHub にリポジトリができていれば、［作品］の［＋］→［GitHub から追加］で取り寄せられます");
+    return;
+  }
   if (result.kind === "created") {
     location.hash = workHash(result.root);
     return;

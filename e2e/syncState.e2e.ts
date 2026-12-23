@@ -413,6 +413,30 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
   });
 
+  // 2026-12-23 Mac の 0.9.56 の録画：離したあと、読み直すあいだ一覧が約0.1秒空になった
+  test("引き下げての最新化：読み直すあいだも、前の一覧を出したまま。一度も空にならない", async ({ page }) => {
+    await signIn(page, (route) => route.abort("internetdisconnected"));
+    await page.evaluate(() => {
+      const seen = { empty: 0, redrawn: 0 };
+      (globalThis as unknown as { __list: typeof seen }).__list = seen;
+      const first = document.querySelector("#workListSlot");
+      new MutationObserver(() => {
+        const slot = document.querySelector("#workListSlot");
+        if (slot !== first) seen.redrawn++;
+        if (!slot?.querySelector(".work-card")) seen.empty++;
+      }).observe(document.querySelector("#screen")!, { childList: true, subtree: true });
+    });
+    await pullDown(page);
+    await expect(page.locator("#toast")).toHaveText("通信できないので、前のままです");
+    await expect(page.locator("#workListSlot")).not.toHaveAttribute("aria-busy", "true");
+    const seen = await page.evaluate(() => (globalThis as unknown as { __list: { empty: number; redrawn: number } }).__list);
+    expect(seen.redrawn).toBeGreaterThan(0);
+    expect(seen.empty).toBe(0);
+    // 描き直したあとも押せる
+    await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+    await expect(page).toHaveURL(/#\/work\//);
+  });
+
   test("引き下げての最新化：サインインしていなければ取りに行かない", async ({ page }) => {
     const asked: string[] = [];
     await page.route("https://github.com/**", (route) => {

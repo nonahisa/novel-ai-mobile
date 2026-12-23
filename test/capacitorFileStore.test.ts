@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 端末の口：「無い」と「在るのに調べられない」を分ける（2026-12-23）。端末の部品は偽物 */
-const device = vi.hoisted(() => ({ files: new Map<string, string>(), statError: undefined as unknown, readError: undefined as unknown, dirError: undefined as unknown }));
+const device = vi.hoisted(() => ({ files: new Map<string, string>(), statError: undefined as unknown, readError: undefined as unknown, dirError: undefined as unknown, emptyDir: false }));
 const missing = () => Object.assign(new Error("'stat' failed because file does not exist."), { code: "OS-PLUG-FILE-0008" });
 vi.mock("@capacitor/core", () => ({ Capacitor: { getPlatform: () => "ios" } }));
 vi.mock("@capacitor/filesystem", () => ({
@@ -20,9 +20,11 @@ vi.mock("@capacitor/filesystem", () => ({
     writeFile: async ({ path, data }: { path: string; data: string }) => void device.files.set(path, data),
     readdir: async ({ path }: { path: string }) => {
       if (device.dirError) throw device.dirError;
+      if (device.emptyDir) return { files: [] };
       const inside = [...device.files.keys()].filter((file) => file.startsWith(`${path}/`)).map((file) => file.slice(path.length + 1));
       if (inside.length === 0) throw missing();
-      return { files: inside.filter((name) => !name.includes("/")).map((name) => ({ name: name.normalize("NFD"), type: "file", mtime: 1 })) };
+      const names = [...new Set(inside.map((name) => name.split("/")[0]!))];
+      return { files: names.map((name) => ({ name: name.normalize("NFD"), type: inside.includes(name) ? "file" : "directory", mtime: 1 })) };
     },
   },
 }));
@@ -36,6 +38,7 @@ beforeEach(() => {
   device.files.clear();
   device.files.set(`works/${RECORD}`, btoa("a"));
   device.statError = device.readError = device.dirError = undefined;
+  device.emptyDir = false;
 });
 
 describe("端末の置き場", () => {
@@ -52,6 +55,16 @@ describe("端末の置き場", () => {
     await expect(store.readFile(RECORD)).rejects.toThrow("読めない（作り物）");
     device.dirError = BUSY;
     await expect(store.readFile(RECORD)).rejects.toThrow("読めない（作り物）");
+  });
+
+  it("調べられず、一覧も空・または「無い」と返る在るフォルダーでは、「無い」と決めない。在る記録を作り直さない", async () => {
+    device.statError = BUSY;
+    device.emptyDir = true;
+    await expect(store.writeFile(RECORD, new Uint8Array([98]), { mode: "create" })).rejects.toThrow("いま開けません");
+    device.emptyDir = false;
+    device.dirError = missing();
+    await expect(store.writeFile(RECORD, new Uint8Array([98]), { mode: "create" })).rejects.toThrow("いま開けません");
+    expect(device.files.get(`works/${RECORD}`)).toBe(btoa("a"));
   });
 
   it("新しいファイルは、印の無い失敗を返す端末でも作れる。在るファイルは、調べられなくても作り直さない", async () => {

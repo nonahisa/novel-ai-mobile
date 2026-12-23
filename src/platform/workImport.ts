@@ -173,10 +173,16 @@ export async function importWork(input: {
   if (!importableName(repo.name)) return { kind: "bad_name" };
   const root = repo.name;
   const dir = `${input.base ?? ""}/${root}`;
-  if (await backend.stat(dir)) {
-    // 止まった取り寄せの作りかけ（空の .git だけ）なら、片づけて取り寄せ直す。中身があれば触らない
-    if (!(await isUnfinishedImport(backend, dir))) return { kind: "exists", root };
-    await removeTree(backend, dir);
+  try {
+    if (await backend.stat(dir)) {
+      // 止まった取り寄せの作りかけ（空の .git だけ）なら、片づけて取り寄せ直す。中身があれば触らない
+      if (!(await isUnfinishedImport(backend, dir))) return { kind: "exists", root };
+      await removeTree(backend, dir);
+    }
+  } catch (error) {
+    // 在るかどうかを調べられなければ、何も書かずに止める
+    noteFailure("GitHub から追加（置き場の調べ）", error, { リポジトリ: `${repo.owner}/${repo.name}` });
+    return { kind: "failed", reason: "unknown" };
   }
   const fs = createGitFs(backend);
   try {

@@ -50,12 +50,17 @@ async function headBlobOid(fs: GitFs, dir: string, head: string, filepath: strin
   }
 }
 
+/** 消した話と決める前に待つ長さ（保存の名前の変更が済むまで） */
+const DELETED_RECHECK_MS = 200;
+
+/** 在るか。無い（ENOENT）のほかの失敗は投げる（「消した話」として送らない） */
 async function exists(fs: GitFs, path: string): Promise<boolean> {
   try {
     await fs.promises.stat(path);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as { code?: unknown } | undefined)?.code === "ENOENT") return false;
+    throw error;
   }
 }
 
@@ -85,10 +90,19 @@ export async function collectChanges(
   // 控えは置き場の一覧の名前のまま残っていることがある（iOS の NFD。引継ぎ書 263章）。版の木と同じ NFC で比べる
   for (const path of touched.map((path) => path.normalize("NFC"))) if (keep(path)) candidates.add(path);
 
+  // 保存は一時のファイルを名前の変更で置くので、端末では一瞬だけ話が無くなる。無いものがあれば1回だけ待ち（件数ぶん待たない）、
+  // まだ無いものだけを消した話にする
+  const gone = new Set<string>();
+  for (const path of candidates) if (!(await exists(fs, `${dir}/${path}`))) gone.add(path);
+  if (gone.size > 0) {
+    await new Promise((resolve) => setTimeout(resolve, DELETED_RECHECK_MS));
+    for (const path of [...gone]) if (await exists(fs, `${dir}/${path}`)) gone.delete(path);
+  }
+
   const changes: FileChange[] = [];
   for (const path of [...candidates].sort()) {
     const before = await headBlobOid(fs, dir, head, path);
-    if (!(await exists(fs, `${dir}/${path}`))) {
+    if (gone.has(path)) {
       if (before) changes.push({ path, deleted: true });
       continue;
     }

@@ -224,6 +224,44 @@ describe("取り込む", () => {
     expect(files["本文/第2話.txt"]).toBe("スマホで書き足した\n");
   });
 
+  test("索引をそろえる途中で調べに失敗して止まっても、もう一度受信すればそろい、そのあとの話を送れる", async () => {
+    const { backend, fs, base, theirs, io } = await setup();
+    const remote = await theirs({ "本文/第1話.txt": "パソコンで直した\n", "本文/第2話.txt": "こちらも\n", "本文/第5話.txt": "五\n" });
+    const stat = backend.stat.bind(backend);
+    let broken = false;
+    backend.stat = async (path) => {
+      if (broken && path.endsWith("本文/第2話.txt")) throw new Error("端末の部品の失敗");
+      return stat(path);
+    };
+    // 話を書き終えたところから、調べが失敗しはじめる
+    await expect(integrateIncoming({ ...io, timing: (stage) => void (broken ||= stage.startsWith("書き込み")) })).rejects.toThrow("端末の部品の失敗");
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
+    broken = false;
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated", head: remote });
+    expect(await collectChanges(fs, DIR)).toEqual([]);
+
+    const gh = new FakeGitHub();
+    await gh.fs.promises.mkdir(gh.dir);
+    await git.init({ fs: gh.fs, dir: gh.dir, defaultBranch: "main" });
+    await copyObjects(fs, gh.fs, gh.dir, remote);
+    gh.head = remote;
+    await writeWork(fs, "本文/第3話.txt", "スマホで書いた\n");
+    const pushed = await pushWork({
+      fs,
+      dir: DIR,
+      owner: "nonahisa",
+      repo: "作品_確認用",
+      branch: "main",
+      token: "tkn",
+      message: "スマホで書いた",
+      author: { name: "作者", email: "author@example.invalid" },
+      adopt: async (commit) => copyObjects(gh.fs, fs, DIR, commit),
+      fetcher: gh.fetch,
+      apiBase: "https://api.test",
+    });
+    expect(pushed).toMatchObject({ kind: "pushed", adopted: true });
+  });
+
   test("競合が残っているあいだは何も動かさず、送ると「向こうが先」のまま", async () => {
     const { fs, base, theirs, io } = await setup();
     const remote = await theirs({ "本文/第1話.txt": "パソコン\n", "本文/第2話.txt": "あちらだけ\n" });

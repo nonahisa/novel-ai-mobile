@@ -68,7 +68,7 @@ export async function removeTree(backend: GitFsBackend, dir: string): Promise<vo
  * 浅い取得でも最後の1版は手元にあるので読める。`dir` は `/` で始まる場所（`works` の下）
  */
 export async function lastCommitTime(dir: string, backend: GitFsBackend = new CapacitorGitFsBackend()): Promise<number | undefined> {
-  if (!(await backend.stat(`${dir}/.git`))) return undefined;
+  if (!(await backend.stat(`${dir}/.git`).catch(() => undefined))) return undefined;
   try {
     const [latest] = await git.log({ fs: createGitFs(backend), dir, depth: 1 });
     return latest ? latest.commit.committer.timestamp * 1000 : undefined;
@@ -85,7 +85,7 @@ const lastCommitTimes = new Map<string, { oid: string; time: number | undefined 
  * 版を読むと pack を読み直す。HEAD の番号は refs の小さいファイルを読むだけで分かる）
  */
 export async function lastCommitTimeCached(dir: string, backend: GitFsBackend = new CapacitorGitFsBackend()): Promise<number | undefined> {
-  if (!(await backend.stat(`${dir}/.git`))) return undefined;
+  if (!(await backend.stat(`${dir}/.git`).catch(() => undefined))) return undefined;
   let oid: string;
   try {
     oid = await git.resolveRef({ fs: createGitFs(backend), dir, ref: "HEAD" });

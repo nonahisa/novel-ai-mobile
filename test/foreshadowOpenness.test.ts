@@ -37,6 +37,7 @@ describe("JSON の1つの欄の字だけを差し替える", () => {
   it("いちばん外の欄だけ。中の同じ名前や、字の中の「status」には触れない", () => {
     expect(replaceTopLevelText(HAND, "status", "intentional")).toBe(swap(HAND));
     expect(replaceTopLevelText('{"a":[1,{"status":"x"}],"status":"open"}', "status", "y")).toBe('{"a":[1,{"status":"x"}],"status":"y"}');
+    expect(replaceTopLevelText('{"status":"open","a":{"status":"x"}}', "status", "y")).toBe('{"status":"y","a":{"status":"x"}}');
   });
   it("欄が無ければ、次の欄と同じ字下げで頭に足す", () => {
     expect(replaceTopLevelText('{\n  "id": "a"\n}\n', "status", "y")).toBe('{\n  "status": "y",\n  "id": "a"\n}\n');

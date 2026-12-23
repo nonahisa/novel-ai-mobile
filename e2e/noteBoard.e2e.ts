@@ -44,7 +44,7 @@ test("付箋・AI の指摘・編集者の提案を、本文の行の順に1列�
   expect(await rows.evaluateAll((els) => els.map((el) => `${(el as HTMLElement).dataset.noteKind}:${(el as HTMLElement).dataset.noteLine}`))).toEqual(["ai:1", "editor:2", "memo:3", "ai:4"]);
   await expect(rows.nth(1)).toContainText("霧");
   await expect(rows.nth(1)).toContainText("靄");
-  await expect(rows.nth(1)).toContainText("編集者の提案");
+  await expect(rows.nth(1).getByRole("img", { name: "編集者の提案" })).toBeVisible();
   await expect(rows.nth(2)).toContainText("灯台の高さ");
 
   // 付箋を押すと、その行の頭へ

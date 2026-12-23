@@ -273,3 +273,47 @@ test("2度押しで語が選ばれ、端末があとからカーソルを置い�
   await page.keyboard.press("Backspace");
   await expect(editor).toHaveValue(/^姉からが届いた。/);
 });
+
+// 2026-12-23 Mac のシミュレーター（0.9.49）：横書きの長押し・2度押しで、iPad が正しい語を選んだ約0.47秒後に、こちらの長押しの時計が
+// 下の行ほど手前の語へ上書きしていた（2度目の「離した」が届かない回）。横書きは iPad のままにする（引継ぎ書 344章）
+test("横書きでは、長押しでも、離した知らせの来ない2度押しでも、端末の選びをこちらで上書きしない", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("novelai.test.iosTextarea", "1"));
+  await openWithWorks(page, "#/works", FAKE_WORKS);
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  const editor = page.locator("#msEditor");
+  await expect(editor).toBeVisible();
+  if (!(await editor.evaluate((el) => el.classList.contains("horizontal")))) await page.locator("#orientToggle").click();
+  await expect(editor).toHaveClass(/horizontal/);
+  await editor.focus();
+  /** 1行目の頭の字の上に指を置く（離さない）。そのあと端末が「手紙」（3〜5字）を選んだことにする */
+  const pressAndSelect = () =>
+    editor.evaluate((el: HTMLTextAreaElement) => {
+      const box = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      const x = box.left + parseFloat(style.paddingLeft) + 8;
+      const y = box.top + parseFloat(style.paddingTop) + 12;
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: "touch" }));
+      el.setSelectionRange(3, 5);
+    });
+  const selected = () => editor.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]);
+  await pressAndSelect();
+  await page.waitForTimeout(900);
+  expect(await selected()).toEqual([3, 5]);
+  await editor.dispatchEvent("pointerup", { button: 0, pointerId: 1, pointerType: "touch" });
+  await page.waitForTimeout(500);
+  expect(await selected()).toEqual([3, 5]);
+  // 縦書きでは、今までどおりこちらで押した字の語を選ぶ
+  await page.locator("#orientToggle").click();
+  await expect(editor).toHaveClass(/vertical/);
+  await editor.focus();
+  await editor.evaluate((el: HTMLTextAreaElement) => {
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    el.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, clientX: box.right - parseFloat(style.paddingRight) - 12, clientY: box.top + parseFloat(style.paddingTop) + 8, button: 0, pointerId: 2, pointerType: "touch" })
+    );
+    el.setSelectionRange(3, 5);
+  });
+  await expect.poll(selected).toEqual([0, 1]);
+});

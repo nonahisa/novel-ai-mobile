@@ -38,6 +38,7 @@ export function watchTextareaLongPress(area: HTMLTextAreaElement): () => void {
   /** 押したときの本文（道具帯の［貼り付け］などで本文が変わったら、もう戻さない） */
   let tappedValue = "";
   const trace = (what: string) => traceTap(what, area);
+  const isVertical = () => getComputedStyle(area).writingMode.startsWith("vertical");
   /**
    * 指を置いているあいだ（`data-tap-pressing`）は、印（`textareaCaret.ts`）を描き直さない（2026-11-21 CI の e2e で見つけた）。
    * 端末は指を置いた時点でカーソルを置くことがあり、離す前に1こまでも描くと、端末の所→（離してから）こちらの所と跳ぶ。
@@ -69,7 +70,12 @@ export function watchTextareaLongPress(area: HTMLTextAreaElement): () => void {
     trace("down");
     chosen = undefined;
     forgetTap();
-    if (composing || e.button > 0) return;
+    cancel();
+    pressAt = undefined;
+    // 横書きでは、短く押す・2度押し・長押しのどれも iPad のままにする：iPad は横書きなら正しい所を選び、こちらの写しで測ると、折り返しの
+    // 1字ずつずれた所へ上書きしていた（2026-12-21 作者の iPad：5行目の頭を押して3字前。12-23 Mac のシミュレーター：長押しと2度押しで、
+    // 3行目が3字・5行目が4字手前の語）。iPad が置き違える・語を選ばないのは縦書きだけ
+    if (composing || e.button > 0 || !isVertical()) return;
     pressAt = { x: e.clientX, y: e.clientY };
     pressedAtTime = e.timeStamp;
     setPressing(true);
@@ -129,9 +135,6 @@ export function watchTextareaLongPress(area: HTMLTextAreaElement): () => void {
       lastTap !== undefined && e.timeStamp - lastTap.at < DOUBLE_TAP_MS && Math.hypot(pressAt.x - lastTap.x, pressAt.y - lastTap.y) <= DOUBLE_TAP_PX;
     lastTap = doubleTap ? undefined : { at: e.timeStamp, x: pressAt.x, y: pressAt.y };
     if (composing) return;
-    // 横書きでは押した所へ置き直さない：iPad は横書きなら正しい所へ置き、こちらの写しで測ると折り返しの1字ずつずれた所へ
-    // 上書きしていた（2026-12-21 作者の iPad・Mac のシミュレーター：5行目の頭を押して3字前）。置き違えるのは縦書きだけ
-    if (!getComputedStyle(area).writingMode.startsWith("vertical")) return;
     if (doubleTap) {
       // 2度押しの語の選びもこちらで（2026-11-20 iPad mini 実機 0.1.128 の T3：1度目の後に触らないようにしても、語が選ばれず
       // カーソルが置かれただけ。実機の iOS は、縦書きの textarea では長押しと同じく2度押しでも語を選ばないと見る）。

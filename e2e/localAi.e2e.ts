@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
+import { FAKE_WORKS, openCheckEntry, openWithWorks } from "./support/fakeWorks";
 
 /**
  * **ローカルLLM の登録**（［ほか］→ AI。`src/platform/localAi.ts`。引継ぎ書 217章。2026-11-29 作者の答え「https にする」「見出しはローカルLLM」）。
@@ -92,7 +92,7 @@ test("登録したパソコンの Ollama で誤字脱字：num_ctx を明示し�
   await page.locator(".appbar-back").click();
   await expect(page.locator("#msEditor")).toHaveCount(0);
   await page.locator('#tabbar [data-tab="proposals"]').click();
-  await page.locator("[data-typo-path]").click();
+  await (await openCheckEntry(page, "typo")).click();
   await expect(page.locator(".estimate")).toContainText("Ollama（mypc.tail1234.ts.net）・gemma3");
   await page.locator("#typoRun").click();
   // 手元の AI なので料金の確かめの窓は出ない

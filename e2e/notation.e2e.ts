@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openWithWorks, readFakeFile } from "./support/fakeWorks";
+import { openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **表記ゆれ**（2026-12-11 作者の答え「A 1枚で選ぶ」「両方に置く」「A まとめて採れる」。引継ぎ書 302章）。AI は使わない。
@@ -78,7 +78,7 @@ test("1件だけ採ったあとでも、同じ行の残りをまとめて採れ�
   await open(page);
   await yoi(page).locator("button", { hasText: "良い" }).click();
   await page.locator("#variantSend").click();
-  await page.locator(`.note-group[data-note-path="${P1}"] [data-accept]`).first().click();
+  await pressOnNote(page, page.locator(`.note-group[data-note-path="${P1}"] .note-row`).first(), "[data-accept]");
   await expect(page.locator("#toast")).toHaveText("本文を直しました");
   await page.locator(".bulk-row button", { hasText: "2件とも採る" }).click();
   await page.locator('.dialog [data-answer="yes"]').click();
@@ -123,6 +123,7 @@ test("入口は2つ：作品の長押しと、［校正・メモ］の頭（最�
 
   await page.evaluate(([root, path]) => localStorage.setItem("novelai.lastEpisode", JSON.stringify({ root, path })), [ROOT, P1]);
   await page.locator('#tabbar [data-tab="proposals"]').click();
+  await page.locator('[data-note-entry="work"]').click();
   await page.locator("[data-notation-root]").click();
   await expect(page).toHaveURL(/#\/notation\//);
   await page.locator(".appbar-back").click();
@@ -144,7 +145,7 @@ test("同じ語が続く行でも、どの語も指摘になり、途中の1件�
   await page.locator("#variantSend").click();
   const group = page.locator(`.note-group[data-note-path="${P1}"]`);
   await expect(group.locator("[data-accept]")).toHaveCount(4);
-  await group.locator("[data-accept]").nth(2).click();
+  await pressOnNote(page, group.locator(".note-row").nth(2), "[data-accept]");
   await expect(page.locator("#toast")).toHaveText("本文を直しました");
   await expect(group.locator("[data-accept]")).toHaveCount(3);
   expect(await readFakeFile(page, P1)).toBe("　良い風だ。\n　よい、よい、良い、よい\n");

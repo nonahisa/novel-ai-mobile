@@ -7,7 +7,7 @@ import { readWorkMemoMarkers } from "../platform/memoMarkers";
 import { readTextFile } from "../platform/textFile";
 import { findWorkRoots } from "../platform/workScan";
 import { ICON_BACK, escapeHtml } from "./menuScreen";
-import { mergeNoteRows, renderNoteBoard, type NoteRow } from "./noteBoard";
+import { mergeNoteRows, noteIconOf, renderNoteBoard, type NoteRow } from "./noteBoard";
 import { foreshadowButton, renderCompared, type TypoProposal } from "./typoProposals";
 
 /**
@@ -84,7 +84,7 @@ export function renderNoteGroups(groups: readonly NoteGroup[]): string {
       (group) =>
         `<section class="menu-section proposal-group note-group" data-note-root="${escapeHtml(group.root)}" data-note-path="${escapeHtml(group.path)}"${group.editorWork ? ' data-editor-work="1"' : ""}>` +
         `<h2><button type="button" class="note-open" data-note-open>${escapeHtml(`${group.name}・${group.rows.length}件`)}</button></h2>` +
-        renderNoteBoard(group.rows) +
+        renderNoteBoard(group.rows, "tab") +
         `</section>`
     )
     .join("");
@@ -97,7 +97,9 @@ export function renderNoteGroups(groups: readonly NoteGroup[]): string {
  * - 上半分：その話の本文。選んだ所（直す字。付箋は行ぜんたい）に蛍光ペン（`<mark class="note-focus-mark">`）。その行が見える所へ送る
  * - 下半分：選んだ1件（横の板の行と同じ描き方。`renderNoteBoard` の1行）と、その種類のボタン（AI：［見送る］［採る］、編集者の提案：
  *   ［見送る］［採る］か［読んだ］、付箋：［開く］）。ボタンは一覧と同じ印（`data-accept` など）なので、押した後の動きは一覧と同じ
- * - 絞る：見出しの話の名前と［←］のほかは出さない
+ * - 絞る：見出しは［‹ 一覧］・話の名前・「5／9」と上下の矢印だけ（2026-12-12 作者「案の1だが、選択しなくても一覧に戻れるようにして欲しい」。
+ *   一覧へ戻る道は、いつも左上に字で出す。矢印は、その話の前の・次の1件へ）
+ * - iPad の横（840px 以上）では、同じものを一覧の右に並べる（同じ日に選ばれた絵。`.note-focus` の CSS）
  * - 本文は書き換えない（書き換えるのは［採る］を押したときだけ。一覧と同じ道）
  */
 /**
@@ -119,7 +121,12 @@ export function noteFocusRange(text: string, row: NoteRow, path: string, markers
   return { line: row.line, start: from + inside, end: from + inside + target.length };
 }
 
-export function renderNoteFocus(group: Pick<NoteGroup, "name" | "root" | "path" | "editorWork">, text: string, row: NoteRow, markers: AcceptMarkers): string {
+const chevron = (path: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+const ICON_UP = chevron("M6 15l6-6 6 6");
+const ICON_DOWN = chevron("M6 9l6 6 6-6");
+
+export function renderNoteFocus(group: Pick<NoteGroup, "name" | "root" | "path" | "editorWork">, text: string, row: NoteRow, markers: AcceptMarkers, at: { index: number; total: number }): string {
   const range = noteFocusRange(text, row, group.path, markers);
   const lines = text.split("\n");
   const body = lines
@@ -135,9 +142,12 @@ export function renderNoteFocus(group: Pick<NoteGroup, "name" | "root" | "path" 
   const item = renderFocusItem(row);
   return (
     `<div class="note-focus" role="dialog" aria-modal="true" data-note-root="${escapeHtml(group.root)}" data-note-path="${escapeHtml(group.path)}"${group.editorWork ? ' data-editor-work="1"' : ""}>` +
-    `<header class="appbar note-focus-bar"><button type="button" class="appbar-back" data-note-focus-close aria-label="一覧へ戻る">${ICON_BACK}</button><h1 class="appbar-title">${escapeHtml(group.name)}</h1></header>` +
+    `<header class="appbar note-focus-bar"><button type="button" class="appbar-back note-focus-back" data-note-focus-close aria-label="一覧へ戻る">${ICON_BACK}一覧</button><h1 class="appbar-title">${escapeHtml(group.name)}</h1>` +
+    `<span class="note-steps"><span class="note-count">${at.index + 1} / ${at.total}</span>` +
+    `<button type="button" data-note-step="-1" aria-label="前の1件"${at.index <= 0 ? " disabled" : ""}>${ICON_UP}</button>` +
+    `<button type="button" data-note-step="1" aria-label="次の1件"${at.index >= at.total - 1 ? " disabled" : ""}>${ICON_DOWN}</button></span></header>` +
     `<div class="note-focus-text">${body}</div>` +
-    `<div class="note-focus-item">${item}</div>` +
+    `<div class="note-focus-item">${noteIconOf(row)}${item}</div>` +
     `</div>`
   );
 }

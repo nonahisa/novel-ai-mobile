@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
+import { FAKE_WORKS, openCheckEntry, openWithWorks } from "./support/fakeWorks";
 
 /**
  * **AI が使えないとき、AI の釦を灰色にし、押すと理由を出す**（2026-11-30 作者の答え「B：割り当てと圏外」「1：灰色＋押すと理由」。
@@ -84,9 +84,11 @@ test.describe("AI が無いとき", () => {
     await page.locator(".appbar-back").click();
     await expect(page.locator("#msEditor")).toHaveCount(0);
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await expect(page.locator("[data-typo-path]")).toHaveClass(/\boff\b/);
-    await expect(page.locator("[data-proofread-path]")).toHaveClass(/\boff\b/);
-    await page.locator("[data-typo-path]").click(OFF);
+    const typo = await openCheckEntry(page, "typo");
+    // 窓に並ぶ校正は、どれも AI が要る
+    await expect(page.locator(".note-sheet [data-check]")).toHaveCount(7);
+    await expect(page.locator(".note-sheet [data-check].off")).toHaveCount(7);
+    await typo.click(OFF);
     await expect(page.locator(".dialog")).toContainText(NONE_TYPO);
     await page.locator('.dialog [data-answer="no"]').click();
     await expect(page).not.toHaveURL(/#\/typo/);

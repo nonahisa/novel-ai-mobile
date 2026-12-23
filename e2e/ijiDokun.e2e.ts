@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
+import { FAKE_WORKS, openCheckEntry, openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **異字同訓**（本体 v1.10.0。設計書6.9.4。2026-12-06 作者の答え「両方とも作る」）：［提案］の頭 → 異字同訓 → 見積もり →
@@ -44,7 +44,7 @@ test.describe("異字同訓", () => {
     await setUpClaude(page, "　姉は体重を計る。\n　霧が出た。\n", { [THIRD]: "霧が出た。米を量る。" });
 
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-ijidokun-path]").click();
+    await (await openCheckEntry(page, "ijidokun")).click();
     await expect(page).toHaveURL(/#\/ijidokun\//);
     await expect(page.locator(".appbar-title")).toContainText("異字同訓");
     await expect(page.locator(".estimate")).toContainText("1 回");
@@ -65,7 +65,7 @@ test.describe("異字同訓", () => {
     // 出典の長い URL を折り返し、札が画面の幅に収まる（0.7.0 の初めは電話の幅で札が広がり、［採る］が押せなかった）
     const box = await item.boundingBox();
     expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-    await item.locator("[data-accept]").click();
+    await pressOnNote(page, item, "[data-accept]");
     await expect(page.locator("#toast")).toHaveText("本文を直しました");
     expect(await readFakeFile(page, FIRST)).toBe("　姉は体重を量る。\n　霧が出た。\n");
   });
@@ -78,7 +78,7 @@ test.describe("異字同訓", () => {
     });
     await setUpClaude(page, "　霧が出た。\n");
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-ijidokun-path]").click();
+    await (await openCheckEntry(page, "ijidokun")).click();
     await expect(page.locator("#typoProblem")).toHaveText("使い分けを確かめる語が本文にありません（AI は呼びません）");
     await expect(page.locator("#typoRun")).toHaveCount(0);
     expect(calls).toBe(0);
@@ -93,7 +93,7 @@ test.describe("異字同訓", () => {
     });
     await setUpClaude(page, "　姉は体重を計る。\n　霧が出た。\n");
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-ijidokun-path]").click();
+    await (await openCheckEntry(page, "ijidokun")).click();
     await expect(page.locator("#typoProblem")).toHaveText("確かめる語は、どれも作品の中で同じ字に揃っているか、パソコンで「この字で通す」と決めた語です（AI は呼びません）");
     await expect(page.locator("#typoRun")).toHaveCount(0);
     expect(calls).toBe(0);
@@ -109,7 +109,7 @@ test.describe("異字同訓", () => {
     const choices = JSON.stringify({ schemaVersion: 1, choices: [{ group: "hakaru", kanji: "計", reading: "はかる", decidedAt: "2026-12-07" }] });
     await setUpClaude(page, "　姉は体重を計る。\n　米を量る。\n", { "灯台守_確認用/設定/iji_dokun_choices.json": choices });
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-ijidokun-path]").click();
+    await (await openCheckEntry(page, "ijidokun")).click();
     await expect(page.locator(".estimate")).toContainText("1 回");
     await page.locator("#typoRun").click();
     await page.locator('[data-answer="yes"]').click();

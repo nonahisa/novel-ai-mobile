@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
+import { FAKE_WORKS, openCheckEntry, openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **誤字脱字（段2）**：［提案］→ 誤字脱字 → 見積もり（F）→ 有料の確認 → 指摘は［提案］へ → 採ると本文が直る。
@@ -48,7 +48,7 @@ test.describe("誤字脱字", () => {
     await openFirstEpisode(page);
 
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-typo-path]").click();
+    await (await openCheckEntry(page, "typo")).click();
     await expect(page).toHaveURL(/#\/typo\//);
     const rows = page.locator(".estimate dt");
     await expect(rows).toHaveText(["話", "字数", "AI", "料金"]);
@@ -69,7 +69,7 @@ test.describe("誤字脱字", () => {
     const item = page.locator(".proposal");
     await expect(item).toHaveCount(1);
     await expect(item.locator("mark")).toHaveText("がが");
-    await item.locator("[data-accept]").click();
+    await pressOnNote(page, item, "[data-accept]");
     await expect(page.locator("#toast")).toHaveText("本文を直しました");
     await expect(page.locator(".proposal")).toHaveCount(0);
     expect(await readFakeFile(page, FIRST)).toBe("姉から手紙が届いた。\n");
@@ -97,7 +97,7 @@ test.describe("誤字脱字", () => {
     await openFirstEpisode(page);
 
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-typo-path]").click();
+    await (await openCheckEntry(page, "typo")).click();
     await expect(page.locator(".estimate")).toContainText("gemini-a");
     await expect(page.locator("#typoProblem")).toHaveCount(0);
     await page.locator("#typoRun").click();
@@ -143,7 +143,8 @@ test.describe("誤字脱字", () => {
     await page.evaluate(() => (location.hash = "#/all"));
     await page.locator(".menu-item.built", { hasText: "誤字脱字検知" }).click();
     await expect(page).toHaveURL(/#\/proposals$/);
-    await expect(page.locator("[data-typo-path]")).toContainText("第1話 手紙");
+    await expect(await openCheckEntry(page, "typo")).toHaveText("誤字脱字");
+    await expect(page.locator(".note-sheet h2")).toHaveText("AI で見る・第1話 手紙");
   });
 
   test("推敲（2026-11-18）：［提案］の頭から走らせ、観点と説明つきの指摘が並び、採ると本文が直る。誤字脱字の指摘は残る", async ({ page }) => {
@@ -162,13 +163,13 @@ test.describe("誤字脱字", () => {
     await openFirstEpisode(page);
     // 先に誤字脱字
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-typo-path]").click();
+    await (await openCheckEntry(page, "typo")).click();
     await page.locator("#typoRun").click();
     await page.locator('[data-answer="yes"]').click();
     await expect(page.locator("#typoProgress")).toHaveText("指摘 1件");
     // つぎに推敲
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-proofread-path]").click();
+    await (await openCheckEntry(page, "proofread")).click();
     await expect(page).toHaveURL(/#\/proofread\//);
     await expect(page.locator(".appbar-title")).toContainText("推敲");
     await page.locator("#typoRun").click();
@@ -182,7 +183,7 @@ test.describe("誤字脱字", () => {
     await expect(items).toHaveCount(2);
     const proofreadItem = page.locator('.proposal[data-kind="proofread"]');
     await expect(proofreadItem.locator(".proposal-why")).toContainText("推敲・冗長：「がが」が重なっている");
-    await proofreadItem.locator("[data-accept]").click();
+    await pressOnNote(page, proofreadItem, "[data-accept]");
     await expect(page.locator("#toast")).toHaveText("本文を直しました");
     expect(await readFakeFile(page, FIRST)).toBe("姉から手紙が届いた。\n");
     // 誤字脱字の指摘は消えずに残る（本文が直ったので、採ろうとすると外れる）
@@ -203,7 +204,7 @@ test.describe("誤字脱字", () => {
     await setUpClaude(page);
     await openFirstEpisode(page);
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-typo-path]").click();
+    await (await openCheckEntry(page, "typo")).click();
     await expect(page.locator("#typoPick")).toHaveText("話の選択");
     await page.locator("#typoPick").click();
     const rows = page.locator(".pick-list .pick-row");
@@ -234,7 +235,7 @@ test.describe("誤字脱字", () => {
     await setUpClaude(page);
     await openFirstEpisode(page);
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-typo-path]").click();
+    await (await openCheckEntry(page, "typo")).click();
     await page.locator("#typoPick").click();
     const rows = page.locator(".pick-list .pick-row");
     const third = rows.filter({ hasText: "第3話 霧笛" });
@@ -252,7 +253,7 @@ test.describe("誤字脱字", () => {
     await setUpClaude(page);
     await openFirstEpisode(page);
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-typo-path]").click();
+    await (await openCheckEntry(page, "typo")).click();
     await page.locator("#typoPick").click();
     await page.locator("#pickFrom").selectOption({ label: "第2話 灯台の階段は百二十段あり、のぼるたびに数え直してしまう" });
     await page.locator("#pickTo").selectOption({ label: "第4話 港" });
@@ -286,7 +287,7 @@ test.describe("誤字脱字", () => {
     await setUpClaude(page);
     await openFirstEpisode(page);
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-typo-path]").click();
+    await (await openCheckEntry(page, "typo")).click();
     await page.locator("#typoPick").click();
     await page.locator("#pickAll").check();
     await page.locator("#pickDone").click();
@@ -331,7 +332,7 @@ test.describe("誤字脱字", () => {
     await page.locator('[data-answer="yes"]').click();
     await openFirstEpisode(page);
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-typo-path]").click();
+    await (await openCheckEntry(page, "typo")).click();
     await expect(page.locator("#typoAi")).toContainText("claude-a");
     await page.locator("#typoAi").click();
     await page.locator(".dialog-choices button", { hasText: "Gemini" }).click();
@@ -355,7 +356,7 @@ test.describe("誤字脱字", () => {
     await setUpClaude(page);
     await openFirstEpisode(page);
     await page.locator('#tabbar [data-tab="proposals"]').click();
-    await page.locator("[data-typo-path]").click();
+    await (await openCheckEntry(page, "typo")).click();
     await page.locator("#typoRun").click();
     await page.locator('[data-answer="no"]').click();
     await expect(page.locator(".paid-lines")).toHaveCount(0);
@@ -367,7 +368,7 @@ test.describe("誤字脱字", () => {
       localStorage.setItem("novelai.proposals.typo", JSON.stringify([item]));
     }, FIRST);
     await page.evaluate(() => (location.hash = "#/proposals"));
-    await page.locator("[data-dismiss]").click();
+    await pressOnNote(page, page.locator(".note-group .proposal"), "[data-dismiss]");
     await expect(page.locator(".proposal")).toHaveCount(0);
     expect(await readFakeFile(page, FIRST)).toBe(BODY);
   });
@@ -385,7 +386,7 @@ test.describe("誤字脱字", () => {
       (window as unknown as { toasts: string[] }).toasts = seen;
       new MutationObserver(() => seen.push(document.querySelector("#toast")!.textContent ?? "")).observe(document.querySelector("#toast")!, { childList: true, characterData: true, subtree: true });
     });
-    await page.locator("[data-accept]").click();
+    await pressOnNote(page, page.locator(".note-group .proposal"), "[data-accept]");
     await expect(page.locator("#toast")).toHaveText("本文を直しました");
     await page.waitForTimeout(800);
     expect(await page.evaluate(() => (window as unknown as { toasts: string[] }).toasts)).toEqual(["本文を直しました"]);
@@ -397,12 +398,12 @@ test.describe("誤字脱字", () => {
     await openFirstEpisode(page);
     await page.locator('#tabbar [data-tab="proposals"]').click();
     // ［提案］の頭は灰色で、押すと訳を出す（2026-11-30 作者の答え。`e2e/aiGray.e2e.ts`）
-    await expect(page.locator("[data-typo-path]")).toHaveClass(/\boff\b/);
+    await expect(await openCheckEntry(page, "typo")).toHaveClass(/\boff\b/);
     // 灰色を通らずに見積もりの画面へ来たとき（前に開いていた画面へ戻ったときなど）も、走らせない
     const href = await page.evaluate(() => {
-      const entry = document.querySelector<HTMLElement>("[data-typo-path]")!;
-      const root = entry.dataset.typoRoot!;
-      return `#/typo/${encodeURIComponent(root)}/${encodeURIComponent(entry.dataset.typoPath!.slice(root.length + 1))}`;
+      const entry = document.querySelector<HTMLElement>('[data-check="typo"]')!;
+      const root = entry.dataset.checkRoot!;
+      return `#/typo/${encodeURIComponent(root)}/${encodeURIComponent(entry.dataset.checkPath!.slice(root.length + 1))}`;
     });
     await page.evaluate((hash) => (location.hash = hash), href);
     await expect(page.locator("#typoProblem")).toHaveText("誤字脱字に使う AI がまだありません");
@@ -421,7 +422,7 @@ test("写真：見積もりと提案（撮るだけ）", async ({ page }, info) 
   await setUpClaude(page);
   await openFirstEpisode(page);
   await page.locator('#tabbar [data-tab="proposals"]').click();
-  await page.locator("[data-typo-path]").click();
+  await (await openCheckEntry(page, "typo")).click();
   await expect(page.locator(".estimate")).toBeVisible();
   await page.screenshot({ path: "docs/画面の写真/案/誤字脱字-見積もり.png" });
   await page.locator("#typoRun").click();

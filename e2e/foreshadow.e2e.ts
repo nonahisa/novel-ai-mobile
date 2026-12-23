@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { listFakeFiles, openWithWorks, readFakeFile } from "./support/fakeWorks";
+import { listFakeFiles, openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **伏線検知**（引継ぎ書 310章）：話の長押し → 見積もりの4行 → ［校正・メモ］に候補 → ［登録］で、作品の伏線の台帳に1件だけ書く。
@@ -61,10 +61,10 @@ test("候補を［登録］すると、台帳に1件だけ書く。番号は在�
   const items = page.locator('.proposal[data-kind="foreshadow"]');
   await expect(items).toHaveCount(2);
   await expect(items.locator("[data-accept]")).toHaveCount(0);
-  await items.filter({ hasText: "銀の懐中時計" }).locator("[data-foreshadow]").click();
+  await pressOnNote(page, items.filter({ hasText: "銀の懐中時計" }), "[data-foreshadow]");
   await expect(page.locator("#toast")).toHaveText("伏線「銀の懐中時計」を登録しました");
   await expect(items).toHaveCount(1);
-  await items.locator("[data-dismiss]").click();
+  await pressOnNote(page, items, "[data-dismiss]");
   await expect(items).toHaveCount(0);
 
   const written = JSON.parse((await readFakeFile(page, `${DIR}/foreshadow_005_銀の懐中時計.json`))!);
@@ -79,7 +79,7 @@ test("電話の幅の全画面でも［登録］できる", async ({ page }) => 
   await openEstimate(page, JSON.stringify({ foreshadows: [clock] }));
   await runIt(page);
   await page.locator('#typoAfter [data-tab="proposals"]').click();
-  await page.locator('.proposal[data-kind="foreshadow"] .proposal-why').click();
+  await page.locator('.proposal[data-kind="foreshadow"]').click();
   const focus = page.locator(".note-focus");
   await expect(focus.locator(".note-focus-mark")).toHaveText(clock.quote);
   await focus.locator("[data-foreshadow]").click();
@@ -95,13 +95,13 @@ test("登録する前に同じ伏線が台帳に入っていたら、二度書�
   await page.locator('#typoAfter [data-tab="proposals"]').click();
   const item = page.locator('.proposal[data-kind="foreshadow"]');
   const list = await page.evaluate(() => localStorage.getItem("novelai.proposals.typo"));
-  await item.locator("[data-foreshadow]").click();
+  await pressOnNote(page, item, "[data-foreshadow]");
   // 壊れて読めない 004 の番号は避ける
   await expect.poll(() => readFakeFile(page, `${DIR}/foreshadow_005_銀の懐中時計.json`).catch(() => undefined)).toContain(clock.quote);
   // 同じ候補が一覧に戻っても（別の端末で登録したのと同じ形）、二度は書かない
   await page.evaluate((value) => localStorage.setItem("novelai.proposals.typo", value!), list);
   await page.reload();
-  await item.locator("[data-foreshadow]").click();
+  await pressOnNote(page, item, "[data-foreshadow]");
   await expect(page.locator("#toast")).toHaveText("もう登録されています（伏線「銀の懐中時計」）");
   expect((await listFakeFiles(page, `${DIR}/`)).filter((name) => name.endsWith(".json"))).toHaveLength(2);
 });
@@ -114,7 +114,7 @@ test("既定では［登録］を出さない。候補は見られ、全画面�
   await page.locator('#typoAfter [data-tab="proposals"]').click();
   const item = page.locator('.proposal[data-kind="foreshadow"]');
   await expect(item.locator(".proposal-actions button")).toHaveText(["見送る"]);
-  await item.locator(".proposal-why").click();
+  await item.click();
   await expect(page.locator(".note-focus-item .proposal-actions button")).toHaveText(["見送る", "開く"]);
   expect((await listFakeFiles(page, `${DIR}/`)).filter((name) => name.endsWith(".json"))).toHaveLength(1);
 });

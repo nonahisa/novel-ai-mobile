@@ -50,12 +50,14 @@ async function headBlobOid(fs: GitFs, dir: string, head: string, filepath: strin
   }
 }
 
+/** 在るか。無い（ENOENT）のほかの失敗は投げる（「消した話」として送らない） */
 async function exists(fs: GitFs, path: string): Promise<boolean> {
   try {
     await fs.promises.stat(path);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if ((error as { code?: unknown } | undefined)?.code === "ENOENT") return false;
+    throw error;
   }
 }
 

@@ -1,6 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
-import { base64ToBytes, bytesToBase64 } from "./capacitorFileStore";
+import { base64ToBytes, bytesToBase64, saysMissing } from "./capacitorFileStore";
 
 /**
  * isomorphic-git に渡すファイルの口（段0の試作。設計書 6章）。
@@ -206,12 +206,28 @@ export class CapacitorGitFsBackend implements GitFsBackend {
     return `${this.root}${normalizeGitPath(path)}`.replace(/\/$/, "");
   }
 
+  /**
+   * 無ければ undefined。**調べに失敗しただけのものを「無い」と答えない**（在る話を「消した」と数え、送ると GitHub の側でも
+   * 消える。2026-12-23。`capacitorFileStore.ts` の `missing` と同じ決め方）。印の無い失敗のときだけ、親の一覧で決める：
+   * 名前が在れば一覧の欄（stat と同じもの）で答え、無ければ無い。一覧も読めなければ、もとの失敗を投げる
+   */
   async stat(path: string): Promise<GitFsStat | undefined> {
+    const full = this.full(path);
     try {
-      const info = await this.fsApi.stat({ path: this.full(path), directory: this.directory });
+      const info = await this.fsApi.stat({ path: full, directory: this.directory });
       return { type: info.type === "directory" ? "dir" : "file", size: info.size, mtimeMs: info.mtime };
-    } catch {
-      return undefined;
+    } catch (error) {
+      if (saysMissing(error)) return undefined;
+      const slash = full.lastIndexOf("/");
+      const name = full.slice(slash + 1).normalize("NFC");
+      try {
+        const { files } = await this.fsApi.readdir({ path: slash < 0 ? "" : full.slice(0, slash), directory: this.directory });
+        const file = files.find((entry) => entry.name.normalize("NFC") === name);
+        return file && { type: file.type === "directory" ? "dir" : "file", size: file.size, mtimeMs: file.mtime };
+      } catch (parent) {
+        if (saysMissing(parent)) return undefined;
+        throw error;
+      }
     }
   }
 
@@ -219,7 +235,9 @@ export class CapacitorGitFsBackend implements GitFsBackend {
     try {
       return await this.readInParts(path);
     } catch (error) {
-      const stat = await this.stat(path);
+      const stat = await this.stat(path).catch(() => {
+        throw error;
+      });
       if (!stat) throw fsError("ENOENT", path);
       if (stat.type === "dir") throw fsError("EISDIR", path);
       throw error;

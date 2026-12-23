@@ -1294,7 +1294,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const backend = new CapacitorGitFsBackend();
     const repos: string[] = [];
     for (const name of await backend.readdir("/").catch(() => [] as string[])) {
-      if (!name.startsWith(".") && (await backend.stat(`/${name}/.git`))) repos.push(name);
+      if (!name.startsWith(".") && (await backend.stat(`/${name}/.git`).catch(() => undefined))) repos.push(name);
     }
     return repos;
   };

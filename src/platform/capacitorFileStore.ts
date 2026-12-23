@@ -185,7 +185,8 @@ export class CapacitorFileStore implements FileStore {
   }
 }
 
-function saysMissing(error: unknown): boolean {
+/** 端末の部品の失敗が「無い」の印を持つか（git の置き場の口 `gitFs.ts` も同じ決め方を使う） */
+export function saysMissing(error: unknown): boolean {
   const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
   return code === "OS-PLUG-FILE-0008" || (typeof message === "string" && /does not exist/i.test(message));
 }

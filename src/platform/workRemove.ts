@@ -65,8 +65,11 @@ export async function checkRemovable(store: FileStore, fs: GitFs, root: string, 
 async function neverSent(fs: GitFs, dir: string): Promise<string[]> {
   // `ignored` を付けると、`.git` の中まで並ぶ
   const remade = (path: string) => path === ".git" || path.startsWith(".git/") || isRecoveryPath(path) || IGNORED_PATHS.some((known) => (known.endsWith("/") ? path.startsWith(known) : path === known));
-  const rows = await git.statusMatrix({ fs, dir, ignored: true, filter: (path) => !remade(path) });
-  return rows.filter(([, head, workdir]) => head === 0 && workdir !== 0).map(([path]) => path);
+  const filter = (path: string) => !remade(path);
+  const isNew = ([, head, workdir]: readonly [string, number, number, number]) => head === 0 && workdir !== 0;
+  // まだ送っていないだけの新しいファイルは、送れば残るので数えない（`readWorkSync` の数えに入っている）
+  const sendable = new Set((await git.statusMatrix({ fs, dir, filter })).filter(isNew).map(([path]) => path));
+  return (await git.statusMatrix({ fs, dir, ignored: true, filter })).filter(isNew).map(([path]) => path).filter((path) => !sendable.has(path));
 }
 
 /** 外している途中の作品の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない） */

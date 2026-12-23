@@ -358,6 +358,9 @@ test("左傍線の欄は道具帯から：選んだ所について開く。押�
   await expect(tool).not.toHaveClass(/\boff\b/);
   const box = (await tool.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // 右に続きがあると分かるように、次の押し口が端からのぞく
+  const next = (await page.locator('#msTools [data-tool="brackets"]').boundingBox())!;
+  expect(next.x).toBeLessThanOrEqual(page.viewportSize()!.width - 12);
   await shot(page, "0_道具帯");
   await tool.click();
   await expect(page.locator("#consult")).toBeVisible();

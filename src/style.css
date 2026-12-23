@@ -1499,13 +1499,14 @@ a.menu-item {
 .ms-tools button:disabled {
   opacity: 0.45;
 }
-/* 電話の幅で、［AIに相談］までが送らずに見えるように */
+/* 電話の幅で、［AIに相談］までが送らずに見え、次の［「」］が画面の端からのぞく（右に続きがあると分かる）ように */
 @media (max-width: 400px) {
   .ms-tools {
     gap: 4px;
+    margin-inline-end: -12px;
   }
   .ms-tools button {
-    padding: 0 8px;
+    padding: 0 6px;
   }
 }
 .ms-tools button.off {

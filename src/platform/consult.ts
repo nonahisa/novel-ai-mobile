@@ -342,6 +342,12 @@ export interface ConsultRequest {
   now?: () => number;
 }
 
+/** 控えと画面に出す、選んだ所の頭（選んでいなければ空） */
+export function consultQuote(selection: string | undefined): string {
+  const chosen = (selection ?? "").replace(/\s+/g, " ").trim();
+  return chosen.length > CONSULT_QUOTE_CHARS ? `${chosen.slice(0, CONSULT_QUOTE_CHARS)}…` : chosen;
+}
+
 export type ConsultResult =
   /** `historyError` は、答えは届いたが端末に残せなかったとき（料金のかかった答えは捨てない） */
   | { kind: "answered"; reply: string; historyError?: string }
@@ -364,8 +370,7 @@ export async function runConsult(request: ConsultRequest): Promise<ConsultResult
   }
   if (request.signal?.aborted) return { kind: "aborted" };
   if (!reply) return { kind: "failed", message: "AI の答えが空でした" };
-  const chosen = (request.selection ?? "").replace(/\s+/g, " ").trim();
-  const quote = chosen.length > CONSULT_QUOTE_CHARS ? `${chosen.slice(0, CONSULT_QUOTE_CHARS)}…` : chosen;
+  const quote = consultQuote(request.selection);
   try {
     await request.history.append({ at: (request.now ?? Date.now)(), place: request.placeLabel, ...(quote ? { quote } : {}), question, reply });
   } catch (error) {

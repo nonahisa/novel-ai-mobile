@@ -54,7 +54,7 @@ export class CapacitorFileStore implements FileStore {
     try {
       ({ data } = await Filesystem.readFile({ path: this.full(path), directory: this.directory }));
     } catch (error) {
-      if (await this.missing(path)) throw new FileNotFoundError(path);
+      if (await this.missing(path).catch(() => false)) throw new FileNotFoundError(path);
       throw error;
     }
     // ブラウザ（段階1・2）では Blob、端末では base64 の文字列で返る
@@ -132,7 +132,7 @@ export class CapacitorFileStore implements FileStore {
       const { files } = await Filesystem.readdir({ path: this.full(path), directory: this.directory });
       return files.filter((file) => file.type === "file").map((file) => this.listed(file.name));
     } catch (error) {
-      if (await this.missing(path)) throw new FileNotFoundError(path);
+      if (await this.missing(path).catch(() => false)) throw new FileNotFoundError(path);
       throw error;
     }
   }
@@ -148,7 +148,7 @@ export class CapacitorFileStore implements FileStore {
             : [this.listed(file.name), "file"]
       );
     } catch (error) {
-      if (await this.missing(path)) throw new FileNotFoundError(path);
+      if (await this.missing(path).catch(() => false)) throw new FileNotFoundError(path);
       throw error;
     }
   }
@@ -157,14 +157,37 @@ export class CapacitorFileStore implements FileStore {
     return normalizeStorePath(`${this.root}/${path}`);
   }
 
+  /**
+   * 無いか。**調べに失敗しただけのものを「無い」と答えない**（在るのに読めない記録を、呼ぶ側が空から作り直して上書きしていた。
+   * 2026-12-23）。決められなければ、調べの失敗をそのまま投げる。
+   *
+   * - 部品の「無い」の印（Android・iOS は `OS-PLUG-FILE-0008`、ブラウザーは「does not exist」）なら、無い
+   * - ほかの失敗なら、親のフォルダーの一覧に名前が在るかで決める（印の付け方が端末や部品の版で違っても、新しいファイルを
+   *   作れなくならないように。2段目を通るのは、印の無い失敗のときだけ）
+   */
   private async missing(path: string): Promise<boolean> {
     try {
       await Filesystem.stat({ path: this.full(path), directory: this.directory });
       return false;
-    } catch {
-      return true;
+    } catch (error) {
+      if (saysMissing(error)) return true;
+      const full = this.full(path);
+      const slash = full.lastIndexOf("/");
+      const name = full.slice(slash + 1).normalize("NFC");
+      try {
+        const { files } = await Filesystem.readdir({ path: slash < 0 ? "" : full.slice(0, slash), directory: this.directory });
+        if (!files.some((file) => file.name.normalize("NFC") === name)) return true;
+      } catch (parent) {
+        if (saysMissing(parent)) return true;
+      }
+      throw error;
     }
   }
+}
+
+function saysMissing(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  return code === "OS-PLUG-FILE-0008" || (typeof message === "string" && /does not exist/i.test(message));
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
+import { FAKE_WORKS, openWithWorks, pressOnNote } from "./support/fakeWorks";
 
 /** 下のタブ［提案］の未決の件数（設計書 4.3）。見送ると減り、0 で消える。作品は作り物（`_確認用`）だけ */
 const item = (id: string, line: number) => ({
@@ -18,8 +18,8 @@ test("［提案］のタブに未決の件数。見送ると減り、0 で消え
   const badge = page.locator('#tabbar [data-tab="proposals"] .tab-badge');
   await expect(badge).toHaveText("2");
   await page.locator('#tabbar [data-tab="proposals"]').click();
-  await page.locator('[data-dismiss="a"]').click();
+  await pressOnNote(page, page.locator('.note-group [data-proposal="a"]'), '[data-dismiss="a"]');
   await expect(badge).toHaveText("1");
-  await page.locator('[data-dismiss="b"]').click();
+  await pressOnNote(page, page.locator('.note-group [data-proposal="b"]'), '[data-dismiss="b"]');
   await expect(badge).toHaveCount(0);
 });

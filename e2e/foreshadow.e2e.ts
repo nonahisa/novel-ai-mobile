@@ -61,7 +61,7 @@ test("候補を［登録］すると、台帳に1件だけ書く。番号は在�
   const items = page.locator('.proposal[data-kind="foreshadow"]');
   await expect(items).toHaveCount(2);
   await expect(items.locator("[data-accept]")).toHaveCount(0);
-  await items.filter({ hasText: "銀の懐中時計" }).locator("[data-foreshadow]").click();
+  await pressOnNote(page, items.filter({ hasText: "銀の懐中時計" }), "[data-foreshadow]");
   await expect(page.locator("#toast")).toHaveText("伏線「銀の懐中時計」を登録しました");
   await expect(items).toHaveCount(1);
   await pressOnNote(page, items, "[data-dismiss]");
@@ -95,13 +95,13 @@ test("登録する前に同じ伏線が台帳に入っていたら、二度書�
   await page.locator('#typoAfter [data-tab="proposals"]').click();
   const item = page.locator('.proposal[data-kind="foreshadow"]');
   const list = await page.evaluate(() => localStorage.getItem("novelai.proposals.typo"));
-  await item.locator("[data-foreshadow]").click();
+  await pressOnNote(page, item, "[data-foreshadow]");
   // 壊れて読めない 004 の番号は避ける
   await expect.poll(() => readFakeFile(page, `${DIR}/foreshadow_005_銀の懐中時計.json`).catch(() => undefined)).toContain(clock.quote);
   // 同じ候補が一覧に戻っても（別の端末で登録したのと同じ形）、二度は書かない
   await page.evaluate((value) => localStorage.setItem("novelai.proposals.typo", value!), list);
   await page.reload();
-  await item.locator("[data-foreshadow]").click();
+  await pressOnNote(page, item, "[data-foreshadow]");
   await expect(page.locator("#toast")).toHaveText("もう登録されています（伏線「銀の懐中時計」）");
   expect((await listFakeFiles(page, `${DIR}/`)).filter((name) => name.endsWith(".json"))).toHaveLength(2);
 });

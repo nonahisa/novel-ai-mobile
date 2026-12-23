@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openWithWorks, readFakeFile } from "./support/fakeWorks";
+import { openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **伏線回収確認**（引継ぎ書 313章）：話の長押し → 見積もり → ［校正・メモ］に「張った所」「回収した所」→ ［回収済み］で、台帳の1件の
@@ -70,7 +70,7 @@ test("候補の［回収済み］で、その伏線の状態と回収の記録�
   await expect(items(page)).toHaveCount(1);
   await expect(items(page).locator("dt")).toHaveText(["張った所（第1話）", "回収した所（第2話）"]);
   await expect(items(page).locator("dd")).toHaveText([clock.plantedQuote, found.quote]);
-  await items(page).locator("[data-foreshadow]", { hasText: "回収済み" }).click();
+  await pressOnNote(page, items(page), '[data-foreshadow]:text-is("回収済み")');
   await expect(page.locator("#toast")).toHaveText("伏線「銀の懐中時計」を回収済みにしました");
   await expect(items(page)).toHaveCount(0);
 
@@ -122,12 +122,12 @@ test("走らせたあとで、もう回収済みになっていたら書かず�
   await runIt(page);
   await page.locator('#typoAfter [data-tab="proposals"]').click();
   const list = await page.evaluate(() => localStorage.getItem("novelai.proposals.typo"));
-  await items(page).locator("[data-foreshadow]").click();
+  await pressOnNote(page, items(page), "[data-foreshadow]");
   await expect(items(page)).toHaveCount(0);
   const once = await readFakeFile(page, CLOCK);
   await page.evaluate((value) => localStorage.setItem("novelai.proposals.typo", value!), list);
   await page.reload();
-  await items(page).locator("[data-foreshadow]").click();
+  await pressOnNote(page, items(page), "[data-foreshadow]");
   await expect(page.locator("#toast")).toHaveText("伏線「銀の懐中時計」は、もう未回収ではありません");
   await expect(items(page)).toHaveCount(0);
   expect(await readFakeFile(page, CLOCK)).toBe(once);

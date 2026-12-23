@@ -7,8 +7,8 @@
  *
  * - 名前で get / set / remove するだけ（AI の鍵も、あとでここへしまう）
  * - **読めないときは「無い」にする。** Android の自動の控え（Auto Backup）で別の端末へ戻ると、
- *   暗号の中身だけ来て Keystore の鍵が来ないので解けない。そのときはサインインし直すだけで済む
- *   （壊れた中身は消す）
+ *   暗号の中身だけ来て Keystore の鍵が来ないので解けない。そのときはサインインし直すだけで済む（しまい直すと上書きされる）。
+ *   読めなかった中身は**消さない**：ロック中などで一時的に読めないだけのこともあり、消すと鍵を入れ直すことになる（2026-12-23）
  * - 中身を記録（console）に出さない
  */
 
@@ -57,8 +57,7 @@ export class DeviceSecretVault implements SecretVault {
       const value = await SecureStorage.get(name, false, false);
       return typeof value === "string" && value !== "" ? value : undefined;
     } catch {
-      // 解けない（別の端末から戻った控えなど）。無いことにして、壊れた中身は消す
-      await SecureStorage.remove(name, false).catch(() => undefined);
+      // 解けない（別の端末から戻った控えなど）か、いま読めないだけか、見分けられない。無いことにして、中身は残す
       return undefined;
     }
   }

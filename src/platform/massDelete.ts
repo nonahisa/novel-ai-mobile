@@ -17,6 +17,12 @@ export interface MassDeletion {
   others: string[];
 }
 
+/**
+ * 承認待ちの置き場（`.aiwriter/pending-…`）。まとめて承認すると全部消えるのがふつうで、消えても作り直せるので数えない
+ * （2026-12-24 統合とそろえる決め）
+ */
+const isWaiting = (path: string): boolean => /(^|\/)\.aiwriter\/pending-/.test(path);
+
 /** 話か（作品の設定を読まずに決める。設定・台帳のフォルダーの中は話に数えない） */
 const isStory = (path: string): boolean => {
   const parts = path.split("/");
@@ -31,10 +37,12 @@ const settingsRootOf = (path: string): string => {
 const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/") + 1);
 
 /**
- * `before` は前の版にあった道（送る範囲の中）、`deleted` は消したことになる道（**名前を替えただけの物は、呼ぶ側で除く**）。
+ * `allBefore` は前の版にあった道（送る範囲の中）、`allDeleted` は消したことになる道（**名前を替えただけの物は、呼ぶ側で除く**）。
  * 多すぎなければ undefined。多すぎるときは、多すぎるフォルダーの分だけでなく、消える物を全部返す（作者が全部見て決める）
  */
-export function massDeletion(before: readonly string[], deleted: readonly string[]): MassDeletion | undefined {
+export function massDeletion(allBefore: readonly string[], allDeleted: readonly string[]): MassDeletion | undefined {
+  const before = allBefore.filter((path) => !isWaiting(path));
+  const deleted = allDeleted.filter((path) => !isWaiting(path));
   const count = (paths: readonly string[]) => {
     const counts = new Map<string, number>();
     for (const path of paths) {

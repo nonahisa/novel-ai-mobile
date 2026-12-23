@@ -1,6 +1,6 @@
 import "../src/platform/bufferShim";
 import git from "isomorphic-git";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import { collectChanges, pushWork, type WorkPushInput } from "../src/platform/workPush";
 import { steadyGitFsOptions } from "./support/steadyGitFs";
@@ -87,7 +87,7 @@ describe("送る", () => {
     const { gh, fs, dir, input } = await setup();
     await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "書き足した\r\n");
     await fs.promises.unlink(`${dir}/原稿/第2話.txt`);
-    const result = await pushWork(input());
+    const result = await pushWork(input({ confirmMassDelete: async () => true }));
     expect(result).toMatchObject({ kind: "pushed", adopted: true });
     if (result.kind !== "pushed") return;
     expect(gh.head).toBe(result.commit);
@@ -179,4 +179,53 @@ describe("名前を変えた話", () => {
       ["原稿/第2話_名前.txt", false],
     ]);
   });
+});
+
+/** 端末が在る話を「無い」と言い切ると、作者が消したのと見分けられない（2026-12-24）。多すぎるときは、作者に確かめるまで送らない */
+describe("消える物が多すぎるとき", () => {
+  const push = async (extra: Partial<WorkPushInput>) => {
+    const ctx = await setup();
+    const before = ctx.gh.head;
+    await ctx.fs.promises.unlink(`${ctx.dir}/原稿/第1話.txt`);
+    await ctx.fs.promises.unlink(`${ctx.dir}/原稿/第2話.txt`);
+    return { ...ctx, before, result: await pushWork(ctx.input(extra)) };
+  };
+  test("確かめる口が無い（全体同期など）・［送らない］なら、GitHub へ何も頼まず、手元も動かさない", async () => {
+    for (const extra of [{}, { confirmMassDelete: async () => false }] as Partial<WorkPushInput>[]) {
+      let asked = 0;
+      const { gh, before, result, fs, dir } = await push({ ...extra, fetcher: async () => (asked++, Promise.reject(new Error("呼ばない"))) });
+      expect(result).toEqual({ kind: "mass_delete", found: { stories: ["原稿/第1話.txt", "原稿/第2話.txt"], others: [] } });
+      expect([asked, gh.head]).toEqual([0, before]);
+      // 索引も前のまま（戻せば、変わった話は0になる）
+      await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, start["原稿/第1話.txt"]);
+      await fs.promises.writeFile(`${dir}/原稿/第2話.txt`, start["原稿/第2話.txt"]);
+      expect((await git.statusMatrix({ fs, dir })).every(([, head, work, stage]) => head === 1 && work === 1 && stage === 1)).toBe(true);
+    }
+  });
+  test("確かめて［消して送る］なら、今までどおり送る", async () => {
+    const { gh, result } = await push({ confirmMassDelete: async (found) => found.stories.length === 2 });
+    expect(result).toMatchObject({ kind: "pushed" });
+    expect(await gh.files()).toEqual({ "設定/characters.json": "{}\n" });
+  });
+  test("名前を替えただけなら訊かない", async () => {
+    const { fs, dir, input } = await setup();
+    for (const name of ["第1話", "第2話"] as const) {
+      await fs.promises.writeFile(`${dir}/原稿/${name}_題.txt`, start[`原稿/${name}.txt`]);
+      await fs.promises.unlink(`${dir}/原稿/${name}.txt`);
+    }
+    const ask = vi.fn(async () => false);
+    expect(await pushWork(input({ confirmMassDelete: ask }))).toMatchObject({ kind: "pushed" });
+    expect(ask).not.toHaveBeenCalled();
+  });
+});
+
+test("消した話の送信が失敗したあと、同じ中身で戻しても、次の話を送れる（索引にだけ「消した」を残さない）", async () => {
+  const { gh, fs, dir, input } = await setup();
+  await fs.promises.unlink(`${dir}/原稿/第2話.txt`);
+  const offline = await pushWork(input({ confirmMassDelete: async () => true, fetcher: async () => Promise.reject(new TypeError("Failed to fetch")) }));
+  expect(offline.kind).toBe("failed");
+  await fs.promises.writeFile(`${dir}/原稿/第2話.txt`, start["原稿/第2話.txt"]);
+  await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "書き足した\r\n");
+  expect(await pushWork(input())).toMatchObject({ kind: "pushed", adopted: true });
+  expect(await gh.files()).toEqual({ ...start, "原稿/第1話.txt": "書き足した\r\n" });
 });

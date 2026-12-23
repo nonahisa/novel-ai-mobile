@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { massDeletion, massDeletionQuestion } from "../src/platform/massDelete";
+
+/** 消えた物が多すぎるときの見分け（2026-12-24） */
+const stories = (folder: string, n: number) => Array.from({ length: n }, (_, i) => `${folder}/第${i + 1}話.txt`);
+
+describe("多すぎるか", () => {
+  it("フォルダーの話の半分から。半分より少なければ訊かない", () => {
+    const before = stories("本文", 10);
+    expect(massDeletion(before, before.slice(0, 4))).toBeUndefined();
+    expect(massDeletion(before, before.slice(0, 5))?.stories).toHaveLength(5);
+    expect(massDeletion(before, before)?.stories).toHaveLength(10);
+    expect(massDeletion(stories("本文", 1), stories("本文", 1))).toBeDefined();
+  });
+  it("書庫の1作品・1つの章だけが丸ごと消えたときも、全体では少しでも訊く", () => {
+    const before = [...stories("作品A/本文", 40), ...stories("作品B/本文", 3), ...stories("作品A/本文/第二章", 4)];
+    expect(massDeletion(before, stories("作品B/本文", 3))?.stories).toHaveLength(3);
+    expect(massDeletion(before, stories("作品A/本文/第二章", 4))?.stories).toHaveLength(4);
+  });
+  it("設定資料・台帳は、2つ以上で半分から。1つだけなら訊かない", () => {
+    const before = [...stories("本文", 10), "設定/plot.md", "設定/characters/a.json", "設定/characters/b.json", "設定/characters/c.json", ".aiwriter/config.json"];
+    expect(massDeletion(before, ["設定/plot.md"])).toBeUndefined();
+    expect(massDeletion(before, ["設定/characters/a.json"])).toBeUndefined();
+    expect(massDeletion(before, ["設定/characters/a.json", "設定/characters/b.json"])).toEqual({ stories: [], others: ["設定/characters/a.json", "設定/characters/b.json"] });
+  });
+  it("何も消えていなければ訊かない", () => expect(massDeletion(stories("本文", 3), [])).toBeUndefined());
+});
+
+describe("窓の文", () => {
+  it("件数と題を出す。多ければ8つまでと、残りの数", () => {
+    const text = massDeletionQuestion({ stories: stories("本文", 12), others: ["設定/plot.md"] });
+    expect(text.split("\n")[0]).toBe("12話と、ほかのファイル 1件を、消したものとして送ります。GitHub の側でも消えます。心当たりがありますか？");
+    expect(text).toContain("・第1話\n");
+    expect(text.match(/^・/gm)).toHaveLength(8);
+    expect(text).toMatch(/\nほか 5件$/);
+  });
+});

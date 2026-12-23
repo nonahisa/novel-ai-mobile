@@ -11,6 +11,7 @@ import {
   type RepoRef,
 } from "./githubCommitApi";
 import { gitHttp } from "./gitHttp";
+import { massDeletion, type MassDeletion } from "./massDelete";
 import { RECOVERY_DIRECTORY_NAME } from "./textFile";
 import type { createGitFs } from "./gitFs";
 
@@ -123,6 +124,11 @@ export interface WorkPushInput extends RepoRef {
   touched?: readonly string[];
   /** 送る道を絞る（書庫の中の1つの作品だけ） */
   filter?: (path: string) => boolean;
+  /**
+   * 消える物が多すぎるとき（`massDelete.ts`）に、作者に確かめる。true なら送る。**省けば送らずに止める**
+   * （作者が見ていない全体同期などで、端末の読み違いを GitHub へ広げない）
+   */
+  confirmMassDelete?: (found: MassDeletion) => Promise<boolean>;
   /** 送れた版を手元へ取り込む（省けば git の取得）。テストで替える */
   adopt?: (commit: string) => Promise<void>;
   fetcher?: ApiFetch;
@@ -131,6 +137,8 @@ export interface WorkPushInput extends RepoRef {
 
 export type WorkPushResult =
   | (PushResult & { kind: "nothing_to_push" | "behind" | "failed" })
+  /** 消える物が多すぎるので送っていない。GitHub にも手元にも何もしていない */
+  | { kind: "mass_delete"; found: MassDeletion }
   /** 送れた。`adopted` が false なら、手元の枝はまだ前の版（次の同期で取り込む） */
   | { kind: "pushed"; commit: string; tree: string; adopted: boolean };
 
@@ -175,6 +183,21 @@ async function hasCommit(fs: GitFs, dir: string, oid: string): Promise<boolean> 
   }
 }
 
+/** 消える物が多すぎるか。同じ中身が別の名前で在るもの（名前を替えた・移した）は、消した数に入れない */
+async function findMassDeletion(input: WorkPushInput, head: string, changes: readonly FileChange[]): Promise<MassDeletion | undefined> {
+  const { fs, dir, filter } = input;
+  const deleted = changes.flatMap((change) => ("deleted" in change ? [change.path] : []));
+  if (deleted.length === 0) return undefined;
+  const added = new Set(changes.flatMap((change) => ("deleted" in change ? [] : [change.oid])));
+  const gone: string[] = [];
+  for (const path of deleted) {
+    const oid = added.size > 0 ? await headBlobOid(fs, dir, head, path) : undefined;
+    if (!oid || !added.has(oid)) gone.push(path);
+  }
+  const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => !isRecoveryPath(path) && (!filter || filter(path)));
+  return massDeletion(before, gone);
+}
+
 /** 手元の作品を送る */
 export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   const { fs, dir } = input;
@@ -182,6 +205,8 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   if (changes.length === 0) return { kind: "nothing_to_push" };
 
   const baseCommit = await git.resolveRef({ fs, dir, ref: "HEAD" });
+  const found = await findMassDeletion(input, baseCommit, changes);
+  if (found && !(await input.confirmMassDelete?.(found))) return { kind: "mass_delete", found };
   const baseTree = (await git.readCommit({ fs, cache: gitCache(fs), dir, oid: baseCommit })).commit.tree;
 
   // 索引に足して、手元の git で木の名前を数える（枝は動かさない）
@@ -214,7 +239,11 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
     input.fetcher,
     input.apiBase
   );
-  if (result.kind !== "pushed") return result;
+  if (result.kind !== "pushed") {
+    // 送れなかったら索引を前の版へ戻す。残すと、消した話を同じ中身で戻したときに、索引にだけ「消した」が残り、以後送れなくなる
+    for (const change of changes) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: change.path }).catch(() => undefined);
+    return result;
+  }
 
   // 向こうの版を取り込み、手元の枝をそれに合わせる
   try {

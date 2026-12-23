@@ -4,6 +4,7 @@ import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import type { FileStore } from "./fileStore";
 import { nextAction, type ApiFailureKind, type ApiFetch, type CommitIdentity } from "./githubCommitApi";
+import { massDeletionCount, type MassDeletion } from "./massDelete";
 import { collectChanges, pushWork } from "./workPush";
 import { changesOutsideLedger, LEDGER_DIRECTORY } from "../shared";
 import {
@@ -78,6 +79,8 @@ export type SyncOutcome =
   | { kind: "no_remote" }
   /** 編集部の作品はふつうの送信では送らない（設計書 13.1。台帳だけを「6. 校閲終了・作者へ返却」で送る） */
   | { kind: "editor_work" }
+  /** 消える物が多すぎるので送っていない（`massDelete.ts`） */
+  | { kind: "mass_delete"; found: MassDeletion }
   | { kind: "failed"; reason: ApiFailureKind };
 
 /** 作者に出す1行（説明の文を並べない。次の操作が分かる短さ） */
@@ -103,6 +106,8 @@ export function outcomeText(outcome: SyncOutcome): string {
       return "この作品の GitHub の置き場が分かりません";
     case "editor_work":
       return "編集部として受け取った作品は、ここからは送りません（編集者メニューの「6. 校閲終了・作者へ返却」で送ります）";
+    case "mass_delete":
+      return `消えた物が多いので送っていません（${massDeletionCount(outcome.found)}）。心当たりがあれば、同期の画面の［GitHub へ送信］で確かめてから送れます`;
     case "failed":
       return nextAction(outcome.reason);
   }
@@ -261,6 +266,8 @@ export async function sendWork(
   deps: SyncDeps & {
     author: CommitIdentity;
     message: string;
+    /** 消える物が多すぎるときの確かめ（省けば送らない） */
+    confirmMassDelete?: (found: MassDeletion) => Promise<boolean>;
     touched?: readonly string[];
     fetcher?: ApiFetch;
     apiBase?: string;
@@ -280,6 +287,7 @@ export async function sendWork(
     // アプリが書いた話（控え）も名指しする。同じ秒・同じ大きさの書き換えを送り漏らさない
     touched: [...new Set([...(deps.touched ?? []), ...(await readTouched(deps.fs, dir))])],
     filter: prefix ? (path) => path.startsWith(prefix) : undefined,
+    ...(deps.confirmMassDelete ? { confirmMassDelete: deps.confirmMassDelete } : {}),
     fetcher: deps.fetcher,
     apiBase: deps.apiBase,
     adopt: deps.adopt,
@@ -293,6 +301,8 @@ export async function sendWork(
       return { kind: "nothing_to_push" };
     case "behind":
       return { kind: "behind" };
+    case "mass_delete":
+      return result;
     case "failed":
       return { kind: "failed", reason: result.error.kind };
   }
@@ -367,6 +377,8 @@ async function sendLedgerOnce(
       return { kind: "nothing_to_push" };
     case "behind":
       return { kind: "behind" };
+    case "mass_delete":
+      return result;
     case "failed":
       return { kind: "failed", reason: result.error.kind };
   }

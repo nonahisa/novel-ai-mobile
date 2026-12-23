@@ -95,6 +95,7 @@ import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
 import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
 import { syncAllWorks } from "./syncAll";
+import { massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
@@ -2239,7 +2240,14 @@ async function isEditorRepo(root: string): Promise<boolean> {
  * 作品（`作品` か `書庫` か `書庫/作品`）を GitHub へ送る。同期の画面の［GitHub へ送信］と全体同期で同じ送り方。
  * 版の見出しは送っていない話の名前（`state` が無ければ数え直す）
  */
-async function sendRepo(root: string, token: string, state?: WorkSyncState, fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true })): Promise<SyncOutcome> {
+async function sendRepo(
+  root: string,
+  token: string,
+  state?: WorkSyncState,
+  fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }),
+  /** 消える物が多すぎるときの確かめ（同期の画面だけが渡す。全体同期では訊かずに、その作品を送らない） */
+  confirmMassDelete?: (found: MassDeletion) => Promise<boolean>
+): Promise<SyncOutcome> {
   // 編集部の作品（書庫ごとの写しも）はふつうの送信では送らない（設計書 13.1）。作者の作品を送る道で編集部の書きかけを流さない
   if (await isEditorRepo(root)) return { kind: "editor_work" };
   let user = readGithubUser(globalThis.localStorage);
@@ -2250,7 +2258,7 @@ async function sendRepo(root: string, token: string, state?: WorkSyncState, fs =
   if (!user) return { kind: "failed", reason: "offline" };
   const unsent = (state ?? (await readWorkSync(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), root).catch(() => undefined)))?.unsent ?? [];
   const message = pushMessage(unsent.map((file) => file.path));
-  const outcome = await sendWork({ fs, root, token, author: githubIdentity(user.login, user.id), message });
+  const outcome = await sendWork({ fs, root, token, author: githubIdentity(user.login, user.id), message, ...(confirmMassDelete ? { confirmMassDelete } : {}) });
   // 送ると最後の版の日（一覧の「最後に書いた日」）が変わる
   if (outcome.kind === "pushed") touchWorkList(root);
   return outcome;
@@ -2287,7 +2295,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
   };
   /** 同期の結果を1行にする。うまくいかなかったものは失敗の記録にも残す（障害報告用の記録の材料） */
   const told = (kind: "fetch" | "send", outcome: SyncOutcome): string => {
-    if (outcome.kind === "failed" || outcome.kind === "changed_meanwhile") {
+    if (outcome.kind === "failed" || outcome.kind === "changed_meanwhile" || outcome.kind === "mass_delete") {
       noteFailure(kind === "fetch" ? "同期（受け取る）" : "同期（送る）", outcomeText(outcome), {
         種別: outcome.kind === "failed" ? outcome.reason : outcome.kind,
       });
@@ -2300,7 +2308,9 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     // 1回の［取ってくる］［送る］ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     const fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true });
     if (kind === "fetch") return told(kind, await fetchWork({ fs, root, token, store }).then(afterIntegrated(store, root)));
-    return told(kind, await sendRepo(root, token, state === "unreadable" ? undefined : state, fs));
+    // ［送らない］が先（焦点・背景・端末の［戻る］も送らない側）
+    const confirm = (found: MassDeletion) => (stillHere() ? askChoice(massDeletionQuestion(found), "消して送る", "送らない") : Promise.resolve(false));
+    return told(kind, await sendRepo(root, token, state === "unreadable" ? undefined : state, fs, confirm));
   };
   slot.addEventListener("click", (event) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-sync-run]");

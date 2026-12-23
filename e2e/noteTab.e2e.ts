@@ -53,6 +53,8 @@ test("話の名前を押すと、その話を開く", async ({ page }) => {
 // 2026-12-08 作者「モバイル版でチェックする時は、全画面パネルにして、項目を選ぶと上半分に本文蛍光ペン状態、下に選択した指摘と選択肢ボタンを表示してください」「スマホ版だけです」
 test("電話の幅：行を押すと全画面で、上に本文（選んだ字に蛍光ペン）、下にその1件とボタン。［採る］で直して次の1件へ。［‹ 一覧］で閉じる", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
+  // 最後に開いた話は、指摘が無くなっても付箋が一覧に残る
+  await page.addInitScript(([root, path]) => localStorage.setItem("novelai.lastEpisode", JSON.stringify({ root, path })), [ROOT, PATH]);
   await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: BODY, [LEDGER]: `${editor}\n` });
   await page.evaluate(() => localStorage.setItem("novelai.github.login", "sakka"));
   await page.locator(".note-group .note-editor").click();
@@ -202,6 +204,7 @@ test("iPad の縦は電話と同じ形：一覧にボタンは無く、行を押
 // 2026-12-23 作者の答え「決めたら次の1件を出す」（12-08 の「いまのまま一覧に戻る」から変わった）
 for (const [name, width, height] of [["電話", 360, 760], ["iPad の縦", 744, 1133], ["iPad の横", 1133, 744]] as const) {
   test(`${name}：決めると次の1件が出て、最後の1件を決めると閉じる。種類が混ざっていても本文の順`, async ({ page }) => {
+    await page.addInitScript(([root, path]) => localStorage.setItem("novelai.lastEpisode", JSON.stringify({ root, path })), [ROOT, PATH]);
     await openThree(page, width, height);
     await page.locator(".note-group .note-row").first().click();
     const focus = page.locator(".note-focus");

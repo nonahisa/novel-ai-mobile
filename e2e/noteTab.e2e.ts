@@ -76,6 +76,36 @@ test("電話の幅：行を押すと全画面で、上に本文（選んだ字�
   expect(await readFakeFile(page, PATH)).toBe("姉から手紙がが届いた。\n靄が出た。\n// 確認：灯台の高さ\n");
 });
 
+// 引継ぎ書 159章：付箋の行を本文から消す
+test("付箋の［済み］：確かめてから、その行だけを本文から消す。やめれば何も変わらない。下の行の指摘は続けて［採る］で当たる", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  const body = "霧が出た。\n// 確認：灯台の高さ\n姉から手紙がが届いた。\n";
+  await page.addInitScript((item) => {
+    if (sessionStorage.getItem("seeded")) return;
+    localStorage.setItem("novelai.proposals.typo", JSON.stringify([item]));
+    localStorage.setItem("novelai.lastEpisode", JSON.stringify({ root: item.root, path: item.path }));
+    sessionStorage.setItem("seeded", "1");
+  }, { ...ai, line: 3 });
+  await openWithWorks(page, "#/proposals", { ...FAKE_WORKS, [PATH]: body });
+  const memo = page.locator(".note-group .note-memo");
+  await pressOnNote(page, memo, "[data-memo-done]");
+  await expect(page.locator(".dialog-message")).toHaveText("「// 確認：灯台の高さ」を本文から消します。");
+  await page.locator('.dialog [data-answer="no"]').click();
+  await expect(page.locator(".note-focus")).toBeVisible();
+  expect(await readFakeFile(page, PATH)).toBe(body);
+
+  await page.locator(".note-focus [data-memo-done]").click();
+  await page.locator('.dialog [data-answer="yes"]').click();
+  await expect(page.locator("#toast")).toHaveText("付箋を消しました");
+  await expect(page.locator(".note-focus")).toHaveCount(0);
+  await expect(memo).toHaveCount(0);
+  expect(await readFakeFile(page, PATH)).toBe("霧が出た。\n姉から手紙がが届いた。\n");
+
+  await pressOnNote(page, page.locator('.note-group [data-note-kind="ai"]'), "[data-accept]");
+  await expect(page.locator("#toast")).toHaveText("本文を直しました");
+  expect(await readFakeFile(page, PATH)).toBe("霧が出た。\n姉から手紙が届いた。\n");
+});
+
 const pressBack = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event("backbutton")));
 
 /** AI の指摘（1行目）・編集者の提案（2行目）・付箋（3行目）の3件 */
@@ -179,7 +209,7 @@ test("頭の［AI で見る］［作品を見る］：下から窓が出て、�
   await sheet.click({ position: { x: 100, y: 60 } });
   await expect(sheet).toHaveCount(0);
   await page.locator('[data-note-entry="work"]').click();
-  await expect(sheet.locator(".note-sheet-grid button")).toHaveText(["表記ゆれ"]);
+  await expect(sheet.locator(".note-sheet-grid button")).toHaveText(["表記ゆれ", "伏線一覧"]);
   await pressBack(page);
   await expect(sheet).toHaveCount(0);
   await expect(page).toHaveURL(/#\/proposals$/);

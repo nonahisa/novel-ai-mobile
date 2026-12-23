@@ -2838,7 +2838,8 @@ html:has(.pull-zone) body {
 .note-focus {
   position: fixed;
   inset: 0;
-  z-index: 30;
+  /* 上のバー（10）より上・真ん中の窓（.dialog-backdrop の 20）より下。30 にしていたので、付箋の［済み］の確認の窓が裏に隠れて押せなかった */
+  z-index: 15;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   background: var(--paper);
@@ -3619,6 +3620,39 @@ html:has(.pull-zone) body {
   font-family: var(--font-ms);
   font-size: 15px;
   word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 伏線一覧（`src/app/foreshadowListScreen.ts`）。札の中の2段は［校正・メモ］の伏線の候補と同じ形 */
+.foreshadow-list {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.foreshadow-card {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.foreshadow-card h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+/* 電話の幅で［意図して開けたまま］の「ま」だけが2行目に落ちないように、幅を字の長さで分ける */
+.foreshadow-card .variant-options button {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+.foreshadow-card dd,
+.foreshadow-note {
+  white-space: pre-wrap;
+}
+.foreshadow-note {
+  margin: 0 0 8px;
   overflow-wrap: anywhere;
 }
 

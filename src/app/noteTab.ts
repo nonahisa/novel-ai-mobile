@@ -96,11 +96,11 @@ export function renderNoteGroups(groups: readonly NoteGroup[]): string {
  *
  * - 上半分：その話の本文。選んだ所（直す字。付箋は行ぜんたい）に蛍光ペン（`<mark class="note-focus-mark">`）。その行が見える所へ送る
  * - 下半分：選んだ1件（横の板の行と同じ描き方。`renderNoteBoard` の1行）と、その種類のボタン（AI：［見送る］［採る］、編集者の提案：
- *   ［見送る］［採る］か［読んだ］、付箋：［開く］）。ボタンは一覧と同じ印（`data-accept` など）なので、押した後の動きは一覧と同じ
+ *   ［見送る］［採る］か［読んだ］、付箋：［済み］［開く］）。ボタンは一覧と同じ印（`data-accept` など）なので、押した後の動きは一覧と同じ
  * - 絞る：見出しは［‹ 一覧］・話の名前・「5／9」と上下の矢印だけ（2026-12-12 作者「案の1だが、選択しなくても一覧に戻れるようにして欲しい」。
  *   一覧へ戻る道は、いつも左上に字で出す。矢印は、その話の前の・次の1件へ）
  * - iPad の横（840px 以上）では、同じものを一覧の右に並べる（同じ日に選ばれた絵。`.note-focus` の CSS）
- * - 本文は書き換えない（書き換えるのは［採る］を押したときだけ。一覧と同じ道）
+ * - 本文は書き換えない（書き換えるのは［採る］と、付箋の行を消す［済み］を押したときだけ。［済み］は `memoDone.ts`）
  */
 /**
  * `path` を渡すと、同じ行の片方を先に採って原文が変わっていても、付け替えた原文で直す字を指す（`sameLine.ts`）。
@@ -189,7 +189,7 @@ function renderFocusItem(row: NoteRow): string {
       return (
         `<ol class="proposal-list"><li class="note-row note-memo" data-note-kind="memo">` +
         why([row.memo.tag, row.memo.text].filter(Boolean).join("　")) +
-        `<div class="proposal-actions"><button type="button" data-note-open>開く</button></div></li></ol>`
+        `<div class="proposal-actions"><button type="button" class="ghost" data-memo-done>済み</button><button type="button" data-note-open>開く</button></div></li></ol>`
       );
   }
 }

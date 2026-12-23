@@ -386,7 +386,7 @@ export { postingSiteInfo, siteProfile, type PostingSiteId } from "novel-ai-assis
   横の板の「校正・メモ」（2026-11-20 夜 作者の答え「本体と同じく位置の順に1列」）：付箋の拾い方と、
   編集者の提案と決定の突き合わせは本体と同じものを使う（`app/noteBoard.ts`・`platform/editorProposals.ts`）
 */
-export { parseMemos, type SceneMemo } from "novel-ai-assistant/src/core/sceneMemo";
+export { parseMemos, removeMemoLine, type SceneMemo } from "novel-ai-assistant/src/core/sceneMemo";
 export { buildHandProposal, describeDecisionCounts, handProposalTarget, isOpinionOnly, locateProposal, proposalId, resolveProposals, summarizeDecisions, type Proposal, type ProposalDecisionStatus, type ProposalLine, type ProposalView } from "novel-ai-assistant/src/models/proposal";
 // 設定資料の1件を本文から読み直す（本体の［AIで再読込］と同じ頼み・検算・反映。2026-11-22）
 export {

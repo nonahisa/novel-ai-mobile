@@ -1,5 +1,6 @@
 import { episodeNameOf } from "../platform/paths";
 import { KEEP_WORDS_FILE } from "../platform/proofreadCheck";
+import { POSTING_FILE } from "../shared";
 import { escapeHtml } from "./menuScreen";
 import type { WorkSyncView } from "../platform/workSync";
 
@@ -50,6 +51,12 @@ export interface SyncConflictRow {
   decision?: "ours" | "both" | "theirs" | "merge";
 }
 
+/** 選ばずに合わせる行の札（投稿の台帳と編集部の台帳は「印」、指摘対象外は「語」、ほかの設定資料は「項目」） */
+function mergeLabel(path: string): string {
+  if (path.endsWith(`/${KEEP_WORDS_FILE}`)) return "語を合わせる";
+  return path.endsWith(".json") && !path.endsWith(`/${POSTING_FILE}`) ? "項目を合わせる" : DECISION_LABELS.merge;
+}
+
 const DECISION_LABELS = { ours: "こちら", both: "両方", theirs: "あちら", merge: "印を合わせる" } as const;
 
 /** 競合の一覧（取り込むまで出す）。押すと選ぶ画面。選んだ話には選んだものの印 */
@@ -60,7 +67,7 @@ function conflictList(root: string, conflicts: readonly SyncConflictRow[]): stri
     .map((row) => {
       const name = episodeNameOf(row.path);
       const mark = row.decision
-        ? `<span class="flag ok">${row.decision === "merge" && row.path.endsWith(`/${KEEP_WORDS_FILE}`) ? "語を合わせる" : DECISION_LABELS[row.decision]}</span>`
+        ? `<span class="flag ok">${row.decision === "merge" ? mergeLabel(row.path) : DECISION_LABELS[row.decision]}</span>`
         : `<span class="flag shu">選んでください</span>`;
       // 投稿の台帳を合わせる行は押せない（［こちら］を選ぶと、あちらの印を消して送ることになる）
       if (row.decision === "merge") {

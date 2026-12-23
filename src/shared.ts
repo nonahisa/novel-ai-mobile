@@ -264,6 +264,8 @@ export {
   type AcceptedProofreadIssue,
 } from "novel-ai-assistant/src/core/proofreadValidation";
 export { collectWorkStyle, buildStyleNote } from "novel-ai-assistant/src/core/workStyleFacts";
+// 設定資料が同期でぶつかったときの、項目ごとの合わせ（作者の裁定 2026-10-01。`platform/settingsMerge.ts`）
+export { decideSettingsConflict, isSettingsJsonPath } from "novel-ai-assistant/src/core/settingsConflictRule";
 export { KEEP_WORD_SCHEMA_VERSION, isKeptWord, parseKeepWordSet, validateKeepWord, type KeepWord } from "novel-ai-assistant/src/models/keepWord";
 // 異字同訓（本体 v1.10.0。設計書6.9.4・P-55）：拾い出し・使い分けの表・頼みの文・検算は本体のまま（モバイル版は流れだけ）
 export { findIjiDokunCandidatesInFile, mixedIjiDokunGroups, narrowIjiDokunCandidates, type IjiDokunCandidate } from "novel-ai-assistant/src/core/ijiDokunScan";

@@ -266,6 +266,7 @@ export const ACTION_PLACES: Readonly<Record<string, string>> = {
   伏線検知: "話を長押し → 伏線検知",
   伏線回収確認: "話を長押し → 伏線回収確認",
   伏線一覧: "［校正・メモ］→ 作品を見る → 伏線一覧",
+  位置関係の照合: "［校正・メモ］→ 作品を見る → 位置関係",
 };
 
 /** 本体の操作のうち、モバイル版で作ってあるもの（名前 → 開く画面）。`works` は、開いたあと置き場を知らせる */
@@ -294,6 +295,7 @@ export const BUILT_ACTIONS: Readonly<Record<string, ScreenId>> = {
   伏線検知: "works",
   伏線回収確認: "works",
   伏線一覧: "proposals",
+  位置関係の照合: "proposals",
 };
 
 /** 本体の操作のうち、外の URL を開くもの（名前 → `LINKS`） */

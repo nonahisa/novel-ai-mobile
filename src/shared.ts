@@ -547,6 +547,15 @@ export { parseNotationAdvice, type NotationAdvice } from "novel-ai-assistant/src
 // AIに相談（本体の相談パネル・P-21。`docs/AIに相談の調べ.md`）：本文の切り出しは本体のまま。頼みの文は `prompts/workChat.ts` が
 // vscode の型に届くので借りられず、`platform/consult.ts` に置く（本体と同じ文になるかを `consult.test.ts` が照らす）
 export { buildExcerpt } from "novel-ai-assistant/src/core/chatContext";
+// 位置関係の照合（AI を使わない。`platform/locationCheck.ts`）：含む関係の輪・方角・距離の食い違い。判定も、本文のどの行に置くかも本体のまま
+export {
+  buildLocationResolver,
+  findLocationInconsistencies,
+  placeLocationInconsistencies,
+  recordIssueOf,
+  regionStatement,
+  type LocationRecordIssue,
+} from "novel-ai-assistant/src/core/locationConsistency";
 /*
   資料の抽出（人物・場所・能力・組織・世界観。`platform/materialExtract.ts`）。頼みの文・答えの確かめ・同じ人物の見分け・在る資料との
   合わせ方は、全部本体のもの（写しを作らない）。1回の答えに5種類が全部入るので、種類ごとに頼まない（本体と同じ）

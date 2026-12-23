@@ -29,7 +29,7 @@ export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation" | "dev
  * 同じ語が並ぶ行の指摘は、原文が行ぜんたいで語の位置 `targetOffset` を持つか、見つけたときの行 `lineAtDetection` を持つ
  * （本体 1.17.2・1.17.3。`platform/sameLine.ts`）
  */
-export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; compare?: ComparedLine[]; foreshadow?: ForeshadowDraft; resolution?: ResolutionDraft };
+export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; compare?: ComparedLine[]; foreshadow?: ForeshadowDraft; resolution?: ResolutionDraft; /** 位置関係の照合の指摘（AI の矛盾検知と同じ種類で並べるが、走らせ直しは互いに消さない） */ byLocation?: true };
 
 export interface TypoProposal extends ProposalFinding {
   /** 作品（置き場の根から） */
@@ -144,7 +144,7 @@ export function replaceEpisodeProposals(
   kind: ProposalKind = "typo",
   now: Date = new Date()
 ): TypoProposal[] {
-  const kept = list.filter((item) => item.path !== path || kindOf(item) !== kind);
+  const kept = list.filter((item) => item.path !== path || kindOf(item) !== kind || item.byLocation === true);
   const seen = new Set<string>();
   const fresh: TypoProposal[] = [];
   for (const finding of findings) {
@@ -166,6 +166,17 @@ export function replaceWorkProposals(list: readonly TypoProposal[], root: string
     root,
     findings,
     kind,
+    now
+  );
+}
+
+/** 位置関係の照合を走らせ直したら、その作品の前の照合の指摘だけを入れ替える（AI の矛盾検知の指摘は残す。本体と同じ） */
+export function replaceLocationProposals(list: readonly TypoProposal[], root: string, findings: readonly ProposalFinding[], now: Date = new Date()): TypoProposal[] {
+  return addProposals(
+    list.filter((item) => item.root !== root || item.byLocation !== true),
+    root,
+    findings,
+    "contradiction",
     now
   );
 }
@@ -351,7 +362,7 @@ export function renderEntrySheet(which: "episode" | "work", last: { root: string
           ).join(""),
         ]
       : // 作品の全話と、伏線の台帳を見るもの（AI は使わない。2026-12-11 作者の答え「両方に置く」）
-        [`作品を見る・${workName}`, `<button type="button" class="ghost" data-notation-root="${root}">${noteMark("notation")}表記ゆれ</button><button type="button" class="ghost" data-foreshadows-root="${root}">${noteMark("foreshadow")}伏線一覧</button>`];
+        [`作品を見る・${workName}`, `<button type="button" class="ghost" data-notation-root="${root}">${noteMark("notation")}表記ゆれ</button><button type="button" class="ghost" data-foreshadows-root="${root}">${noteMark("foreshadow")}伏線一覧</button><button type="button" class="ghost" data-locations-root="${root}">${noteMark("contradiction")}位置関係</button>`];
   return (
     `<div class="dialog-backdrop note-sheet"><div class="note-sheet-body" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">` +
     `<div class="note-sheet-head"><h2>${escapeHtml(title)}</h2><button type="button" class="ghost" data-answer="no">閉じる</button></div>` +

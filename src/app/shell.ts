@@ -95,6 +95,7 @@ import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
 import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
 import { syncAllWorks } from "./syncAll";
+import { checkLocations, locationCheckText } from "../platform/locationCheck";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
@@ -136,7 +137,7 @@ import { nativePostForm } from "../platform/githubDeviceFlow";
 import { applyLook, parseLook, readLook, renderLookSection, writeLook } from "./look";
 import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeSection, writeColorScheme } from "./colorScheme";
 import { syncStatusBar } from "../platform/statusBarStyle";
-import { PROPOSALS_CHANGED, followLineText, readProposals, renderEntrySheet, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
+import { PROPOSALS_CHANGED, followLineText, readProposals, renderEntrySheet, renderTypoEntry, withoutProposal, replaceLocationProposals, writeProposals, type TypoProposal } from "./typoProposals";
 import { episodeName, mountTypoRun } from "./typoScreen";
 import { mountProofreadSuite, readSuiteChoice } from "./proofreadSuite";
 import { mountSynopsisRun } from "./synopsisScreen";
@@ -3260,6 +3261,36 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     // 見るだけなので、編集部の作品でも開ける
     const foreshadows = target.closest<HTMLElement>("[data-foreshadows-root]")?.dataset.foreshadowsRoot;
     if (foreshadows) return void (location.hash = foreshadowsHash(foreshadows));
+    // 位置関係の照合：AI を使わず、何も書かない。その場で照らして、指摘を一覧に並べる（編集部の作品でも使える）
+    const locations = target.closest<HTMLButtonElement>("[data-locations-root]");
+    if (locations) {
+      const root = locations.dataset.locationsRoot!;
+      locations.disabled = true;
+      void (async () => {
+        const check = await checkLocations(store, root, await undecidedConflictPaths(store, root));
+        if (!host.isConnected) return;
+        host.querySelector(".note-sheet")?.remove();
+        writeProposals(
+          globalThis.localStorage,
+          replaceLocationProposals(readProposals(globalThis.localStorage), root, check.findings.map((finding) => ({ ...finding, byLocation: true as const })))
+        );
+        await paint();
+        if (!host.isConnected) return;
+        if (check.records.length === 0) return toast(locationCheckText(check));
+        // 本文に根拠の無い食い違い（作者が書いた関係どうし）は、飛ぶ先の行が無いので、その場所の資料を開く
+        const picked = await chooseFrom(
+          check.records.map((record, index) => ({ id: String(index), label: `${record.locationName}：${record.summary}` })),
+          "閉じる",
+          `${locationCheckText(check)}\n本文に根拠が無いもの（押すと場所の資料）`
+        );
+        if (picked !== undefined && host.isConnected) location.hash = materialsHash(root, "location", check.records[Number(picked)]!.locationId);
+      })().catch((error: unknown) => {
+        locations.disabled = false;
+        noteFailure("位置関係の照合", error, { 作品: root });
+        toast(`照らせませんでした（${error instanceof Error ? error.message : String(error)}）`);
+      });
+      return;
+    }
     const notation = target.closest<HTMLElement>("[data-notation-root]")?.dataset.notationRoot;
     if (notation) {
       void isEditorWork(store, notation).then((kind) => {

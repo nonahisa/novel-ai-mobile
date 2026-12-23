@@ -154,7 +154,7 @@ import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./epis
  * | `#/works` ほか | 下のタブの画面（`menuPlan.ts` の `TABS`）。［作品］の頭に作品一覧（A） |
  * | `#/work/<作品>` | 話の一覧（B）。下のタブは出したまま、［←］で作品一覧へ |
  * | `#/notation/<作品>` | 表記ゆれ（作品の全話の書き方の揃っていない組を選ぶ。`notationScreen.ts`） |
- * | `#/foreshadows/<作品>` | 伏線一覧（作品の伏線の台帳を見る。`foreshadowListScreen.ts`） |
+ * | `#/foreshadows/<作品>` | 伏線一覧（作品の伏線の台帳を見る・未回収と意図して開けたままを入れ替える。`foreshadowListScreen.ts`） |
  * | `#/suite/<作品>/<作品の中の場所>` | 上のバーの［校正］のまとめ実行（この話か作品全体は端末に覚えた選び。`proofreadSuite.ts`） |
  * | `#/episode/<作品>/<作品の中の場所>` | 原稿エディター（C）。下のタブを隠し、［←］で話の一覧へ |
  * | `#/all` | すべての機能（検索欄つきの一覧） |
@@ -1066,6 +1066,10 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       case "foreshadows":
         lastTabHash = "#/proposals";
         mountForeshadowList(screen, {
+          toast,
+          busyRepos: () => busyRepos(),
+          undecidedConflicts: () => undecidedConflictPaths(store, route.root),
+          ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
           store,
           root: route.root,
           title: readWorkLayout(store, route.root).then((layout) => layout.title, () => route.root),

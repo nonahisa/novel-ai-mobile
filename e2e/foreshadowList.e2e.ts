@@ -3,7 +3,7 @@ import { openWithWorks, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **伏線一覧**：［校正・メモ］の頭の［作品を見る］→［伏線一覧］。台帳（`設定/foreshadows/`）を、未回収から順に並べる。
- * AI は使わない。作品は作り物だけ
+ * ［未回収］［意図して開けたまま］は、台帳の状態の字だけを替える。AI は使わない。作品は作り物だけ
  */
 const ROOT = "灯台守_確認用";
 const EPISODE = `${ROOT}/本文/第1話 時計.txt`;
@@ -35,6 +35,29 @@ test("［作品を見る］の窓から開き、未回収・回収済みの順�
   await page.locator(".appbar-back").click();
   await expect(page).toHaveURL(/#\/proposals$/);
   expect(await readFakeFile(page, CLOCK)).toBe(WORKS[CLOCK]);
+});
+
+test("［意図して開けたまま］を押すと、その伏線の状態だけが替わって見出しを移る。［未回収］で元のファイルと同じに戻る", async ({ page }) => {
+  await openWithWorks(page, LIST, WORKS);
+  const card = page.locator(".foreshadow-card", { hasText: "銀の懐中時計" });
+  await expect(card.locator('[aria-checked="true"]')).toHaveText("未回収");
+  // 回収済みの伏線は替えられない
+  await expect(page.locator(".foreshadow-card", { hasText: "古い手紙" }).locator("[data-openness]")).toHaveCount(0);
+  await card.locator('[data-openness="intentional"]').click();
+  await expect(page.locator("#toast")).toHaveText("伏線「銀の懐中時計」を意図して開けたままにしました");
+  await expect(page.locator("#foreshadowSlot h2")).toHaveText(["意図して開けたまま・1件", "回収済み・1件"]);
+  await expect(card.locator('[aria-checked="true"]')).toHaveText("意図して開けたまま");
+  expect(await readFakeFile(page, CLOCK)).toBe(WORKS[CLOCK]!.replace('"status":"open"', '"status":"intentional"'));
+  expect(await readFakeFile(page, LETTER)).toBe(WORKS[LETTER]);
+  await card.locator('[data-openness="open"]').click();
+  await expect(page.locator("#toast")).toHaveText("伏線「銀の懐中時計」を未回収に戻しました");
+  expect(await readFakeFile(page, CLOCK)).toBe(WORKS[CLOCK]);
+});
+
+test("編集部の作品では、見られるが状態は変えられない", async ({ page }) => {
+  await openWithWorks(page, LIST, { ...WORKS, [`${ROOT}/.aiwriter/editor-share-manifest.json`]: "{}" });
+  await expect(page.locator(".foreshadow-card")).toHaveCount(2);
+  await expect(page.locator("[data-openness]")).toHaveCount(0);
 });
 
 test("無い・読めないを分けて出す", async ({ page }) => {

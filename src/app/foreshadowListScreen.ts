@@ -1,6 +1,7 @@
 import { noteFailure } from "../platform/failureLog";
 import type { FileStore } from "../platform/fileStore";
-import { readForeshadowLedger, type ForeshadowLedger } from "../platform/foreshadowStore";
+import { isEditorWork } from "../platform/editorWorkspace";
+import { readForeshadowLedger, setForeshadowOpenness, type ForeshadowLedger, type ForeshadowOpenness } from "../platform/foreshadowStore";
 import { readWorkLayout } from "../platform/workScan";
 import { FORESHADOW_STATUS_LABELS, type Foreshadow } from "../shared";
 import { escapeHtml, renderAppBar } from "./menuScreen";
@@ -12,13 +13,21 @@ import { escapeHtml, renderAppBar } from "./menuScreen";
  *
  * - **「無い」と「在るのに読めない」を分ける**：1件も無い・在るのにどれも読めない・何件かだけ読めない・台帳ごと読めない
  * - 読めない件は、ファイルの名前と訳を下に並べる（黙って減らさない）
- * - AI は使わない。編集部の作品でも見られる
+ * - 札の［未回収］［意図して開けたまま］で状態を入れ替える（いまの状態に印が付く）。替わるのは状態の字だけ。取り消しは押し直すだけ
+ *   なので、確認は出さない。回収済みの伏線には出さない（［回収済み］にするのは、番号の決め方が決まるまで閉じてある。310章）
+ * - AI は使わない。編集部の作品でも見られるが、状態は変えられない（台帳は作者のもの。見分けられないときも出さない）
  */
 export interface ForeshadowListDeps {
   store: FileStore;
   root: string;
   title: Promise<string>;
   stillHere: () => boolean;
+  toast: (text: string) => void;
+  beforeWrite?: (path: string) => Promise<void>;
+  /** いま同期している置き場 */
+  busyRepos: () => readonly string[];
+  /** 取ってきた版と競合していて、まだ選んでいないファイル */
+  undecidedConflicts: () => Promise<readonly string[]>;
 }
 
 const STATUS_ORDER = ["open", "intentional", "resolved"] as const satisfies readonly Foreshadow["status"][];
@@ -36,7 +45,17 @@ function place(label: string, chapter: number | null, quote: string): [string, s
   return quote.trim() ? [`${label}（${chapterText(chapter)}）`, quote.trim()] : [label, chapterText(chapter)];
 }
 
-function renderRecord(record: Foreshadow): string {
+const OPENNESS = ["open", "intentional"] as const satisfies readonly ForeshadowOpenness[];
+
+function renderOpenness(record: Foreshadow): string {
+  if (record.status === "resolved") return "";
+  const buttons = OPENNESS.map(
+    (status) => `<button type="button" role="radio" aria-checked="${record.status === status}"${record.status === status ? ' class="on"' : ""} data-openness="${status}">${FORESHADOW_STATUS_LABELS[status]}</button>`
+  );
+  return `<div class="variant-options" role="radiogroup" aria-label="状態">${buttons.join("")}</div>`;
+}
+
+function renderRecord(record: Foreshadow, editable: boolean): string {
   const rows = [
     place("張った所", record.plantedChapter, record.plantedQuote),
     // 回収予定は未回収のものだけ（回収済みなら、実際に回収した話が下に出る。本体と同じ）
@@ -47,12 +66,12 @@ function renderRecord(record: Foreshadow): string {
   return (
     `<li class="foreshadow-card" data-foreshadow-id="${escapeHtml(record.id)}"><h3>${escapeHtml(record.label)}</h3>` +
     (record.note.trim() ? `<p class="foreshadow-note">${escapeHtml(record.note.trim())}</p>` : "") +
-    `<dl class="proposal-compare">${rows.map(([label, text]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(text)}</dd>`).join("")}</dl></li>`
+    `<dl class="proposal-compare">${rows.map(([label, text]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(text)}</dd>`).join("")}</dl>${editable ? renderOpenness(record) : ""}</li>`
   );
 }
 
-/** 一覧の中身（DOM の無い試験で確かめる） */
-export function renderForeshadowList(ledger: ForeshadowLedger): string {
+/** 一覧の中身（DOM の無い試験で確かめる）。`editable` は作者の作品だけ */
+export function renderForeshadowList(ledger: ForeshadowLedger, editable = false): string {
   const { records, errors } = ledger;
   if (records.length === 0 && errors.length === 0) return `<p class="menu-empty">登録してある伏線はまだありません</p>`;
   const unreadable =
@@ -60,7 +79,7 @@ export function renderForeshadowList(ledger: ForeshadowLedger): string {
   const sections = STATUS_ORDER.map((status) => {
     const group = sortForReading(records.filter((record) => record.status === status));
     if (group.length === 0) return "";
-    return `<section class="menu-section" data-foreshadow-status="${status}"><h2>${FORESHADOW_STATUS_LABELS[status]}・${group.length}件</h2><ul class="foreshadow-list">${group.map(renderRecord).join("")}</ul></section>`;
+    return `<section class="menu-section" data-foreshadow-status="${status}"><h2>${FORESHADOW_STATUS_LABELS[status]}・${group.length}件</h2><ul class="foreshadow-list">${group.map((record) => renderRecord(record, editable)).join("")}</ul></section>`;
   });
   const details =
     errors.length === 0
@@ -69,21 +88,64 @@ export function renderForeshadowList(ledger: ForeshadowLedger): string {
   return unreadable + sections.join("") + details;
 }
 
+/** 状態を入れ替え、知らせの文を返す。書いたかもしれないので、呼ぶ側は読み直して描く */
+export async function changeOpenness(deps: Omit<ForeshadowListDeps, "title" | "stillHere" | "toast">, id: string, change: { from: ForeshadowOpenness; to: ForeshadowOpenness }): Promise<string> {
+  try {
+    if ((await isEditorWork(deps.store, deps.root)) !== false) return "編集部として受け取った作品なので、伏線の記録は書き換えられません";
+    const { settings } = await readWorkLayout(deps.store, deps.root);
+    const head = `${settings}/foreshadows/${id}`.normalize("NFC");
+    if ((await deps.undecidedConflicts()).some((path) => [`${head}.json`, `${head}_`].some((name) => path.normalize("NFC").startsWith(name)))) return "この伏線は競合が残っています。同期の画面で選んでから押してください";
+    if (deps.busyRepos().includes(deps.root.split("/")[0]!)) return "この作品はいま同期しています。済んでから押してください";
+    const result = await setForeshadowOpenness(deps.store, settings, id, change, deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {});
+    switch (result.kind) {
+      case "changed":
+        return change.to === "open" ? `伏線「${result.label}」を未回収に戻しました` : `伏線「${result.label}」を意図して開けたままにしました`;
+      case "stale":
+        return `伏線「${result.label}」の状態は、もう変わっています`;
+      case "missing":
+        return "伏線の記録が見つからないか読めないので、書きませんでした";
+      case "refused":
+        return result.detail;
+    }
+  } catch (error) {
+    noteFailure("伏線の状態", error);
+    return "伏線の状態を変えられませんでした。もう一度押してください";
+  }
+}
+
 export function mountForeshadowList(screen: HTMLElement, deps: ForeshadowListDeps): void {
   screen.innerHTML = `${renderAppBar("伏線一覧", { back: true, subId: "foreshadowSub" })}<div id="foreshadowSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#foreshadowSlot")!;
-  void (async () => {
+  let busy = false;
+  const paint = async () => {
     try {
       const { settings } = await readWorkLayout(deps.store, deps.root);
-      const [ledger, title] = await Promise.all([readForeshadowLedger(deps.store, settings), deps.title]);
+      const [ledger, title, editor] = await Promise.all([readForeshadowLedger(deps.store, settings), deps.title, isEditorWork(deps.store, deps.root).catch(() => "unknown" as const)]);
       if (!deps.stillHere()) return;
       screen.querySelector<HTMLElement>("#foreshadowSub")!.textContent = title;
-      slot.innerHTML = renderForeshadowList(ledger);
+      slot.innerHTML = renderForeshadowList(ledger, editor === false);
     } catch (error) {
       noteFailure("伏線一覧（読み込み）", error);
       if (deps.stillHere()) slot.innerHTML = `<p class="flag shu long">${escapeHtml(`伏線の記録を読めませんでした：${error instanceof Error ? error.message : String(error)}`)}</p>`;
     } finally {
       slot.removeAttribute("aria-busy");
     }
-  })();
+  };
+  void paint();
+  slot.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-openness]");
+    const id = button?.closest<HTMLElement>("[data-foreshadow-id]")?.dataset.foreshadowId;
+    if (!button || !id || busy || button.getAttribute("aria-checked") === "true") return;
+    busy = true;
+    const to = button.dataset.openness as ForeshadowOpenness;
+    void changeOpenness(deps, id, { from: to === "open" ? "intentional" : "open", to })
+      .then(async (text) => {
+        if (!deps.stillHere()) return;
+        await paint();
+        if (deps.stillHere()) deps.toast(text);
+      })
+      .finally(() => {
+        busy = false;
+      });
+  });
 }

@@ -64,5 +64,8 @@ describe("競合を選ぶ画面", () => {
     expect(visibleText(html)).toContain("印を合わせる");
     expect(html).not.toContain(`data-conflict="設定/投稿状態.json"`);
     expect(html).toContain(`data-merged-ledger="設定/投稿状態.json"`);
+    const words = renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready", [{ path: "設定/keep_words.json", decision: "merge" }]);
+    expect(visibleText(words)).toContain("語を合わせる");
+    expect(words).not.toContain("data-conflict=");
   });
 });

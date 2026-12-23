@@ -8,7 +8,9 @@ import { FileExistsError, dirname, joinStorePath, normalizeStorePath, type FileS
 import type { createGitFs } from "./gitFs";
 import { gitHttp } from "./gitHttp";
 import { POSTING_FILE, mergeProposalJsonl } from "../shared";
+import { mergeKeepWordTexts } from "./keepWordMerge";
 import { mergePostingLedgerTexts } from "./postingMark";
+import { KEEP_WORDS_FILE } from "./proofreadCheck";
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
 import { collectChanges } from "./workPush";
 
@@ -48,6 +50,9 @@ import { collectChanges } from "./workPush";
  *   （`decision: "merge"`）と決めた扱いにするだけで、何も書かない。書くのは取り込むとき（`integrateIncoming`）、HEAD を進める直前だけ
  *   （あちらの台帳にこちらの印を足して作業の木へ。書く直前に、こちらの中身が分けたときのままか確かめる）。話の競合が残っているあいだは、
  *   台帳も動かさない。作者が台帳を自分で選んだら、そちらが勝つ。合わせられなければ、いつもどおり選ぶ
+ *
+ * - **指摘対象外の記録（`keep_words.json`）は、両側の足した・外したを当てて合わせる**（2026-12-24。`keepWordMerge.ts`）。扱いは投稿の
+ *   台帳と同じ「合わせると決めた」形。片側がファイルごと消した・壊れているなどで合わせられなければ、いつもどおり選ぶ
  *
  * 選んだ結果（［こちら］［両方残す］）は、端末の中だけの控え（`.git/novelai-conflict-choices.json`。
  * 送らない）に、あちらの版とこちらの中身の名前と一緒に残す。どちらかが変われば控えは効かなくなり、
@@ -363,7 +368,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
 }
 
 /**
- * 競合した投稿の台帳を、両方の印を残して合わせられるなら、合わせた中身を返す（何も書かない）。台帳でない・合わせられなければ undefined
+ * 競合した台帳（投稿・編集部・指摘対象外）を、両方の印を残して合わせられるなら、合わせた中身を返す（何も書かない）。台帳でない・合わせられなければ undefined
  */
 async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Promise<string | undefined> {
   // 編集部の台帳（提案・鍵・編集履歴。1行1件で足すだけ）は、両方の行を残して合わせる（本体の `mergeProposalJsonl`：あちらの行の
@@ -378,6 +383,17 @@ async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Pr
     }
   }
   const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
+  if (name === KEEP_WORDS_FILE && entry.ours !== null && entry.theirs !== null) {
+    try {
+      const blob = async (oid: string) => decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid })).blob);
+      const [ours, theirs] = [decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array)), await blob(entry.theirs)];
+      // 書き戻しはこちらの文字コードで行う。Shift_JIS だと、あちらの字を書けずに受信が止まり続けることがあるので、作者が選ぶ形にする
+      if (ours.encoding === "shift_jis") return undefined;
+      return mergeKeepWordTexts(entry.base === null ? undefined : (await blob(entry.base)).text, ours.text, theirs.text);
+    } catch {
+      return undefined;
+    }
+  }
   if (name !== POSTING_FILE || entry.base === null || entry.ours === null || entry.theirs === null) return undefined;
   try {
     const blobText = async (oid: string) => decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid })).blob).text;

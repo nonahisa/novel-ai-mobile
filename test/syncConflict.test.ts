@@ -607,6 +607,46 @@ describe("開いている話は、取り込む前に保存を済ませる（2026
   });
 });
 
+describe("指摘対象外の記録がぶつかったら、足した・外したを合わせる（2026-12-24）", () => {
+  const FILE = "設定/keep_words.json";
+  const words = (...list: string[]) => `${JSON.stringify({ schemaVersion: 1, words: list.map((word) => ({ word, note: "", addedAt: "2026-12-24" })) }, null, 2)}\n`;
+  const wordsIn = (text: string | undefined) => (JSON.parse(text!) as { words: { word: string }[] }).words.map((entry) => entry.word);
+
+  test("両方の端末が初めて作っても、選ばずに取り込み、両方の語が残る。こちらの語は、送っていない変更として残る", async () => {
+    const { fs, theirs, io } = await setup();
+    const remote = await theirs({ [FILE]: words("はよ") });
+    await writeWork(fs, FILE, words("ほな"));
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated", kept: [FILE] });
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(remote);
+    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["はよ", "ほな"]);
+    expect((await collectChanges(fs, DIR, [])).map((change) => change.path)).toEqual([FILE]);
+  });
+
+  test("壊れている・Shift_JIS・片側がファイルごと消したときは、いつもどおり選ぶまで何も動かさない", async () => {
+    for (const [ours, their] of [["{壊れ", words("はよ")], [words("ほな"), "{壊れ"], [sjis(words("ほな")), words("はよ")]] as [Content, Content][]) {
+      const { fs, theirs, io, base } = await setup();
+      await theirs({ [FILE]: their });
+      await writeWork(fs, FILE, ours);
+      expect(await integrateIncoming(io)).toMatchObject({ kind: "conflicts" });
+      expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
+      expect(await readWork(fs, FILE)).toEqual(typeof ours === "string" ? utf8(ours) : ours);
+    }
+  });
+
+  test("自分で［あちら］と選んだら、そちらが勝つ。原稿の競合は、今までどおり選ぶ", async () => {
+    const { fs, theirs, io } = await setup();
+    await theirs({ [FILE]: words("はよ"), "本文/第2話.txt": "パソコンで直した\n" });
+    await writeWork(fs, FILE, words("ほな"));
+    await writeWork(fs, "本文/第2話.txt", "スマホで直した\n");
+    expect((await planIncoming(io)).conflicts.map((entry) => [entry.path, entry.decision])).toEqual([["本文/第2話.txt", undefined], [FILE, "merge"]]);
+    const material = (await readConflict({ ...io, path: FILE }))!;
+    expect((await applyConflictChoice({ ...io, material, choice: "theirs" })).ok).toBe(true);
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "conflicts" });
+    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["はよ"]);
+    expect(textOf(await readWork(fs, "本文/第2話.txt"))).toBe("スマホで直した\n");
+  });
+});
+
 describe("投稿の台帳がぶつかったら、両方の印を残して合わせる（2026-11-28 作者の答え）", () => {
   const p1 = { episodePath: "本文/第1話.txt", site: "kakuyomu", postedAt: "2026-11-01T00:00:00.000Z" };
   const mine = { episodePath: "本文/第2話.txt", site: "kakuyomu", postedAt: "2026-11-28T00:00:00.000Z" };

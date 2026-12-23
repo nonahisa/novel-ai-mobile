@@ -207,7 +207,10 @@ function proposalOf(kind: EnrichKind, record: EnrichRecord, target: RecordFile |
   const changes = [...diff.changes];
   // 欄の見た目は同じで、話ごとの記録や引用だけが増えることがある。黙って書かず、そう言う
   if (changes.length === 0) changes.push({ label: "話ごとの記録", before: "", after: "どの話に書いてあったかの記録だけが増えます" });
-  const replaces = target ? changes.filter((change) => !ADD_ONLY_LABELS.has(change.label) && change.before !== "" && !change.after.includes(change.before)) : [];
+  // 並びの欄（関係・呼称など）は、在った1つが消える・言い換わるときだけ「替わる」に数える（本体が同じ相手の関係をまとめることがある）
+  const swaps = (change: FieldChange) =>
+    ADD_ONLY_LABELS.has(change.label) ? (change.entries ?? []).some((entry) => entry.state === "removed") : change.before !== "" && !change.after.includes(change.before);
+  const replaces = target ? changes.filter(swaps) : [];
   const blocked = target ? (waiting.has(record.id) && kind === "character" ? WAITING_TEXT : touchedProblem(target.record, record)) : undefined;
   return {
     key: keyOf(kind, record.id),

@@ -199,6 +199,10 @@ export interface ExtractOutcome {
   skippedPeople: string[];
   /** 同じ物かもしれない組（自動ではまとめない） */
   lookAlikes: [string, string][];
+  /** 今の値と違う答えの数（今の値は変えず、食い違いとして記録に残る） */
+  conflicts: number;
+  /** 同じ一人称の人が何人もいて、誰の語りか決められず、案にしなかった語り手 */
+  unplacedNarrators: { firstPerson: string; candidates: string[] }[];
   /** 読み取れた能力の総称と決まり（書かない。見せるだけ） */
   abilitySystem: { term: string | null; rules: string[] };
   /** 語り手の取り違えかもしれない話の知らせ（値は動かしていない） */
@@ -281,6 +285,8 @@ export async function runExtract(material: ExtractMaterial, call: ModelCall, opt
       ...plan.settings.abilityMerge.mergeCandidates.map((pair) => pair.names),
       ...plan.settings.worldMerge.mergeCandidates.map((pair) => pair.names),
     ],
+    conflicts: [plan.people, plan.settings.abilityMerge, plan.settings.organizationMerge, plan.settings.locationMerge, plan.settings.worldMerge].reduce((sum, merge) => sum + (merge?.conflicts.length ?? 0), 0),
+    unplacedNarrators: plan.people?.unplacedNarrators ?? [],
     abilitySystem: { term: collected.abilityTerm, rules: collected.rules },
     notices: await narratorNotices(material, plan.people),
     answers,

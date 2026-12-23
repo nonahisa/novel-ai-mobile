@@ -233,6 +233,7 @@ describe("守り：作者の書いた設定資料を変えない", () => {
     const store = storeWith({ [MINATO]: minato({ ...authored, appearedChapters: [1] }) });
     const outcome = await run(store);
     const proposal = named(outcome, "ミナト");
+    expect(outcome.conflicts).toBe(1);
     expect(proposal.replaces).toEqual([]);
     expect(proposal.changes.map((change) => change.label)).not.toContain("紹介");
     await write(store, outcome.proposals, [proposal.key]);
@@ -281,6 +282,19 @@ describe("守り：作者の書いた設定資料を変えない", () => {
     expect(proposal.replaces).toEqual([expect.objectContaining({ label: "外見", before: "黒い髪", after: "白い髪" })]);
     expect(proposal.preselected).toBe(false);
     expect(proposal.blocked).toBeUndefined();
+  });
+
+  it("今ある関係が1つにまとまって消えるなら、足すだけとは数えず、初めから選ばない", async () => {
+    // 本体は、敬称ちがいの同じ相手（ばあさん・おばあさん）の同じ関係を1つにまとめる
+    const relation = (name: string) => ({ name, relation: "祖母" });
+    const of = async (names: string[]) =>
+      named(await run(storeWith({ [MINATO]: minato({ relations: names.map(relation), appearedChapters: [1] } as unknown as Partial<Character>) }), fakeAi([["銀色の髪", answer({ characters: [person({ name: "ミナト", relations: [{ name: "トウジ", relation: "友人" }], evidence: "ミナトは灯台の階段を上がった" })] })]])), "ミナト");
+    const merged = await of(["ばあさん", "おばあさん"]);
+    expect(merged.replaces.map((change) => change.label)).toEqual(["関係"]);
+    expect(merged.preselected).toBe(false);
+    const added = await of(["ばあさん"]);
+    expect(added.changes.map((change) => change.label)).toContain("関係");
+    expect(added.preselected).toBe(true);
   });
 
   it("書く直前の検め：作者だけの欄が変わった記録は、書かずに訳を返す", async () => {

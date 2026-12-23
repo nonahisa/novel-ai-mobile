@@ -135,7 +135,7 @@ describe("画面に出す形", () => {
     const html = renderProposalItem(saved[0]!);
     expect(html).not.toContain("data-foreshadow");
     expect(html).not.toContain("data-accept");
-    expect(html).toContain("2行・伏線の回収・銀の懐中時計：持ち主が明かされた");
+    expect(html).toContain("2行・伏線の回収・</span>銀の懐中時計：持ち主が明かされた");
     expect(foreshadowButton(saved[0]!, true)).toContain("回収済み");
     expect(parseProposals(JSON.stringify([{ ...saved[0], resolution: { ...DRAFT, id: 1 } }]))).toEqual([]);
   });

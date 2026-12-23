@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { listFakeFiles, openWithWorks, readFakeFile } from "./support/fakeWorks";
+import { listFakeFiles, openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **伏線検知**（引継ぎ書 310章）：話の長押し → 見積もりの4行 → ［校正・メモ］に候補 → ［登録］で、作品の伏線の台帳に1件だけ書く。
@@ -64,7 +64,7 @@ test("候補を［登録］すると、台帳に1件だけ書く。番号は在�
   await items.filter({ hasText: "銀の懐中時計" }).locator("[data-foreshadow]").click();
   await expect(page.locator("#toast")).toHaveText("伏線「銀の懐中時計」を登録しました");
   await expect(items).toHaveCount(1);
-  await items.locator("[data-dismiss]").click();
+  await pressOnNote(page, items, "[data-dismiss]");
   await expect(items).toHaveCount(0);
 
   const written = JSON.parse((await readFakeFile(page, `${DIR}/foreshadow_005_銀の懐中時計.json`))!);
@@ -79,7 +79,7 @@ test("電話の幅の全画面でも［登録］できる", async ({ page }) => 
   await openEstimate(page, JSON.stringify({ foreshadows: [clock] }));
   await runIt(page);
   await page.locator('#typoAfter [data-tab="proposals"]').click();
-  await page.locator('.proposal[data-kind="foreshadow"] .proposal-why').click();
+  await page.locator('.proposal[data-kind="foreshadow"]').click();
   const focus = page.locator(".note-focus");
   await expect(focus.locator(".note-focus-mark")).toHaveText(clock.quote);
   await focus.locator("[data-foreshadow]").click();
@@ -114,7 +114,7 @@ test("既定では［登録］を出さない。候補は見られ、全画面�
   await page.locator('#typoAfter [data-tab="proposals"]').click();
   const item = page.locator('.proposal[data-kind="foreshadow"]');
   await expect(item.locator(".proposal-actions button")).toHaveText(["見送る"]);
-  await item.locator(".proposal-why").click();
+  await item.click();
   await expect(page.locator(".note-focus-item .proposal-actions button")).toHaveText(["見送る", "開く"]);
   expect((await listFakeFiles(page, `${DIR}/`)).filter((name) => name.endsWith(".json"))).toHaveLength(1);
 });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openWithWorks, readFakeFile } from "./support/fakeWorks";
+import { openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **矛盾検知**（引継ぎ書 309章）：話の長押し → 見積もりの4行 → 有料の確認（設定資料と前の話も送ることを出す）→ 指摘1件ごとに確かめ →
@@ -74,7 +74,7 @@ test("見積もりの4行 → 確認で設定資料も送ると出る → 確か
   await expect(item.locator("dd")).toHaveText(["左目の下にほくろがある", "右目の下にほくろがある"]);
   await expect(item.locator("[data-accept]")).toHaveCount(0);
   expect(await readFakeFile(page, PATH)).toBe(BODY);
-  await item.locator("[data-dismiss]").click();
+  await pressOnNote(page, item, "[data-dismiss]");
   await expect(item).toHaveCount(0);
 });
 

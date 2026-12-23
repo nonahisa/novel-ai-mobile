@@ -71,7 +71,7 @@ import { collectNoteGroups, renderNoteFocus, renderNoteGroups, type NoteGroup } 
 import { nextAction } from "../platform/githubCommitApi";
 import { copyRepoOf, mergeCopyLedgers, newProposalCount, readAuthorProposals, readCopyFile, readCopyLedgers, readEditingSite, unreturnedDecisionCount } from "../platform/editorCopy";
 import { shareFailureText, shareWithEditor } from "../platform/editorShare";
-import { editorHeadline } from "./noteBoard";
+import { editorHeadline, noteKey } from "./noteBoard";
 import { locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../platform/editorLedger";
 import { toStorePath } from "../platform/paths";
 import { renderEditorMenu } from "./editorMenu";
@@ -133,7 +133,7 @@ import { nativePostForm } from "../platform/githubDeviceFlow";
 import { applyLook, parseLook, readLook, renderLookSection, writeLook } from "./look";
 import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeSection, writeColorScheme } from "./colorScheme";
 import { syncStatusBar } from "../platform/statusBarStyle";
-import { PROPOSALS_CHANGED, followLineText, readProposals, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
+import { PROPOSALS_CHANGED, followLineText, readProposals, renderEntrySheet, renderTypoEntry, withoutProposal, writeProposals, type TypoProposal } from "./typoProposals";
 import { episodeName, mountTypoRun } from "./typoScreen";
 import { mountProofreadSuite, readSuiteChoice } from "./proofreadSuite";
 import { mountSynopsisRun } from "./synopsisScreen";
@@ -412,22 +412,8 @@ export function episodeHash(root: string, path: string): string {
   return `#/episode/${encodeURIComponent(root)}/${encodeURIComponent(path.slice(root.length + 1))}`;
 }
 
-/** 誤字脱字を走らせる画面（見積もり F） */
-export function typoHash(root: string, path: string): string {
-  return episodeHash(root, path).replace("#/episode/", "#/typo/");
-}
-
 export function synopsisHash(root: string, path: string): string {
   return episodeHash(root, path).replace("#/episode/", "#/synopsis/");
-}
-
-export function proofreadHash(root: string, path: string): string {
-  return episodeHash(root, path).replace("#/episode/", "#/proofread/");
-}
-
-/** 異字同訓を走らせる画面（推敲と同じ見積もり。2026-12-06 作者の答え「両方とも作る」） */
-export function ijiDokunHash(root: string, path: string): string {
-  return episodeHash(root, path).replace("#/episode/", "#/ijidokun/");
 }
 
 /** AI で1話を見る画面の種類（`#/typo/`・`#/proofread/`・`#/ijidokun/`） */
@@ -3061,6 +3047,9 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
   const host = screen.querySelector<HTMLElement>("#proposalsRoot");
   if (!host) return;
   const slot = host.querySelector<HTMLElement>("#proposalSlot");
+  // iPad の横では、一覧と本文を上のバーと下のタブのあいだに収める（字の大きさや切り欠きで高さが変わるので測る。`style.css`）
+  host.style.setProperty("--note-top", `${Math.round(host.getBoundingClientRect().top + window.scrollY)}px`);
+  host.style.setProperty("--note-tabs", `${document.querySelector<HTMLElement>("#tabbar")?.offsetHeight ?? 64}px`);
   /** 編集部の作品の指摘は、本文に当てず提案として置く（3. 機械による検出。設計書 13.4）。その作品の根 */
   const editorRootsSeen = new Set<string>();
   const labelEditorAccepts = () => {
@@ -3098,6 +3087,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     shownBulk = bulkGroupsOf(readProposals(globalThis.localStorage), roots);
     slot.innerHTML = renderBulkRows(shownBulk, readBulkRecords(globalThis.localStorage), roots) + renderNoteGroups(groups);
     slot.removeAttribute("aria-busy");
+    // 1件を出したまま一覧が替わったら（iPad の横でまとめて採ったときなど）、同じ1件を出し直す。もう無ければ閉じる
+    if (shownNote && host.querySelector(".note-focus")) void openNote(shownNote.path, shownNote.key);
     // 編集部の作品：AI の指摘は［提案として置く］、編集者の提案（自分が置いたもの）に採否のボタンは出さない
     for (const group of slot.querySelectorAll<HTMLElement>("[data-editor-work]")) {
       editorRootsSeen.add(group.dataset.noteRoot!);
@@ -3107,63 +3098,91 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     }
     labelEditorAccepts();
   };
+  /** いま1件の画面に出している行（描き直しても・矢印で送っても、位置でなくこの印で引く） */
+  let shownNote: { path: string; key: string } | undefined;
+  let focusSeq = 0;
+  /** iPad の横では一覧が左に残るので、出している行に印を付ける */
+  const markShown = () => {
+    for (const on of slot?.querySelectorAll(".note-row.on") ?? []) on.classList.remove("on");
+    if (!shownNote || !host.querySelector(".note-focus")) return;
+    const index = shownGroups.find((item) => item.path === shownNote?.path)?.rows.findIndex((row) => noteKey(row) === shownNote?.key) ?? -1;
+    const group = [...(slot?.querySelectorAll<HTMLElement>("[data-note-path]") ?? [])].find((el) => el.dataset.notePath === shownNote?.path);
+    if (index >= 0) group?.querySelectorAll(".note-row")[index]?.classList.add("on");
+  };
+  const closeNote = () => {
+    focusSeq++;
+    shownNote = undefined;
+    host.querySelector(".note-focus")?.remove();
+    markShown();
+  };
+  /** 1件を出す（電話の幅は全画面、iPad の横は一覧の右。`noteTab.ts` の `renderNoteFocus`）。本文は毎回読み直す */
+  const openNote = async (path: string, key: string) => {
+    const seq = ++focusSeq;
+    const shown = shownGroups.find((item) => item.path === path);
+    const index = shown?.rows.findIndex((row) => noteKey(row) === key) ?? -1;
+    const row = shown?.rows[index];
+    if (!shown || !row) return closeNote();
+    try {
+      // 編集者の提案は、［採る］と同じメモの印で行を決めて光らせる
+      const [content, markers] = await Promise.all([
+        readTextFile(store, shown.path),
+        row.kind === "editor" ? acceptMarkersFor(store, shown.root, row.proposal) : ("unreadable" as const),
+      ]);
+      if (seq !== focusSeq || !host.isConnected) return;
+      host.querySelector(".note-focus")?.remove();
+      host.insertAdjacentHTML("beforeend", renderNoteFocus(shown, content.text.replace(/\r\n?/g, "\n"), row, markers, { index, total: shown.rows.length }));
+    } catch {
+      return toast("本文を読めませんでした");
+    }
+    const panel = host.querySelector<HTMLElement>(".note-focus")!;
+    if (shown.editorWork) {
+      for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
+      for (const button of panel.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
+      for (const button of panel.querySelectorAll<HTMLElement>("[data-foreshadow]")) button.remove();
+    }
+    // 本文の欄の中だけを送る（scrollIntoView は、iPad の横で一覧ごとページを動かす）
+    const text = panel.querySelector<HTMLElement>(".note-focus-text")!;
+    const line = panel.querySelector<HTMLElement>("#noteFocusCurrent");
+    if (line) text.scrollTop += line.getBoundingClientRect().top + line.offsetHeight / 2 - text.getBoundingClientRect().top - text.clientHeight / 2;
+    shownNote = { path, key };
+    markShown();
+  };
   void paint();
   const repaint = (list: TypoProposal[]) => {
     writeProposals(globalThis.localStorage, list);
     void paint();
   };
   let busy = false;
-  // 「AI で見る」の2つ：AI が使えなければ灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
+  // ［AI で見る］の窓：AI が使えなければ灰色にし、押すと訳を出す（2026-11-30 作者の答え。`aiReach.ts`）
   let blocks = new Map<AiAction, AiBlock>();
-  void aiBlocksNow(["typo", "proofread", "ijidokun", "deviation"]).then((found) => {
+  const markChecks = () => {
+    for (const button of host.querySelectorAll<HTMLElement>("[data-check]")) markAiOff(button, blocks.has(button.dataset.check as CheckKind));
+  };
+  void aiBlocksNow([...CHECK_KINDS]).then((found) => {
     blocks = found;
-    const typo = host.querySelector<HTMLElement>("[data-typo-path]");
-    const proofread = host.querySelector<HTMLElement>("[data-proofread-path]");
-    const ijidokun = host.querySelector<HTMLElement>("[data-ijidokun-path]");
-    if (typo) markAiOff(typo, found.has("typo"));
-    if (proofread) markAiOff(proofread, found.has("proofread"));
-    if (ijidokun) markAiOff(ijidokun, found.has("ijidokun"));
-    const deviation = host.querySelector<HTMLElement>("[data-deviation-path]");
-    if (deviation) markAiOff(deviation, found.has("deviation"));
+    markChecks();
   });
   host.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
-    const entry = target.closest<HTMLElement>("[data-typo-path]");
-    const proofreadEntry = target.closest<HTMLElement>("[data-proofread-path]");
-    const ijidokunEntry = target.closest<HTMLElement>("[data-ijidokun-path]");
-    const deviationEntry = target.closest<HTMLElement>("[data-deviation-path]");
-    if (deviationEntry?.dataset.deviationPath && deviationEntry.dataset.deviationRoot) {
-      const { deviationRoot, deviationPath } = deviationEntry.dataset;
+    // 頭の［AI で見る］［作品を見る］：下から窓を出す。背景か［閉じる］で閉じる
+    const entry = target.closest<HTMLElement>("[data-note-entry]")?.dataset.noteEntry;
+    const last = entry ? lastEpisodeInWorks() : undefined;
+    if (last) {
+      host.querySelector(".note-sheet")?.remove();
+      host.insertAdjacentHTML("beforeend", renderEntrySheet(entry === "work" ? "work" : "episode", last));
+      markChecks();
+      return;
+    }
+    if (target.classList.contains("note-sheet") || target.closest('.note-sheet [data-answer="no"]')) return void host.querySelector(".note-sheet")?.remove();
+    const check = target.closest<HTMLElement>("[data-check]");
+    if (check) {
+      const kind = check.dataset.check as CheckKind;
       const go = () => {
-        location.hash = checkHash("deviation", deviationRoot, deviationPath);
+        location.hash = checkHash(kind, check.dataset.checkRoot!, check.dataset.checkPath!);
       };
-      if (blocks.has("deviation")) return void pressAiOff("deviation", async () => (await aiBlocksNow(["deviation"])).get("deviation"), go);
+      // 灰色なら、その場でもう一度確かめ、使えればそのまま始める
+      if (blocks.has(kind)) return void pressAiOff(kind, async () => (await aiBlocksNow([kind])).get(kind), go);
       return go();
-    }
-    const ai = entry ? "typo" : proofreadEntry ? "proofread" : ijidokunEntry ? "ijidokun" : undefined;
-    // 灰色なら、その場でもう一度確かめ、使えればそのまま始める
-    if (ai && blocks.has(ai)) {
-      const go = () => {
-        if (entry?.dataset.typoPath && entry.dataset.typoRoot) location.hash = typoHash(entry.dataset.typoRoot, entry.dataset.typoPath);
-        else if (proofreadEntry?.dataset.proofreadPath && proofreadEntry.dataset.proofreadRoot)
-          location.hash = proofreadHash(proofreadEntry.dataset.proofreadRoot, proofreadEntry.dataset.proofreadPath);
-        else if (ijidokunEntry?.dataset.ijidokunPath && ijidokunEntry.dataset.ijidokunRoot)
-          location.hash = ijiDokunHash(ijidokunEntry.dataset.ijidokunRoot, ijidokunEntry.dataset.ijidokunPath);
-      };
-      return void pressAiOff(ai, async () => (await aiBlocksNow([ai])).get(ai), go);
-    }
-    if (entry?.dataset.typoPath && entry.dataset.typoRoot) {
-      location.hash = typoHash(entry.dataset.typoRoot, entry.dataset.typoPath);
-      return;
-    }
-    const proofread = target.closest<HTMLElement>("[data-proofread-path]");
-    if (proofread?.dataset.proofreadPath && proofread.dataset.proofreadRoot) {
-      location.hash = proofreadHash(proofread.dataset.proofreadRoot, proofread.dataset.proofreadPath);
-      return;
-    }
-    if (ijidokunEntry?.dataset.ijidokunPath && ijidokunEntry.dataset.ijidokunRoot) {
-      location.hash = ijiDokunHash(ijidokunEntry.dataset.ijidokunRoot, ijidokunEntry.dataset.ijidokunPath);
-      return;
     }
     const notation = target.closest<HTMLElement>("[data-notation-root]")?.dataset.notationRoot;
     if (notation) {
@@ -3204,30 +3223,24 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     }
     // 電話の幅の全画面（`noteTab.ts` の `renderNoteFocus`）：［←］で閉じる。中のボタンを押したら、動いたあとで閉じる（一覧が描き直る）
     const focus = target.closest<HTMLElement>(".note-focus");
-    if (target.closest("[data-note-focus-close]")) return void focus?.remove();
-    if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-foreshadow], button[data-editor-decide]")) queueMicrotask(() => focus.remove());
+    if (target.closest("[data-note-focus-close]")) return closeNote();
+    const step = target.closest<HTMLElement>("[data-note-step]")?.dataset.noteStep;
+    if (step) {
+      const rows = shownGroups.find((item) => item.path === shownNote?.path)?.rows ?? [];
+      const next = rows[rows.findIndex((row) => noteKey(row) === shownNote?.key) + Number(step)];
+      if (shownNote && next) void openNote(shownNote.path, noteKey(next));
+      return;
+    }
+    if (focus && target.closest("button[data-accept], button[data-dismiss], button[data-foreshadow], button[data-editor-decide]")) queueMicrotask(closeNote);
     const group = target.closest<HTMLElement>("[data-note-path]");
-    // 電話の幅では、行を押すと全画面で1件を見る（上半分に本文の蛍光ペン、下半分にその1件とボタン。2026-12-08 作者の指定。スマホだけ）
+    /*
+      行を押すと、その1件と本文を上下に並べる：電話の幅は全画面、iPad の横は一覧の右（2026-12-12 作者が選んだ絵）。
+      あいだの幅（iPad の縦など）は絵に無いので、前のまま話を開く
+    */
     const rowEl = target.closest<HTMLElement>(".note-row");
-    if (!focus && group && rowEl && !target.closest("button") && globalThis.matchMedia?.("(max-width: 599px)").matches) {
-      const index = [...group.querySelectorAll(".note-row")].indexOf(rowEl);
-      const shown = shownGroups.find((item) => item.path === group.dataset.notePath);
-      const row = shown?.rows[index];
-      if (!shown || !row) return;
-      // 編集者の提案は、［採る］と同じメモの印で行を決めて光らせる
-      void Promise.all([readTextFile(store, shown.path), row.kind === "editor" ? acceptMarkersFor(store, shown.root, row.proposal) : ("unreadable" as const)])
-        .then(([content, markers]) => {
-          host.querySelector(".note-focus")?.remove();
-          host.insertAdjacentHTML("beforeend", renderNoteFocus(shown, content.text.replace(/\r\n?/g, "\n"), row, markers));
-          const panel = host.querySelector<HTMLElement>(".note-focus")!;
-          if (shown.editorWork) {
-            for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
-            for (const button of panel.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
-            for (const button of panel.querySelectorAll<HTMLElement>("[data-foreshadow]")) button.remove();
-          }
-          panel.querySelector("#noteFocusCurrent")?.scrollIntoView({ block: "center" });
-        })
-        .catch(() => toast("本文を読めませんでした"));
+    if (!focus && group && rowEl && !target.closest("button") && globalThis.matchMedia?.("(max-width: 599px), (min-width: 840px)").matches) {
+      const row = shownGroups.find((item) => item.path === group.dataset.notePath)?.rows[[...group.querySelectorAll(".note-row")].indexOf(rowEl)];
+      if (row) void openNote(group.dataset.notePath!, noteKey(row));
       return;
     }
     // 編集者の提案の採否（作者の作品だけ。設計書 13.5）：決定の行を足す。［採る］は原稿のファイルのその所を替えてから

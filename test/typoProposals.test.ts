@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { applyProposal } from "../src/platform/applyProposal";
-import { parseProposals, proposalId, renderProposals, renderTypoEntry, replaceEpisodeProposals, withoutProposal } from "../src/app/typoProposals";
+import { parseProposals, proposalId, renderEntrySheet, renderProposals, renderTypoEntry, replaceEpisodeProposals, withoutProposal } from "../src/app/typoProposals";
 
 /** 提案（D）の誤字脱字と、採ったときの当て方（段2）。作品は作り物（`_確認用`） */
 const PATH = "works/灯台守_確認用/本文/第1話 手紙.txt";
@@ -32,7 +32,7 @@ describe("提案の一覧", () => {
     expect(html).toContain(">見送る</button>");
     expect(html).toContain(">採る</button>");
     expect(renderTypoEntry(undefined)).toBe("");
-    expect(renderTypoEntry({ root: "works/灯台守_確認用", path: PATH })).toContain("第1話 手紙");
+    expect(renderEntrySheet("episode", { root: "works/灯台守_確認用", path: PATH })).toContain("AI で見る・第1話 手紙");
   });
 });
 
@@ -94,16 +94,19 @@ describe("推敲の提案（2026-11-18）", () => {
     const html = renderProposals(replaceEpisodeProposals([], "作", "作/本文/1.txt", [proofread], "proofread"));
     expect(html).not.toContain("data-accept");
     expect(html).toContain("data-dismiss");
-    expect(html).toContain("推敲・語尾単調：4文続けて「た」で終わる");
+    expect(html).toContain("推敲・</span>語尾単調：4文続けて「た」で終わる");
   });
   test("前に覚えた提案（種類の印が無い）は誤字脱字として読む。推敲の id は誤字脱字と重ならない", () => {
     const stored = JSON.stringify([{ ...typo, root: "作", id: "x" }]);
     expect(parseProposals(stored)).toHaveLength(1);
     expect(proposalId(proofread, "proofread")).not.toBe(proposalId(proofread));
   });
-  test("［提案］の頭に、最後に開いた話の誤字脱字と推敲の入口", () => {
-    const html = renderTypoEntry({ root: "作", path: "作/本文/第1話.txt" });
-    expect(html).toContain("data-typo-path");
-    expect(html).toContain("data-proofread-path");
+  test("頭は［AI で見る］［作品を見る］の2つ。窓に、作ってある校正だけがアイコンつきで並ぶ", () => {
+    const last = { root: "作", path: "作/本文/第1話.txt" };
+    expect([...renderTypoEntry(last).matchAll(/data-note-entry="(\w+)"/g)].map((m) => m[1])).toEqual(["episode", "work"]);
+    const sheet = renderEntrySheet("episode", last);
+    expect([...sheet.matchAll(/data-check="(\w+)"/g)].map((m) => m[1])).toEqual(["typo", "proofread", "ijidokun", "deviation", "contradiction", "foreshadow", "resolution"]);
+    expect(sheet.match(/<svg/g)).toHaveLength(7);
+    expect(renderEntrySheet("work", last)).toContain('data-notation-root="作"');
   });
 });

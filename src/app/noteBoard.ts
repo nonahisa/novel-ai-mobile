@@ -1,5 +1,6 @@
 import { escapeHtml } from "./menuScreen";
-import { renderProposalItem, type TypoProposal } from "./typoProposals";
+import { noteIcon } from "./noteIcons";
+import { kindOf, markTarget, renderProposalItem, type TypoProposal } from "./typoProposals";
 import { describeTargetOrdinal, type ProposalView, type SceneMemo } from "../shared";
 
 /**
@@ -13,6 +14,9 @@ import { describeTargetOrdinal, type ProposalView, type SceneMemo } from "../sha
  * - 行を押すとその行の頭へ（付箋・編集者の提案・AI の指摘のどれも）
  * - AI の指摘は［採る］［見送る］（これまでどおり）
  * - 編集者の提案は見て飛ぶだけ。採る・見送るの記録（台帳へ書く）はまだ作っていない
+ * - 種類は行の頭のアイコンで分かる（`noteIcons.ts`。2026-12-12 作者の答え）。下のタブ（`noteTab.ts`）と横の板で同じ
+ * - 下のタブ（`place` が "tab"）では、作者が選んだ絵のとおり、本文のその所と直す字だけを並べる（電話の幅と iPad の横。CSS で絞る）。
+ *   横の板は絵に無いので、アイコンのほかは前のまま（［採る］［見送る］も行に置く）
  * - 置き場は分かれたまま（付箋は本文の中・指摘は端末・提案は台帳）。混ぜるのは画面の上だけ
  */
 export type NoteRow =
@@ -38,15 +42,36 @@ export function editorHeadline(proposal: Pick<ProposalView, "target" | "suggesti
   return proposal.reason || proposal.original;
 }
 
+/** 並べる所：原稿の横の板か、下のタブか */
+export type NotePlace = "board" | "tab";
+
+/** 行を引く印。位置（何番目）で引くと、上の1件を採ったあとに別の行を指す */
+export function noteKey(row: NoteRow): string {
+  return row.kind === "memo" ? `memo:${row.line}:${row.memo.text}` : `${row.kind}:${row.proposal.id}`;
+}
+
+/** 行の種類（アイコン） */
+export function noteIconOf(row: NoteRow): string {
+  return noteIcon(row.kind === "ai" ? kindOf(row.proposal) : row.kind);
+}
+
 const attrs = (row: NoteRow) => ` data-note-kind="${row.kind}" data-note-line="${row.line}"`;
 
-function renderRow(row: NoteRow): string {
+function renderRow(row: NoteRow, place: NotePlace): string {
+  const icon = noteIconOf(row);
   switch (row.kind) {
-    case "ai":
-      return renderProposalItem(row.proposal, attrs(row), "note-row proposal");
+    case "ai": {
+      // 並べて見せる2行（「プロットでは」「この話では」）を持つ指摘は、一覧では本文の所と、照らした相手の1行だけにする
+      const [other] = row.proposal.compare ?? [];
+      const short =
+        place === "tab" && other
+          ? `<p class="proposal-line note-short">${markTarget(row.proposal)}</p><p class="note-short note-short-why">${escapeHtml(`${other.label}「${other.text}」`)}</p>`
+          : "";
+      return renderProposalItem(row.proposal, attrs(row), "note-row proposal", icon + short);
+    }
     case "memo": {
       const body = [row.memo.tag, row.memo.text].filter(Boolean).join("　");
-      return `<li class="note-row note-memo"${attrs(row)}><p class="note-head"><span class="note-tag">付箋</span>${escapeHtml(body)}</p><p class="proposal-why">${row.line}行</p></li>`;
+      return `<li class="note-row note-memo"${attrs(row)}>${icon}<p class="note-head">${escapeHtml(body)}</p><p class="proposal-why"><span class="note-where">${row.line}行</span></p></li>`;
     }
     case "editor": {
       const headline = editorHeadline(row.proposal);
@@ -56,16 +81,23 @@ function renderRow(row: NoteRow): string {
       const actions = row.proposal.suggestion
         ? `<button type="button" class="ghost" data-editor-decide="rejected" data-editor-proposal="${id}">見送る</button><button type="button" data-editor-decide="accepted" data-editor-proposal="${id}">採る</button>`
         : `<button type="button" data-editor-decide="read" data-editor-proposal="${id}">読んだ</button>`;
+      const { target, suggestion, original, reason } = row.proposal;
+      const head =
+        place === "tab"
+          ? `<p class="proposal-line">${target ? markTarget({ ...row.proposal, target }) : escapeHtml(original)}</p>` +
+            (suggestion && target ? `<p class="proposal-fix"><span class="proposal-from">${escapeHtml(target)}</span> → <span class="proposal-to">${escapeHtml(suggestion)}</span></p>` : "")
+          : `<p class="note-head">${escapeHtml(headline)}</p>`;
+      const why = place === "tab" ? reason : note !== headline ? note : "";
       return (
-        `<li class="note-row note-editor"${attrs(row)}><p class="note-head"><span class="note-tag">編集者の提案</span>${escapeHtml(headline)}</p>` +
-        `<p class="proposal-why">${escapeHtml(`${row.line}行${note && note !== headline ? `・${note}` : ""}`)}</p>` +
+        `<li class="note-row note-editor"${attrs(row)}>${icon}${head}` +
+        `<p class="proposal-why"><span class="note-where">${row.line}行${why ? "・" : ""}</span>${escapeHtml(why ?? "")}</p>` +
         `<div class="proposal-actions">${actions}</div></li>`
       );
     }
   }
 }
 
-export function renderNoteBoard(rows: readonly NoteRow[]): string {
+export function renderNoteBoard(rows: readonly NoteRow[], place: NotePlace = "board"): string {
   if (rows.length === 0) return `<div class="proposal-list"><div class="work-empty" aria-hidden="true"></div></div>`;
-  return `<ol class="proposal-list note-list">${rows.map(renderRow).join("")}</ol>`;
+  return `<ol class="proposal-list note-list">${rows.map((row) => renderRow(row, place)).join("")}</ol>`;
 }

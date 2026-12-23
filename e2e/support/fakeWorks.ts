@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 /**
  * **ブラウザの置き場に作り物の作品を置く**（作品一覧・話の一覧の画面の試験と写真のため）。
@@ -117,4 +117,21 @@ export async function listFakeFiles(page: Page, prefix: string): Promise<string[
     const head = `/DATA/works/${start}`;
     return records.filter((r) => r.type === "file" && r.path.startsWith(head)).map((r) => r.path.slice("/DATA/works/".length));
   }, prefix);
+}
+
+/** ［校正・メモ］の頭の［AI で見る］の窓を出し、その校正のボタンを返す（2026-12-23 から窓の中。`renderEntrySheet`） */
+export async function openCheckEntry(page: Page, kind: string) {
+  await page.locator('[data-note-entry="episode"]').click();
+  return page.locator(`.note-sheet [data-check="${kind}"]`);
+}
+
+/**
+ * ［校正・メモ］の一覧の1件で、［採る］［見送る］などを押す。電話の幅と iPad の横では、行を押して1件の画面を出してから押す
+ * （一覧にボタンは無い。2026-12-23 から）。あいだの幅では行のボタンを直に押す
+ */
+export async function pressOnNote(page: Page, row: Locator, button: string): Promise<void> {
+  const compact = await page.evaluate(() => matchMedia("(max-width: 599px), (min-width: 840px)").matches);
+  if (!compact) return row.locator(button).click();
+  await row.click();
+  await page.locator(".note-focus").locator(button).click();
 }

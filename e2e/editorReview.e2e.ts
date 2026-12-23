@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
+import { FAKE_WORKS, openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **作者の側：校閲中の鍵を外す**（設計書 13.5。段 4-3）。作者はいつでも外せる（外し忘れで作者が書けなくならない）。
@@ -110,9 +110,8 @@ test("編集部：［提案］の画面の AI の指摘は［提案として置�
     }
   }, [finding]);
   await openWithWorks(page, "#/proposals", COPY_WORKS);
-  const accept = page.locator('[data-accept="t1"]');
-  await expect(accept).toHaveText("提案として置く");
-  await accept.click();
+  await expect(page.locator('.note-group [data-accept="t1"]')).toHaveText("提案として置く");
+  await pressOnNote(page, page.locator('.note-group [data-proposal="t1"]'), '[data-accept="t1"]:text-is("提案として置く")');
   await expect(page.locator("#toast")).toContainText("提案として置きました");
   expect(JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim())).toMatchObject({ kind: "proposal", category: "誤字脱字", target: "灯台", suggestion: "燈台", proposer: "henshu" });
   expect(await readFakeFile(page, COPY_EPISODE)).toBe("霧笛が鳴った。\n姉は灯台へ登った。\n");

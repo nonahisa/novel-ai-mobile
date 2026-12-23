@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openWithWorks, readFakeFile } from "./support/fakeWorks";
+import { openCheckEntry, openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **プロット逸脱**（引継ぎ書 304章。2026-12-11 作者の答え「今の形と同じ」）：話の長押し・［…］・［校正・メモ］の頭 → 見積もりの4行 →
@@ -33,7 +33,7 @@ async function openEstimate(page: Page, works: Record<string, string>, text: str
   await expect(page.locator("#aiDefault")).toContainText("claude-a");
   await page.evaluate(([root, path]) => localStorage.setItem("novelai.lastEpisode", JSON.stringify({ root, path })), [ROOT, PATH]);
   await page.locator('#tabbar [data-tab="proposals"]').click();
-  await page.locator("[data-deviation-path]").click();
+  await (await openCheckEntry(page, "deviation")).click();
   await expect(page).toHaveURL(/#\/deviation\//);
   return { bodies };
 }
@@ -56,7 +56,7 @@ test("見積もりの4行 → 確認でプロットも送ると出る → 2つ�
   await expect(item.locator(".proposal-why")).toHaveText("2行・逸脱：灯台を継ぐ筋と離れています");
   await expect(item.locator("[data-accept]")).toHaveCount(0);
   expect(await readFakeFile(page, PATH)).toBe(BODY);
-  await item.locator("[data-dismiss]").click();
+  await pressOnNote(page, item, "[data-dismiss]");
   await expect(item).toHaveCount(0);
 });
 
@@ -66,7 +66,7 @@ test("電話の幅：全画面で、本文のその文が光り、下に2つが�
   await page.locator("#typoRun").click();
   await page.locator('[data-answer="yes"]').click();
   await page.locator('#typoAfter [data-tab="proposals"]').click();
-  await page.locator('.proposal[data-kind="deviation"] .proposal-why').click();
+  await page.locator('.proposal[data-kind="deviation"]').click();
   const focus = page.locator(".note-focus");
   await expect(focus.locator(".note-focus-mark")).toHaveText("姉は町で菓子屋を開いた");
   await expect(focus.locator(".proposal-compare dt")).toHaveText(["プロットでは", "この話では"]);

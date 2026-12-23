@@ -1988,15 +1988,6 @@ a.gh-open {
   font-size: 15px;
   overflow-wrap: anywhere;
 }
-.note-tag {
-  display: inline-block;
-  margin-right: 6px;
-  padding: 0 6px;
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--muted);
-  border: 1px solid var(--line);
-}
 .proposal-line {
   font-family: var(--font-ms);
   font-size: 15px;
@@ -2854,7 +2845,14 @@ html:has(.pull-zone) body {
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
 }
+.note-focus-bar {
+  margin: 0;
+}
+.note-focus-bar .appbar-title {
+  margin: 0;
+}
 .note-focus-text {
+  font-family: var(--font-ms);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 12px 16px;
@@ -2878,10 +2876,273 @@ html:has(.pull-zone) body {
   overflow-y: auto;
   padding: 12px 16px 20px;
 }
+.note-focus-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+  align-content: start;
+}
 .note-focus-item .proposal-list {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.note-focus-item .proposal-list > li {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: auto;
+}
+.note-focus-item .proposal-fix {
+  margin: 0 0 10px !important;
+  font-size: 18px;
+}
+.note-focus-item .proposal-why {
+  font-size: 14px;
+}
+.note-focus-item .proposal-actions {
+  margin-top: 14px;
+}
+.note-focus-item .proposal-actions button {
+  min-height: 44px;
+}
+/* 一覧へ戻る道は字で出す（2026-12-12 作者「選択しなくても一覧に戻れるようにして欲しい」） */
+.note-focus-back {
+  display: flex;
+  align-items: center;
+  width: auto;
+  padding: 0 10px 0 4px;
+  font-size: 14px;
+}
+.note-steps {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.note-count {
+  margin-right: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.note-steps button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+.note-steps button:disabled {
+  opacity: 0.3;
+}
+.note-steps svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* 種類のアイコン（`noteIcons.ts`）。AI の指摘は藍、人が書いたもの（付箋・編集者の提案）は朱 */
+.note-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+}
+.note-icon.human {
+  color: var(--shu);
+}
+.note-icon svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+.note-row {
+  position: relative;
+}
+.note-list > .note-row {
+  padding-left: 50px;
+}
+.note-list > .note-row > .note-icon {
+  position: absolute;
+  left: 14px;
+  top: 12px;
+}
+.note-short {
+  display: none;
+}
+
+/* 頭の［AI で見る］［作品を見る］と、押すと下から出る窓 */
+.note-entry {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+.note-entry button,
+.note-sheet-grid button {
+  min-height: 48px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+.note-sheet {
+  align-items: flex-end;
+  padding: 0;
+}
+.note-sheet-body {
+  width: 100%;
+  max-width: 600px;
+  max-height: 85dvh;
+  overflow-y: auto;
+  padding: 8px 12px calc(16px + env(safe-area-inset-bottom));
+  border-radius: 16px 16px 0 0;
+  background: var(--paper);
+}
+.note-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.note-sheet-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0 4px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.note-sheet-head button {
+  flex: none;
+  min-height: 44px;
+  padding: 4px 12px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+}
+.note-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.note-sheet-grid button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px 2px;
+  font-size: 13px;
+}
+.note-sheet-grid button.off {
+  opacity: 0.45;
+}
+
+/*
+  電話の幅と iPad の横の［校正・メモ］の一覧：本文のその所と直す字だけの、詰めた行（2026-12-12 作者が選んだ絵）。
+  行を押すと1件の画面が出るので、［採る］［見送る］は一覧に置かない。あいだの幅（iPad の縦など）は絵に無く、行を押すと
+  話が開くので、ボタンの付いた前の形のまま
+*/
+@media (max-width: 599px), (min-width: 840px) {
+  .note-group .note-list {
+    gap: 0;
+    border-top: 1px solid var(--line);
+  }
+  .note-group .note-list > .note-row {
+    padding: 12px 16px 12px 52px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 0;
+    cursor: pointer;
+  }
+  .note-group .note-list > .note-row > .note-icon {
+    left: 16px;
+    top: calc(50% - 12px);
+  }
+  .note-group .note-list > .note-row.on {
+    background: var(--select);
+  }
+  .note-group .proposal-line,
+  .note-group .note-head,
+  .note-group .proposal-fix,
+  .note-group .proposal-why,
+  .note-group .note-short-why {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .note-group .note-short {
+    display: block;
+  }
+  .note-group .note-short-why,
+  .note-group .proposal-why {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .note-group .proposal-fix {
+    margin-top: 2px !important;
+  }
+  .note-group .note-head {
+    font-family: var(--font-ms);
+  }
+  .note-group .proposal-actions,
+  .note-group .note-where,
+  .note-group .proposal-compare,
+  .note-group .note-memo .proposal-why,
+  .note-group .note-short ~ .proposal-why,
+  .note-group .proposal-fix ~ .proposal-why {
+    display: none;
+  }
+}
+/* iPad の横：左に一覧、右に本文と押した1件。左右は別々に送る */
+@media (min-width: 840px) {
+  #proposalsRoot {
+    display: grid;
+    grid-template-columns: 380px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 16px;
+    /* 上のバーの下（`shell.ts` の wireProposals が測る）から、下のタブの上まで */
+    height: calc(100dvh - var(--note-top, 72px) - var(--note-tabs, 64px));
+  }
+  #proposalsRoot > .note-entry,
+  #proposalsRoot > #proposalSlot {
+    grid-column: 1;
+  }
+  #proposalSlot {
+    grid-row: 2;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .note-focus {
+    position: static;
+    grid-column: 2;
+    grid-row: 1 / 3;
+    min-height: 0;
+    padding: 0;
+    border-left: 1px solid var(--line);
+    grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr);
+  }
+  .note-focus-text {
+    min-height: 0;
+    max-height: none;
+  }
+  .note-focus-bar {
+    position: static;
+    min-height: 52px;
+    padding-top: 0;
+  }
+  .note-focus-back {
+    display: none;
+  }
+  .note-focus-bar .appbar-title {
+    padding-left: 12px;
+  }
 }
 @media (prefers-color-scheme: dark) {
   .note-focus-mark {

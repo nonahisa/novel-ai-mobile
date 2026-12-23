@@ -4,6 +4,7 @@ import type { ForeshadowDraft } from "../platform/foreshadowCheck";
 import type { ResolutionDraft } from "../platform/foreshadowResolve";
 import type { TypoFinding } from "../platform/typoCheck";
 import { targetOffsetIn } from "../shared";
+import { noteMark } from "./noteIcons";
 
 /**
  * **提案（画面 D）の誤字脱字**（段2。設計書 7章「結果はすべて提案へ。作者が採ったものだけを当てる」）。
@@ -241,25 +242,34 @@ function renderLine(item: TypoProposal): string {
 }
 
 /** 直す所を元の行の中で示す（直す字だけ印を付ける） */
-function markTarget(item: Pick<TypoProposal, "original" | "target" | "targetOffset">): string {
+export function markTarget(item: Pick<TypoProposal, "original" | "target" | "targetOffset">): string {
   const { original, target } = item;
   const at = targetOffsetIn(item);
   if (at < 0) return escapeHtml(original);
   return `${escapeHtml(original.slice(0, at))}<mark>${escapeHtml(target)}</mark>${escapeHtml(original.slice(at + target.length))}`;
 }
 
+/** 理由の頭に付ける種類（誤字脱字などは付けない） */
+const WHY_KIND: Partial<Record<ProposalKind, string>> = { proofread: "推敲・", foreshadow: "伏線・", resolution: "伏線の回収・" };
+
+/** 理由（あれば説明も）。表記ゆれの説明は組の画面で見せたので付けない */
+function proposalWhy(item: TypoProposal): string {
+  return `${item.reason}${item.explanation && kindOf(item) !== "notation" ? `：${item.explanation}` : ""}`;
+}
+
 /**
- * 指摘1件の行（［採る］［見送る］つき）。`rowAttrs` は横の板の「校正・メモ」が付ける印（`noteBoard.ts`）
+ * 指摘1件の行（［採る］［見送る］つき）。`rowAttrs` は「校正・メモ」が付ける印、`lead` は行の頭に置くもの（種類のアイコン。`noteBoard.ts`）
  */
-export function renderProposalItem(item: TypoProposal, rowAttrs = "", rowClass = "proposal"): string {
+export function renderProposalItem(item: TypoProposal, rowAttrs = "", rowClass = "proposal", lead = ""): string {
   return (
-    `<li class="${rowClass}" data-proposal="${escapeHtml(item.id)}" data-kind="${kindOf(item)}"${rowAttrs}>` +
+    `<li class="${rowClass}" data-proposal="${escapeHtml(item.id)}" data-kind="${kindOf(item)}"${rowAttrs}>${lead}` +
     (item.compare ? renderCompared(item.compare) : `<p class="proposal-line">${renderLine(item)}</p>`) +
     // 推敲の語尾単調・視点・長文などは修正案が空（直し方は作者に任せる）。そのときは［採る］を出さない
     (item.suggestion
       ? `<p class="proposal-fix"><span class="proposal-from">${escapeHtml(item.target)}</span> → <span class="proposal-to">${escapeHtml(item.suggestion)}</span></p>`
       : "") +
-    `<p class="proposal-why">${escapeHtml(`${item.line}行・${kindOf(item) === "proofread" ? "推敲・" : kindOf(item) === "foreshadow" ? "伏線・" : kindOf(item) === "resolution" ? "伏線の回収・" : ""}${item.reason}${item.explanation && kindOf(item) !== "notation" ? `：${item.explanation}` : ""}`)}</p>` +
+    // 「2行・推敲・」は、種類のアイコンと本文の所が見える［校正・メモ］の一覧では隠す（`.note-where`）
+    `<p class="proposal-why"><span class="note-where">${item.line}行・${WHY_KIND[kindOf(item)] ?? ""}</span>${escapeHtml(proposalWhy(item))}</p>` +
     `<div class="proposal-actions"><button class="ghost" data-dismiss="${escapeHtml(item.id)}">見送る</button>${item.suggestion ? `<button data-accept="${escapeHtml(item.id)}">採る</button>` : foreshadowButton(item)}</div>` +
     `</li>`
   );
@@ -280,21 +290,46 @@ export function renderProposals(list: readonly TypoProposal[]): string {
   return groups.join("");
 }
 
-/** ［提案］の頭：最後に開いた話で誤字脱字を走らせる入口（入口は仮。並べ方の案と一緒に作者に見てもらう） */
+/** ［AI で見る］に並べる校正（作ってあるものだけ） */
+const EPISODE_CHECKS = [
+  ["typo", "誤字脱字"],
+  ["proofread", "推敲"],
+  ["ijidokun", "異字同訓"],
+  ["deviation", "プロット逸脱"],
+  ["contradiction", "矛盾検知"],
+  ["foreshadow", "伏線検知"],
+  ["resolution", "伏線回収確認"],
+] as const;
+
+/**
+ * ［校正・メモ］の頭：［AI で見る］［作品を見る］（2026-12-12 作者が選んだ絵。`docs/試作/校正・メモの並びの案`）。
+ * 押すと下から窓が出る（{@link renderEntrySheet}）。見るのは最後に開いた話・その話の作品。話が無ければ出さない
+ */
 export function renderTypoEntry(last: { root: string; path: string } | undefined): string {
   if (!last) return "";
   return (
-    `<section class="menu-section typo-entry"><h2>AI で見る</h2><div class="menu-items">` +
-    `<button class="menu-item built" data-typo-path="${escapeHtml(last.path)}" data-typo-root="${escapeHtml(last.root)}">` +
-    `誤字脱字<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button>` +
-    `<button class="menu-item built" data-proofread-path="${escapeHtml(last.path)}" data-proofread-root="${escapeHtml(last.root)}">` +
-    `推敲<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button>` +
-    `<button class="menu-item built" data-ijidokun-path="${escapeHtml(last.path)}" data-ijidokun-root="${escapeHtml(last.root)}">` +
-    `異字同訓<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button>` +
-    `<button class="menu-item built" data-deviation-path="${escapeHtml(last.path)}" data-deviation-root="${escapeHtml(last.root)}">` +
-    `プロット逸脱<span class="menu-note">${escapeHtml(episodeName(last.path))}</span></button></div></section>` +
-    // 作品の全話を見るもの（AI は使わない）。最後に開いた話の作品で走らせる（2026-12-11 作者の答え「両方に置く」）
-    `<section class="menu-section"><h2>作品を見る</h2><div class="menu-items">` +
-    `<button class="menu-item built" data-notation-root="${escapeHtml(last.root)}">表記ゆれ<span class="menu-note">${escapeHtml(last.root.slice(last.root.lastIndexOf("/") + 1))}</span></button></div></section>`
+    `<div class="note-entry"><button type="button" class="ghost" data-note-entry="episode">AI で見る</button>` +
+    `<button type="button" class="ghost" data-note-entry="work">作品を見る</button></div>`
+  );
+}
+
+/** 頭のボタンで下から出る窓。背景・［閉じる］・端末の［戻る］（`data-answer="no"`。`hardwareBack.ts`）で閉じる */
+export function renderEntrySheet(which: "episode" | "work", last: { root: string; path: string }): string {
+  const root = escapeHtml(last.root);
+  const workName = last.root.slice(last.root.lastIndexOf("/") + 1);
+  const [title, buttons] =
+    which === "episode"
+      ? [
+          `AI で見る・${episodeName(last.path)}`,
+          EPISODE_CHECKS.map(
+            ([kind, label]) => `<button type="button" class="ghost" data-check="${kind}" data-check-root="${root}" data-check-path="${escapeHtml(last.path)}">${noteMark(kind)}${label}</button>`
+          ).join(""),
+        ]
+      : // 作品の全話を見るもの（AI は使わない。2026-12-11 作者の答え「両方に置く」）
+        [`作品を見る・${workName}`, `<button type="button" class="ghost" data-notation-root="${root}">${noteMark("notation")}表記ゆれ</button>`];
+  return (
+    `<div class="dialog-backdrop note-sheet"><div class="note-sheet-body" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">` +
+    `<div class="note-sheet-head"><h2>${escapeHtml(title)}</h2><button type="button" class="ghost" data-answer="no">閉じる</button></div>` +
+    `<div class="note-sheet-grid">${buttons}</div></div></div>`
   );
 }

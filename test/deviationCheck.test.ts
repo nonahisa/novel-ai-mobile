@@ -102,7 +102,7 @@ describe("［校正・メモ］の札", () => {
     const list = parseProposals(JSON.stringify(addProposals([], ROOT, [finding], "deviation")));
     const html = renderProposalItem(list[0]!);
     expect(html).toContain("<dt>プロットでは</dt><dd>姉が灯台を継ぎ</dd><dt>この話では</dt><dd>姉は町で&lt;b&gt;菓子屋</dd>");
-    expect(html).toContain("2行・逸脱：筋と離れています");
+    expect(html).toContain("2行・</span>逸脱：筋と離れています");
     expect(html).not.toContain("data-accept");
     const mixed = addProposals(list, ROOT, [{ ...finding, target: "がが", suggestion: "が" }], "typo");
     expect(replaceEpisodeProposals(mixed, ROOT, PATH, [], "deviation").map((p) => p.target)).toEqual(["がが"]);

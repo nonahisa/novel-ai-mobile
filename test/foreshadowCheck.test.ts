@@ -158,7 +158,7 @@ describe("画面に出す形", () => {
     expect(foreshadowButton(saved[0]!, true)).toContain("data-foreshadow=");
     expect(canRegisterForeshadow({ getItem: () => null })).toBe(false);
     expect(canRegisterForeshadow({ getItem: () => "on" })).toBe(true);
-    expect(html).toContain("2行・伏線・銀の懐中時計：時計に、人に言えない事情がある");
+    expect(html).toContain("2行・伏線・</span>銀の懐中時計：時計に、人に言えない事情がある");
     expect(html).not.toContain("data-accept");
     expect(parseProposals(JSON.stringify([{ ...saved[0], foreshadow: { label: 1 } }]))).toEqual([]);
   });

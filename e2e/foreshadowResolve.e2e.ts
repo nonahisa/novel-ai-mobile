@@ -87,7 +87,7 @@ test("既定では［回収済み］を出さない。電話の全画面では�
   await expect(page.locator("#typoProgress")).toHaveText("候補 1件");
   await page.locator('#typoAfter [data-tab="proposals"]').click();
   await expect(items(page).locator(".proposal-actions button")).toHaveText(["見送る"]);
-  await items(page).locator(".proposal-why").click();
+  await items(page).click();
   const focus = page.locator(".note-focus");
   await expect(focus.locator(".note-focus-mark")).toHaveText(found.quote);
   await expect(focus.locator(".proposal-actions button")).toHaveText(["見送る", "開く"]);

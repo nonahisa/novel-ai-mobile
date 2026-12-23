@@ -209,7 +209,7 @@ test("頭の［AI で見る］［作品を見る］：下から窓が出て、�
   await sheet.click({ position: { x: 100, y: 60 } });
   await expect(sheet).toHaveCount(0);
   await page.locator('[data-note-entry="work"]').click();
-  await expect(sheet.locator(".note-sheet-grid button")).toHaveText(["表記ゆれ"]);
+  await expect(sheet.locator(".note-sheet-grid button")).toHaveText(["表記ゆれ", "伏線一覧"]);
   await pressBack(page);
   await expect(sheet).toHaveCount(0);
   await expect(page).toHaveURL(/#\/proposals$/);

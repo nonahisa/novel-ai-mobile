@@ -350,8 +350,8 @@ export function renderEntrySheet(which: "episode" | "work", last: { root: string
             ([kind, label]) => `<button type="button" class="ghost" data-check="${kind}" data-check-root="${root}" data-check-path="${escapeHtml(last.path)}">${noteMark(kind)}${label}</button>`
           ).join(""),
         ]
-      : // 作品の全話を見るもの（AI は使わない。2026-12-11 作者の答え「両方に置く」）
-        [`作品を見る・${workName}`, `<button type="button" class="ghost" data-notation-root="${root}">${noteMark("notation")}表記ゆれ</button>`];
+      : // 作品の全話と、伏線の台帳を見るもの（AI は使わない。2026-12-11 作者の答え「両方に置く」）
+        [`作品を見る・${workName}`, `<button type="button" class="ghost" data-notation-root="${root}">${noteMark("notation")}表記ゆれ</button><button type="button" class="ghost" data-foreshadows-root="${root}">${noteMark("foreshadow")}伏線一覧</button>`];
   return (
     `<div class="dialog-backdrop note-sheet"><div class="note-sheet-body" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">` +
     `<div class="note-sheet-head"><h2>${escapeHtml(title)}</h2><button type="button" class="ghost" data-answer="no">閉じる</button></div>` +

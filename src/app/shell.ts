@@ -2174,9 +2174,9 @@ async function undecidedCountOf(store: FileStore, root: string): Promise<number>
 }
 
 /** 取ってきた版と競合している話（端末の置き場のときだけ） */
-async function conflictsOf(store: FileStore, root: string): Promise<SyncConflictRow[]> {
+async function conflictsOf(store: FileStore, root: string, strict = false): Promise<SyncConflictRow[]> {
   if (!(store instanceof CapacitorFileStore)) return [];
-  return listConflicts(createGitFs(new CapacitorGitFsBackend()), root);
+  return listConflicts(createGitFs(new CapacitorGitFsBackend()), root, "", strict);
 }
 
 /**
@@ -2188,7 +2188,8 @@ async function undecidedConflictPaths(store: FileStore, root: string): Promise<s
   const fake = (globalThis as { __novelaiTestUndecidedConflicts?: string[] }).__novelaiTestUndecidedConflicts;
   if (!Capacitor.isNativePlatform() && Array.isArray(fake)) return fake;
   const repo = root.split("/")[0];
-  return (await conflictsOf(store, root)).filter((row) => !row.decision).map((row) => `${repo}/${row.path}`);
+  // 書く前の守りに使うので、調べに失敗したら投げる
+  return (await conflictsOf(store, root, true)).filter((row) => !row.decision).map((row) => `${repo}/${row.path}`);
 }
 
 /** 選ぶ画面から同期の画面へ持ち帰る1行（作品ごと。読んだら消す） */

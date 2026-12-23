@@ -478,7 +478,8 @@ export async function placeMisattributed(
   now: string,
   beforeWrite?: (path: string) => Promise<void>
 ): Promise<PlaceMisattributedResult> {
-  const characters = await readKind(store, settingsDir, DIRECTORY.character, parseCharacter, []);
+  const unreadable: Parameters<typeof readKind>[4] = [];
+  const characters = await readKind(store, settingsDir, DIRECTORY.character, parseCharacter, unreadable);
   const destination = resolveMisattributedDestination(entry.belongsTo, characters);
   if (destination.kind === "existing") {
     const file = await readRecordFile(store, settingsDir, "character", destination.id);
@@ -497,6 +498,8 @@ export async function placeMisattributed(
       path: file.path,
     };
   }
+  // 行き先の人物が、読めない資料の中にいるのかもしれない（同じ人物をもう1件作らない）
+  if (unreadable.length > 0) return { ok: false, notice: `読めない人物の資料が ${unreadable.length}件あるので、新しく起こしませんでした` };
   const created = planMisattributedRecord(entry, characters);
   const dir = joinStorePath(settingsDir, DIRECTORY.character);
   await store.createDirectory(dir);

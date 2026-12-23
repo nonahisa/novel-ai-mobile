@@ -127,7 +127,12 @@ function dayKey(at: Date): string {
 }
 
 export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorder {
-  const scan = deps.scan ?? ((root: string) => scanWorkFolder(deps.store, root));
+  /** 読めなかった話を0字として測ると、1話分がまるごと「書いた字・消した字」になる。1つでもあれば投げて、記録に書かずに終わらせる */
+  const scan = async (root: string): Promise<ScannedWork> => {
+    const work = await (deps.scan ?? ((at: string) => scanWorkFolder(deps.store, at)))(root);
+    if (work.unreadable) throw new Error(`読めない話があるので、字数を記録しませんでした（${work.unreadable}）`);
+    return work;
+  };
   const now = deps.now ?? (() => new Date());
   const tails = new Map<string, Promise<unknown>>();
   /** その日にもう起点を置いた話（開き直しで置き直さない。本体の `OpenDayGate`） */

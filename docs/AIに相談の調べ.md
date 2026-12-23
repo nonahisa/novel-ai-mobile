@@ -28,13 +28,13 @@
 ## 3. そのまま借りるもの（vscode に頼らない）
 
 - `core/chatContext.ts` の `buildExcerpt`
-- `prompts/workChat.ts` の `buildWorkChatPrompt`・`WORK_CHAT_TEMPERATURE`
 - もう借りているもの：`trimPlotForDeviation`・`nearbyDeviationSynopses`・`blankMemoLines`・`expandNameVariants`・Ollama と LM Studio の頼みの部品
 
 ## 4. 借りられず、モバイル版の側で書くもの
 
 | 物 | 訳 |
 |---|---|
+| 頼みの文の並べ方（`buildWorkChatPrompt`）と揺らし（`WORK_CHAT_TEMPERATURE`） | 動かすだけなら vscode は要らないが、読む先（`core/writerProfileStore.ts`）が vscode の型を使い、型検査で落ちる。同じ文を組む関数を置き、試験で本体と照らす |
 | システムの指示（`buildWorkChatSystemPrompt`） | 設定への書き込み・機能の起動・ファイルの聞き直し・パソコンのメニューの道順が入っている。モバイル版には無いので、そのまま送ると、していない書き込みを「しました」と答えかねない |
 | 決まった形の答え（`WORK_CHAT_SCHEMA`） | 使うのは返事の文だけ。Claude では上限を超えていて、断られてから送り直す形（スキーマの中の注記） |
 | 作品の全体像（`formatChatOverview`） | 「全文が要るなら needFiles で求めてください」が文に入る。モバイル版は聞き直しをしない |
@@ -43,5 +43,6 @@
 
 ## 5. 本体へ頼むと助かるもの（急がない）
 
+- `prompts/workChat.ts` を、vscode の型に届かずに読める形にする（`core/writerProfileStore.ts` への型の道を切る）
 - システムの指示のうち、原則と答え方だけを取り出せる口（いまは写しになる）
 - 材料の中の文を指示として扱わせない一文（モバイル版では足した。本体にも要るかを見てもらう）

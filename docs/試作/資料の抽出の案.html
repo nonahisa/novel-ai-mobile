@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja" data-look="washi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>資料の抽出の案</title>
+<!-- ［資料の抽出］の画面の案（2026-12-23。`docs/資料の抽出の案.md` の絵）。絵だけで、押せない。色と釦の形はアプリの本物の見た目を読む。
+  作品も人物も数も作り物。末尾に #1 #2 #3 を付けると、その1枚だけを出す（写真を撮るため） -->
+<link rel="stylesheet" href="../../src/style.css" />
+<link rel="stylesheet" href="../../src/looks.css" />
+<style>
+  :root { color-scheme: light; }
+  body { background: #cfc8ba; padding: 16px; margin: 0; max-width: none; width: max-content; }
+  .row { display: flex; gap: 20px; align-items: flex-start; }
+  .col > h3 { font-size: 16px; margin: 0 0 8px; color: #2b2620; }
+  .dev { width: 360px; height: 760px; position: relative; overflow: hidden; background: var(--paper); border: 1px solid #a79f8f; border-radius: 16px; display: flex; flex-direction: column; }
+  .dev .appbar { position: static; margin: 0; flex: none; }
+  .body { flex: 1; min-height: 0; overflow: hidden; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .body p { margin: 0; }
+  .lead { font-size: 14px; line-height: 1.7; }
+  .small { font-size: 13px; line-height: 1.6; color: var(--muted); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pair span { min-height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 15px; }
+  .pair .on { border: 2px solid var(--accent); color: var(--accent); font-weight: 700; }
+  .body .estimate { margin: 0; }
+  .go { min-height: 48px; width: 100%; font-size: 16px; font-weight: 700; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips span { font-size: 13px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); white-space: nowrap; }
+  .chips .on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .group { font-size: 13px; color: var(--muted); letter-spacing: .08em; }
+  .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .cards > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+  .box { width: 22px; height: 22px; border: 2px solid var(--muted); border-radius: 5px; display: grid; place-items: center; color: #fff; box-sizing: border-box; margin-top: 1px; }
+  .box.on { background: var(--accent); border-color: var(--accent); }
+  .box.no { opacity: .35; border-style: dashed; }
+  .box svg { width: 16px; height: 16px; }
+  .name { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .tag { font-size: 12px; font-weight: 400; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
+  .tag.author { color: var(--shu); border-color: var(--shu); }
+  .f { font-size: 14px; line-height: 1.6; }
+  .f b { font-weight: 400; color: var(--muted); margin-right: 6px; }
+  .f del { color: var(--shu); } .f ins { color: var(--accent); font-weight: 700; text-decoration: none; }
+  .foot { flex: none; border-top: 1px solid var(--line); background: var(--surface); padding: 10px 16px; display: grid; gap: 6px; }
+  .foot p { margin: 0; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; } .bar i { display: block; height: 100%; background: var(--accent); }
+  .warn { font-size: 14px; line-height: 1.6; background: var(--shu-soft); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
+  .warn .line { display: flex; justify-content: flex-end; }
+  .warn .again { font-size: 14px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 7px 16px; }
+  .kinds { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+  .kinds li { display: grid; grid-template-columns: 24px 1fr auto 16px; gap: 10px; align-items: center; min-height: 48px; padding: 0 12px; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .kinds li:last-child { border-bottom: 0; }
+  .kinds small { font-size: 13px; color: var(--muted); }
+  .kinds > li > svg { width: 16px; height: 16px; color: var(--muted); }
+</style>
+</head>
+<body>
+<script>
+  const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const bar = (title) => `<header class="appbar"><span class="appbar-back">${svg('<path d="M15 5l-7 7 7 7"/>')}</span><span class="appbar-title">${title}</span></header>`;
+  const check = (on) => `<span class="box ${on === null ? "no" : on ? "on" : ""}">${on ? svg('<path d="M5 12l5 5 9-10"/>') : ""}</span>`;
+  const est = (rows) => `<dl class="estimate">${rows.map(([a, b, press]) => `<div class="estimate-row"><dt>${a}</dt><dd>${press ? `<button type="button" class="estimate-switch">${b}</button>` : b}</dd></div>`).join("")}</dl>`;
+  const f = (label, value) => `<p class="f"><b>${label}</b>${value}</p>`;
+  const card = (on, name, tags, fields) => `<li>${check(on)}<div><p class="name">${name}${tags}</p>${fields}</div></li>`;
+  const tag = (text, author) => `<span class="tag${author ? " author" : ""}">${text}</span>`;
+  const only = location.hash.slice(1);
+  const dev = (id, title, inner) => (only && only !== id ? "" : `<div class="col"><h3>${title}</h3><div class="dev">${inner}</div></div>`);
+  const start = bar("資料の抽出") + `<div class="body">
+    <p class="lead">本文から、人物・能力・組織・場所・世界観の資料の案を作ります。選ぶまで、資料には何も書きません。</p>
+    <div class="pair"><span class="on">選んだ話</span><span>全話</span></div>
+    ${est([["話", "第4話 霧の夜", true], ["字数", "約5,000字"], ["AI", "Claude・claude-sonnet-5-6", true], ["料金", "AIを 1 回呼びます。使った量だけかかります"]])}
+    <button class="primary go">実行</button>
+    <p class="small">本文のほかに、頼みの文と、今ある資料の名前を送ります。資料の中身は送りません。</p>
+    <p class="small">作者の書いた資料には、登場した話だけを足します。</p></div>`;
+  const pick = bar("資料の抽出：第4話") + `<div class="body">
+    <div class="chips"><span class="on">全部 5</span><span>人物 4</span><span>場所 1</span></div>
+    <p class="group">新しい資料</p>
+    <ul class="cards">
+      ${card(true, "トウジ", tag("人物"), f("紹介", "港町から舟を出す若い漁師") + f("外見", "日に焼けた腕"))}
+      ${card(true, "港町", tag("場所"), f("紹介", "灯台の下にある、舟の着く町"))}
+    </ul>
+    <p class="group">今ある資料に足す</p>
+    <ul class="cards">
+      ${card(true, "ミナト", tag("人物") + tag("作者", true), f("登場話", "第4話を足すだけ"))}
+      ${card(false, "祖父", tag("人物"), f("外見", `<del>黒い髪</del> → <ins>白い髪</ins>`) + `<p class="small">今の字が替わるので、選んでいません</p>`)}
+      ${card(null, "灯", tag("人物"), `<p class="small">パソコンに承認待ちの案があります。先にそちらで決めてください</p>`)}
+    </ul></div>
+    <div class="foot"><button class="primary go">選んだ3件を資料に追加</button></div>`;
+  const all = bar("資料の抽出：全話") + `<div class="body">
+    <div style="display:grid;gap:8px"><p class="lead">20か所のうち、19か所を読みました</p><div class="bar"><i style="width:95%"></i></div></div>
+    <div class="warn"><p>第12話は、AI の答えが途中で切れたので、読めていません。</p><div class="line"><span class="again">第12話の再実行</span></div></div>
+    <p class="group">種類ごとに見て選ぶ</p>
+    <ul class="kinds">${[["人物", "新しい 14・足す 5"], ["能力", "新しい 3"], ["組織", "新しい 4・足す 1"], ["場所", "新しい 9・足す 2"], ["世界観", "新しい 11"]].map(([a, b]) => `<li>${check(true)}<span>${a}</span><small>${b}</small>${svg('<path d="M9 5l7 7-7 7"/>')}</li>`).join("")}</ul>
+    <p class="small">本文と合わないなどの 7件は外しました。</p>
+    <p class="small">同じ人かもしれない組：「祖父」と「老人」（自動ではまとめません）</p></div>
+    <div class="foot"><p class="small">今の字が替わる2件は、選んでいません</p><button class="primary go">選んだ47件を資料に追加</button></div>`;
+  document.body.innerHTML = `<div class="row">${dev("1", "1　始める所と見積もり", start)}${dev("2", "2　結果から選ぶ所", pick)}${dev("3", "3　全話を一括で抽出したとき", all)}</div>`;
+</script>
+</body>
+</html>

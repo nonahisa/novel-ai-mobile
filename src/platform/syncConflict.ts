@@ -64,6 +64,9 @@ type GitFs = ReturnType<typeof createGitFs>;
 /** 編集部の台帳（`.aiwriter/` の下。書庫の中の作品なら、その作品の `.aiwriter/`） */
 const EDITOR_LEDGER_PATH = /(^|\/)\.aiwriter\/(proposals\/proposals|locks\/locks|history\/edits)\.jsonl$/;
 
+/** 指摘対象外の記録（`設定/keep_words.json`） */
+const isKeepWords = (path: string): boolean => path.slice(path.lastIndexOf("/") + 1) === KEEP_WORDS_FILE;
+
 /** 話ごとの分け方 */
 export type IncomingKind =
   /** こちらだけ変えた（取り込んでも、こちらの文はそのまま残る） */
@@ -314,19 +317,24 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   if (plan.undecided.length > 0) return { kind: "conflicts", plan };
   if (input.accept && !(await input.accept(plan))) return { kind: "held" };
 
-  // 投稿の台帳を合わせる（HEAD を進める直前。書く直前にもう一度読み、こちらで書き換わっていたら何も進めない）
-  for (const entry of plan.conflicts) {
-    if (entry.decision !== "merge" || entry.merged === undefined) continue;
-    if ((await worktreeOid(fs, dir, entry.path)) !== entry.ours) return { kind: "changed_meanwhile", path: entry.path };
+  // 台帳を合わせる（書く直前にもう一度読み、こちらで書き換わっていたら何も進めない）。書けたら true
+  const writeMerged = async (entry: IncomingEntry): Promise<boolean> => {
+    if (entry.merged === undefined) return false;
     const storePath = joinStorePath(storeDir, entry.path);
     let original: TextFileContent;
     try {
-      original = decodeBytes(await store.readFile(storePath));
+      const bytes = await store.readFile(storePath);
+      // 照らすのは、書き戻しの守り（`original.hash`）に使うのと同じバイト。別々に読むと、そのあいだに足された分を上書きする
+      if ((await git.hashBlob({ object: bytes })).oid !== entry.ours) return false;
+      original = decodeBytes(bytes);
     } catch {
-      return { kind: "changed_meanwhile", path: entry.path };
+      return false;
     }
-    const written = await writeTextFilePreservingFormat(store, storePath, entry.merged, original, original.hash);
-    if (!written.ok) return { kind: "changed_meanwhile", path: entry.path };
+    return (await writeTextFilePreservingFormat(store, storePath, entry.merged, original, original.hash)).ok;
+  };
+  const merges = plan.conflicts.filter((entry) => entry.decision === "merge" && entry.merged !== undefined);
+  for (const entry of merges) {
+    if (!isKeepWords(entry.path) && !(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
   }
 
   const taken: string[] = [];
@@ -350,6 +358,11 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     taken.push(entry.path);
   }
 
+  // 指摘対象外の記録は、話を全部書いたあとに合わせる。先に書いて途中で止まると、次の受信では、あちらの語が「こちらで足した語」に見え、
+  // 止まっているあいだに外した語が戻る（足す・外すを、分かれる前の記録と比べて決めるため）
+  for (const entry of merges) {
+    if (isKeepWords(entry.path) && !(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
+  }
   lap(`書き込み（${taken.length}件）`);
   const branch = (await git.currentBranch({ fs, dir })) ?? "main";
   // 索引をあちらの版にそろえる（こちらの文を残した話は、作業の木だけが違う＝送っていない話になる）。**HEAD を進める前に**：
@@ -383,7 +396,7 @@ async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Pr
     }
   }
   const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
-  if (name === KEEP_WORDS_FILE && entry.ours !== null && entry.theirs !== null) {
+  if (isKeepWords(entry.path) && entry.ours !== null && entry.theirs !== null) {
     try {
       const blob = async (oid: string) => decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid })).blob);
       const [ours, theirs] = [decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array)), await blob(entry.theirs)];

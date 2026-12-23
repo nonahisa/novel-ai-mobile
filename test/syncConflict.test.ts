@@ -632,6 +632,41 @@ describe("指摘対象外の記録がぶつかったら、語で足し合わせ�
     expect(await integrateIncoming(io)).toEqual({ kind: "up_to_date" });
   });
 
+  test("話を書けずに途中で止まったら、記録はまだ合わせない（止まっているあいだに外した語が、次の受信で戻らない）", async () => {
+    const { fs, store, theirs, io, base } = await setup();
+    await theirs({ [FILE]: words("はよ"), "本文/第1話.txt": "パソコンで直した\n" });
+    await writeWork(fs, FILE, words("ほな"));
+    const writeFile = store.writeFile.bind(store);
+    store.writeFile = async (path, bytes, options) => (path.endsWith("第1話.txt") ? Promise.reject(new Error("端末の部品の失敗")) : writeFile(path, bytes, options));
+    await expect(integrateIncoming(io)).rejects.toThrow("端末の部品の失敗");
+    expect(textOf(await readWork(fs, FILE))).toBe(words("ほな"));
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
+    // 押し直せば続けられる
+    store.writeFile = writeFile;
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated", kept: [FILE] });
+    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["ほな", "はよ"]);
+  });
+
+  test("分けたあとに語が足されたら、合わせずに止める（足した語を上書きしない）", async () => {
+    const { fs, store, theirs, io, base } = await setup();
+    await theirs({ [FILE]: words("はよ") });
+    await writeWork(fs, FILE, words("ほな"));
+    const readFile = store.readFile.bind(store);
+    let added = false;
+    store.readFile = async (path) => {
+      if (path.endsWith("keep_words.json") && !added) {
+        added = true;
+        await writeWork(fs, FILE, words("ほな", "せや"));
+      }
+      return readFile(path);
+    };
+    expect(await integrateIncoming(io)).toEqual({ kind: "changed_meanwhile", path: FILE });
+    expect(textOf(await readWork(fs, FILE))).toBe(words("ほな", "せや"));
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["ほな", "せや", "はよ"]);
+  });
+
   test("壊れている・Shift_JIS・片側がファイルごと消したときは、いつもどおり選ぶまで何も動かさない", async () => {
     for (const [ours, their] of [["{壊れ", words("はよ")], [words("ほな"), "{壊れ"], [sjis(words("ほな")), words("はよ")]] as [Content, Content][]) {
       const { fs, theirs, io, base } = await setup();

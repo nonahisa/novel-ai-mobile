@@ -607,6 +607,47 @@
       "swap": false
     },
     {
+      "name": "理由の前後の空白・字でない日付を落としただけの語も、外したほうが効く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": " 姉の口癖 ",
+            "addedAt": null
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": []
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "姉の口癖",
+            "addedAt": ""
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": false
+    },
+    {
       "name": "分かれる前が無ければ（両方で初めて作った）、両方の語を残す",
       "ours": {
         "schemaVersion": 1,

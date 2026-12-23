@@ -14,7 +14,7 @@ import { KEEP_WORD_SCHEMA_VERSION, detectJsonFileFormat, formatJsonForFile, pars
  * - 並びだけの違いは、違いに数えない（2台が別々に合わせると並びが逆になり、書き直すと中身が行き来する）
  * - 語の無い項目・同じ語の2件目・知らない欄は、消さずに残す
  *
- * 統合の控えと違うのは比べ方だけ：字だけの語と、理由・日付が空の語は同じとみなす（パソコン版は、書き直すと字だけの語をその形に替える）
+ * 統合の控えと違うのは比べ方だけ：字だけの語・理由と日付の空や前後の空白・字でない値は、違いに数えない（パソコン版は、書き直すとその形に替える）
  */
 export type KeepWordDecision = { side: "ours" | "theirs" } | { side: "merged"; text: string } | { side: "conflict" };
 
@@ -41,11 +41,15 @@ const wordOf = (entry: unknown): string => {
   return typeof word === "string" ? word.trim() : "";
 };
 
-/** 語の中身を比べる形（字だけの語・空の理由・空の日付をそろえる） */
+/** 語の中身を比べる形。パソコン版が書き直したときに変わる分（字だけの語・理由と日付の前後の空白・字でない値）は、違いに数えない */
 function shapeOf(entry: unknown): unknown {
   if (entry === undefined) return undefined;
   const fields: Fields = { ...(isRecord(entry) ? entry : {}), word: wordOf(entry) };
-  for (const key of ["note", "addedAt"]) if (fields[key] === "") delete fields[key];
+  for (const key of ["note", "addedAt"]) {
+    const value = typeof fields[key] === "string" ? fields[key].trim() : "";
+    if (value) fields[key] = value;
+    else delete fields[key];
+  }
   return fields;
 }
 const sameWord = (a: unknown, b: unknown): boolean => same(shapeOf(a), shapeOf(b));

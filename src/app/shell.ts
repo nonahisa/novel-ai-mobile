@@ -3279,9 +3279,9 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
         if (check.records.length === 0) return toast(locationCheckText(check));
         // 本文に根拠の無い食い違い（作者が書いた関係どうし）は、飛ぶ先の行が無いので、その場所の資料を開く
         const picked = await chooseFrom(
-          check.records.map((record, index) => ({ id: String(index), label: `${record.locationName}：${record.summary}` })),
+          check.records.map((record, index) => ({ id: String(index), label: record.summary })),
           "閉じる",
-          `${locationCheckText(check)}\n本文に根拠が無いもの（押すと場所の資料）`
+          `${locationCheckText(check)}\n本文に根拠の無いもの ${check.records.length}件`
         );
         if (picked !== undefined && host.isConnected) location.hash = materialsHash(root, "location", check.records[Number(picked)]!.locationId);
       })().catch((error: unknown) => {

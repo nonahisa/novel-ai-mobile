@@ -36,6 +36,8 @@ import { WRITING_STATS_FOLDER } from "./writingStatsRead";
  * 書いてすぐ消しただけで保存の回数だけ増えた記録も同じ（2026-12-05 作者の答え B）。
  * 記録のファイルが**在るのに読めない**ときは、書かずに残す（空から始め直すと、前の日の字数を消す。2026-12-23）。基準も前のままなので、
  * その回の字数は、次に読めた保存でまとめて数える。訳は失敗の記録に残す（`noteFailure`）。
+ * **取り込みのあとの置き直しに失敗したら、次の保存・開くときは、数える代わりに置き直す**（そのまま数えると、取り込んだ字が「今日書いた字」に
+ * なる。2026-12-23 統合の 1.31.1 と同じ形）。そのあいだに書いた字は数えない。印はメモリーだけなので、アプリを閉じると消える。
  * 記録に失敗しても書くことは止めない（黙って次の回に任せる）。同じ作品の読み書きは1つずつ（開いた直後の保存と重ならない）
  */
 export function statsFilePath(root: string, deviceId: string): string {
@@ -145,6 +147,16 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
       throw error;
     }
   };
+  /** 取り込みのあとの置き直しが済んでいない作品 */
+  const owed = new Set<string>();
+  const replaceBaseline = async (root: string): Promise<void> => {
+    owed.add(root);
+    const id = await deps.deviceId();
+    const current = await load(root, id);
+    const next = rebaseline(current, measurementOf(await scan(root)), now());
+    if (!sameBaseline(current.baseline, next.baseline)) await save(deps.store, root, id, next);
+    owed.delete(root);
+  };
   const serial = <T>(root: string, task: () => Promise<T>): Promise<T> => {
     const run = (tails.get(root) ?? Promise.resolve()).then(task, task);
     tails.set(root, run.catch(() => undefined));
@@ -154,6 +166,10 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
     record: (root) =>
       serial(root, async () => {
         try {
+          if (owed.has(root)) {
+            await replaceBaseline(root);
+            return 0;
+          }
           const id = await deps.deviceId();
           const current = await load(root, id);
           const result = recordMeasurement(current, measurementOf(await scan(root)), { at: now(), boundaryHour: BOUNDARY_HOUR });
@@ -170,6 +186,7 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
       opened.set(key, day);
       await serial(root, async () => {
         try {
+          if (owed.has(root)) return await replaceBaseline(root);
           const id = await deps.deviceId();
           const current = await load(root, id);
           const next = placeOpenBaseline(current, measurementOf(await scan(root)), episodeKey(root, storePath), now());
@@ -182,12 +199,9 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
     rebaseline: (root) =>
       serial(root, async () => {
         try {
-          const id = await deps.deviceId();
-          const current = await load(root, id);
-          const next = rebaseline(current, measurementOf(await scan(root)), now());
-          if (!sameBaseline(current.baseline, next.baseline)) await save(deps.store, root, id, next);
+          await replaceBaseline(root);
         } catch {
-          // 置き直せなくても、次に保存したとき話の数が同じなら差が出る（本体と同じく止めない）
+          // 置き直せなくても止めない。次の保存・開くときに、数える代わりに置き直す（`owed`）
         }
       }),
   };

@@ -59,6 +59,7 @@ import { buildUnsentExport, unsentExportName } from "../platform/editorWorkExpor
 import { placeTextFile } from "./placeTextFile";
 import { watchLongPress } from "./longPress";
 import { registerForeshadow } from "./foreshadowAccept";
+import { dismissProposal } from "./dismissProposal";
 import { finishMemo } from "./memoDone";
 import { mountOrphanDrafts } from "./orphanDrafts";
 import { createDraftJournal, shouldRestore } from "./draftJournal";
@@ -3307,7 +3308,10 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       return;
     }
     const dismiss = target.closest<HTMLElement>("[data-dismiss]")?.dataset.dismiss;
-    if (dismiss) return repaint(withoutProposal(readProposals(globalThis.localStorage), dismiss));
+    if (dismiss) {
+      void dismissProposal({ store, storage: globalThis.localStorage, toast, busyRepos }, dismiss);
+      return void paint();
+    }
     // 伏線の候補：台帳へ1件書く（本文は替えない）。続けて押した分は、書く側で1件ずつ並ぶ
     const foreshadow = target.closest<HTMLButtonElement>("[data-foreshadow]");
     if (foreshadow) {

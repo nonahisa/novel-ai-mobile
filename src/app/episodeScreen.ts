@@ -50,6 +50,7 @@ import { readGithubUser } from "./githubScreen";
 import { DEFAULT_MEMO_MARKERS, mergeReadingSpans, notationModeFor, parseMemos, postingSiteInfo, type MemoMarkers, type PostingSiteId, type ProposalView } from "../shared";
 import { watchPinchSize } from "./pinchSize";
 import { mountRangeGestures } from "./rangeGestures";
+import { dismissProposal } from "./dismissProposal";
 import { registerForeshadow } from "./foreshadowAccept";
 import { createTrialLog } from "./trialLogFile";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
@@ -1574,7 +1575,7 @@ export function mountEpisodeScreen(
     const all = readProposals(globalThis.localStorage);
     const dismiss = target.closest<HTMLElement>("[data-dismiss]")?.dataset.dismiss;
     if (dismiss) {
-      writeProposals(globalThis.localStorage, withoutProposal(all, dismiss));
+      void dismissProposal({ store, storage: globalThis.localStorage, toast: options.toast }, dismiss);
       return paintBoard();
     }
     // 編集者の提案の採否（設計書 13.5）：決定の行を台帳に足す。［採る］は本文のその所を替えてから（本文が変わっていて見つからなければ替えずに訳）

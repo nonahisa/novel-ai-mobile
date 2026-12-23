@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja" data-look="washi">
+<head>
+<meta charset="utf-8" />
+<title>指摘対象外の案</title>
+<!-- 直さない語（設定/keep_words.json）を見る・足す・外す画面の案（2026-12-24）。絵だけで、押せない。色と形はアプリの本物の CSS を読む。中身は作り物 -->
+<link rel="stylesheet" href="../../src/style.css" />
+<link rel="stylesheet" href="../../src/looks.css" />
+<style>
+  :root { color-scheme: light; }
+  body { background: #cfc8ba; padding: 20px; margin: 0; }
+  .row { display: flex; gap: 20px; width: max-content; }
+  .row h3 { font-size: 14px; margin: 0 0 6px; color: #2b2620; }
+  .dev { width: 360px; height: 640px; position: relative; overflow: hidden; background: var(--paper); border: 1px solid #a79f8f; border-radius: 16px; }
+  .dev .appbar { position: static; margin: 0; }
+  .words { background: var(--surface); border-top: 1px solid var(--line); margin-top: 8px; }
+  .words div { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); }
+  .words span { flex: 1; font-size: 16px; }
+  .words small { display: block; font-size: 12px; color: var(--muted); }
+  .words button { background: none; border: 0; color: var(--accent); font-weight: 400; }
+  .dev .fab { position: absolute; right: 16px; bottom: 16px; }
+  .text { font-family: var(--font-ms); background: var(--surface); padding: 12px 16px; height: 300px; line-height: 1.8; border-bottom: 1px solid var(--line); }
+  .text mark { background: #ffe27a; }
+  .one { padding: 16px; }
+  .one p { margin: 0 0 8px; } .one .fix { font-size: 18px; } .one .fix b { color: var(--accent); }
+  .one .why { color: var(--muted); font-size: 14px; }
+  .acts { display: flex; gap: 8px; margin-top: 20px; } .acts button { flex: 1; min-height: 48px; padding: 4px; white-space: nowrap; }
+  .veil { position: absolute; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; }
+  .veil .note-sheet-body { box-sizing: border-box; }
+  .veil .note-sheet-grid { grid-template-columns: repeat(2, 1fr); }
+</style>
+</head>
+<body>
+<div class="row" id="all">
+  <div><h3>① 入口（作品を見る）</h3><div class="dev"><header class="appbar"><span class="appbar-title">校正・メモ</span></header>
+    <div class="veil"><div class="note-sheet-body"><div class="note-sheet-head"><h2>作品を見る・灯台守</h2><button>閉じる</button></div>
+    <div class="note-sheet-grid"><button>表記ゆれ</button><button>伏線一覧</button><button>位置関係</button><button>指摘対象外</button></div></div></div></div></div>
+  <div><h3>② 一覧（見直す・足す・外す）</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">指摘対象外</span></header>
+    <div class="words"><div><span>はよ<small>姉の口癖</small></span><button>外す</button></div><div><span>あらへん<small>関西弁</small></span><button>外す</button></div><div><span>灯守り</span><button>外す</button></div></div>
+    <button class="fab">＋</button></div></div>
+  <div><h3>③ 指摘を見たその場で足す</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第4話 霧の夜</span></header>
+    <div class="text">　霧の中で、灯りが二つ見えた。<br>　「<mark>はよ</mark>帰らな、潮が満ちる」<br>　姉は綱を引いた。</div>
+    <div class="one"><p class="fix">はよ → <b>早く</b></p><p class="why">話し言葉がくだけています</p><div class="acts proposal-actions"><button class="ghost">対象外</button><button class="ghost">見送る</button><button>採る</button></div></div></div></div>
+</div>
+</body></html>

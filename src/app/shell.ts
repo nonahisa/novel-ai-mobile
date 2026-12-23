@@ -1821,7 +1821,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (!workRoot) return;
     await tell(
       "話の一覧で話を長押しするか、原稿の右上の［…］から、誤字脱字・推敲・異字同訓を実行します（AI はこの端末に登録した鍵で動きます）。" +
-        "指摘は［提案］のタブと原稿の［校正・メモ］に並び、［提案として置く］を押すと作者への提案になります（本文は書き換えません）。"
+        "指摘は［校正・メモ］に並び、［提案として置く］を押すと作者への提案になります（本文は書き換えません）。"
     );
     location.hash = `#/work/${encodeURIComponent(workRoot)}`;
   };

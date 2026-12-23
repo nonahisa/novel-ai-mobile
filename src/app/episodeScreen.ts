@@ -226,6 +226,8 @@ interface WritingPane {
    * 持たない欄（右の線の欄〈テスト中〉）は塗らない（本体もテスト中の欄では塗らない）
    */
   markReading?(range: { start: number; end: number } | null): void;
+  /** 焦点が外れているあいだ、選んだ所に色を残す（相談を右に並べているとき）。`null` で消す。右の線の欄は、選びをこの画面が描くので要らない */
+  markChosen?(range: { start: number; end: number } | null): void;
   destroy(): void;
 }
 
@@ -297,6 +299,7 @@ function mountWritingPane(
     ? watchVerticalInput(area, { vertical: () => area.classList.contains("vertical"), warn: onVerticalBroken, storage: window.localStorage })
     : undefined;
   const marks = mountAloudMarks(area);
+  const chosen = mountAloudMarks(area, "chosenMarks", "ms-chosen-marks");
   let composing = false;
   const onCompositionStart = () => (composing = true);
   const onCompositionEnd = (event: CompositionEvent) => {
@@ -319,6 +322,7 @@ function mountWritingPane(
       area.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
     },
     markReading: (range) => marks.mark(range),
+    markChosen: (range) => chosen.mark(range),
     setText(text) {
       area.value = text;
       backdrop?.refresh();
@@ -357,6 +361,7 @@ function mountWritingPane(
       stopOwnCaret?.();
       stopInputCheck?.();
       marks.destroy();
+      chosen.destroy();
       backdrop?.destroy();
       area.remove();
     },
@@ -371,7 +376,8 @@ function mountWritingPane(
  * - 層は読んでいるあいだだけ置く。指は通す（押す・打つは下の textarea へ）
  * - 送りは textarea に合わせる。読んでいる文が欄の外なら、textarea の送りを動かして寄せる（選択とカーソルは変えない）
  */
-function mountAloudMarks(area: HTMLTextAreaElement) {
+/** 塗りの層の置き方：読み上げの文（既定）か、相談を開いているあいだの選んだ所（焦点が外れると textarea は選びの色を出さない） */
+function mountAloudMarks(area: HTMLTextAreaElement, id = "aloudMarks", extraClass = "") {
   let layer: HTMLElement | undefined;
   let range: { start: number; end: number } | null = null;
   let frame = 0;
@@ -402,7 +408,7 @@ function mountAloudMarks(area: HTMLTextAreaElement) {
     const end = Math.min(Math.max(range.end, start), text.length);
     const tail = text.endsWith("\n") || text === "" ? "​" : "";
     layer.innerHTML = `${escapeHtml(text.slice(0, start))}<mark>${escapeHtml(text.slice(start, end))}</mark>${escapeHtml(text.slice(end))}${tail}`;
-    layer.className = `ms-editor ms-aloud-marks ${area.classList.contains("vertical") ? "vertical" : "horizontal"}`;
+    layer.className = `ms-editor ms-aloud-marks ${extraClass} ${area.classList.contains("vertical") ? "vertical" : "horizontal"}`;
     place();
     syncScroll();
     const mark = layer.querySelector<HTMLElement>("mark");
@@ -430,7 +436,7 @@ function mountAloudMarks(area: HTMLTextAreaElement) {
       if (!next) return remove();
       if (!layer) {
         layer = document.createElement("div");
-        layer.id = "aloudMarks";
+        layer.id = id;
         layer.setAttribute("aria-hidden", "true");
         area.insertAdjacentElement("afterend", layer);
         area.addEventListener("scroll", syncScroll);
@@ -1282,9 +1288,19 @@ export function mountEpisodeScreen(
           toast: options.toast,
           onToggle: (open) => {
             screen.querySelector<HTMLElement>("#msLayout")!.dataset.consult = open ? "open" : "closed";
+            showChosen();
           },
         })
       : undefined;
+  /** 相談を開いているあいだ、本文の欄から焦点が外れても、選んだ所が見えるようにする */
+  function showChosen(): void {
+    const range = pane?.selection();
+    const show = !destroyed && screen.querySelector<HTMLElement>("#msLayout")!.dataset.consult === "open" && !host.contains(document.activeElement);
+    pane?.markChosen?.(show && range && range.start !== range.end ? range : null);
+  }
+  host.addEventListener("focusin", showChosen);
+  // 焦点の行き先が決まってから見る
+  host.addEventListener("focusout", () => setTimeout(showChosen, 0));
   const openConsult = () => {
     if (destroyed || !pane || !consultPanel) return;
     closeSheet();

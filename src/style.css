@@ -1218,6 +1218,10 @@ a.menu-item {
   background: color-mix(in srgb, #4fb3e8 35%, transparent);
   border-radius: 2px;
 }
+/* 相談を開いているあいだの、選んだ所 */
+.ms-chosen-marks mark {
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
 .ms-editor-wrap .ms-backdrop {
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -3833,6 +3837,8 @@ html:has(.pull-zone) body {
   box-sizing: border-box;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
+  /* 決めないと、問いの欄の元の幅まで列が広がり、幅 320 で右端が切れた */
+  grid-template-columns: minmax(0, 1fr);
   background: var(--paper);
   color: var(--ink);
 }
@@ -4043,6 +4049,9 @@ html:has(.pull-zone) body {
   }
   /* 左の一覧と右の板は、相談を閉じるまで引っこめる（開いているかの覚えは変えない） */
   .ms-layout[data-consult="open"]:not([data-kb-sides="on"]) > :is(.ms-side, .ms-board) {
+    display: none;
+  }
+  .screen:has(.ms-layout[data-consult="open"]) .ms-side-toggle {
     display: none;
   }
   .ms-layout[data-consult="open"]:not([data-kb-sides="on"]) > .ms-main {

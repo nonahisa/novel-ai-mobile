@@ -282,15 +282,29 @@ test("形：電話と iPad の縦は全画面、iPad の横は本文の右に並
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
+test("幅 320 でも、［…］と［送信］が右で切れない", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await setUp(page);
+  await openEpisode(page);
+  await openFromMore(page);
+  for (const id of ["#consultMore", "#consultSend", "#consultParts"]) {
+    const box = (await page.locator(id).boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+  }
+});
+
 test("iPad の横：相談を開いたまま本文の別の所を選ぶと、次はそこを送る", async ({ page }) => {
   test.skip(!isWide(page), "本文が見えているのは横だけ");
   const { bodies } = await setUp(page);
   await openEpisode(page);
   await select(page, PICK);
   await openFromMore(page);
+  // 焦点が相談へ移っても、選んだ所の色が残る。本文へ戻ると、端末の選びの色に任せる
+  await expect(page.locator("#chosenMarks mark")).toHaveText(PICK);
   await ask(page, "一", true);
   await expect(replies(page)).toHaveCount(1);
   await select(page, "灯りが二つ見えた");
+  await expect(page.locator("#chosenMarks")).toHaveCount(0);
   await ask(page, "二");
   await expect(replies(page)).toHaveCount(2);
   expect(bodies[1]!.user).toContain("\n灯りが二つ見えた\n");

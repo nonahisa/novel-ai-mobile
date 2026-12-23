@@ -207,6 +207,26 @@ describe("消える物が多すぎるとき", () => {
     expect(result).toMatchObject({ kind: "pushed" });
     expect(await gh.files()).toEqual({ "設定/characters.json": "{}\n" });
   });
+  test("窓を出しているあいだに話が戻ったら、戻った話は消さない。消える物が見せた物と違えば、もう一度訊く", async () => {
+    let shown = 0;
+    const { gh, result } = await (async () => {
+      const ctx = await setup();
+      for (const name of ["第1話", "第2話"]) await ctx.fs.promises.unlink(`${ctx.dir}/原稿/${name}.txt`);
+      const result = await pushWork(
+        ctx.input({
+          confirmMassDelete: async (found) => {
+            if (++shown === 1) await ctx.fs.promises.writeFile(`${ctx.dir}/原稿/第1話.txt`, start["原稿/第1話.txt"]);
+            else expect(found.stories).toEqual(["原稿/第2話.txt"]);
+            return true;
+          },
+        })
+      );
+      return { ...ctx, result };
+    })();
+    expect(result).toMatchObject({ kind: "pushed" });
+    expect(shown).toBe(2);
+    expect(Object.keys(await gh.files())).toEqual(["原稿/第1話.txt", "設定/characters.json"]);
+  });
   test("名前を替えただけなら訊かない", async () => {
     const { fs, dir, input } = await setup();
     for (const name of ["第1話", "第2話"] as const) {
@@ -228,4 +248,49 @@ test("消した話の送信が失敗したあと、同じ中身で戻しても�
   await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "書き足した\r\n");
   expect(await pushWork(input())).toMatchObject({ kind: "pushed", adopted: true });
   expect(await gh.files()).toEqual({ ...start, "原稿/第1話.txt": "書き足した\r\n" });
+});
+
+test("索引をそろえる途中で投げても、同じ中身で戻せば次の話を送れる", async () => {
+  const { backend, gh, fs, dir, input } = await setup();
+  await fs.promises.unlink(`${dir}/原稿/第1話.txt`);
+  await fs.promises.writeFile(`${dir}/設定/characters.json`, "{ }\n");
+  const readFile = backend.readFile.bind(backend);
+  let reads = 0;
+  // 変更を集める1回は通し、索引へ足す回で失敗させる
+  backend.readFile = async (path) => (path.endsWith("characters.json") && ++reads === 2 ? Promise.reject(new Error("端末の部品の失敗")) : readFile(path));
+  await expect(pushWork(input({ confirmMassDelete: async () => true }))).rejects.toThrow();
+  backend.readFile = readFile;
+  await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, start["原稿/第1話.txt"]);
+  expect(await pushWork(input())).toMatchObject({ kind: "pushed", adopted: true });
+  expect(await gh.files()).toEqual({ ...start, "設定/characters.json": "{ }\n" });
+});
+
+test("前に止まった分の古い索引が残っていても、1度止まればそろえ直され、次は送れる", async () => {
+  const { gh, fs, dir, input } = await setup();
+  await git.remove({ fs, dir, filepath: "原稿/第2話.txt" });
+  await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "書き足した\r\n");
+  expect(await pushWork(input())).toMatchObject({ kind: "failed", error: { kind: "hash_mismatch" } });
+  expect(await pushWork(input())).toMatchObject({ kind: "pushed", adopted: true });
+  expect(await gh.files()).toEqual({ ...start, "原稿/第1話.txt": "書き足した\r\n" });
+});
+
+describe("競合の印の、送る直前の見張り", () => {
+  const MARKED = "<<<<<<< ours\n船\n=======\n舟\n>>>>>>> theirs\n";
+  test("印が新しく入った話があれば、GitHub へ何も頼まずに止める", async () => {
+    const { gh, fs, dir, input } = await setup();
+    const before = gh.head;
+    await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, MARKED);
+    expect(await pushWork(input())).toEqual({ kind: "conflict_markers", paths: ["原稿/第1話.txt"] });
+    expect(gh.head).toBe(before);
+  });
+  test("前の版からある印と、区切りの線だけ（=======）では止めない", async () => {
+    const { fs, dir, input } = await setup();
+    await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "前半\n=======\n後半\n");
+    expect(await pushWork(input())).toMatchObject({ kind: "pushed" });
+    await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, MARKED);
+    await git.add({ fs, dir, filepath: "原稿/第1話.txt" });
+    await git.commit({ fs, dir, message: "x", author, committer: author });
+    await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, `${MARKED}続き\n`);
+    expect((await pushWork(input({ fetcher: async () => Promise.reject(new TypeError("Failed to fetch")) }))).kind).toBe("failed");
+  });
 });

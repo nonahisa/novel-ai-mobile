@@ -95,7 +95,7 @@ import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
 import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
 import { syncAllWorks } from "./syncAll";
-import { massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
+import { massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
@@ -1704,6 +1704,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (outcome.kind === "pushed" && !outcome.adopted) noteFailure(`台帳の送信（${message}）`, "送れたが手元へ取り込めなかった", { 作品: workRoot });
     if (outcome.kind === "outside_ledger") return { ok: false, text: outsideLedgerText(outcome.files) };
     if (outcome.kind === "pushed" || outcome.kind === "nothing_to_push") return { ok: true, text: outcomeText(outcome) };
+    // 編集部の作品は同期の画面から送れないので、そこへは案内しない
+    if (outcome.kind === "mass_delete") return { ok: false, text: `記録の消えた物が多いので送っていません（${massDeletionCount(outcome.found)}）。アプリを開き直して、もう一度試してください` };
     return { ok: false, text: outcomeText(outcome) };
   };
   /*
@@ -2295,7 +2297,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
   };
   /** 同期の結果を1行にする。うまくいかなかったものは失敗の記録にも残す（障害報告用の記録の材料） */
   const told = (kind: "fetch" | "send", outcome: SyncOutcome): string => {
-    if (outcome.kind === "failed" || outcome.kind === "changed_meanwhile" || outcome.kind === "mass_delete") {
+    if (outcome.kind === "failed" || outcome.kind === "changed_meanwhile" || outcome.kind === "mass_delete" || outcome.kind === "conflict_markers") {
       noteFailure(kind === "fetch" ? "同期（受け取る）" : "同期（送る）", outcomeText(outcome), {
         種別: outcome.kind === "failed" ? outcome.reason : outcome.kind,
       });

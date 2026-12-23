@@ -11,6 +11,7 @@ import {
   type RepoRef,
 } from "./githubCommitApi";
 import { gitHttp } from "./gitHttp";
+import { noteFailure } from "./failureLog";
 import { massDeletion, type MassDeletion } from "./massDelete";
 import { RECOVERY_DIRECTORY_NAME } from "./textFile";
 import type { createGitFs } from "./gitFs";
@@ -139,6 +140,8 @@ export type WorkPushResult =
   | (PushResult & { kind: "nothing_to_push" | "behind" | "failed" })
   /** 消える物が多すぎるので送っていない。GitHub にも手元にも何もしていない */
   | { kind: "mass_delete"; found: MassDeletion }
+  /** 競合の印が新しく入った物があるので送っていない（リポジトリの中の道） */
+  | { kind: "conflict_markers"; paths: string[] }
   /** 送れた。`adopted` が false なら、手元の枝はまだ前の版（次の同期で取り込む） */
   | { kind: "pushed"; commit: string; tree: string; adopted: boolean };
 
@@ -198,50 +201,98 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
   return massDeletion(before, gone);
 }
 
+const TEXT_FILE = /\.(txt|md|json|jsonl)$/i;
+/** 競合の印の組（始まりと終わりの両方）。区切りの線だけ（`=======`）は、作者が場面の切れ目に使うことがあるので数えない */
+const hasMarkers = (bytes: Uint8Array): boolean => {
+  const text = new TextDecoder("latin1").decode(bytes);
+  return /^<{7}(\s|$)/m.test(text) && /^>{7}(\s|$)/m.test(text);
+};
+/**
+ * 競合の印が新しく入った物（送る直前の最後の見張り。2026-12-24。モバイル版の合わせは印を作らないが、統合で印入りの本文を送る形が
+ * 見つかった）。**前の版にもう印がある物は数えない**（パソコンから届いた物で、止めると、ほかの話も送れなくなる）
+ */
+async function newlyMarked(input: WorkPushInput, head: string, changes: readonly FileChange[]): Promise<string[]> {
+  const { fs, dir } = input;
+  const marked: string[] = [];
+  for (const change of changes) {
+    if ("deleted" in change || !TEXT_FILE.test(change.path) || !hasMarkers(change.bytes)) continue;
+    const before = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath: change.path }).catch(() => undefined);
+    if (!before || !hasMarkers(before.blob)) marked.push(change.path);
+  }
+  return marked;
+}
+
 /** 手元の作品を送る */
 export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   const { fs, dir } = input;
-  const changes = await collectChanges(fs, dir, input.touched ?? [], input.filter);
+  const collect = () => collectChanges(fs, dir, input.touched ?? [], input.filter);
+  let changes = await collect();
   if (changes.length === 0) return { kind: "nothing_to_push" };
 
   const baseCommit = await git.resolveRef({ fs, dir, ref: "HEAD" });
-  const found = await findMassDeletion(input, baseCommit, changes);
-  if (found && !(await input.confirmMassDelete?.(found))) return { kind: "mass_delete", found };
+  // 確かめの窓を出しているあいだに話が戻る・変わることがあるので、［消して送る］のあとは集め直し、見せた物と違えばもう一度訊く
+  let agreed: string | undefined;
+  for (;;) {
+    const found = await findMassDeletion(input, baseCommit, changes);
+    const key = found && JSON.stringify(found);
+    if (!found || key === agreed) break;
+    if (!(await input.confirmMassDelete?.(found))) return { kind: "mass_delete", found };
+    agreed = key;
+    changes = await collect();
+    if (changes.length === 0) return { kind: "nothing_to_push" };
+  }
+  const marked = await newlyMarked(input, baseCommit, changes);
+  if (marked.length > 0) return { kind: "conflict_markers", paths: marked };
   const baseTree = (await git.readCommit({ fs, cache: gitCache(fs), dir, oid: baseCommit })).commit.tree;
 
-  // 索引に足して、手元の git で木の名前を数える（枝は動かさない）
-  for (const change of changes) {
-    if ("deleted" in change) await git.remove({ fs, cache: gitCache(fs), dir, filepath: change.path });
-    else await git.add({ fs, cache: gitCache(fs), dir, filepath: change.path });
-  }
-  const local = await git.commit({
-    fs,
-    dir,
-    message: input.message,
-    author: { name: input.author.name, email: input.author.email },
-    noUpdateBranch: true,
-  });
-  const expectedTree = (await git.readCommit({ fs, cache: gitCache(fs), dir, oid: local })).commit.tree;
-
-  const result = await pushViaGitHubApi(
-    {
-      owner: input.owner,
-      repo: input.repo,
-      branch: input.branch,
-      token: input.token,
-      baseCommit,
-      baseTree,
-      changes,
+  /**
+   * 送れなかったら索引を前の版へ戻す（途中で投げたときも）。残すと、消した話を同じ中身で戻したときに、索引にだけ「消した」が残り、
+   * 以後送れなくなる。中身の名前が合わずに止まったときは、前に止まった分の古い索引が残っているかもしれないので、全部の話をそろえ直す
+   */
+  const restoreIndex = async (everything: boolean): Promise<void> => {
+    const paths = new Set(changes.map((change) => change.path));
+    if (everything) for (const path of [...(await git.listFiles({ fs, dir, ref: baseCommit })), ...(await git.listFiles({ fs, dir }))]) paths.add(path);
+    for (const path of paths) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: path });
+  };
+  let result: PushResult;
+  let expectedTree: string;
+  try {
+    // 索引に足して、手元の git で木の名前を数える（枝は動かさない）
+    for (const change of changes) {
+      if ("deleted" in change) await git.remove({ fs, cache: gitCache(fs), dir, filepath: change.path });
+      else await git.add({ fs, cache: gitCache(fs), dir, filepath: change.path });
+    }
+    const local = await git.commit({
+      fs,
+      dir,
       message: input.message,
-      author: input.author,
-      expectedTree,
-    },
-    input.fetcher,
-    input.apiBase
-  );
+      author: { name: input.author.name, email: input.author.email },
+      noUpdateBranch: true,
+    });
+    expectedTree = (await git.readCommit({ fs, cache: gitCache(fs), dir, oid: local })).commit.tree;
+
+    result = await pushViaGitHubApi(
+      {
+        owner: input.owner,
+        repo: input.repo,
+        branch: input.branch,
+        token: input.token,
+        baseCommit,
+        baseTree,
+        changes,
+        message: input.message,
+        author: input.author,
+        expectedTree,
+      },
+      input.fetcher,
+      input.apiBase
+    );
+  } catch (error) {
+    await restoreIndex(false).catch(() => undefined);
+    throw error;
+  }
   if (result.kind !== "pushed") {
-    // 送れなかったら索引を前の版へ戻す。残すと、消した話を同じ中身で戻したときに、索引にだけ「消した」が残り、以後送れなくなる
-    for (const change of changes) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: change.path }).catch(() => undefined);
+    await restoreIndex(result.kind === "failed" && result.error.kind === "hash_mismatch").catch((error: unknown) => noteFailure("同期（送れなかったあとの後片づけ）", error));
     return result;
   }
 

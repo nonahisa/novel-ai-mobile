@@ -23,6 +23,14 @@ describe("多すぎるか", () => {
     expect(massDeletion(before, ["設定/characters/a.json"])).toBeUndefined();
     expect(massDeletion(before, ["設定/characters/a.json", "設定/characters/b.json"])).toEqual({ stories: [], others: ["設定/characters/a.json", "設定/characters/b.json"] });
   });
+  it("設定・台帳がフォルダーごとに1つずつでも、まとめて全部消えたら訊く。別の作品の設定とは混ぜない", () => {
+    const settings = ["設定/plot.md", "設定/characters/a.json", "設定/world/b.json"];
+    const ledger = [".aiwriter/config.json", ".aiwriter/stats/a.jsonl"];
+    const before = [...stories("本文", 10), ...settings, ...ledger];
+    expect(massDeletion(before, settings)?.others).toEqual(settings);
+    expect(massDeletion(before, ledger)?.others).toEqual(ledger);
+    expect(massDeletion(["作品A/設定/plot.md", "作品A/設定/x/a.json", ...Array.from({ length: 9 }, (_, i) => `作品B/設定/${i}/a.json`)], ["作品A/設定/plot.md", "作品A/設定/x/a.json"])).toBeDefined();
+  });
   it("何も消えていなければ訊かない", () => expect(massDeletion(stories("本文", 3), [])).toBeUndefined());
 });
 

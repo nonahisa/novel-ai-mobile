@@ -81,6 +81,8 @@ export type SyncOutcome =
   | { kind: "editor_work" }
   /** 消える物が多すぎるので送っていない（`massDelete.ts`） */
   | { kind: "mass_delete"; found: MassDeletion }
+  /** 競合の印が新しく入った物があるので送っていない */
+  | { kind: "conflict_markers"; paths: string[] }
   | { kind: "failed"; reason: ApiFailureKind };
 
 /** 作者に出す1行（説明の文を並べない。次の操作が分かる短さ） */
@@ -108,6 +110,8 @@ export function outcomeText(outcome: SyncOutcome): string {
       return "編集部として受け取った作品は、ここからは送りません（編集者メニューの「6. 校閲終了・作者へ返却」で送ります）";
     case "mass_delete":
       return `消えた物が多いので送っていません（${massDeletionCount(outcome.found)}）。心当たりがあれば、同期の画面の［GitHub へ送信］で確かめてから送れます`;
+    case "conflict_markers":
+      return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）`;
     case "failed":
       return nextAction(outcome.reason);
   }
@@ -302,6 +306,7 @@ export async function sendWork(
     case "behind":
       return { kind: "behind" };
     case "mass_delete":
+    case "conflict_markers":
       return result;
     case "failed":
       return { kind: "failed", reason: result.error.kind };
@@ -378,6 +383,7 @@ async function sendLedgerOnce(
     case "behind":
       return { kind: "behind" };
     case "mass_delete":
+    case "conflict_markers":
       return result;
     case "failed":
       return { kind: "failed", reason: result.error.kind };

@@ -64,7 +64,8 @@ import { watchCaretTrace } from "./caretTrace";
 import { createCaretFollow } from "./caretFollow";
 import { createBackdropPainter } from "./leftTcy";
 import { readEpisodeCaret, rememberEpisodeCaret, restoreOffset } from "./episodeCaret";
-import { pressAiOff, type AiAction, type AiBlock } from "./aiReach";
+import { markAiOff, pressAiOff, type AiAction, type AiBlock } from "./aiReach";
+import { mountConsultPanel, type ConsultServices } from "./consultPanel";
 import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
 
 /**
@@ -606,7 +607,7 @@ export function writeCompositionLine(value: CompositionLine): void {
 
 /** 右の線：字と変換中の線をこの画面が描く欄（13章の B）を、原稿エディターの欄の形にする */
 /** 範囲の近くの帯の押し口 */
-const BAND_IDS = ["ruby", "emphasis", "term", "copy", "paste"] as const;
+const BAND_IDS = ["ruby", "emphasis", "term", "copy", "paste", "consult"] as const;
 type BandId = (typeof BAND_IDS)[number];
 
 function mountRightLinePane(
@@ -675,6 +676,7 @@ function mountRightLinePane(
             { id: "term", label: "資料" },
             { id: "copy", label: "コピー", row: 1 },
             { id: "paste", label: "貼り付け", row: 1 },
+            { id: "consult", label: "AIに相談", row: 1 },
           ],
           onBand: (id: string) => {
             log(`範囲：帯の［${id}］`);
@@ -848,6 +850,8 @@ export function mountEpisodeScreen(
     runSuite?: () => void;
     /** AI が使えない訳（使えない機能だけ）。［…］の AI の3つを灰色にし、押すと訳を出す（`aiReach.ts`） */
     aiBlocks?: (actions: readonly AiAction[]) => Promise<Map<AiAction, AiBlock>>;
+    /** AIに相談（字を選んだときの帯と、上のバーの［…］から。`consultPanel.ts`） */
+    consult?: ConsultServices;
     /** この作品に新しい話を作って開く（上のバーの［…］→ 新しい話。設計書 4.4） */
     newEpisode?: () => void;
     /** この話から始まる章を立てる（上のバーの［…］→ 章を立てる。設計書 4.4） */
@@ -880,7 +884,7 @@ export function mountEpisodeScreen(
   // 原稿の欄は作り直さない（回転や分割画面で、書きかけ・カーソル・変換中の字を保つ。設計書 4.3・4.5）
   const sideOpen = readSideOpen();
   const boardOpen = readBoardOpen();
-  screen.innerHTML = `${renderAppBar(episodeScreenTitle(path), { back: true, subId: "saveState" })}<div class="ms-layout" id="msLayout" data-side="${sideOpen ? "open" : "closed"}" data-board="${boardOpen ? "open" : "closed"}"><aside class="ms-side" id="msSide" aria-label="話の一覧"></aside><aside class="ms-board" id="msBoard" aria-label="横の板"><div class="seg board-tabs" role="tablist"><button type="button" data-board-tab="proposals" aria-pressed="true">校正・メモ</button><button type="button" data-board-tab="term" aria-pressed="false">資料</button><button type="button" data-board-tab="plot" aria-pressed="false">単話プロット</button></div><div id="msBoardBody"></div><div id="msBoardTerm" hidden></div><div class="plot-body" id="msBoardPlot" hidden></div></aside><div class="ms-main"><p class="flag warn long review-lock" id="reviewLockBanner" role="status" hidden></p><div class="ms-host" id="msHost" aria-busy="true"></div><button type="button" class="term-tag" id="termTag" hidden></button>${renderToolStrip()}<div class="aloud-bar" id="aloudBar" role="status" hidden><p class="aloud-now" id="aloudNow"></p><button type="button" id="aloudFlag">⚑ 引っかかり</button><button type="button" id="aloudResume" hidden>続ける</button><button type="button" class="primary" id="aloudStop">止める</button></div></div></div><div class="term-sheet" id="termSheet" role="dialog" aria-labelledby="termSheetTitle" hidden><div class="term-sheet-head"><h2 id="termSheetTitle"></h2><button type="button" class="appbar-action" id="termSheetClose">閉じる</button></div><p id="termSheetSummary"></p><a class="term-sheet-open" id="termSheetOpen" hidden>資料を開く</a><ol class="term-hits" id="termSheetHits"></ol></div>`;
+  screen.innerHTML = `${renderAppBar(episodeScreenTitle(path), { back: true, subId: "saveState" })}<div class="ms-layout" id="msLayout" data-side="${sideOpen ? "open" : "closed"}" data-board="${boardOpen ? "open" : "closed"}"><aside class="ms-side" id="msSide" aria-label="話の一覧"></aside><aside class="ms-board" id="msBoard" aria-label="横の板"><div class="seg board-tabs" role="tablist"><button type="button" data-board-tab="proposals" aria-pressed="true">校正・メモ</button><button type="button" data-board-tab="term" aria-pressed="false">資料</button><button type="button" data-board-tab="plot" aria-pressed="false">単話プロット</button></div><div id="msBoardBody"></div><div id="msBoardTerm" hidden></div><div class="plot-body" id="msBoardPlot" hidden></div></aside><section class="consult" id="consult" aria-label="AIに相談" hidden></section><div class="ms-main"><p class="flag warn long review-lock" id="reviewLockBanner" role="status" hidden></p><div class="ms-host" id="msHost" aria-busy="true"></div><button type="button" class="term-tag" id="termTag" hidden></button>${renderToolStrip()}<div class="aloud-bar" id="aloudBar" role="status" hidden><p class="aloud-now" id="aloudNow"></p><button type="button" id="aloudFlag">⚑ 引っかかり</button><button type="button" id="aloudResume" hidden>続ける</button><button type="button" class="primary" id="aloudStop">止める</button></div></div></div><div class="term-sheet" id="termSheet" role="dialog" aria-labelledby="termSheetTitle" hidden><div class="term-sheet-head"><h2 id="termSheetTitle"></h2><button type="button" class="appbar-action" id="termSheetClose">閉じる</button></div><p id="termSheetSummary"></p><a class="term-sheet-open" id="termSheetOpen" hidden>資料を開く</a><ol class="term-hits" id="termSheetHits"></ol></div>`;
   // 上のバーの［校正］（2026-12-14 作者の頼み「エディターの上部に校正ボタンが欲しいです。まとめて実行系です」・答え「案の2」）。
   // 窓で「この話／作品全体」と校正の印を選び、まとめ実行の画面へ。AI が使えない校正は灰色（印は残す。`proofreadSuite.ts`）
   if (options.runSuite) {
@@ -960,7 +964,7 @@ export function mountEpisodeScreen(
       // ［投稿の印］は投稿先を登録した作品でだけ出す（2026-11-29 作者の答え「投稿先の登録が無い作品では出さない」）。
       // 台帳が読めない・壊れているときは出す（押すと訳を知らせる）
       const posting = options.workRoot ? await readPostingMark(store, options.workRoot, path, caretLine()).catch(() => ({ kind: "blocked" as const })) : { kind: "none" as const };
-      const blocks = runAi && options.aiBlocks ? await options.aiBlocks(["typo", "proofread", "ijidokun", "deviation", "contradiction", "foreshadow", "resolution", "synopsis"]).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
+      const blocks = runAi && options.aiBlocks ? await options.aiBlocks(["typo", "proofread", "ijidokun", "deviation", "contradiction", "foreshadow", "resolution", "synopsis", "consult"]).catch(() => new Map<AiAction, AiBlock>()) : new Map<AiAction, AiBlock>();
       if (destroyed) return;
       // 編集部の作品では、本文や作品のファイルを書き換える項目を灰色にし、押すと訳を出す（消さない。設計書 13.1。本体の EDITOR_ALLOWED の考え）
       const writes = readOnly;
@@ -970,6 +974,8 @@ export function mountEpisodeScreen(
         { id: "export", label: "書き出し" },
         ...(posting.kind !== "none" ? [{ id: "posted", label: "投稿の印", off: writes }] : []),
         { id: "aloud", label: "読み上げ" },
+        // 本文も設定も書き換えないので、編集部の作品でも使える
+        ...(consultPanel ? [{ id: "consult", label: "AIに相談", off: blocks.has("consult") }] : []),
         // 編集部の作品では、本文に書かずに作者への提案として置く（4. 修正提案・メモ。設計書 13.4。本体の 5.6.1.1）
         ...(writes ? [{ id: "handEdit", label: "修正提案" }, { id: "handMemo", label: "メモ" }] : []),
         ...(runAi
@@ -988,12 +994,13 @@ export function mountEpisodeScreen(
       ]).then((picked) => {
         if (picked === "handEdit" || picked === "handMemo") return void placeHandFlow(picked === "handMemo" ? "memo" : "edit");
         const detection = picked === "typo" || picked === "proofread" || picked === "ijidokun" || picked === "deviation" || picked === "contradiction" || picked === "foreshadow" || picked === "resolution";
-        if (writes && picked !== undefined && picked !== "export" && picked !== "aloud" && !detection) return options.toast(EDITOR_BLOCKED_TEXT);
+        if (writes && picked !== undefined && picked !== "export" && picked !== "aloud" && picked !== "consult" && !detection) return options.toast(EDITOR_BLOCKED_TEXT);
         if (picked === "newEpisode") newEpisode?.();
         if (picked === "newChapter") newChapter?.();
         if (picked === "export") void exportForPosting();
         if (picked === "posted") void markPostedFlow();
         if (picked === "aloud") void startAloud();
+        if (picked === "consult") startConsult(blocks.has("consult"));
         if (picked === "typo" || picked === "proofread" || picked === "ijidokun" || picked === "deviation" || picked === "contradiction" || picked === "foreshadow" || picked === "resolution" || picked === "synopsis") {
           // 灰色なら、その場でもう一度確かめ、使えればそのまま始める（`aiReach.ts`）
           if (blocks.has(picked) && options.aiBlocks) {
@@ -1255,6 +1262,54 @@ export function mountEpisodeScreen(
   });
   sheet.querySelector("#termSheetClose")!.addEventListener("click", closeSheet);
   let destroyed = false;
+  /*
+    AIに相談（2026-12-23 作者の答え。`consultPanel.ts`）。入口は、字を選んだときの帯（右傍線の欄だけにある）と［…］。
+    どちらから開いても、欄で選んでいる所があればそこについて聞く
+  */
+  const consultPanel =
+    options.consult && options.workRoot
+      ? mountConsultPanel(screen.querySelector<HTMLElement>("#consult")!, {
+          ...options.consult,
+          store,
+          root: options.workRoot,
+          path,
+          placeLabel: episodeScreenTitle(path),
+          source: () => {
+            if (!pane) return undefined;
+            pane.settleHeld?.();
+            return { text: pane.value(), ...pane.selection() };
+          },
+          toast: options.toast,
+          onToggle: (open) => {
+            screen.querySelector<HTMLElement>("#msLayout")!.dataset.consult = open ? "open" : "closed";
+          },
+        })
+      : undefined;
+  const openConsult = () => {
+    if (destroyed || !pane || !consultPanel) return;
+    closeSheet();
+    hideTag();
+    // 変換中の字を確定し、キーボードを閉じる（相談の画面が隠れないように）
+    if (document.activeElement instanceof HTMLElement && host.contains(document.activeElement)) document.activeElement.blur();
+    consultPanel.open();
+  };
+  /** 灰色なら、その場でもう一度確かめ、使えればそのまま開く（`aiReach.ts`） */
+  const startConsult = (off: boolean) => {
+    const check = options.aiBlocks;
+    if (off && check) void pressAiOff("consult", async () => (await check(["consult"])).get("consult"), openConsult);
+    else openConsult();
+  };
+  /** 帯の［AIに相談］を、AI が使えなければ灰色にする（開いたとき・つながりが替わったとき） */
+  const markConsultBand = () => {
+    const button = host.querySelector<HTMLElement>('[data-band="consult"]');
+    if (!button || !options.aiBlocks) return;
+    void options.aiBlocks(["consult"]).then(
+      (blocks) => markAiOff(button, blocks.has("consult")),
+      () => undefined
+    );
+  };
+  window.addEventListener("online", markConsultBand);
+  window.addEventListener("offline", markConsultBand);
   const history = new UndoHistory();
   /** 取り消しの手を積むための、ひとつ前の本文 */
   let shown = "";
@@ -1693,6 +1748,7 @@ export function mountEpisodeScreen(
     if (!pane) return;
     if (id === "ruby" || id === "emphasis") return void runTool(id, pane);
     if (id === "copy" || id === "paste") return void copyOrPaste(id, pane);
+    if (id === "consult") return startConsult(host.querySelector('[data-band="consult"]')?.classList.contains("off") ?? false);
     const { start } = pane.selection();
     const entry = termOnChar?.(pane.value(), start);
     if (!entry) return options.toast("選んだ字は、資料の名前ではありません");
@@ -2216,6 +2272,7 @@ export function mountEpisodeScreen(
         else requestAnimationFrame(() => logPane("開いた"));
       } else requestAnimationFrame(() => logPane("開いた"));
       applyWorkTerms();
+      markConsultBand();
       void loadPlot();
       history.clear();
       strip.hidden = readOnly || reviewLock !== undefined;
@@ -2297,6 +2354,9 @@ export function mountEpisodeScreen(
     },
     destroy() {
       destroyed = true;
+      consultPanel?.destroy();
+      window.removeEventListener("online", markConsultBand);
+      window.removeEventListener("offline", markConsultBand);
       document.removeEventListener("selectionchange", onPlotCaret);
       clearTimeout(plotCaretTimer);
       // 離れる前のカーソルを覚える（待っている字を入れる前の位置。入れても字の番号は同じか後ろへ1つ）

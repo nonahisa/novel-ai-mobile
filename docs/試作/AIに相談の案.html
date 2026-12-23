@@ -67,12 +67,12 @@
     ai("迷っていることは伝わると思います。綱に「手をかけたまま」なので、鳴らすつもりはあった、と読めるからです。何を迷っているかは、読む人によって分かれそうです。") +
     me("わざとぼかしています") +
     ai("二つに分かれるくらいなら、引きとして働くと思います。前の話のあらすじに「舟の主を知っている」とあるので、続けて読む人は、相手を知っているほうへ寄るはずです。") + `</div>`;
-  const foot = (q) => `<div class="foot"><div class="send-what"><span>Claude（有料）</span><b>送る物　約3,600字</b></div><div class="ask"><div class="box">${q}</div><div class="go">送信</div></div></div>`;
+  const foot = (q) => `<div class="foot"><div class="send-what"><span>Claude（有料）</span><b>送る物　約3,700字</b></div><div class="ask"><div class="box">${q}</div><div class="go">送信</div></div></div>`;
   const tick = `<span class="tick">${svg('<path d="M5 12l5 5 9-10"/>', 3)}</span>`;
   const li = (name, n, sub = "", can = true) => `<li>${can ? tick : "<span></span>"}<span>${name}${sub ? `<small>${sub}</small>` : ""}</span><span class="n">${n}字</span></li>`;
   const sheet = `<div class="veil"><div class="sheet"><h2>送る物</h2><ul>` +
-    li("選んだ所", "24", "", false) + li("プロット", "1,207") + li("前後の話のあらすじ", "541") + li("登場人物の名前", "45") + li("設定資料", "436", "ミナト・霧笛") + li("これまでのやり取り", "259", "2回分", false) + li("質問", "19", "", false) + li("AI への頼み方", "1,089", "", false) +
-    `</ul><div class="total"><span>合わせて</span><span>約3,600字</span></div></div></div>`;
+    li("選んだ所", "24", "", false) + li("プロット", "1,207") + li("前後の話のあらすじ", "541") + li("登場人物の名前", "45") + li("設定資料", "436", "ミナト・霧笛") + li("これまでのやり取り", "259", "2回分", false) + li("質問", "19", "", false) + li("AI への頼み方", "1,166", "", false) +
+    `</ul><div class="total"><span>合わせて</span><span>約3,700字</span></div></div></div>`;
   const q = "この一文の前に、何か置いたほうがいい？";
   const dev = (id, inner, wide) => `<div class="dev${wide ? " wide" : ""}" id="d${id}">${inner}</div>`;
   const all = {

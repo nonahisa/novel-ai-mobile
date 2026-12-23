@@ -41,7 +41,14 @@
 | 履歴の数（`WORK_CHAT_HISTORY_TURNS`） | 定数1つのために56ファイルを引く。同じ値を置き、試験で本体と照らす |
 | 流れ・履歴の置き場・検索（`features/`・`core/chatLog.ts`） | vscode に頼る |
 
-## 5. 本体へ頼むと助かるもの（急がない）
+## 5. 画面を作るときにつなぐ物（まだつないでいない）
+
+- 使う AI：`aiAssignment.ts` の割り当て（本体の相談は `chat`）・`aiChoose.ts`。口は `consultCallers.ts` の `replyCallerFor`
+- 灰色と訳：`aiReach.ts` の `AiAction` に足す。料金の確かめ：`paidConfirm.ts`。裏に回ったとき：`backgroundWork.ts`
+- 手元の AI は、送る量がモデルの文脈に入りきらないと断る。`planConsult` は文脈の長さを見ないので、上限いっぱいの相談は 32,768 のモデルでも断られる。訳の文が勧めるのはモデルの変更だけなので、送る物を減らす道も画面で示す
+- 控え（`consultHistory.ts`）は、作品を外す・フォルダーの名前を変えるのに付いていかない（`workRemove.ts`・`workRename.ts` につなぐ）
+
+## 6. 本体へ頼むと助かるもの（急がない）
 
 - `prompts/workChat.ts` を、vscode の型に届かずに読める形にする（`core/writerProfileStore.ts` への型の道を切る）
 - システムの指示のうち、原則と答え方だけを取り出せる口（いまは写しになる）

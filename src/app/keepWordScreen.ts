@@ -28,6 +28,9 @@ export interface KeepWordDeps {
   undecidedConflicts: (root: string) => Promise<readonly string[]>;
 }
 
+const BUSY = "この作品はいま同期しています。済んでから押してください";
+const isBusy = (deps: KeepWordDeps, root: string) => deps.busyRepos?.().includes(root.split("/")[0]!) ?? false;
+
 /** 書いてよいかを見てから書く。書けなければ訳 */
 async function write(deps: KeepWordDeps, root: string, run: (settingsDir: string) => Promise<KeepWordChange>): Promise<KeepWordChange> {
   try {
@@ -35,15 +38,22 @@ async function write(deps: KeepWordDeps, root: string, run: (settingsDir: string
     const { settings } = await readWorkLayout(deps.store, root);
     const path = `${settings}/${KEEP_WORDS_FILE}`.normalize("NFC");
     if ((await deps.undecidedConflicts(root)).some((item) => item.normalize("NFC") === path)) return { kind: "refused", detail: "指摘対象外の記録に競合が残っています。同期の画面で選んでから押してください" };
-    if (deps.busyRepos?.().includes(root.split("/")[0]!)) return { kind: "refused", detail: "この作品はいま同期しています。済んでから押してください" };
+    if (isBusy(deps, root)) return { kind: "refused", detail: BUSY };
     return await run(settings);
   } catch (error) {
+    if (error instanceof Error && error.message === BUSY) return { kind: "refused", detail: BUSY };
     noteFailure("指摘対象外", error, { 作品: root });
     return { kind: "refused", detail: "指摘対象外の記録に書けませんでした。もう一度押してください" };
   }
 }
 
-const optionsOf = (deps: KeepWordDeps) => (deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {});
+/** 書く直前に、もう一度同期中かを見る（確かめてから書くまでに、同期が始まることがある） */
+const optionsOf = (deps: KeepWordDeps, root: string) => ({
+  beforeWrite: async (path: string) => {
+    await deps.beforeWrite?.(path);
+    if (isBusy(deps, root)) throw new Error(BUSY);
+  },
+});
 
 /**
  * 指摘の［対象外］：直す字を指摘対象外に足し、その指摘と、同じ作品でこの語を含むほかの指摘を一覧から外す
@@ -56,11 +66,14 @@ export async function keepProposalWord(deps: KeepWordDeps & { storage: Pick<Stor
   const word = item.target.trim();
   const fileName = item.path.slice(item.path.lastIndexOf("/") + 1);
   const note = item.suggestion ? `「${item.suggestion}」への指摘を断った（${fileName}）` : `指摘を断った（${fileName}）`;
-  const result = await write(deps, item.root, (settings) => addKeepWord(deps.store, settings, word, note, optionsOf(deps)));
+  const result = await write(deps, item.root, (settings) => addKeepWord(deps.store, settings, word, note, optionsOf(deps, item.root)));
   if (result.kind === "refused") return deps.toast(result.detail);
   const kept = [{ word, note: "", addedAt: "" }];
-  const covered = (other: TypoProposal) => other.id === id || (other.root === item.root && ["typo", "proofread", "notation"].includes(kindOf(other)) && isKeptWord(other.target, kept));
+  const has = (other: TypoProposal) => other.id === id || (other.root === item.root && ["typo", "proofread", "notation"].includes(kindOf(other)) && isKeptWord(other.target, kept));
   const before = readProposals(deps.storage);
+  // 表記ゆれの検知は組ごと外すので、同じ組のほかの書き方への指摘も外す（残すと、まとめて採ったときに片方だけが直る）
+  const groups = new Set(before.filter((other) => kindOf(other) === "notation" && other.group && has(other)).map((other) => other.group));
+  const covered = (other: TypoProposal) => has(other) || (other.root === item.root && kindOf(other) === "notation" && other.group !== undefined && groups.has(other.group));
   const after = before.filter((other) => !covered(other));
   writeProposals(deps.storage, after);
   const others = before.length - after.length - 1;
@@ -109,14 +122,14 @@ export function mountKeepWords(screen: HTMLElement, deps: KeepWordDeps & { root:
   };
   /** 書いているあいだ（続けて押しても、窓を2つ出さない） */
   let busy = false;
-  const act = async (run: () => Promise<string | undefined>) => {
+  const act = async (run: () => Promise<{ text: string; refused?: true } | undefined>) => {
     if (busy) return;
     busy = true;
     try {
-      const text = await run();
-      if (!stillHere()) return;
-      await paint();
-      if (text && stillHere()) toast(text);
+      const told = await run();
+      // 書けなかったことは、画面を離れていても知らせる（足したつもりのままにしない）
+      if (told && (told.refused || stillHere())) toast(told.text);
+      if (stillHere()) await paint();
     } finally {
       busy = false;
     }
@@ -127,8 +140,8 @@ export function mountKeepWords(screen: HTMLElement, deps: KeepWordDeps & { root:
       if (word === undefined || !stillHere()) return undefined;
       const note = await askText(`「${word.trim()}」を指摘しない理由`, { okLabel: "足す", placeholder: "例：姉の口癖", note: "空のままでも足せます" });
       if (note === undefined || !stillHere()) return undefined;
-      const result = await write(deps, root, (settings) => addKeepWord(store, settings, word, note, optionsOf(deps)));
-      return result.kind === "refused" ? result.detail : result.kind === "same" ? `「${word.trim()}」は、もう入っています` : undefined;
+      const result = await write(deps, root, (settings) => addKeepWord(store, settings, word, note, optionsOf(deps, root)));
+      return result.kind === "refused" ? { text: result.detail, refused: true } : result.kind === "same" ? { text: `「${word.trim()}」は、もう入っています` } : undefined;
     })
   );
   slot.addEventListener("click", (event) => {
@@ -136,8 +149,8 @@ export function mountKeepWords(screen: HTMLElement, deps: KeepWordDeps & { root:
     if (word === undefined) return;
     void act(async () => {
       if (!(await askChoice(`「${word}」を外します。次の校正から、また指摘します。`, "外す", "やめる")) || !stillHere()) return undefined;
-      const result = await write(deps, root, (settings) => removeKeepWord(store, settings, word, optionsOf(deps)));
-      return result.kind === "refused" ? result.detail : undefined;
+      const result = await write(deps, root, (settings) => removeKeepWord(store, settings, word, optionsOf(deps, root)));
+      return result.kind === "refused" ? { text: result.detail, refused: true } : undefined;
     });
   });
   void paint();

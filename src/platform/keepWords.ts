@@ -43,7 +43,11 @@ async function load(store: FileStore, settingsDir: string): Promise<Loaded> {
   return { content, raw, words: parseKeepWordSet(raw).words };
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** 作者に見せる訳。部品の英語の誤りは、そのまま出さない */
+const messageOf = (error: unknown) => {
+  const message = error instanceof Error ? error.message : String(error);
+  return /[ぁ-ん]/u.test(message) ? message : "書き方を読み取れません";
+};
 
 export async function readKeepWordList(store: FileStore, settingsDir: string): Promise<KeepWordList> {
   try {

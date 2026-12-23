@@ -3,6 +3,7 @@ import { keepProposalWord, renderKeepWords } from "../src/app/keepWordScreen";
 import { canKeepWord, parseProposals, type TypoProposal } from "../src/app/typoProposals";
 import { addKeepWord, readKeepWordList, removeKeepWord } from "../src/platform/keepWords";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
+import { readKeepWords } from "../src/platform/proofreadCheck";
 
 /** 指摘対象外（`設定/keep_words.json`）。語の決まりは本体の部品。ここは、足す・外す・壊さないことと、指摘の［対象外］を見る。作品は作り物 */
 const SETTINGS = "作品/設定";
@@ -60,6 +61,27 @@ describe("足す・外す", () => {
   });
 });
 
+describe("手で書いた、まれな形", () => {
+  it("Shift_JIS の記録は、一覧でも検知でも同じに読む", async () => {
+    const store = new MemoryFileStore();
+    // {"words":["はよ"]} の「はよ」が 82 CD 82 E6
+    const head = new TextEncoder().encode('{"words":["');
+    store.putExternally(FILE, new Uint8Array([...head, 0x82, 0xcd, 0x82, 0xe6, ...new TextEncoder().encode('"]}')]));
+    expect(await readKeepWordList(store, SETTINGS)).toMatchObject({ words: [{ word: "はよ" }] });
+    expect(await readKeepWords(store, SETTINGS)).toMatchObject([{ word: "はよ" }]);
+  });
+  it("読めない訳に、部品の英語を出さない", async () => {
+    for (const broken of ["", '{"words":[null]}', "{壊れ"]) {
+      const store = new MemoryFileStore();
+      put(store, broken);
+      const list = await readKeepWordList(store, SETTINGS);
+      expect(list).toEqual({ kind: "unreadable", detail: "書き方を読み取れません" });
+      expect((await addKeepWord(store, SETTINGS, "はよ", "")).kind).toBe("refused");
+      expect(await text(store)).toBe(broken);
+    }
+  });
+});
+
 describe("一覧の描き方", () => {
   it("無い・読めないを分ける。編集部の作品では［外す］を出さない", () => {
     expect(renderKeepWords({ kind: "words", words: [] }, true)).toContain("まだありません");
@@ -104,6 +126,26 @@ describe("指摘の［対象外］", () => {
       expect(left()).toHaveLength(5);
       expect(d.toast).toHaveBeenCalledTimes(1);
     }
+  });
+  it("表記ゆれは、同じ組のほかの書き方への指摘も外す（検知が組ごと外すため）。別の組は残す", async () => {
+    const group = "よい・ヨイ → 良い";
+    saved = JSON.stringify([
+      item({ id: "n1", kind: "notation", original: "よい", target: "よい", suggestion: "良い", group }),
+      item({ id: "n2", kind: "notation", original: "ヨイ", target: "ヨイ", suggestion: "良い", group }),
+      item({ id: "n3", kind: "notation", original: "事", target: "こと", suggestion: "事", group: "こと → 事" }),
+      item({ id: "n4", root: "別の作品", kind: "notation", original: "ヨイ", target: "ヨイ", suggestion: "良い", group }),
+    ]);
+    await keepProposalWord(deps(new MemoryFileStore()), "n1");
+    expect(left()).toEqual(["n3", "n4"]);
+  });
+  it("確かめたあと、書く直前に同期が始まっていたら書かず、指摘を残す", async () => {
+    const store = new MemoryFileStore();
+    let looked = 0;
+    const d = deps(store, { busyRepos: () => (++looked > 1 ? ["作品"] : []) });
+    await keepProposalWord(d, "a");
+    await expect(store.readFile(FILE)).rejects.toThrow();
+    expect(left()).toHaveLength(5);
+    expect(d.toast).toHaveBeenCalledWith("この作品はいま同期しています。済んでから押してください");
   });
   it("出すのは誤字脱字・推敲・表記ゆれの、原文に在る2〜20字だけ", () => {
     expect(["typo", "proofread", "notation"].every((kind) => canKeepWord(item({ kind: kind as never })))).toBe(true);

@@ -17,6 +17,7 @@ import {
   type MemoMarkers,
 } from "../shared";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
+import { readTextFile } from "./textFile";
 import { typoCheckChunks, type ModelCall, type TypoCheckFailure } from "./typoCheck";
 
 /**
@@ -68,8 +69,8 @@ export interface ProofreadInput {
 export const KEEP_WORDS_FILE = "keep_words.json";
 export async function readKeepWords(store: FileStore, settingsDir: string): Promise<KeepWord[]> {
   try {
-    const raw = new TextDecoder().decode(await store.readFile(joinStorePath(settingsDir, KEEP_WORDS_FILE)));
-    return parseKeepWordSet(JSON.parse(raw)).words;
+    // 文字コードは一覧の画面（`keepWords.ts`）と同じに見分ける（Shift_JIS で保存した記録が、一覧では見えるのに効かなかった）
+    return parseKeepWordSet(JSON.parse((await readTextFile(store, joinStorePath(settingsDir, KEEP_WORDS_FILE))).text)).words;
   } catch (error) {
     // 無いのがふつう。壊れていても推敲は止めない（直さない語を守れないだけ。作者の資料は書き換えない）
     if (error instanceof FileNotFoundError) return [];

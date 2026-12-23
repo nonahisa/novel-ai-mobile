@@ -2792,7 +2792,7 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
     result = await createNewWork({ backend: new CapacitorGitFsBackend(), store, token, title, repoName });
   } catch (error) {
     noteFailure("新しい作品を作る", error);
-    await tell("端末の置き場を調べられなかったので、作っていません。もう一度試してください");
+    await tell("作り終えられませんでした。GitHub にリポジトリができていれば、［作品］の［＋］→［GitHub から追加］で取り寄せられます");
     return;
   }
   if (result.kind === "created") {

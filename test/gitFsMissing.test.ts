@@ -66,6 +66,19 @@ describe("送る変更を集める", () => {
     expect(await collectChanges(fs, "/a", ["1.txt"])).toEqual([]);
     expect(asked).toBeGreaterThan(gap);
   });
+  test("何話も消しても、待つのは1回だけ", async () => {
+    const { backend, fs } = await repo();
+    const names = Array.from({ length: 12 }, (_, i) => `n${i}.txt`);
+    for (const name of names) {
+      await backend.writeFile(`/a/${name}`, new TextEncoder().encode(name));
+      await git.add({ fs, dir: "/a", filepath: name });
+    }
+    await git.commit({ fs, dir: "/a", message: "y", author: { name: "a", email: "a@example.invalid" } });
+    for (const name of names) await backend.unlink(`/a/${name}`);
+    const started = Date.now();
+    expect((await collectChanges(fs, "/a")).filter((change) => "deleted" in change)).toHaveLength(12);
+    expect(Date.now() - started).toBeLessThan(1500);
+  });
   test("在るのに調べられない話は、消した話にせず、止める（アプリが書いた道として名指しされていても）", async () => {
     const { backend, fs } = await repo();
     const stat = backend.stat.bind(backend);

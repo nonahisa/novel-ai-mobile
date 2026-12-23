@@ -90,17 +90,21 @@ export async function collectChanges(
   // 控えは置き場の一覧の名前のまま残っていることがある（iOS の NFD。引継ぎ書 263章）。版の木と同じ NFC で比べる
   for (const path of touched.map((path) => path.normalize("NFC"))) if (keep(path)) candidates.add(path);
 
+  // 保存は一時のファイルを名前の変更で置くので、端末では一瞬だけ話が無くなる。無いものがあれば1回だけ待ち（件数ぶん待たない）、
+  // まだ無いものだけを消した話にする
+  const gone = new Set<string>();
+  for (const path of candidates) if (!(await exists(fs, `${dir}/${path}`))) gone.add(path);
+  if (gone.size > 0) {
+    await new Promise((resolve) => setTimeout(resolve, DELETED_RECHECK_MS));
+    for (const path of [...gone]) if (await exists(fs, `${dir}/${path}`)) gone.delete(path);
+  }
+
   const changes: FileChange[] = [];
   for (const path of [...candidates].sort()) {
     const before = await headBlobOid(fs, dir, head, path);
-    if (!(await exists(fs, `${dir}/${path}`))) {
-      if (!before) continue;
-      // 保存は一時のファイルを名前の変更で置くので、端末では一瞬だけ話が無くなる。少し待って、まだ無いものだけを消した話にする
-      await new Promise((resolve) => setTimeout(resolve, DELETED_RECHECK_MS));
-      if (!(await exists(fs, `${dir}/${path}`))) {
-        changes.push({ path, deleted: true });
-        continue;
-      }
+    if (gone.has(path)) {
+      if (before) changes.push({ path, deleted: true });
+      continue;
     }
     const bytes = new Uint8Array((await fs.promises.readFile(`${dir}/${path}`)) as Uint8Array);
     const { oid } = await git.hashBlob({ object: bytes });

@@ -830,6 +830,20 @@ a.menu-item {
   color: var(--shu);
   font-weight: 700;
 }
+/* 字の長いボタンを2段に積む窓（`dialog.ts` の stacked）。低い画面では文だけを送り、ボタンは見えたままにする */
+.dialog-stacked {
+  display: flex;
+  flex-direction: column;
+  max-block-size: 100%;
+}
+.dialog-stacked .dialog-message {
+  min-block-size: 0;
+  overflow-y: auto;
+}
+.dialog-stacked .dialog-actions {
+  flex: none;
+  flex-direction: column;
+}
 /* 知らせに添える外のページへのリンク（`dialog.ts` の tellWithLink）。釦と同じ形に見せる */
 .dialog-actions .dialog-link {
   flex: 1;

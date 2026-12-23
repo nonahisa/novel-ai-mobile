@@ -44,13 +44,19 @@ export async function appendLedger(store: FileStore, workRoot: string, relative:
   await store.writeFile(path, appendJsonlBytes(new Uint8Array(), records), { mode: "create" });
 }
 
-/** いまかかっている鍵（作品フォルダーからの道で引く）。無い・読めなければ空 */
-export async function readWorkLocks(store: FileStore, workRoot: string): Promise<Map<string, FileLock>> {
+/** 鍵の台帳を読む。無ければ空、**在るのに読めなければ投げる**（鍵を外す側は、読めないのを「鍵は無い」と読んではいけない） */
+async function readLocksOrThrow(store: FileStore, workRoot: string): Promise<Map<string, FileLock>> {
   try {
     return resolveLocks(parseLockEvents(decodeBytes(await store.readFile(joinStorePath(workRoot, LOCKS_PATH))).text));
-  } catch {
-    return new Map();
+  } catch (error) {
+    if (error instanceof FileNotFoundError) return new Map();
+    throw error;
   }
+}
+
+/** いまかかっている鍵（作品フォルダーからの道で引く）。無い・読めなければ空 */
+export async function readWorkLocks(store: FileStore, workRoot: string): Promise<Map<string, FileLock>> {
+  return readLocksOrThrow(store, workRoot).catch(() => new Map());
 }
 
 /** 校閲中にする（2. 校閲範囲の選択）。`files` は作品フォルダーからの道 */
@@ -65,7 +71,7 @@ export function locksHeldBy(locks: ReadonlyMap<string, FileLock>, editor: string
 
 /** 自分の鍵を全部外す（6. 校閲終了）。外した道を返す */
 export async function releaseOwnLocks(store: FileStore, workRoot: string, editor: string, nowMs = Date.now()): Promise<string[]> {
-  const locks = await readWorkLocks(store, workRoot);
+  const locks = await readLocksOrThrow(store, workRoot);
   const files = locksHeldBy(locks, editor);
   await appendLedger(store, workRoot, LOCKS_PATH, releaseLockEvents(files, editor, "editor", "校閲終了", locks, nowMs));
   return files;
@@ -76,6 +82,6 @@ export async function releaseOwnLocks(store: FileStore, workRoot: string, editor
  * （holder は外した作者の名前、holderKind は author）
  */
 export async function releaseLockAsAuthor(store: FileStore, workRoot: string, file: string, author: string, nowMs = Date.now()): Promise<void> {
-  const locks = await readWorkLocks(store, workRoot);
+  const locks = await readLocksOrThrow(store, workRoot);
   await appendLedger(store, workRoot, LOCKS_PATH, releaseLockEvents([file], author, "author", "作者が外した", locks, nowMs));
 }

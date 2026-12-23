@@ -246,6 +246,7 @@ export async function shareWithEditor(deps: ShareDeps): Promise<ShareResult> {
     if ((seen.data as { private?: unknown } | undefined)?.private !== true) return { ok: false, failure: { kind: "not_private" } };
   }
   let sent = false;
+  let settled = false;
   let skipped = 0;
   for (let attempt = 0; attempt < 2; attempt++) {
     let state = await readCopyTree(deps, ref);
@@ -268,8 +269,11 @@ export async function shareWithEditor(deps: ShareDeps): Promise<ShareResult> {
     if (pushed.kind === "behind") continue;
     if (pushed.kind === "failed") return { ok: false, failure: pushed.error.kind === "offline" || pushed.error.kind === "sign_in_again" ? { kind: pushed.error.kind } : { kind: "unknown", detail: pushed.error.kind } };
     sent = pushed.kind === "pushed";
+    settled = true;
     break;
   }
+  // 2回とも向こうが先だった：渡せていないので、できたと言わない
+  if (!settled) return { ok: false, failure: { kind: "unknown", detail: "写しが続けて書き換わりました" } };
 
   // 招くのは渡すときだけ・名前を覚えていないときだけ（本体と同じ。2台目でも editing.json の名前を見る）
   let invite: "invited" | "already" | { failed: string } | undefined;

@@ -132,6 +132,17 @@ describe("編集部へ渡す", () => {
     expect(files["本文/第1話 手紙.txt"]).toBe("姉からてがみが届いた。\n");
   });
 
+  it("送るたびに写しのほうが新しければ、「返しました」「もう最新です」と言わずに失敗として返す", async () => {
+    const store = await workStore({ ".aiwriter/config.json": JSON.stringify({ workTitle: "灯台守の手紙_確認用" }), "本文/第1話.txt": "一\n" });
+    const copy = new CopyGitHub();
+    await copy.setup();
+    expect((await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch })).ok).toBe(true);
+    store.putExternally(`${WORK}/本文/第1話.txt`, enc("直した\n"));
+    const moving: typeof copy.fetch = async (url, init) => (init.method === "PATCH" ? { status: 422, json: async () => ({}) } : copy.fetch(url, init));
+    const result = await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: false, fetcher: moving });
+    expect(result).toMatchObject({ ok: false, failure: { kind: "unknown" } });
+  });
+
   it("2回目：同じ写しへ送り、作らず招かない。消した話は写しからも消し、校閲中の話は置き換えない。写しの提案は残し、作者の行を足す", async () => {
     const copy = new CopyGitHub();
     await copy.setup();

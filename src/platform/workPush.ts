@@ -254,7 +254,7 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   if (changes.length === 0) return { kind: "nothing_to_push" };
 
   const baseCommit = await git.resolveRef({ fs, dir, ref: "HEAD" });
-  // 確かめの窓を出しているあいだに話が戻る・変わることがあるので、［消して送る］のあとは集め直し、見せた物と違えばもう一度訊く
+  // 確かめの窓を出しているあいだに話が戻る・変わることがあるので、［自分で消した］のあとは集め直し、見せた物と違えばもう一度訊く
   let agreed: string | undefined;
   for (;;) {
     const found = await findMassDeletion(input, baseCommit, changes);

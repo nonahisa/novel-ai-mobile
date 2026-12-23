@@ -59,19 +59,33 @@ export function massDeletion(allBefore: readonly string[], allDeleted: readonly 
 
 const SHOWN = 8;
 
-/** 数の言い方（「12話」「12話と、ほかのファイル 3件」） */
+/** 無くなった物の言い方（「原稿が12話」「原稿が12話と、ほかのファイルが3件」「ファイルが3件」） */
 export function massDeletionCount({ stories, others }: MassDeletion): string {
-  return [...(stories.length > 0 ? [`${stories.length}話`] : []), ...(others.length > 0 ? [`${stories.length > 0 ? "ほかの" : ""}ファイル ${others.length}件`] : [])].join("と、");
+  return [
+    ...(stories.length > 0 ? [`原稿が${stories.length}話`] : []),
+    ...(others.length > 0 ? [`${stories.length > 0 ? "ほかの" : ""}ファイルが${others.length}件`] : []),
+  ].join("と、");
 }
 
-/** 送る前の確かめの窓の文。件数と題を見せる（題は8つまで） */
+/** 窓のボタン（2026-12-24 作者の選択）。［消していない］が、送らずに止める側 */
+export const MASS_DELETE_KEEP = "消していない（同期をやめる）";
+export const MASS_DELETE_SEND = "自分で消した（同期する）";
+
+/**
+ * 送る前の確かめの窓の文。何が起きているか・このまま同期するとどうなるかを先に言い、題を見せる（題は8つまで）。
+ * 2026-12-24 作者「消したものとして送りますは意味がわからない。何が起きてるかわかるようにして」。
+ * ほかの端末でも消えるのは、受信があちらで消えた話を端末からも消すため（`syncConflict.ts` の `integrateIncoming`。
+ * その端末に送っていない書き換えがある話だけは、消さずにどちらを残すかを訊く）
+ */
 export function massDeletionQuestion(found: MassDeletion): string {
   const names = [...found.stories.map(episodeNameOf), ...found.others.map((path) => path.slice(path.lastIndexOf("/") + 1))];
   const rest = names.length - SHOWN;
   return [
-    `${massDeletionCount(found)}を、消したものとして送ります。GitHub の側でも消えます。心当たりがありますか？`,
+    `${massDeletionCount(found)}、この端末から無くなっています。`,
+    "このまま同期すると、GitHub からも消えます。ほかの端末でも、次の同期で消えます。",
+    "自分で消しましたか？",
     "",
     ...names.slice(0, SHOWN).map((name) => `・${name}`),
-    ...(rest > 0 ? [`ほか ${rest}件`] : []),
+    ...(rest > 0 ? [`ほか ${rest}${found.others.length > 0 ? "件" : "話"}`] : []),
   ].join("\n");
 }

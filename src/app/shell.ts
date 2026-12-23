@@ -96,7 +96,7 @@ import { createAutoFetch } from "./autoFetch";
 import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
 import { syncAllWorks } from "./syncAll";
 import { checkLocations, locationCheckText } from "../platform/locationCheck";
-import { massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
+import { MASS_DELETE_KEEP, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
@@ -1715,7 +1715,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (outcome.kind === "outside_ledger") return { ok: false, text: outsideLedgerText(outcome.files) };
     if (outcome.kind === "pushed" || outcome.kind === "nothing_to_push") return { ok: true, text: outcomeText(outcome) };
     // 編集部の作品は同期の画面から送れないので、そこへは案内しない
-    if (outcome.kind === "mass_delete") return { ok: false, text: `記録の消えた物が多いので送っていません（${massDeletionCount(outcome.found)}）。アプリを開き直して、もう一度試してください` };
+    if (outcome.kind === "mass_delete") return { ok: false, text: `記録の${massDeletionCount(outcome.found)}、この端末から無くなっているので、送信を止めました。アプリを開き直して、もう一度試してください` };
     return { ok: false, text: outcomeText(outcome) };
   };
   /*
@@ -2320,8 +2320,8 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     // 1回の［取ってくる］［送る］ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     const fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true });
     if (kind === "fetch") return told(kind, await fetchWork({ fs, root, token, store }).then(afterIntegrated(store, root)));
-    // ［送らない］が先（焦点・背景・端末の［戻る］も送らない側）
-    const confirm = (found: MassDeletion) => (stillHere() ? askChoice(massDeletionQuestion(found), "消して送る", "送らない") : Promise.resolve(false));
+    // ［消していない］が先（焦点・背景・端末の［戻る］も送らない側）
+    const confirm = (found: MassDeletion) => (stillHere() ? askChoice(massDeletionQuestion(found), MASS_DELETE_SEND, MASS_DELETE_KEEP, { stacked: true }) : Promise.resolve(false));
     return told(kind, await sendRepo(root, token, state === "unreadable" ? undefined : state, fs, confirm));
   };
   slot.addEventListener("click", (event) => {

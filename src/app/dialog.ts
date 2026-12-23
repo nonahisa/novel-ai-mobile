@@ -5,13 +5,15 @@
  *
  * 答えは Promise で返す（`window.confirm` と違い、待つあいだ画面は止まらない）。
  * 背景を押したときと［とどまる］側は「いいえ」。いちばんに焦点を置くのも「いいえ」（押し間違いで捨てない）。
+ * `stacked` は、字の長いボタンを2段に積む形（「いいえ」が上。文が長くて画面に入らないときは、文だけを送ってボタンを残す）。
  */
-export function askChoice(message: string, yesLabel: string, noLabel: string): Promise<boolean> {
+export function askChoice(message: string, yesLabel: string, noLabel: string, options: { stacked?: boolean } = {}): Promise<boolean> {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div");
     backdrop.className = "dialog-backdrop";
     backdrop.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true"><p class="dialog-message"></p><div class="dialog-actions"><button type="button" data-answer="no"></button><button type="button" class="danger" data-answer="yes"></button></div></div>`;
     backdrop.querySelector<HTMLElement>(".dialog-message")!.textContent = message;
+    if (options.stacked) backdrop.querySelector(".dialog")!.classList.add("dialog-stacked");
     const yes = backdrop.querySelector<HTMLButtonElement>('[data-answer="yes"]')!;
     const no = backdrop.querySelector<HTMLButtonElement>('[data-answer="no"]')!;
     yes.textContent = yesLabel;

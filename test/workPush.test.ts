@@ -190,7 +190,7 @@ describe("消える物が多すぎるとき", () => {
     await ctx.fs.promises.unlink(`${ctx.dir}/原稿/第2話.txt`);
     return { ...ctx, before, result: await pushWork(ctx.input(extra)) };
   };
-  test("確かめる口が無い（全体同期など）・［送らない］なら、GitHub へ何も頼まず、手元も動かさない", async () => {
+  test("確かめる口が無い（全体同期など）・［消していない］なら、GitHub へ何も頼まず、手元も動かさない", async () => {
     for (const extra of [{}, { confirmMassDelete: async () => false }] as Partial<WorkPushInput>[]) {
       let asked = 0;
       const { gh, before, result, fs, dir } = await push({ ...extra, fetcher: async () => (asked++, Promise.reject(new Error("呼ばない"))) });
@@ -202,7 +202,7 @@ describe("消える物が多すぎるとき", () => {
       expect((await git.statusMatrix({ fs, dir })).every(([, head, work, stage]) => head === 1 && work === 1 && stage === 1)).toBe(true);
     }
   });
-  test("確かめて［消して送る］なら、今までどおり送る", async () => {
+  test("確かめて［自分で消した］なら、今までどおり送る", async () => {
     const { gh, result } = await push({ confirmMassDelete: async (found) => found.stories.length === 2 });
     expect(result).toMatchObject({ kind: "pushed" });
     expect(await gh.files()).toEqual({ "設定/characters.json": "{}\n" });

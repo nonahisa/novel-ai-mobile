@@ -5,7 +5,8 @@ import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import { newWorkConfig } from "../src/platform/newWork";
 import { renamePlotHeading, renameWork } from "../src/platform/workRename";
-import { checkRemovable, removeWorkFolder } from "../src/platform/workRemove";
+import { REMOVED_PREFIX, checkRemovable, removeWorkFolder } from "../src/platform/workRemove";
+import { removeTree } from "../src/platform/git";
 import { journalPathFor } from "../src/app/draftJournal";
 import { author } from "./support/fakeGitHub";
 
@@ -96,6 +97,46 @@ describe("登録から外す", () => {
     expect(await checkRemovable(storeOf(), fs, ROOT, "/works")).toEqual({ ok: true });
     await removeWorkFolder(backend, ROOT, "/works");
     expect(await backend.stat(`/works/${ROOT}`)).toBeUndefined();
+  });
+  test("外す途中で消すのに失敗しても、元の名前の作品は残らない（消えた話を「自分で消した話」として送らない）。消し残しは次に外すときに片づく", async () => {
+    const { backend } = await gitWork(ROOT, files);
+    const moved = Object.assign(backend, {
+      renameDirectory: async (from: string, to: string) => {
+        const copy = async (path: string): Promise<void> => {
+          const target = to + path.slice(from.length);
+          if ((await backend.stat(path))?.type === "dir") {
+            await backend.mkdir(target);
+            for (const name of await backend.readdir(path)) await copy(`${path}/${name}`);
+          } else await backend.writeFile(target, await backend.readFile(path));
+        };
+        await copy(from);
+        await removeTree(backend, from);
+      },
+    });
+    const unlink = backend.unlink.bind(backend);
+    backend.unlink = async (path) => (path.includes(REMOVED_PREFIX) && path.endsWith("第1話.txt") ? Promise.reject(new Error("消せない（作り物）")) : unlink(path));
+    await removeWorkFolder(moved, ROOT, "/works");
+    expect(await backend.stat(`/works/${ROOT}`)).toBeUndefined();
+    const left = await backend.readdir("/works");
+    expect(left).toEqual([expect.stringMatching(/^\.novelai-removed-/)]);
+    backend.unlink = unlink;
+    await backend.mkdir("/works/次の作品");
+    await removeWorkFolder(moved, "次の作品", "/works");
+    expect(await backend.readdir("/works")).toEqual([]);
+  });
+  test("名前を替えられなければ、何も消さずに投げる", async () => {
+    const { backend } = await gitWork(ROOT, files);
+    const stuck = Object.assign(backend, { renameDirectory: async () => Promise.reject(new Error("替えられない（作り物）")) });
+    await expect(removeWorkFolder(stuck, ROOT, "/works")).rejects.toThrow("替えられない");
+    expect(await backend.stat(`/works/${ROOT}/本文/第1話.txt`)).toBeDefined();
+    expect(await backend.stat(`/works/${ROOT}/.git/HEAD`)).toBeDefined();
+  });
+  test("書きかけの控えを読めないときは、書きかけが無いとは言わず、外さない", async () => {
+    const { fs } = await gitWork(ROOT, files);
+    const store = storeOf();
+    const readFile = store.readFile.bind(store);
+    store.readFile = async (path) => (path.startsWith(".novelai-drafts/") ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+    expect(await checkRemovable(store, fs, ROOT, "/works")).toEqual({ ok: false, reason: "書きかけの控えを読めない話があるので外せません。もう一度押してください" });
   });
   test("送っていない話があれば外さない", async () => {
     const { fs } = await gitWork(ROOT, files);

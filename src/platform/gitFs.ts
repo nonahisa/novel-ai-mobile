@@ -33,6 +33,8 @@ export interface GitFsBackend {
   /** 親が無ければ ENOENT、もうあれば EEXIST */
   mkdir(path: string): Promise<void>;
   rmdir(path: string): Promise<void>;
+  /** フォルダーの名前を替える（中身ごと1手で）。無い置き場もある */
+  renameDirectory?(from: string, to: string): Promise<void>;
   /** 無ければ undefined */
   stat(path: string): Promise<GitFsStat | undefined>;
   /**
@@ -169,7 +171,7 @@ export function createGitFs(
 }
 
 /** 端末のファイルの口のうち、git の置き場が使うもの（テストで偽物に替える） */
-export type DeviceFsApi = Pick<typeof Filesystem, "stat" | "readFile" | "writeFile" | "appendFile" | "deleteFile" | "readdir" | "mkdir" | "rmdir">;
+export type DeviceFsApi = Pick<typeof Filesystem, "stat" | "readFile" | "writeFile" | "appendFile" | "deleteFile" | "readdir" | "mkdir" | "rmdir"> & Partial<Pick<typeof Filesystem, "rename">>;
 
 /**
  * 端末とアプリのあいだを1回で通す大きさ（バイト。3の倍数なので base64 の切れ目に = が入らない）。
@@ -306,6 +308,11 @@ export class CapacitorGitFsBackend implements GitFsBackend {
   private async readPart(where: { path: string; directory: Directory }, offset: number): Promise<Uint8Array> {
     const result = await this.fsApi.readFile({ ...where, offset, length: DEVICE_PART_BYTES });
     return typeof result.data === "string" ? base64ToBytes(result.data) : new Uint8Array(await result.data.arrayBuffer());
+  }
+
+  async renameDirectory(from: string, to: string): Promise<void> {
+    if (!this.fsApi.rename) throw new Error("名前を替えられない置き場です");
+    await this.fsApi.rename({ from: this.full(from), to: this.full(to), directory: this.directory, toDirectory: this.directory });
   }
 
   async unlink(path: string): Promise<void> {

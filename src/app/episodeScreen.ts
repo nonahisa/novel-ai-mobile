@@ -30,6 +30,7 @@ import { mountEditContextPane } from "./editContextPane";
 import { redactSinkLog } from "./sinkLogRedact";
 import { mountImeSinkPane, readSinkTrial } from "./imeSinkPane";
 import { chooseMergeRegions, finishMerge, planExternalMerge, regionChoices } from "./externalMerge";
+import { noteFailure } from "../platform/failureLog";
 import { readTextFile, writeTextFilePreservingFormat } from "../platform/textFile";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
 import { episodeNameOf, toStorePath } from "../platform/paths";
@@ -2214,6 +2215,7 @@ export function mountEpisodeScreen(
   // 捨てる側（［戻さない］）を「はい」に置く。askChoice の焦点・背景は「いいえ」の側
   const confirmRestore = async () => !(await askChoice(RESTORE_QUESTION, "戻さない", "書きかけを戻す"));
   /** 話を開く（はじめと、外の変更と合わせて保存したあとの開き直し） */
+  let journalWarned = false;
   /** 外の変更と合わせたときの、合わせる元にした書きかけ。開き直すまでに打ち足した分を見分ける（`mergeExternal`） */
   let mergedFrom: string | undefined;
   /**
@@ -2246,6 +2248,17 @@ export function mountEpisodeScreen(
       // 校閲中は書きかけの控えに触れない（戻さず・消さず・訊かない。外れてから開いたときに今までどおり）
       ...(reviewLock ? { holdDraft: true } : {}),
       background: appBackground,
+      onJournalError: (kind, error) => {
+        noteFailure(kind === "read" ? "書きかけの控え（読む）" : "書きかけの控え（書く）", error);
+        // 書けない知らせは、話を開いているあいだに1度だけ（打つたびに出さない）
+        if (kind === "write" && journalWarned) return;
+        if (kind === "write") journalWarned = true;
+        void tell(
+          kind === "read"
+            ? "この話の書きかけの控えを読めませんでした。控えはそのまま残しています。\n話の一覧へ戻って開き直すと、書きかけが戻ることがあります"
+            : "書きかけの控えを書けません（端末の空きが足りないのかもしれません）。\n打った字は、保存されるまで残らないことがあります"
+        );
+      },
       ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
     }).then((result) => {
       if (destroyed || !options.stillHere()) {

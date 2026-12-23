@@ -651,7 +651,12 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         const title = await readWorkLayout(store, workRoot).then((layout) => layout.title).catch(() => workRoot);
         // 作者のデータを消すので、確かめの窓に残す（設計書 4.6）
         if (!(await askChoice(`「${title}」をこの端末から外します。端末の中のフォルダーは消え、元に戻せません。GitHub の置き場は消しません（取り寄せ直せます）`, "外す", "やめる"))) return;
-        await removeFromDevice(backend, workRoot, editor);
+        try {
+          await removeFromDevice(backend, workRoot, editor);
+        } catch (error) {
+          noteFailure("登録の解除", error, { 作品: workRoot });
+          return tell("外せませんでした。作品はそのまま残っています。もう一度押してください");
+        }
         toast("外しました");
         render();
       }

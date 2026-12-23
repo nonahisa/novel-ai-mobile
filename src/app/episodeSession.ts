@@ -19,6 +19,8 @@ import { createDraftJournal, restoreDecision, type DraftJournal } from "./draftJ
  *   （`confirmRestore`。同じなら黙って戻す。2026-11-16 作者の答え「本文が変わったときだけ訊く」）
  * - **控えを消すのは、保存が済んだ（「保存済み」になった）ときだけ**。「保存待ち」「外で変わりました」の
  *   あいだと、閉じたときに保存できていなければ控えを残す（次に開いたとき戻る）
+ * - **控えが在るのに読めないときは、この回は控えに書かず・消さない**（読み直しても駄目なとき。`onJournalError` で知らせる）。前は、
+ *   新しい控えで上書きするか、裏へ回すだけで消していて、書きかけが知らせなく無くなった（引継ぎ書 363章）
  * - 裏に回ったら、保存と控えの両方をすぐ書く（`visibilitychange` と、端末のアプリの状態 `background`。
  *   どちらか一方が届かない端末があっても書く。設計書 5.4「アプリが裏に回るとき」）
  */
@@ -58,8 +60,8 @@ export interface OpenEpisodeOptions {
   background?: BackgroundSource;
   /** 自動保存と控えの時計（テストで偽の時計に差し替える） */
   timer?: AutoSaveTimer;
-  /** 控えを書けなかったとき（原稿は自動保存が書くので、知らせるだけ） */
-  onJournalError?: (error: unknown) => void;
+  /** 控えを読めなかった（`read`。この回は控えに触れない）・書けなかった（`write`。原稿は自動保存が書く）とき。知らせるだけ */
+  onJournalError?: (kind: "read" | "write", error: unknown) => void;
   /**
    * 控えを書いたあとで本文が変わっていたとき、書きかけを戻すか（true で戻す。false なら控えを消す）。
    * 無ければ戻す（字を失わない側）
@@ -73,6 +75,9 @@ export interface OpenEpisodeOptions {
   /** 原稿を書く直前に呼ぶ（アプリが書いた話の控え） */
   beforeWrite?: (path: string) => Promise<void>;
 }
+
+/** 控えを読み直すまでの長さ */
+const JOURNAL_REREAD_MS = 200;
 
 export async function openEpisode(store: FileStore, path: string, options: OpenEpisodeOptions = {}): Promise<OpenEpisodeResult> {
   let opened;
@@ -90,14 +95,16 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   const realJournal = createDraftJournal(store, path, {
     base: () => base.text(),
     ...(options.timer ? { timer: options.timer } : {}),
-    ...(options.onJournalError ? { onError: options.onJournalError } : {}),
+    ...(options.onJournalError ? { onError: (error: unknown) => options.onJournalError?.("write", error) } : {}),
   });
-  const journal = options.holdDraft ? heldJournal(realJournal) : realJournal;
+  let journal = options.holdDraft ? heldJournal(realJournal) : realJournal;
   let kept;
   try {
-    kept = options.holdDraft ? undefined : await journal.readEntry();
+    // 読めないのが1回だけのことがあるので、少し待って1度だけ読み直す
+    kept = options.holdDraft ? undefined : await journal.readEntry().catch(() => new Promise((resolve) => setTimeout(resolve, JOURNAL_REREAD_MS)).then(() => realJournal.readEntry()));
   } catch (error) {
-    options.onJournalError?.(error);
+    journal = heldJournal(realJournal);
+    options.onJournalError?.("read", error);
   }
   const autoSave = createAutoSave({
     store,

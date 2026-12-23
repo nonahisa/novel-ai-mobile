@@ -373,3 +373,41 @@ test("保存しているあいだに打って、そのあと落ちても、外�
   expect(again.ok && again.session.text()).toBe("元あい");
   expect(confirmRestore).not.toHaveBeenCalled();
 });
+
+describe("控えが在るのに読めないとき（引継ぎ書 363章）", () => {
+  // 読み直すまでの待ちがあるので、本物の時計で
+  beforeEach(() => void vi.useRealTimers());
+  const DRAFT = "姉から手紙が届いた。止められる前の字。\n";
+  const failing = (times: number) => {
+    const store = new MemoryFileStore();
+    store.putExternally(FILE, utf8("姉から手紙が届いた。\n"));
+    store.putExternally(journalPathFor(FILE), utf8(encodeJournal(DRAFT, "姉から手紙が届いた。\n")));
+    const readFile = store.readFile.bind(store);
+    let left = times;
+    store.readFile = async (path) => (path === journalPathFor(FILE) && left-- > 0 ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+    return store;
+  };
+
+  test("1回だけなら読み直して、書きかけを戻す", async () => {
+    const onJournalError = vi.fn();
+    const result = await openEpisode(failing(1), FILE, { visibility: new FakeVisibility(), onJournalError });
+    expect(result.ok && [result.session.restored, result.session.text()]).toEqual([true, DRAFT]);
+    expect(onJournalError).not.toHaveBeenCalled();
+  });
+
+  test("続けて読めなければ知らせ、控えを消さず・上書きしない。次に開くと戻る", async () => {
+    const store = failing(2);
+    const onJournalError = vi.fn();
+    const result = await openEpisode(store, FILE, { visibility: new FakeVisibility(), onJournalError });
+    if (!result.ok) throw new Error(result.reason);
+    expect(onJournalError).toHaveBeenCalledWith("read", expect.any(Error));
+    // 裏へ回す・打って保存する・閉じる、のどれでも控えはそのまま
+    expect(await result.session.flush()).toBe("保存済み");
+    result.session.edit("姉から手紙が届いた。打った字。\n");
+    expect(await result.session.flush()).toBe("保存済み");
+    result.session.dispose();
+    expect(await journalText(store)).toBe(DRAFT);
+    const again = await openEpisode(store, FILE, { visibility: new FakeVisibility() });
+    expect(again.ok && again.session.text()).toBe(DRAFT);
+  });
+});

@@ -55,7 +55,9 @@ import { readAllSettled, readErrorMessage } from "./workTerms";
  *
  * 1. 在る資料が1件でも読めなければ、案を作らない・書かない（読めない1件を抜いて合わせると、同じ人物を新しく作り、番号も重なる）
  * 2. 書くのは、作者が選んだ物だけ
- * 3. 新しい資料は「新しく作る」だけで書く。同じ番号・同じ名前の資料が後から来ていれば書かない
+ * 3. **新しい資料の番号は、ここでは決めない**（`WriteExtractionInput.newId`）。本体の「在る番号の最大＋1」のままだと、2台で別々に
+ *    足したときに同じ番号のファイルが2つでき、片方が読まれなくなる。決め方が統合で決まるまで、アプリのどこからも渡さない
+ *    （渡さなければ、新しい資料は1件も書かない）。渡されたときも「新しく作る」だけで書き、同じ番号・同じ名前が在れば書かない
  * 4. 在る資料は `saveRecord`（読んだときの中身と照らす・知らない欄や新しい形なら書かない・元を退避する）
  * 5. 書く直前に、作者だけの欄が変わっていないかをもう一度見る（本体の部品が変わっても、ここで止まる）
  * 6. パソコンで承認待ちの案がある人物には書かない（後の承認で、案の古い写しに巻き戻るため）
@@ -347,7 +349,15 @@ export interface WriteExtractionInput {
   now: string;
   /** 書く直前に、その道をアプリが書いた控えへ（`touchedPaths.ts`） */
   beforeWrite?: (path: string) => Promise<void>;
+  /**
+   * 新しい資料の番号の決め方（`taken` は、その種類で使われている番号と、この回に先に決めた番号）。
+   * **無ければ、新しい資料は書かない。** 案の `record.id` は並べるための仮の番号で、そのままファイルにしない
+   */
+  newId?: (kind: EnrichKind, record: EnrichRecord, taken: ReadonlySet<string>) => string;
 }
+
+/** 番号の決め方が無いので、新しい資料を書かなかった訳 */
+export const NEW_RECORDS_WAITING_TEXT = "新しい資料は、まだモバイル版では作れません（今ある資料に足すことはできます）";
 
 export interface WriteExtractionResult {
   written: { key: string; name: string; path: string }[];
@@ -386,13 +396,32 @@ export async function writeExtraction(input: WriteExtractionInput): Promise<Writ
     return { written: [], refused: picked.map(({ key, name }) => ({ key, name, reason: problem })), notice: `何も書いていません。${problem}` };
   }
   const waiting = await pendingCharacterIds(store, input.root);
-  /** 在る場所と、これから書く場所。どちらでもない場所を指す番号は、書かない（無い資料を指さない） */
-  const locations = new Set([...fresh.files.location.map((file) => file.record.id), ...picked.filter((proposal) => proposal.kind === "location").map((proposal) => proposal.record.id)]);
+  // 新しい資料の番号を先に決める（場所どうしは番号で相手を指すので、書き始める前にそろえる）
+  const assigned = new Map<string, string>();
+  const reasons = new Map<string, string>();
+  for (const { key, kind, name, record, target } of picked) {
+    if (target) continue;
+    const reason = refuseNew(kind, name, fresh);
+    if (reason || !input.newId) {
+      reasons.set(key, input.newId ? reason! : NEW_RECORDS_WAITING_TEXT);
+      continue;
+    }
+    const taken = new Set([...fresh.files[kind].map((file) => file.record.id), ...[...assigned].filter(([other]) => other.startsWith(`${kind}:`)).map(([, id]) => id)]);
+    const id = input.newId(kind, record, taken);
+    if (taken.has(id)) reasons.set(key, "同じ番号の資料がもうあるので、作りませんでした");
+    else assigned.set(key, id);
+  }
 
   for (const proposal of picked) {
     const { key, kind, name, target } = proposal;
     const refuse = (reason: string) => result.refused.push({ key, name, reason });
-    const record = kind === "location" ? withKnownTargets(proposal.record as Location, target?.record as Location | undefined, locations) : proposal.record;
+    const blocked = reasons.get(key);
+    if (blocked) {
+      refuse(blocked);
+      continue;
+    }
+    const record =
+      kind === "location" ? withRealTargets(proposal.record as Location, target?.record as Location | undefined, input.proposals, assigned) : proposal.record;
     if (target) {
       if (kind === "character" && waiting.has(record.id)) {
         refuse(WAITING_TEXT);
@@ -409,21 +438,12 @@ export async function writeExtraction(input: WriteExtractionInput): Promise<Writ
       else refuse(saveRecordFailureText(saved));
       continue;
     }
-    const others = fresh.files[kind];
-    if (others.some((file) => file.record.id === record.id)) {
-      refuse("同じ番号の資料が、あとからできていました。一覧を作り直してください");
-      continue;
-    }
-    const wanted = NORMALIZE[kind](name);
-    if (others.some((file) => [file.record.name, ...file.record.aliases].some((other) => NORMALIZE[kind](other) === wanted))) {
-      refuse("同じ名前の資料が、あとからできていました。一覧を作り直してください");
-      continue;
-    }
+    const numbered = { ...record, id: assigned.get(key)! };
     const dir = joinStorePath(settingsDir, DIRECTORY[kind]);
-    const path = joinStorePath(dir, FILE_NAME[kind](record as never));
+    const path = joinStorePath(dir, FILE_NAME[kind](numbered as never));
     try {
       // 本体の読み方に通る形だけを書く（読めない資料を作らない）
-      const checked = PARSE[kind](JSON.parse(JSON.stringify({ ...record, updatedAt: now })));
+      const checked = PARSE[kind](JSON.parse(JSON.stringify({ ...numbered, updatedAt: now })));
       await store.createDirectory(dir);
       await input.beforeWrite?.(path).catch(() => undefined);
       await store.writeFile(path, new TextEncoder().encode(formatJsonForFile({ ...checked, updatedAt: now }, NEW_JSON_FILE_FORMAT)), { mode: "create" });
@@ -436,15 +456,29 @@ export async function writeExtraction(input: WriteExtractionInput): Promise<Writ
   return result;
 }
 
-/** 今度の抽出で入った番号のうち、書かれない場所を指す物を外す（相手の名前は残る。次の抽出で本体が引き直す） */
-function withKnownTargets(record: Location, before: Location | undefined, known: ReadonlySet<string>): Location {
+/** 頼んだあとに、同じ名前の資料ができていれば、その訳 */
+function refuseNew(kind: EnrichKind, name: string, fresh: ExtractLedger): string | undefined {
+  const wanted = NORMALIZE[kind](name);
+  return fresh.files[kind].some((file) => [file.record.name, ...file.record.aliases].some((other) => NORMALIZE[kind](other) === wanted))
+    ? "同じ名前の資料が、あとからできていました。一覧を作り直してください"
+    : undefined;
+}
+
+/**
+ * 場所が指す相手の番号を、本当の番号に直す。新しい場所を指す物は、決めた番号へ替え、この回に書かないなら外す
+ * （仮の番号のまま残すと、別の場所を指しかねない。相手の名前は残るので、次の抽出で本体が引き直す）
+ */
+function withRealTargets(record: Location, before: Location | undefined, proposals: readonly ExtractProposal[], assigned: ReadonlyMap<string, string>): Location {
   if (!record.relations) return record;
   const kept = new Set((before?.relations ?? []).map((relation) => relation.targetId));
+  const temporary = new Map(proposals.filter((proposal) => proposal.kind === "location" && !proposal.target).map((proposal) => [proposal.record.id, proposal.key]));
   return {
     ...record,
-    relations: record.relations.map((relation) =>
-      relation.targetId === null || known.has(relation.targetId) || kept.has(relation.targetId) ? relation : { ...relation, targetId: null }
-    ),
+    relations: record.relations.map((relation) => {
+      if (relation.targetId === null || kept.has(relation.targetId)) return relation;
+      const key = temporary.get(relation.targetId);
+      return key === undefined ? relation : { ...relation, targetId: assigned.get(key) ?? null };
+    }),
   };
 }
 

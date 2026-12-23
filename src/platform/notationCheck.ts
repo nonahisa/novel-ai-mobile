@@ -23,6 +23,7 @@ import {
   detectionLineOf,
   type CarriedAim,
 } from "../shared";
+import { isDismissed, readDismissed, type DismissTarget } from "./dismissedFindings";
 import type { FileStore } from "./fileStore";
 import { toStorePath } from "./paths";
 import { readKeepWords } from "./proofreadCheck";
@@ -40,8 +41,8 @@ import { readKind, readSeriesTerms, type WorkTerms } from "./workTerms";
  *
  * - 作品全体で数える（「良い」12回・「よい」3回と数えて初めて揃っていないと言える）。1話だけでは見ない
  * - 競合が残っている話は見ない（本体と同じ）。読めない話も外し、どちらも名前を返す（黙って減らさない）
- * - 本体と違うところ：選んだ揃える先を `設定/notation_choices.json`（IME へ渡す控え）に書かない。「見送る」の控えも
- *   パソコンと分け合わない（ほかの検知と同じ）
+ * - ［校正・メモ］で見送った指摘は、走らせ直しても出さない。控えの形と置き場は本体と同じ（`dismissedFindings.ts`）
+ * - 本体と違うところ：選んだ揃える先を `設定/notation_choices.json`（IME へ渡す控え）に書かない
  * - 本文は書き換えない。［校正・メモ］で［採る］を押したときだけ替える
  */
 export interface NotationScan {
@@ -55,6 +56,8 @@ export interface NotationScan {
   conflicted: string[];
   /** 読めなかった話（置き場の中の場所） */
   unreadable: string[];
+  /** 見送った指摘の鍵（`dismissedFindings.ts`） */
+  dismissed: ReadonlySet<string>;
 }
 
 /** 作品の全話から、揃っていない組を見つける。作品の設定が読めなければ投げる（既定へ戻さない） */
@@ -81,9 +84,9 @@ export async function scanNotation(store: FileStore, root: string, undecidedConf
     scanned++;
     sources.push(...notationSourcesOf(path, content.text.replace(/\r\n?/g, "\n"), episode));
   }
-  const [properNouns, keepWords] = await Promise.all([readNotationNames(store, root, layout.settings), readKeepWords(store, layout.settings)]);
+  const [properNouns, keepWords, dismissed] = await Promise.all([readNotationNames(store, root, layout.settings), readKeepWords(store, layout.settings), readDismissed(store, root)]);
   const { groups, keptGroupCount } = dropKeptGroups(detectNotationVariants(sources, { properNouns }), keepWords);
-  return { groups, keptGroupCount, scanned, conflicted, unreadable };
+  return { groups, keptGroupCount, scanned, conflicted, unreadable, dismissed };
 }
 
 /** 1話の本文（改行は LF）を、数える材料にする。行番号は元のファイルの行（投稿サイトの頭書きの行数を足す。本体と同じ） */
@@ -160,9 +163,25 @@ function replacementFor(group: NotationVariantGroup, surface: string, keep: stri
   return surface === keep ? undefined : keep;
 }
 
-/** 選んだ先へ揃えると、直す所がいくつになるか（画面の数） */
-export function notationFixCount(group: NotationVariantGroup, keep: string): number {
-  return group.forms.reduce((sum, form) => sum + (replacementFor(group, form.surface, keep) === undefined ? 0 : form.occurrences.length), 0);
+const dismissTargetOf = (occurrence: NotationOccurrence, target: string, suggestion: string): DismissTarget => ({ path: occurrence.filePath, line: occurrence.line, target, suggestion });
+const NONE: ReadonlySet<string> = new Set();
+
+/** 選んだ先へ揃えると、直す所がいくつになるか（画面の数）。見送った所は数えない */
+export function notationFixCount(group: NotationVariantGroup, keep: string, dismissed: ReadonlySet<string> = NONE): number {
+  return group.forms.reduce((sum, form) => {
+    const suggestion = replacementFor(group, form.surface, keep);
+    return suggestion === undefined ? sum : sum + form.occurrences.filter((occurrence) => !isDismissed(dismissed, dismissTargetOf(occurrence, form.surface, suggestion))).length;
+  }, 0);
+}
+
+/** この組で見送ってある所（どの先へ揃えるときに隠れるものも全部）。取り消すときに外す */
+export function dismissedInGroup(group: NotationVariantGroup, dismissed: ReadonlySet<string>): DismissTarget[] {
+  return notationOptions(group).flatMap((option) =>
+    group.forms.flatMap((form) => {
+      const suggestion = replacementFor(group, form.surface, option.keep);
+      return suggestion === undefined ? [] : form.occurrences.map((occurrence) => dismissTargetOf(occurrence, form.surface, suggestion)).filter((item) => isDismissed(dismissed, item));
+    })
+  );
 }
 
 export interface NotationFindings {
@@ -172,10 +191,10 @@ export interface NotationFindings {
 }
 
 /**
- * 作者が選んだ揃える先（組の `key` → `keep`）から、直す所を指摘にする。選んでいない組は何も出さない。
+ * 作者が選んだ揃える先（組の `key` → `keep`）から、直す所を指摘にする。選んでいない組と、見送った所は何も出さない。
  * 並びは組の順・話の順・行の順
  */
-export function notationFindings(groups: readonly NotationVariantGroup[], choices: ReadonlyMap<string, string>): NotationFindings {
+export function notationFindings(groups: readonly NotationVariantGroup[], choices: ReadonlyMap<string, string>, dismissed: ReadonlySet<string> = NONE): NotationFindings {
   const result: NotationFindings = { findings: [], unplaced: 0 };
   for (const group of groups) {
     const keep = choices.get(group.key);
@@ -187,6 +206,7 @@ export function notationFindings(groups: readonly NotationVariantGroup[], choice
       const suggestion = replacementFor(group, form.surface, keep);
       if (suggestion === undefined) continue;
       for (const occurrence of form.occurrences) {
+        if (isDismissed(dismissed, dismissTargetOf(occurrence, form.surface, suggestion))) continue;
         const place = placeOf(occurrence, form.surface, suggestion);
         if (place === undefined) {
           result.unplaced++;

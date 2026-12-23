@@ -4,14 +4,15 @@ import type { ForeshadowDraft } from "../platform/foreshadowCheck";
 import type { ResolutionDraft } from "../platform/foreshadowResolve";
 import type { TypoFinding } from "../platform/typoCheck";
 import { targetOffsetIn } from "../shared";
+import { shownOriginal } from "../platform/sameLine";
 import { noteMark } from "./noteIcons";
 
 /**
  * **提案（画面 D）の誤字脱字**（段2。設計書 7章「結果はすべて提案へ。作者が採ったものだけを当てる」）。
  *
  * 置き場は端末（`localStorage`）。作品フォルダー（`.aiwriter/`）には書かない：本体が読む形の取り決めがまだ無く、
- * 本体の提案の一覧と取り違えないため（本体の「見送った指摘」の控えは vscode に頼る所にあり、借りられない）。
- * 採ると本文へ当てて一覧から消える。見送ると消える。同じ所を同じ形に直す指摘は重ねない
+ * 本体の提案の一覧と取り違えないため。
+ * 採ると本文へ当てて一覧から消える。見送ると消える（表記ゆれだけ、走らせ直しても出ないように本体と同じ控えへ覚える。`dismissProposal.ts`）。同じ所を同じ形に直す指摘は重ねない
  */
 
 export const PROPOSALS_KEY = "novelai.proposals.typo";
@@ -191,6 +192,30 @@ export function followLineText(list: readonly TypoProposal[], path: string, line
   return list.map((item) => (item.lineText === before && item.line === line && item.path.normalize("NFC") === key ? { ...item, lineText: after } : item));
 }
 
+/** 本文から消した行：消す前の本文（LF）・消した頭の行（1始まり）・行の数 */
+export interface RemovedLines {
+  text: string;
+  line: number;
+  count: number;
+}
+
+/**
+ * 付箋の行を消して本文が短くなったら、その下の行の指摘の番号を詰める。指摘は行の番号で当てるので、詰めないと下の指摘が全部
+ * 「本文が変わっていて」外れる。同じ行の別の直しを先に採っていた指摘は、控え（`sameLine.ts`。行の番号で引く）が当たらなく
+ * なるので、いまの原文に付け替えてから詰める。消した行そのものへの指摘は外す
+ */
+export function followRemovedLines(list: readonly TypoProposal[], path: string, gone: RemovedLines, now: Date = new Date()): TypoProposal[] {
+  const key = path.normalize("NFC");
+  return list.flatMap((item) => {
+    if (item.path.normalize("NFC") !== key || item.line < gone.line) return [item];
+    if (item.line < gone.line + gone.count) return [];
+    const aim = shownOriginal(path, item, item.at, gone.text);
+    const carried = aim.original !== item.original || aim.lineAtDetection !== item.lineAtDetection;
+    const moved: TypoProposal = { ...item, ...aim, line: item.line - gone.count, ...(carried ? { at: now.toISOString() } : {}) };
+    return [{ ...moved, id: proposalId(moved, kindOf(moved)) }];
+  });
+}
+
 export function withoutProposal(list: readonly TypoProposal[], id: string): TypoProposal[] {
   return list.filter((item) => item.id !== id);
 }
@@ -325,8 +350,8 @@ export function renderEntrySheet(which: "episode" | "work", last: { root: string
             ([kind, label]) => `<button type="button" class="ghost" data-check="${kind}" data-check-root="${root}" data-check-path="${escapeHtml(last.path)}">${noteMark(kind)}${label}</button>`
           ).join(""),
         ]
-      : // 作品の全話を見るもの（AI は使わない。2026-12-11 作者の答え「両方に置く」）
-        [`作品を見る・${workName}`, `<button type="button" class="ghost" data-notation-root="${root}">${noteMark("notation")}表記ゆれ</button>`];
+      : // 作品の全話と、伏線の台帳を見るもの（AI は使わない。2026-12-11 作者の答え「両方に置く」）
+        [`作品を見る・${workName}`, `<button type="button" class="ghost" data-notation-root="${root}">${noteMark("notation")}表記ゆれ</button><button type="button" class="ghost" data-foreshadows-root="${root}">${noteMark("foreshadow")}伏線一覧</button>`];
   return (
     `<div class="dialog-backdrop note-sheet"><div class="note-sheet-body" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">` +
     `<div class="note-sheet-head"><h2>${escapeHtml(title)}</h2><button type="button" class="ghost" data-answer="no">閉じる</button></div>` +

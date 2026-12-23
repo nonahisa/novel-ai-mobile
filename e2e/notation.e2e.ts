@@ -86,6 +86,26 @@ test("1件だけ採ったあとでも、同じ行の残りをまとめて採れ�
   expect(await readFakeFile(page, P1)).toBe("　良い灯りだ。良い夜だ。\n　今日は良い風だ。良い霧だ。\n");
 });
 
+// 引継ぎ書 302章の「まだ無いもの」：見送りを覚える
+test("［見送る］と、走らせ直しても出ない。表記ゆれの画面の［見送りの取り消し］で戻る", async ({ page }) => {
+  await open(page);
+  await yoi(page).locator("button", { hasText: "良い" }).click();
+  await expect(page.locator("[data-restore]")).toHaveCount(0);
+  await page.locator("#variantSend").click();
+  await pressOnNote(page, page.locator(`.note-group[data-note-path="${P2}"] .note-row`).first(), "[data-dismiss]");
+  await expect(page.locator('.proposal[data-kind="notation"]')).toHaveCount(2);
+
+  await page.evaluate((hash) => (location.hash = hash), `#/notation/${encodeURIComponent(ROOT)}`);
+  await yoi(page).locator("button", { hasText: "良い" }).click();
+  await expect(page.locator("#variantSend")).toHaveText("2件を校正・メモへ");
+  const restore = yoi(page).locator("[data-restore]");
+  await expect(restore).toHaveText("見送り 1件の取り消し");
+  await restore.click();
+  await expect(restore).toHaveCount(0);
+  await expect(page.locator("#variantSend")).toHaveText("3件を校正・メモへ");
+  expect(await readFakeFile(page, P2)).toBe(BODY2);
+});
+
 test("編集者が校閲中の話は替えずに残し、話の名前と訳を窓で出す", async ({ page }) => {
   const lock = JSON.stringify({ kind: "acquire", file: "本文/第1話 手紙.txt", holder: "henshu", holderKind: "editor", time: "2026-12-11T00:00:00Z" });
   await open(page, { ...FILES, [`${ROOT}/.aiwriter/locks/locks.jsonl`]: `${lock}\n` });

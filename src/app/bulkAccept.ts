@@ -2,7 +2,7 @@ import { applyBulk, undoBulkEpisode, type BulkEpisode, type BulkLeftReason, type
 import type { FileStore } from "../platform/fileStore";
 import { askChoice, tell } from "./dialog";
 import { escapeHtml } from "./menuScreen";
-import { addProposals, kindOf, readProposals, writeProposals, type TypoProposal } from "./typoProposals";
+import { addProposals, kindOf, readProposals, writeProposals, type RemovedLines, type TypoProposal } from "./typoProposals";
 
 /**
  * **［校正・メモ］の頭の、組ごとにまとめて採る行**（表記ゆれ。2026-12-11 作者の答え「まとめて採れる」。絵は
@@ -71,6 +71,19 @@ export function followBulkRecords(storage: Pick<Storage, "getItem" | "setItem">,
   if (!records.some((record) => record.root === root)) return;
   const move = <T extends { path: string }>(item: T): T => (rename && item.path === rename.from ? { ...item, path: rename.to } : item);
   const next = records.flatMap((record) => (record.root !== root ? [record] : rename ? [{ ...record, items: record.items.map(move), files: record.files.map(move) }] : []));
+  storage.setItem(BULK_RECORDS_KEY, JSON.stringify(next));
+}
+
+/** 付箋の行を消したら、戻す控えの中の、下の行の番号も詰める（詰めないと、行が合わずに戻せない所が残る） */
+export function followRemovedBulkLines(storage: Pick<Storage, "getItem" | "setItem">, path: string, gone: RemovedLines): void {
+  const records = readBulkRecords(storage);
+  if (!records.some((record) => record.files.some((file) => file.path === path))) return;
+  const up = <T extends { line: number }>(item: T): T => (item.line >= gone.line + gone.count ? { ...item, line: item.line - gone.count } : item);
+  const next = records.map((record) => ({
+    ...record,
+    items: record.items.map((item) => (item.path === path ? up(item) : item)),
+    files: record.files.map((file) => (file.path === path ? { ...file, changes: file.changes.map(up) } : file)),
+  }));
   storage.setItem(BULK_RECORDS_KEY, JSON.stringify(next));
 }
 

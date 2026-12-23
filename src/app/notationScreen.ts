@@ -1,5 +1,6 @@
 import type { FileStore } from "../platform/fileStore";
-import { majorityKeep, notationFindings, notationFixCount, notationOptions, scanNotation, type NotationScan } from "../platform/notationCheck";
+import { forgetDismissed } from "../platform/dismissedFindings";
+import { dismissedInGroup, majorityKeep, notationFindings, notationFixCount, notationOptions, scanNotation, type NotationScan } from "../platform/notationCheck";
 import { noteFailure } from "../platform/failureLog";
 import { decideFeatureAI, type NotationVariantGroup } from "../shared";
 import type { DeviceSettings } from "../platform/deviceSettings";
@@ -21,6 +22,8 @@ import { excerptAround, readProposals, replaceWorkProposals, writeProposals } fr
  * - 組ごとの［AI の助言］（2026-12-12。引継ぎ書 320章。本体の「表記ゆれをAIに訊く」）：どれに揃えるのがよいかを AI に1回訊き、
  *   答えを組の下に1行で出す。**揃える先は勝手に選ばない**（選ぶのは作者）。送るのは組の書き方と出てくる行だけ。訊くのは1度に1組
  *
+ * - ［校正・メモ］で見送った所は、数にも指摘にも入れない。見送りのある組にだけ［見送り ○件の取り消し］が出る（押すと、その組の
+ *   見送りを控えから外す。本文は替わらない）
  * - はじめはどれも［直さない］（どちらへ揃えるかは作者が決める）。［どれも多いほうへ］で一度に選べる
  * - 見なかった話（競合・読めない）は、名前を頭に出す。黙って減らさない
  */
@@ -58,7 +61,7 @@ function renderAdvice(index: number, view: NotationAdviceView | undefined, busy:
   return `<div class="variant-advice"><button type="button" class="ghost variant-ask" data-ask="${index}"${busy ? " disabled" : ""}>AI の助言</button>${line}</div>`;
 }
 
-function renderGroup(group: NotationVariantGroup, index: number, keep: string | undefined, advice?: NotationAdviceView, busy = false): string {
+function renderGroup(group: NotationVariantGroup, index: number, keep: string | undefined, advice?: NotationAdviceView, busy = false, dismissed = 0): string {
   const button = (value: string, inner: string, on: boolean, extra = "") =>
     `<button type="button" role="radio" aria-checked="${on}" class="${on ? "on" : ""}${extra}" data-variant="${index}" data-keep="${escapeHtml(value)}">${inner}</button>`;
   const options = notationOptions(group)
@@ -67,11 +70,11 @@ function renderGroup(group: NotationVariantGroup, index: number, keep: string | 
       return button(option.keep, `<span>${escapeHtml(option.label)} <small>${option.count}</small></span>${tags ? `<em>${tags}</em>` : ""}`, keep === option.keep);
     })
     .join("");
-  return `<section class="variant-group">${renderExample(group)}<div class="variant-options" role="radiogroup" aria-label="${escapeHtml(group.label)}">${button("", "直さない", keep === undefined, " skip")}${options}</div>${renderAdvice(index, advice, busy)}</section>`;
+  return `<section class="variant-group">${renderExample(group)}<div class="variant-options" role="radiogroup" aria-label="${escapeHtml(group.label)}">${button("", "直さない", keep === undefined, " skip")}${options}</div>${renderAdvice(index, advice, busy)}${dismissed > 0 ? `<div class="variant-advice"><button type="button" class="ghost variant-ask" data-restore="${index}">見送り ${dismissed}件の取り消し</button></div>` : ""}</section>`;
 }
 
-export function notationFixTotal(groups: readonly NotationVariantGroup[], choices: ReadonlyMap<string, string>): number {
-  return groups.reduce((sum, group) => sum + (choices.has(group.key) ? notationFixCount(group, choices.get(group.key)!) : 0), 0);
+export function notationFixTotal(groups: readonly NotationVariantGroup[], choices: ReadonlyMap<string, string>, dismissed: ReadonlySet<string> = new Set()): number {
+  return groups.reduce((sum, group) => sum + (choices.has(group.key) ? notationFixCount(group, choices.get(group.key)!, dismissed) : 0), 0);
 }
 
 /** 組の一覧（DOM の無い試験で中身を確かめる） */
@@ -84,13 +87,13 @@ export function renderNotation(scan: NotationScan, choices: ReadonlyMap<string, 
     const none = scan.keptGroupCount > 0 ? `揃っていない書き方は ${scan.keptGroupCount}組ありますが、どれも「今後直さない」に入っています` : "揃っていない書き方はありません";
     return `${skipped.join("")}<p class="menu-empty">${none}</p>`;
   }
-  const total = notationFixTotal(scan.groups, choices);
+  const total = notationFixTotal(scan.groups, choices, scan.dismissed);
   // 訊いているあいだは、ほかの組の［AI の助言］も止める（1度に1組。押した回数がそのまま料金になる）
   const busy = [...advice.values()].some((view) => view.asking);
   return (
     skipped.join("") +
     `<div class="draft-actions"><button type="button" id="variantMajority">どれも多いほうへ</button></div>` +
-    `<div class="variant-list">${scan.groups.map((group, index) => renderGroup(group, index, choices.get(group.key), advice.get(group.key), busy)).join("")}</div>` +
+    `<div class="variant-list">${scan.groups.map((group, index) => renderGroup(group, index, choices.get(group.key), advice.get(group.key), busy, dismissedInGroup(group, scan.dismissed).length)).join("")}</div>` +
     `<div class="variant-foot"><div class="draft-actions"><button type="button" class="primary" id="variantSend"${total === 0 ? " disabled" : ""}>${total.toLocaleString("ja-JP")}件を校正・メモへ</button></div></div>`
   );
 }
@@ -148,6 +151,17 @@ export function mountNotation(screen: HTMLElement, deps: NotationScreenDeps): ()
       }
       return void askAdvice(group);
     }
+    if (target.dataset.restore !== undefined) {
+      const group = scan.groups[Number(target.dataset.restore)]!;
+      target.disabled = true;
+      void forgetDismissed(deps.store, deps.root, dismissedInGroup(group, scan.dismissed)).then((left) => {
+        if (!deps.stillHere() || !scan) return;
+        if (left) scan = { ...scan, dismissed: left };
+        else deps.toast("見送りを取り消せませんでした");
+        paint();
+      });
+      return;
+    }
     if (target.dataset.variant !== undefined) {
       const group = scan.groups[Number(target.dataset.variant)]!;
       if (target.dataset.keep) choices.set(group.key, target.dataset.keep);
@@ -201,7 +215,7 @@ export function mountNotation(screen: HTMLElement, deps: NotationScreenDeps): ()
     paint();
   };
   const send = (found: NotationScan) => {
-    const { findings, unplaced } = notationFindings(found.groups, choices);
+    const { findings, unplaced } = notationFindings(found.groups, choices, found.dismissed);
     const next = replaceWorkProposals(readProposals(globalThis.localStorage), deps.root, findings, "notation");
     writeProposals(globalThis.localStorage, next);
     // 数が多いと端末の覚えに入りきらないことがある（`writeProposals` は黙って続ける）。入ったかを読み直す

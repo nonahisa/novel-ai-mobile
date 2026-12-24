@@ -480,6 +480,7 @@ export async function chooseConflict(
   deps: ConflictDeps & { material: ConflictMaterial; choice: ConflictChoice; now?: Date }
 ): Promise<{ applied: ApplyChoiceResult; outcome?: SyncOutcome }> {
   const dir = workRepo(deps.root, deps.base).dir;
+  if (await isHalfImported(deps.fs, dir)) return { applied: { ok: false, reason: "not_offered" } };
   const io = { fs: deps.fs, dir, touched: await readTouched(deps.fs, dir), store: deps.store, storeDir: deps.storeDir ?? deps.root.split("/")[0]! };
   const applied = await applyConflictChoice({ ...io, material: deps.material, choice: deps.choice, now: deps.now });
   if (!applied.ok) return { applied };

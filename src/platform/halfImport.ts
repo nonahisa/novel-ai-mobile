@@ -1,5 +1,6 @@
 import git from "isomorphic-git";
 import { sideFileName } from "novel-ai-assistant/src/core/conflictFile";
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { createGitFs, type GitFsBackend } from "./gitFs";
 
 /**
@@ -43,9 +44,10 @@ async function present(fs: GitFs, path: string): Promise<boolean> {
  * - 取り寄せた物に無いファイルは、同じ場所へ
  * - 端末で書き足した話は、並べて別の名前で（本体の「両方残す」と同じ名前）。話のほかは、その場所の退避（`.novelai-recovery`）へ
  *
- * 1つでも読めなければ投げる（呼ぶ側は、元の物に触れずに止める）
+ * 1つでも読めなければ投げる（呼ぶ側は、元の物に触れずに止める）。`seen` を渡すと見た中身を覚え、2度目は、そのあとで変わった物だけを見る
+ * （写しているあいだに保存された字のため）。同じ中身の写しがもう在れば、増やさない
  */
-export async function carryLocalEdits(backend: GitFsBackend, old: string, fresh: string, now = new Date()): Promise<string[]> {
+export async function carryLocalEdits(backend: GitFsBackend, old: string, fresh: string, seen = new Map<string, string>(), now = new Date()): Promise<string[]> {
   const before = await oldTree(backend, old);
   const kept: string[] = [];
   const walk = async (relative: string): Promise<void> => {
@@ -58,6 +60,9 @@ export async function carryLocalEdits(backend: GitFsBackend, old: string, fresh:
         continue;
       }
       const bytes = await backend.readFile(`${old}/${path}`);
+      const hash = hashBytes(bytes);
+      if (seen.get(path) === hash) continue;
+      seen.set(path, hash);
       const was = before.get(path.normalize("NFC"));
       if (was && startsWith(await was(), bytes)) continue;
       if (!(await backend.stat(`${fresh}/${path}`))) {
@@ -67,9 +72,14 @@ export async function carryLocalEdits(backend: GitFsBackend, old: string, fresh:
       }
       if (startsWith(await backend.readFile(`${fresh}/${path}`), bytes)) continue;
       const folder = path.slice(0, path.lastIndexOf("/") + 1);
-      const side = /\.(txt|md)$/i.test(name)
-        ? `${folder}${sideFileName(name, now, new Set(await backend.readdir(folder ? `${fresh}/${folder.slice(0, -1)}` : fresh)))}`
-        : `${folder}.novelai-recovery/${name}.${now.getTime()}.bak`;
+      const story = /\.(txt|md)$/i.test(name);
+      const place = story ? folder : `${folder}.novelai-recovery/`;
+      const names = await backend.readdir(`${fresh}/${place}`.replace(/\/$/, "")).catch(() => [] as string[]);
+      const stem = story ? `${name.slice(0, name.lastIndexOf("."))}.conflict-` : `${name}.`;
+      let already = false;
+      for (const one of names) if (one.startsWith(stem) && hashBytes(await backend.readFile(`${fresh}/${place}${one}`)) === hash) already = true;
+      if (already) continue;
+      const side = `${place}${story ? sideFileName(name, now, new Set(names)) : `${name}.${now.getTime()}.bak`}`;
       await put(backend, fresh, side, bytes);
       kept.push(side);
     }

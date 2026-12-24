@@ -5,7 +5,7 @@ import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import { createDeletedRecorder, readDeleted } from "../src/platform/deletedPaths";
 import { noteTouched } from "../src/platform/touchedPaths";
 import { isHalfImported } from "../src/platform/halfImport";
-import { IMPORTING_PREFIX, importWork, importedRoots, type CloneFn } from "../src/platform/workImport";
+import { ASIDE_PREFIX, IMPORTING_PREFIX, importWork, importedRoots, restoreAsides, type CloneFn } from "../src/platform/workImport";
 import { fetchWork, githubIdentity, outcomeText, sendWork } from "../src/platform/workSyncRun";
 import { FakeGitHub } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
@@ -193,4 +193,77 @@ test("消した控えは、作り直して送った物には効かない（あ�
   await fs.promises.writeFile(`${DIR}/.git/novelai-deleted.json`, JSON.stringify(kept)); // 片づけられなかったことにする
   await backend.unlink(`${DIR}/${path}`);
   expect((await send()).kind).toBe("mass_delete");
+});
+
+describe("レビューで見つかった形", () => {
+  const LAST = "本文/第12話.txt";
+  test("前のバージョンで送って、索引だけができた途中の作品：受信をはさんで何度送っても、訊かずに消さない", async () => {
+    // 0.9.49 が残す、欠けた索引／0.9.69〜0.9.78 が残す、全部そろった索引
+    for (const whole of [false, true]) {
+      const { gh, fs, deps, send, backend } = await setup("master", ALL.slice(0, -1));
+      await git.add({ fs, dir: DIR, filepath: "設定/plot.md" });
+      if (whole) for (const path of ALL) await git.resetIndex({ fs, dir: DIR, filepath: path });
+      expect(await isHalfImported(fs, DIR)).toBe(false);
+      await gh.commitFiles({ "本文/第01話.txt": "パソコンで進んだ\n" });
+      const fetchHead = async () => {
+        await gh.serveFetch(fs as never, DIR, 1);
+        await git.writeRef({ fs, dir: DIR, ref: "refs/remotes/origin/master", value: gh.head, force: true });
+        return gh.head;
+      };
+      await fetchWork({ ...deps, store: new GitFsFileStore(backend), storeDir: ROOT, fetchHead });
+      for (let press = 0; press < 3; press++) expect((await send()).kind, `${whole}・${press}`).toBe("mass_delete");
+      expect(await gh.files()).toHaveProperty([LAST]);
+    }
+  }, 30_000);
+  test("退けた作品は、途中で止まっても戻せなくても消さない。次に起こしたとき・取り寄せるときに戻る", async () => {
+    for (const how of ["止まる", "戻せない"]) {
+      const { backend, take, read } = await setup("master", ALL.slice(0, 7));
+      await backend.writeFile(`${DIR}/本文/書き下ろし.txt`, utf8("端末だけの話\n"));
+      const rename = backend.renameDirectory.bind(backend);
+      backend.renameDirectory = async (from, to) => (to === DIR ? (how === "止まる" ? new Promise<never>(() => undefined) : Promise.reject(new Error("替えられない（作り物）"))) : rename(from, to));
+      const run = take();
+      if (how === "止まる") await new Promise((resolve) => setTimeout(resolve, 200));
+      else expect((await run).kind).toBe("failed");
+      backend.renameDirectory = rename;
+      const aside = (await backend.readdir("/")).filter((name) => name.startsWith(ASIDE_PREFIX));
+      expect(aside, how).toHaveLength(1);
+      // 起こし直すと、番号が替わる（いま使っている物ではなくなる）
+      if (how === "止まる") await backend.renameDirectory(`/${aside[0]}`, `/${ASIDE_PREFIX}${crypto.randomUUID()}-${ROOT}`);
+      expect(await restoreAsides(backend), how).toEqual([ROOT]);
+      expect(await read("本文/書き下ろし.txt")).toBe("端末だけの話\n");
+      // もう一度取り直すと、書き下ろしは残る
+      expect(await take(), how).toEqual({ kind: "imported", root: ROOT, kept: ["本文/書き下ろし.txt"] });
+      expect(await read("本文/書き下ろし.txt")).toBe("端末だけの話\n");
+      expect((await backend.readdir("/")).filter((name) => name.startsWith(ASIDE_PREFIX)), how).toEqual([]);
+    }
+  });
+  test("取り直したあとに退けた物が残っていても、照らしてから消す。同じ写しは増やさない", async () => {
+    const { backend, take, read } = await setup("master", ALL.slice(0, 7));
+    await backend.writeFile(`${DIR}/本文/第01話.txt`, utf8("端末で書いた\n"));
+    const unlink = backend.unlink.bind(backend);
+    backend.unlink = async (path) => (path.includes(ASIDE_PREFIX) ? Promise.reject(new Error("消せない（作り物）")) : unlink(path));
+    const first = await take();
+    expect(first.kind === "imported" && first.kept).toHaveLength(1);
+    backend.unlink = unlink;
+    const aside = (await backend.readdir("/")).find((name) => name.startsWith(ASIDE_PREFIX))!;
+    await backend.writeFile(`/${aside}/本文/あとから.txt`, utf8("消す前に保存された\n"));
+    const other = { owner: "sakka", name: "minato", private: true, defaultBranch: "main" };
+    const result = await importWork({ backend, repo: other, token: "tkn", clone: async ({ fs, dir }) => void (await fs.promises.mkdir(dir)) });
+    expect(result).toEqual({ kind: "imported", root: "minato", kept: ["本文/あとから.txt"] });
+    expect(await read("本文/あとから.txt")).toBe("消す前に保存された\n");
+    expect((await backend.readdir(`${DIR}/本文`)).filter((name) => name.includes(".conflict-"))).toHaveLength(1);
+  });
+  test("写しているあいだに保存された字も残る。持ち主の違う同じ名前のリポジトリでは取り直さない", async () => {
+    const { backend, take, read } = await setup("master", ALL.slice(0, 7));
+    const rename = backend.renameDirectory.bind(backend);
+    backend.renameDirectory = async (from, to) => {
+      if (from === DIR) await backend.writeFile(`${DIR}/本文/第02話.txt`, utf8("写したあとで保存\n"));
+      return rename(from, to);
+    };
+    expect((await take({ repo: { owner: "betsu", name: ROOT, private: true, defaultBranch: "master" } })).kind).toBe("exists");
+    const result = await take();
+    const kept = result.kind === "imported" ? result.kept! : [];
+    expect(kept).toHaveLength(1);
+    expect(await read(kept[0]!)).toBe("写したあとで保存\n");
+  });
 });

@@ -181,6 +181,10 @@ export async function importWork(input: {
       // 途中で止まった物（前のバージョンの取り寄せ）なら、取り寄せ直す。そうでなければ触らない
       half = await isHalfImported(fs, dir);
       if (!half) return { kind: "exists", root };
+      // 持ち主の違う同じ名前のリポジトリで取り直すと、前の作品の字が別の作品に混ざる。送り先を書く前に止まった空の物だけは、名前を見ずに取り直す
+      const origin = await originOf(backend, dir);
+      const empty = (await backend.readdir(dir)).every((name) => name === ".git");
+      if (origin === undefined ? !empty : origin.toLowerCase() !== `${repo.owner}/${repo.name}`.toLowerCase()) return { kind: "exists", root };
     }
   } catch (error) {
     // 在るかどうか・途中かどうかを調べられなければ、何も書かずに止める
@@ -192,8 +196,11 @@ export async function importWork(input: {
     取り直せなかった（引継ぎ書 377章）
   */
   const making = `${IMPORTING_PREFIX}${crypto.randomUUID()}`;
+  const asideName = `${ASIDE_PREFIX}${crypto.randomUUID()}-${root}`;
   active.add(making);
+  active.add(asideName);
   try {
+    const kept = await settleAsides(backend, base);
     for (const left of await backend.readdir(base || "/").catch(() => [] as string[])) {
       if (left.startsWith(IMPORTING_PREFIX) && !active.has(left)) await removeTree(backend, `${base}/${left}`).catch(() => undefined);
     }
@@ -209,11 +216,12 @@ export async function importWork(input: {
     if (!half) {
       if (await backend.stat(dir)) return { kind: "exists", root };
       await backend.renameDirectory(`${base}/${making}`, dir);
-      return { kind: "imported", root };
+      return { kind: "imported", root, ...(kept.length > 0 ? { kept } : {}) };
     }
-    const kept = await carryLocalEdits(backend, dir, `${base}/${making}`);
-    // 半端な物を隠し名へ退けてから出す。出せなければ元へ戻す
-    const aside = `${base}/${IMPORTING_PREFIX}${crypto.randomUUID()}`;
+    const seen = new Map<string, string>();
+    kept.push(...(await carryLocalEdits(backend, dir, `${base}/${making}`, seen)));
+    // 半端な物を隠し名へ退けてから出す。出せなければ元へ戻す（戻せなければ、次に起こしたとき・取り寄せるときに戻す）
+    const aside = `${base}/${asideName}`;
     await backend.renameDirectory(dir, aside);
     try {
       await backend.renameDirectory(`${base}/${making}`, dir);
@@ -221,7 +229,13 @@ export async function importWork(input: {
       await backend.renameDirectory(aside, dir).catch(() => undefined);
       throw error;
     }
-    await removeTree(backend, aside).catch(() => undefined);
+    // 写しているあいだに保存された字も移してから消す。移せなければ残す（次の取り寄せで、もう一度照らす）
+    try {
+      kept.push(...(await carryLocalEdits(backend, aside, dir, seen)));
+      await removeTree(backend, aside);
+    } catch (error) {
+      noteFailure("GitHub から追加（前の物の片づけ）", error, { 作品: root });
+    }
     return { kind: "imported", root, ...(kept.length > 0 ? { kept } : {}) };
   } catch (error) {
     const reason = cloneFailure(error);
@@ -233,10 +247,53 @@ export async function importWork(input: {
     // 作りかけを残さない（出し終えていれば、もう無い）
     await removeTree(backend, `${base}/${making}`).catch(() => undefined);
     active.delete(making);
+    active.delete(asideName);
   }
 }
 
 /** 取り寄せの途中の物の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない）。止まって残った物は、次に取り寄せるときに片づける */
 export const IMPORTING_PREFIX = ".novelai-importing-";
-/** いま取り寄せている物（片づけない） */
+/**
+ * 取り直すために退けた、元の作品の名前の頭（うしろは番号と作品の名前）。**端末にしか無い字が入っているかもしれないので、照らさずに消さない**
+ */
+export const ASIDE_PREFIX = ".novelai-aside-";
+const asideRoot = (name: string): string => name.slice(ASIDE_PREFIX.length + 37);
+/** いま使っている物（触らない） */
 const active = new Set<string>();
+
+/** 退けたまま止まった作品を、元の名前へ戻す（アプリを起こしたとき・取り寄せの前）。戻した作品の名前を返す */
+export async function restoreAsides(backend: GitFsBackend, base = ""): Promise<string[]> {
+  const restored: string[] = [];
+  for (const name of await backend.readdir(base || "/").catch(() => [] as string[])) {
+    const root = name.startsWith(ASIDE_PREFIX) && !active.has(name) ? asideRoot(name) : "";
+    if (!root || !backend.renameDirectory) continue;
+    try {
+      if (await backend.stat(`${base}/${root}`)) continue;
+      await backend.renameDirectory(`${base}/${name}`, `${base}/${root}`);
+      restored.push(root);
+    } catch (error) {
+      noteFailure("退けた作品を戻す", error, { 作品: root });
+    }
+  }
+  return restored;
+}
+
+/** 退けたまま残っている物を片づける：作品が無ければ戻し、在れば、端末にしか無い字を移してから消す。移した物の道を返す */
+async function settleAsides(backend: GitFsBackend, base: string): Promise<string[]> {
+  await restoreAsides(backend, base);
+  const kept: string[] = [];
+  for (const name of await backend.readdir(base || "/").catch(() => [] as string[])) {
+    if (!name.startsWith(ASIDE_PREFIX) || active.has(name)) continue;
+    const root = asideRoot(name);
+    try {
+      // 別のリポジトリの作品には混ぜない
+      const origin = await originOf(backend, `${base}/${name}`);
+      if (!root || !origin || origin !== (await originOf(backend, `${base}/${root}`))) continue;
+      kept.push(...(await carryLocalEdits(backend, `${base}/${name}`, `${base}/${root}`)));
+      await removeTree(backend, `${base}/${name}`);
+    } catch (error) {
+      noteFailure("退けた作品の片づけ", error, { 作品: root });
+    }
+  }
+  return kept;
+}

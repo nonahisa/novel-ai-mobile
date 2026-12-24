@@ -121,7 +121,7 @@ import type { AssignableFeature } from "../shared";
 import { MINCHO_FONT, downloadFont, readVerifiedFont, useFont } from "../platform/fontDownload";
 import { FONT_FAILURE, renderDisplayScreen, renderFontRow, renderLicenses, renderLineSection, type FontView } from "./displayScreen";
 import { isHalfImported } from "../platform/halfImport";
-import { importWork, importedRoots, listGithubRepos, progressLabel, type GithubRepo, type ImportResult } from "../platform/workImport";
+import { importWork, importedRoots, listGithubRepos, restoreAsides, progressLabel, type GithubRepo, type ImportResult } from "../platform/workImport";
 import { importResultText, renderImportView, type ImportView } from "./importScreen";
 import { DeviceSecretVault, GITHUB_TOKEN_SECRET, MemorySecretVault, type SecretVault } from "../platform/secretVault";
 import {
@@ -2845,10 +2845,15 @@ function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions
  * 置き場に書いた所を知らせてもらい、二度目からは書いた作品と増えた作品だけを読み直す。札（送っていない話）は覚えない
  */
 let workListCache: { store: FileStore; cache: WorkListCache } | undefined;
+let asidesRestored: Promise<unknown> | undefined;
 function workListOf(store: FileStore, options: ScanOptions): WorkListCache {
   if (workListCache?.store !== store) {
     const cache = createWorkListCache({
-      findRoots: () => findWorkRoots(store),
+      // 取り直しの途中で止まって退けたままの作品が在れば、先に元の名前へ戻す（起こすごとに1度。引継ぎ書 377章）
+      findRoots: async () => {
+        await (asidesRestored ??= store instanceof CapacitorFileStore ? restoreAsides(new CapacitorGitFsBackend()).catch(() => undefined) : Promise.resolve());
+        return findWorkRoots(store);
+      },
       scan: (root) => scanWorkItem(store, root, options),
     });
     onStoreChange((path) => cache.touch(path));
@@ -3028,9 +3033,10 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
           })
         : ({ kind: "failed", reason: "sign_in_again" } as const);
       running = false;
+      // 残した物は、画面を離れていても知らせる（別の名前になっているので、言わないと気づけない）
+      if (result.kind === "imported" && result.kept) void tell(`取り直しました。この端末にしか無かった物を残しました（${result.kept.slice(0, 5).join("、")}${result.kept.length > 5 ? ` ほか${result.kept.length - 5}件` : ""}）。`);
       if (!stillHere()) return;
       if (result.kind === "imported") {
-        if (result.kept) void tell(`取り直しました。この端末にしか無かった物を残しました（${result.kept.slice(0, 5).join("、")}${result.kept.length > 5 ? ` ほか${result.kept.length - 5}件` : ""}）。`);
         location.hash = workHash(result.root);
         return;
       }

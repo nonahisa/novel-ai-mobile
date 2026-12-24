@@ -80,7 +80,8 @@ export type RestoreDecision = "none" | "stale" | "restore" | "ask";
 
 export function restoreDecision(entry: JournalEntry | undefined, saved: string): RestoreDecision {
   if (entry === undefined) return "none";
-  if (entry.text === saved) return "stale";
+  // 保存は、もとの形に合わせて末尾の改行を足す・外すので、その違いだけなら、保存は済んでいる（控えの消し忘れ）
+  if (entry.text === saved || `${entry.text}\n` === saved || entry.text === `${saved}\n`) return "stale";
   return entry.base !== undefined && entry.base === sha256Text(saved) ? "restore" : "ask";
 }
 

@@ -137,7 +137,8 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
     ...(options.timer ? { timer: options.timer } : {}),
     ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
   });
-  const ownBase = () => autoSave.savedText();
+  // 控えのもとは、書いたファイルの字（打った字のままだと、末尾の改行をそろえて書いた話で、開き直すと「ほかで変わった」と訊く。2026-12-24）
+  const ownBase = () => autoSave.savedFileText();
   // 引き継ぐときは、入れ替えるまで前の係の元のまま
   if (!inherited) base.text = ownBase;
   const decision = restoreDecision(kept, opened.text);

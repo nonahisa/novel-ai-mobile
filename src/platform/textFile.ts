@@ -69,7 +69,8 @@ export type WriteTextFailureReason =
  * 退避を作らなかったとき（`skipRecovery`）は `recoveryPath` が無い。
  */
 export type WriteTextFileResult =
-  | { ok: true; hash: string; recoveryPath?: string }
+  /** `bytes` は、書いたファイルの中身（文字コード・改行・末尾の改行をそろえたあと） */
+  | { ok: true; hash: string; bytes: Uint8Array; recoveryPath?: string }
   | { ok: false; reason: WriteTextFailureReason; detail?: string; recoveryPaths?: string[] };
 
 /**
@@ -180,7 +181,7 @@ export async function writeTextFilePreservingFormat(
   // 本体 0.130 から：退避の写しが1つ増えたことを知らせる（本体ではタイムラインの欄が聞く。
   // モバイル版にはまだ聞き手がいないが、手順は本体とそろえる。引継ぎ書 2章の7）
   notifyWorkRecordWritten(filePath);
-  return { ok: true, hash: hashBytes(bytes), recoveryPath };
+  return { ok: true, hash: hashBytes(bytes), bytes, recoveryPath };
 }
 
 /**
@@ -241,7 +242,7 @@ async function overwriteWithoutRecovery(
     if (error instanceof FileNotFoundError || error instanceof FileChangedError) return { ok: false, reason: "modified_externally" };
     return { ok: false, reason: "path_conflict", detail: describe(error) };
   }
-  return { ok: true, hash: hashBytes(bytes) };
+  return { ok: true, hash: hashBytes(bytes), bytes };
 }
 
 /**

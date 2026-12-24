@@ -537,3 +537,37 @@ describe("外の変更と合わせて書いたあとの開き直し（控えを�
     expect(again.ok && again.session.text()).toBe("合わせた本文。続き。\n");
   });
 });
+
+describe("保存で末尾の改行がそろえられた話を、落ちて開き直す（Windows版からの共有。2026-12-24）", () => {
+  const never = async () => Promise.reject(new Error("訊かない"));
+  const saved = async (start: string, typed: string) => {
+    const store = new MemoryFileStore();
+    store.putExternally(FILE, utf8(start));
+    const first = await openEpisode(store, FILE, { visibility: new FakeVisibility() });
+    if (!first.ok) throw new Error(first.reason);
+    first.session.edit(typed);
+    expect(await first.session.flush()).toBe("保存済み");
+    return { store, session: first.session };
+  };
+
+  test("一度保存したあとに打ち続けて落ちても、外で変わったと訊かずに戻す（末尾の改行が在る話・無い話）", async () => {
+    for (const [start, typed, file] of [["一。\n", "一。\n二", "一。\n二\n"], ["一。", "一。二\n", "一。二"]] as const) {
+      const { store, session } = await saved(start, typed);
+      expect(textOf(await store.readFile(FILE))).toBe(file);
+      session.edit(`${typed}三`);
+      session.dispose(); // 保存の前に止まる
+      await vi.advanceTimersByTimeAsync(0);
+      const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: never });
+      expect(again.ok && again.session.text()).toBe(`${typed}三`);
+    }
+  });
+  test("保存したあと、控えを消す前に落ちた回は、消し忘れとみなして訊かない", async () => {
+    const { store } = await saved("一。\n", "一。\n二");
+    await store.createDirectory(".novelai-drafts");
+    store.putExternally(journalPathFor(FILE), utf8(encodeJournal("一。\n二", "一。\n")));
+    const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: never });
+    expect(again.ok && again.session.text()).toBe("一。\n二\n");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await journalText(store)).toBeUndefined();
+  });
+});

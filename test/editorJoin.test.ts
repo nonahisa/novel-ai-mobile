@@ -52,7 +52,7 @@ describe("招待から作品を追加", () => {
     expect(result).toEqual({ kind: "joined", root: "kiteki-henshu_kakuninyou" });
     // 受諾が取り寄せより先
     expect(calls.findIndex((c) => c.method === "PATCH")).toBeGreaterThan(-1);
-    expect(cloned).toEqual(["/kiteki-henshu_kakuninyou https://github.com/nonahisa/kiteki-henshu_kakuninyou.git"]);
+    expect(cloned.map((line) => line.replace(/^\/\.novelai-importing-\S+/, "（仕上げる場所）"))).toEqual(["（仕上げる場所） https://github.com/nonahisa/kiteki-henshu_kakuninyou.git"]);
     expect([...readEditorWorks(storage)]).toEqual(["kiteki-henshu_kakuninyou"]);
     expect(joinResultText(result)).toBe("編集部として作品を受け取りました");
   });

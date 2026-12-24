@@ -2,6 +2,7 @@ import "./bufferShim";
 import git, { Errors } from "isomorphic-git";
 import { createGitFs, type GitFsBackend } from "./gitFs";
 import { gitHttp } from "./gitHttp";
+import { carryLocalEdits, isHalfImported } from "./halfImport";
 import { removeTree } from "./git";
 import { GITHUB_API, type ApiFailureKind } from "./githubCommitApi";
 import { noteFailure } from "./failureLog";
@@ -13,7 +14,7 @@ import { noteFailure } from "./failureLog";
  * - 一覧は `api.github.com/user/repos`（CORS を許す。WebView の fetch）。合言葉は Authorization の頭にだけ置く
  * - 取り寄せは浅い取得（`depth: 1`・既定の枝だけ）。置き場の直下に、リポジトリの名前のフォルダーで置く
  * - **合言葉は URL にも `.git/config` にも書かない**（git の取得には `onAuth` で渡す。origin は `https://github.com/<owner>/<repo>.git`）
- * - **在るフォルダーには取り寄せない**（作者の手元の作品を上書きしない）。途中で失敗したら、作りかけのフォルダーを消す
+ * - **在るフォルダーには取り寄せない**（作者の手元の作品を上書きしない）。隠しフォルダーで仕上げてから出す。前に途中で止まった物だけは取り直す
  * - `.` で始まる名前のリポジトリは、作品一覧が隠すので取り寄せない
  */
 
@@ -79,7 +80,8 @@ export function importableName(name: string): boolean {
 }
 
 export type ImportResult =
-  | { kind: "imported"; root: string }
+  /** `kept`：途中で止まっていた作品を取り直したとき、端末にしか無かったので残した物の道 */
+  | { kind: "imported"; root: string; kept?: string[] }
   /** 同じ名前のフォルダーがもう在る（取り寄せていない） */
   | { kind: "exists"; root: string }
   | { kind: "bad_name" }
@@ -134,28 +136,12 @@ function cloneFailure(error: unknown): ApiFailureKind {
   return "unknown";
 }
 
-/**
- * 止まった取り寄せの作りかけか：中身が `.git` だけで、版（HEAD）が読めない。
- * 2026-12-13 AQUOS：取り寄せが端末のメモリーで止まり（引継ぎ書 327章）、片づけの前にアプリが止められると、空の .git だけが残った。
- * そのフォルダーは在るので「取り寄せ済み」に見え、取り寄せ直せなかった。作者の原稿は1つも無いので、片づけてよい
- */
-export async function isUnfinishedImport(backend: GitFsBackend, dir: string): Promise<boolean> {
-  const names = await backend.readdir(dir).catch(() => undefined);
-  if (!names || names.length !== 1 || names[0] !== ".git") return false;
-  try {
-    await git.resolveRef({ fs: createGitFs(backend), dir, ref: "HEAD" });
-    return false;
-  } catch {
-    return true;
-  }
-}
-
-/** 置き場の直下で「取り寄せ済み」に数える名前（作りかけは数えない。取り寄せの一覧の印） */
+/** 置き場の直下で「取り寄せ済み」に数える名前（途中で止まった物は数えない。取り寄せの一覧の印） */
 export async function importedRoots(backend: GitFsBackend, base = ""): Promise<Set<string>> {
   const names = await backend.readdir(base || "/").catch(() => [] as string[]);
   const done = new Set<string>();
   for (const name of names) {
-    if (!(await isUnfinishedImport(backend, `${base}/${name}`))) done.add(name);
+    if (!(await isHalfImported(createGitFs(backend), `${base}/${name}`))) done.add(name);
   }
   return done;
 }
@@ -172,36 +158,71 @@ export async function importWork(input: {
   const { backend, repo } = input;
   if (!importableName(repo.name)) return { kind: "bad_name" };
   const root = repo.name;
-  const dir = `${input.base ?? ""}/${root}`;
+  const base = input.base ?? "";
+  const dir = `${base}/${root}`;
+  const fs = createGitFs(backend);
+  let half = false;
   try {
     if (await backend.stat(dir)) {
-      // 止まった取り寄せの作りかけ（空の .git だけ）なら、片づけて取り寄せ直す。中身があれば触らない
-      if (!(await isUnfinishedImport(backend, dir))) return { kind: "exists", root };
-      await removeTree(backend, dir);
+      // 途中で止まった物（前のバージョンの取り寄せ）なら、取り寄せ直す。そうでなければ触らない
+      half = await isHalfImported(fs, dir);
+      if (!half) return { kind: "exists", root };
     }
   } catch (error) {
-    // 在るかどうかを調べられなければ、何も書かずに止める
+    // 在るかどうか・途中かどうかを調べられなければ、何も書かずに止める
     noteFailure("GitHub から追加（置き場の調べ）", error, { リポジトリ: `${repo.owner}/${repo.name}` });
     return { kind: "failed", reason: "unknown" };
   }
-  const fs = createGitFs(backend);
+  /*
+    隠しフォルダーで仕上げてから、名前を替えて出す。前は作品の場所へ直に置いていて、途中でアプリが止まると、半端な作品が一覧に出たまま
+    取り直せなかった（引継ぎ書 377章）
+  */
+  const making = `${IMPORTING_PREFIX}${crypto.randomUUID()}`;
+  active.add(making);
   try {
+    for (const left of await backend.readdir(base || "/").catch(() => [] as string[])) {
+      if (left.startsWith(IMPORTING_PREFIX) && !active.has(left)) await removeTree(backend, `${base}/${left}`).catch(() => undefined);
+    }
     await (input.clone ?? defaultClone)({
       fs,
-      dir,
+      dir: `${base}/${making}`,
       url: `https://github.com/${repo.owner}/${repo.name}.git`,
       ref: repo.defaultBranch,
       token: input.token,
       ...(input.onProgress ? { onProgress: input.onProgress } : {}),
     });
+    if (!backend.renameDirectory) throw new Error("名前を替えられない置き場です");
+    if (!half) {
+      if (await backend.stat(dir)) return { kind: "exists", root };
+      await backend.renameDirectory(`${base}/${making}`, dir);
+      return { kind: "imported", root };
+    }
+    const kept = await carryLocalEdits(backend, dir, `${base}/${making}`);
+    // 半端な物を隠し名へ退けてから出す。出せなければ元へ戻す
+    const aside = `${base}/${IMPORTING_PREFIX}${crypto.randomUUID()}`;
+    await backend.renameDirectory(dir, aside);
+    try {
+      await backend.renameDirectory(`${base}/${making}`, dir);
+    } catch (error) {
+      await backend.renameDirectory(aside, dir).catch(() => undefined);
+      throw error;
+    }
+    await removeTree(backend, aside).catch(() => undefined);
+    return { kind: "imported", root, ...(kept.length > 0 ? { kept } : {}) };
   } catch (error) {
-    // 作りかけのフォルダーを残さない（次に取り寄せ直せるように。作者の作品ではない：在れば初めに断っている）
-    await removeTree(backend, dir).catch(() => undefined);
     const reason = cloneFailure(error);
     // 元の中身を残す（今までは種類だけを返し、何で止まったかがどこにも残らなかった）
     noteFailure("GitHub から追加（取り寄せ）", error, { リポジトリ: `${repo.owner}/${repo.name}`, 種類: reason });
     const detail = error instanceof Error ? error.message.slice(0, 160) : String(error).slice(0, 160);
     return { kind: "failed", reason, ...(reason === "unknown" && detail ? { detail } : {}) };
+  } finally {
+    // 作りかけを残さない（出し終えていれば、もう無い）
+    await removeTree(backend, `${base}/${making}`).catch(() => undefined);
+    active.delete(making);
   }
-  return { kind: "imported", root };
 }
+
+/** 取り寄せの途中の物の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない）。止まって残った物は、次に取り寄せるときに片づける */
+export const IMPORTING_PREFIX = ".novelai-importing-";
+/** いま取り寄せている物（片づけない） */
+const active = new Set<string>();

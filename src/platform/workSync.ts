@@ -162,7 +162,11 @@ async function readLayout(fs: GitFs, configPath: string, root: string): Promise<
  * 画面に出す同期の状態。undefined は git で持っていない（札を出さない）。"unreadable" は git で持っているのに
  * 数えられなかった（札を「状態を読めません」で出し、同期の画面へ入れる。2026-12-04 作者の iPad。引継ぎ書 250章）
  */
-export type WorkSyncView = WorkSyncState | "unreadable" | undefined;
+/** `half`：GitHub から追加している途中で止まった（`halfImport.ts`） */
+export type WorkSyncView = WorkSyncState | "unreadable" | "half" | undefined;
+
+/** 数えられた状態だけ（数えられない・途中で止まった は undefined） */
+export const countedState = (state: WorkSyncView): WorkSyncState | undefined => (typeof state === "string" ? undefined : state);
 
 export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<WorkSyncState | undefined> {
   const { dir, prefix } = workRepo(root, base);

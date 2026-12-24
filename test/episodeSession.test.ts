@@ -643,6 +643,29 @@ describe("落ちたあと、開く前に、話がほかで変わった（受信�
       expect(confirmRestore).toHaveBeenCalledTimes(answer ? 0 : 1);
     }
   });
+  test("もとを探す・選ぶあいだに話を離れたら、控えを書かず・消さず、窓も出さない（開き直した側の控えを壊さない）", async () => {
+    for (const leaveAt of ["探す", "選ぶ", "訊く"]) {
+      const store = await setup();
+      const kept = await store.readFile(journalPathFor(FILE));
+      let wanted = true;
+      const leave = async <T>(where: string, value: T): Promise<T> => ((wanted = wanted && where !== leaveAt), value);
+      const confirmRestore = vi.fn(() => leave("訊く", false));
+      const mergeRestore = vi.fn(() => leave("選ぶ", leaveAt === "訊く" ? undefined : "合わせた字\n"));
+      const opened = await openEpisode(store, FILE, { visibility: new FakeVisibility(), findBase: () => leave("探す", BASE), mergeRestore, confirmRestore, stillWanted: () => wanted });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(opened.ok).toBe(false);
+      expect(await store.readFile(journalPathFor(FILE))).toEqual(kept);
+      expect(mergeRestore).toHaveBeenCalledTimes(leaveAt === "探す" ? 0 : 1);
+      expect(confirmRestore).toHaveBeenCalledTimes(leaveAt === "訊く" ? 1 : 0);
+    }
+  });
+  test("控えの字がもう保存・同期されていた（消し忘れの）ときは、合わせずに訊く（あとで消した文を黙って戻さない）", async () => {
+    const store = await setup();
+    const confirmRestore = vi.fn(async () => false);
+    const opened = await openEpisode(store, FILE, { visibility: new FakeVisibility(), findBase, alreadySaved: async (text) => text === DRAFT, mergeRestore: async () => Promise.reject(new Error("合わせない")), confirmRestore });
+    expect(opened.ok && opened.session.text()).toBe(OTHER);
+    expect(confirmRestore).toHaveBeenCalledTimes(1);
+  });
   test("もとの本文が見つからなければ、今までどおり訊く。git の名前の無い前の控えも読める", async () => {
     const store = await setup();
     store.putExternally(journalPathFor(FILE), utf8(encodeJournal(DRAFT, BASE)));

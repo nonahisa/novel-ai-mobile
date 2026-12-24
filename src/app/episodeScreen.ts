@@ -1,4 +1,5 @@
-import { findDraftBase } from "../platform/draftBase";
+import { findDraftBase, wasSavedBefore } from "../platform/draftBase";
+import type { createGitFs } from "../platform/gitFs";
 import { decodeBytes } from "../shared";
 import { stillComposing, whenSettled } from "./compositionSettle";
 import { PHONE_SHORT_SIDE, watchLandscapeKeyboard } from "./landscapeKeyboard";
@@ -862,8 +863,8 @@ export function mountEpisodeScreen(
     runSuite?: () => void;
     /** 横の板の指摘の［対象外］（その番号の指摘の、直す字を指摘対象外に足す。`keepWordScreen.ts`） */
     keepWord?: (id: string) => Promise<void>;
-    /** 書きかけの控えの、もとの本文を探す（端末の git も見る。省けば退避だけ。`draftBase.ts`） */
-    findDraftBase?: (hash: string, blob: string | undefined) => Promise<string | undefined>;
+    /** 端末の git（書きかけの控えの、もとの本文を探すのに使う。省けば退避だけを見る。`draftBase.ts`） */
+    gitFs?: () => ReturnType<typeof createGitFs>;
     /** 話のファイルを読めなかったとき：前の保存の途中で無くなった物なら戻す（戻せたら true。`rescueLost.ts`） */
     rescue?: () => Promise<boolean>;
     /** AI が使えない訳（使えない機能だけ）。［…］の AI の3つを灰色にし、押すと訳を出す（`aiReach.ts`） */
@@ -2282,10 +2283,13 @@ export function mountEpisodeScreen(
     if (!result.ok) return showUnreadable(result);
     adopt(result.session);
   };
+  const draftGit = options.gitFs ? { fs: options.gitFs() } : {};
   /** 話を開くときの頼み方（はじめと、合わせたあとの開き直しで同じ） */
   const sessionOptions = (): OpenEpisodeOptions => ({
     confirmRestore,
-    findBase: options.findDraftBase ?? ((hash) => findDraftBase({ store, path, hash })),
+    stillWanted: () => !destroyed && options.stillHere(),
+    findBase: (hash, blob) => findDraftBase({ store, ...draftGit, path, hash, ...(blob ? { blob } : {}) }),
+    alreadySaved: (draft) => wasSavedBefore({ store, ...draftGit, path }, draft),
     mergeRestore: async (input) => {
       const merged = await mergeRestoredDraft(input);
       if (merged !== undefined) restoredNotice = "書きかけと、ほかで変わった分を合わせました";

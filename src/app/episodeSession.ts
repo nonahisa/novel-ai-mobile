@@ -76,6 +76,10 @@ export interface OpenEpisodeOptions {
   mergeRestore?: (input: { base: string; draft: string; file: string }) => Promise<string | undefined>;
   /** 控えに添えたハッシュ（と git での名前）から、もとの本文を探す（`draftBase.ts`） */
   findBase?: (hash: string, blob: string | undefined) => Promise<string | undefined>;
+  /** 控えの字が、もう保存・同期されていたか（消し忘れの控えを、書きかけとして合わせない） */
+  alreadySaved?: (draft: string) => Promise<boolean>;
+  /** まだこの話を開いているか。離れていたら、控えを書かず・消さず、窓も出さずに終える（開き直した側の控えを壊さない） */
+  stillWanted?: () => boolean;
   /**
    * 書きかけの控えに触れない（編集者が校閲中の話。引継ぎ書 286章）。控えは戻さず・消さず・書かない（欄は読むだけなので、
    * 書きかけは増えない）。外れてから開いたときに、今までどおり戻すかを決める
@@ -153,12 +157,18 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   // 引き継ぐときは、入れ替えるまで前の係の元のまま
   if (!inherited) Object.assign(base, ownBase);
   const decision = restoreDecision(kept, opened.text);
+  const left = () => options.stillWanted?.() === false;
+  const gone: OpenEpisodeResult = { ok: false, reason: "unreadable", detail: "開く前に離れました" };
   let merged: string | undefined;
   if (decision === "ask" && kept?.base && options.findBase && options.mergeRestore) {
     const original = await options.findBase(kept.base, kept.blob).catch(() => undefined);
-    if (original !== undefined) merged = await options.mergeRestore({ base: original, draft: kept.text, file: opened.text });
+    const stale = original !== undefined && ((await options.alreadySaved?.(kept.text).catch(() => false)) ?? false);
+    if (left()) return gone;
+    if (original !== undefined && !stale) merged = await options.mergeRestore({ base: original, draft: kept.text, file: opened.text });
   }
+  if (left()) return gone;
   const restored = merged !== undefined || decision === "restore" || (decision === "ask" && (options.confirmRestore ? await options.confirmRestore() : true));
+  if (left()) return gone;
   if (merged !== undefined) {
     autoSave.edit(merged);
     // 控えも、合わせた字と、いまの本文を元にした物へ（保存の前に止まっても、次に開いたとき訊かずに戻る）

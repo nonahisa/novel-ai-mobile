@@ -2,7 +2,7 @@ import "../src/platform/bufferShim";
 import git from "isomorphic-git";
 import { sha256Text } from "novel-ai-assistant/src/core/hash";
 import { expect, test } from "vitest";
-import { findDraftBase } from "../src/platform/draftBase";
+import { findDraftBase, wasSavedBefore } from "../src/platform/draftBase";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import { readTextFile, writeTextFilePreservingFormat } from "../src/platform/textFile";
 import { author } from "./support/fakeGitHub";
@@ -36,6 +36,22 @@ test("アプリの中で書き換えた話は、退避から取り出す", async
   const original = await readTextFile(store, STORY);
   expect((await writeTextFilePreservingFormat(store, STORY, "採った\n", original, original.hash)).ok).toBe(true);
   expect(await findDraftBase({ store, path: STORY, hash })).toBe(text);
+});
+test("控えの字が、前に同期した版か退避に在るか（末尾の改行・CRLF の違いは同じとみなす）", async () => {
+  const { fs, store } = await setup();
+  expect(await wasSavedBefore({ store, fs, path: STORY }, "もと\n二行")).toBe(true);
+  expect(await wasSavedBefore({ store, fs, path: STORY }, "もと\n二行\n")).toBe(true);
+  expect(await wasSavedBefore({ store, fs, path: STORY }, "もと\n二行\n三行\n")).toBe(false);
+  const original = await readTextFile(store, STORY);
+  await writeTextFilePreservingFormat(store, STORY, "採った\n", original, original.hash);
+  expect(await wasSavedBefore({ store, path: STORY }, "もと\n二行\n")).toBe(true);
+  expect(await wasSavedBefore({ store, path: STORY }, "別の字\n")).toBe(false);
+});
+test("git の読みが遅ければ、待ちすぎずに undefined（今までどおり訊く）", async () => {
+  const { fs, store, oid, hash, backend } = await setup();
+  await backend.writeFile(`/${STORY}`, utf8("あちら\n"));
+  backend.readFile = async () => new Promise(() => undefined);
+  expect(await findDraftBase({ store, fs, path: STORY, hash, blob: oid, waitMs: 20 })).toBeUndefined();
 });
 test("ハッシュの合わない物は返さない。どこにも無ければ undefined", async () => {
   const { fs, store, oid } = await setup();

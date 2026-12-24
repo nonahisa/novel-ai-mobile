@@ -196,7 +196,9 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
   if (deleted.length === 0) return undefined;
   const added = new Set(changes.flatMap((change) => ("deleted" in change ? [] : [change.oid])));
   // 索引に無い物は、この端末に一度も置いていない：「消した」のではないので、1つでも訊く（引継ぎ書 377章）
-  const asked = new Set([...(input.askDeleted ?? []), ...(await neverPlaced(fs, dir, deleted))].map((path) => path.normalize("NFC")));
+  // アプリが消した控えの在る物は、送信の途中で止まって索引からだけ外れた形なので、除く
+  const unrecorded = await withoutRecord(fs, dir, head, deleted);
+  const asked = new Set([...(input.askDeleted ?? []), ...(await neverPlaced(fs, dir, unrecorded))].map((path) => path.normalize("NFC")));
   const gone: string[] = [];
   for (const path of deleted) {
     const oid = added.size > 0 ? await headBlobOid(fs, dir, head, path) : undefined;
@@ -205,7 +207,7 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
   }
   const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => !isRecoveryPath(path) && (!filter || filter(path)));
   // アプリが消した控えの無い物は、どうして無くなったのか分からない：1つでも訊く
-  for (const path of await withoutRecord(fs, dir, head, gone)) asked.add(path.normalize("NFC"));
+  for (const path of unrecorded) if (gone.includes(path)) asked.add(path.normalize("NFC"));
   return massDeletion(before, gone, asked);
 }
 

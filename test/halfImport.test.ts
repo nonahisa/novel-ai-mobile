@@ -171,7 +171,7 @@ test("無くなった物は、アプリで消した控えが無ければ1つで�
       expect(Object.keys(await gh.files()), label).toHaveLength(ALL.length);
       if (name === "半分以上") continue; // 控えが在っても、多すぎるときは訊く
       for (const path of lost) await backend.writeFile(`${DIR}/${path}`, utf8(FILES[path]!));
-      const record = createDeletedRecorder(fs);
+      const record = createDeletedRecorder(() => fs).deleted;
       for (const path of lost) {
         await backend.unlink(`${DIR}/${path}`);
         await record(`${ROOT}/${path}`);
@@ -185,7 +185,7 @@ test("消した控えは、作り直して送った物には効かない（あ�
   const { fs, backend, send } = await setup("main");
   const path = "本文/第12話.txt";
   await backend.unlink(`${DIR}/${path}`);
-  await createDeletedRecorder(fs)(`${ROOT}/${path}`);
+  await createDeletedRecorder(() => fs).deleted(`${ROOT}/${path}`);
   await backend.writeFile(`${DIR}/${path}`, utf8("書き直した\n"));
   await noteTouched(fs, DIR, path);
   const kept = await readDeleted(fs, DIR);
@@ -193,6 +193,26 @@ test("消した控えは、作り直して送った物には効かない（あ�
   await fs.promises.writeFile(`${DIR}/.git/novelai-deleted.json`, JSON.stringify(kept)); // 片づけられなかったことにする
   await backend.unlink(`${DIR}/${path}`);
   expect((await send()).kind).toBe("mass_delete");
+});
+
+test("消して戻した物の控えは、書いたときに消える（あとで勝手に無くなったら訊く）。控えの在る物は、送信の途中で止まっていても訊かない", async () => {
+  const path = "本文/第12話.txt";
+  const { gh, fs, backend, send } = await setup("main");
+  const record = createDeletedRecorder(() => fs);
+  await backend.unlink(`${DIR}/${path}`);
+  await record.deleted(`${ROOT}/${path}`);
+  await backend.writeFile(`${DIR}/${path}`, utf8(FILES[path]!));
+  await createDeletedRecorder(() => fs).written(`${ROOT}/${path}`); // 起こし直したあとでも効く
+  expect(await readDeleted(fs, DIR)).toEqual({});
+  await backend.unlink(`${DIR}/${path}`);
+  expect((await send()).kind).toBe("mass_delete");
+  expect(Object.keys(await gh.files())).toHaveLength(ALL.length);
+  await record.deleted(`${ROOT}/${path}`);
+  await git.remove({ fs, dir: DIR, filepath: path });
+  expect((await send()).kind).toBe("pushed");
+  // 退避の片づけは控えない
+  await record.deleted(`${ROOT}/本文/.novelai-recovery/a.bak`);
+  expect(await readDeleted(fs, DIR)).toEqual({});
 });
 
 describe("レビューで見つかった形", () => {

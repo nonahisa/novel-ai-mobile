@@ -1336,7 +1336,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (parseRoute(resumeHash).kind === "episode") history.replaceState(null, "", resumeHash);
   }
   // アプリの操作で消した物を控える（控えに無い物が無くなっていたら、送る前に訊く。引継ぎ書 377章）
-  if (store instanceof CapacitorFileStore) setDeletionRecorder(createDeletedRecorder(createGitFs(new CapacitorGitFsBackend())));
+  if (store instanceof CapacitorFileStore) setDeletionRecorder(createDeletedRecorder(() => createGitFs(new CapacitorGitFsBackend())));
   window.addEventListener("hashchange", render);
   render();
   // GitHub のサインインを待っている途中でアプリが作り直されたら（端末のメモリーが足りず、ほかのアプリにいるあいだに止められる）、

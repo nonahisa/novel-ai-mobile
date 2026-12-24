@@ -32,9 +32,10 @@ export function onStoreChange(listener: (path: string) => void): () => void {
   changeListeners.add(listener);
   return () => changeListeners.delete(listener);
 }
-/** 消し終えた物を知らせる先（`deletedPaths.ts` の控え。置き場の根からの道） */
-let deletionRecorder: ((path: string) => Promise<void>) | undefined;
-export function setDeletionRecorder(record: ((path: string) => Promise<void>) | undefined): void {
+/** 消し終えた・書き終えた物を知らせる先（`deletedPaths.ts` の控え。置き場の根からの道） */
+type DeletionRecorder = { deleted(path: string): Promise<void>; written(path: string): Promise<void> };
+let deletionRecorder: DeletionRecorder | undefined;
+export function setDeletionRecorder(record: DeletionRecorder | undefined): void {
   deletionRecorder = record;
 }
 function notifyChange(path: string): void {
@@ -79,6 +80,8 @@ export class CapacitorFileStore implements FileStore {
     } finally {
       notifyChange(path);
     }
+    // 無かった所へ作った：前に消した控えは、もう当たらない（`overwrite` は在る物だけなので、控えは無い）
+    if (options.mode === "create") await deletionRecorder?.written(normalizeStorePath(path)).catch(() => undefined);
   }
 
   /** いまの中身が、読んだときのままか。違えば投げる */
@@ -140,7 +143,7 @@ export class CapacitorFileStore implements FileStore {
     } finally {
       notifyChange(path);
     }
-    await deletionRecorder?.(normalizeStorePath(path)).catch(() => undefined);
+    await deletionRecorder?.deleted(normalizeStorePath(path)).catch(() => undefined);
   }
 
   async createDirectory(path: string): Promise<void> {

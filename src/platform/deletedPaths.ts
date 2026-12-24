@@ -1,15 +1,17 @@
 import git from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import { gitCache } from "./gitCache";
+import { RECOVERY_DIRECTORY_NAME } from "./textFile";
 import { splitStorePath } from "./touchedPaths";
 
 /**
  * **アプリの操作で消した物の控え**（引継ぎ書 377章。2026-12-24）。端末から無くなった物は、アプリが消したのか、保存の途中・取り寄せの途中で
  * 無くなったのか、見ただけでは分からない。アプリが消したときにここへ控え、**控えに無い物が無くなっていたら、1つでも訊いてから送る**（`workPush.ts`）。
  *
- * - 置き場はリポジトリの `.git/novelai-deleted.json`（端末の中だけ。送らない）。道と、消したときの前の版の中身の名前を対にする。
- *   前の版が進んで中身の名前が替わったら、控えは効かない（作り直した物が、あとで勝手に無くなったとき）
- * - 消し終えてから控える。控えられなければ、送るときに訊くだけ
+ * - 置き場はリポジトリの `.git/novelai-deleted.json`（端末の中だけ。送らない）。道と、消したときの版（HEAD）の名前を対にする。
+ *   送るときに、その版と今の版で中身が同じかを照らし、違えば効かない（作り直して送った物が、あとで勝手に無くなったとき）
+ * - **同じ道にもう一度書いたら、控えを消す**（［GitHub から戻す］などで戻した物が、あとで勝手に無くなったとき）
+ * - 消し終えてから控える。控えられなければ、送るときに訊くだけ。控えるときは中身を読まない（書庫の大きい pack をメモリーに載せない）
  */
 type GitFs = ReturnType<typeof createGitFs>;
 
@@ -25,21 +27,16 @@ export async function readDeleted(fs: GitFs, dir: string): Promise<Record<string
   }
 }
 
-async function headOid(fs: GitFs, dir: string, path: string): Promise<string | undefined> {
-  try {
-    const head = await git.resolveRef({ fs, dir, ref: "HEAD" });
-    return (await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath: path })).oid;
-  } catch {
-    return undefined;
-  }
+/** 消した物を控える（版の無い作品・git でない作品は控えない） */
+export async function noteDeleted(fs: GitFs, dir: string, path: string): Promise<void> {
+  if (path.split("/").includes(RECOVERY_DIRECTORY_NAME)) return; // 退避は送らない。保存のたびに古い物を片づけるので、ここで抜ける
+  const head = await git.resolveRef({ fs, dir, ref: "HEAD" });
+  await writeDeleted(fs, dir, { ...(await readDeleted(fs, dir)), [path.normalize("NFC")]: head });
 }
 
-/** 消した物を控える（前の版に無い物・git でない作品は控えない） */
-export async function noteDeleted(fs: GitFs, dir: string, path: string): Promise<void> {
-  const key = path.normalize("NFC");
-  const oid = await headOid(fs, dir, key);
-  if (!oid) return;
-  await fs.promises.writeFile(`${dir}/.git/${FILE}`, JSON.stringify({ ...(await readDeleted(fs, dir)), [key]: oid }));
+async function writeDeleted(fs: GitFs, dir: string, deleted: Record<string, string>): Promise<void> {
+  if (Object.keys(deleted).length > 0) await fs.promises.writeFile(`${dir}/.git/${FILE}`, JSON.stringify(deleted));
+  else await fs.promises.unlink(`${dir}/.git/${FILE}`).catch(() => undefined);
 }
 
 /** `paths` のうち、アプリが消した控えの無い物 */
@@ -48,9 +45,10 @@ export async function withoutRecord(fs: GitFs, dir: string, head: string, paths:
   const deleted = await readDeleted(fs, dir);
   const out: string[] = [];
   for (const path of paths) {
-    const noted = deleted[path.normalize("NFC")];
-    const now = noted && (await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath: path }).then(({ oid }) => oid, () => undefined));
-    if (!noted || noted !== now) out.push(path);
+    const commit = deleted[path.normalize("NFC")];
+    const at = (oid: string) => git.readBlob({ fs, cache: gitCache(fs), dir, oid, filepath: path }).then((found) => found.oid, () => undefined);
+    const then = commit && (await at(commit));
+    if (!then || then !== (await at(head))) out.push(path);
   }
   return out;
 }
@@ -60,18 +58,40 @@ export async function forgetDeleted(fs: GitFs, dir: string, keep: (path: string)
   const deleted = await readDeleted(fs, dir);
   const left = Object.fromEntries(Object.entries(deleted).filter(([path]) => keep(path)));
   if (Object.keys(left).length === Object.keys(deleted).length) return;
-  if (Object.keys(left).length === 0) await fs.promises.unlink(`${dir}/.git/${FILE}`).catch(() => undefined);
-  else await fs.promises.writeFile(`${dir}/.git/${FILE}`, JSON.stringify(left));
+  await writeDeleted(fs, dir, left);
 }
 
-/** 1つずつ並べて控える係 */
-export function createDeletedRecorder(fs: GitFs, base = ""): (storePath: string) => Promise<void> {
+/**
+ * 1つずつ並べて控える係。`makeFs` は控えるたびに呼ぶ（置き場を持ち続けると、読んだ物もアプリを閉じるまで残る）
+ */
+export function createDeletedRecorder(makeFs: () => GitFs, base = ""): { deleted(storePath: string): Promise<void>; written(storePath: string): Promise<void> } {
   let queue: Promise<void> = Promise.resolve();
-  return (storePath) => {
+  /** リポジトリごとの、控えが在るかもしれない道（起こしてから1度だけ読む。書くたびにファイルを見に行かない） */
+  const noted = new Map<string, Set<string>>();
+  const run = (storePath: string, work: (fs: GitFs, dir: string, path: string, known: Set<string>) => Promise<void>) => {
     const split = splitStorePath(storePath);
     if (!split) return queue;
-    const run = () => noteDeleted(fs, `${base}/${split.repo}`, split.path).catch(() => undefined);
-    queue = queue.then(run, run);
+    const step = async () => {
+      const fs = makeFs();
+      const dir = `${base}/${split.repo}`;
+      const known = noted.get(split.repo) ?? new Set(Object.keys(await readDeleted(fs, dir)));
+      noted.set(split.repo, known);
+      await work(fs, dir, split.path.normalize("NFC"), known);
+    };
+    queue = queue.then(step, step).catch(() => undefined);
     return queue;
+  };
+  return {
+    deleted: (storePath) =>
+      run(storePath, async (fs, dir, path, known) => {
+        known.add(path);
+        await noteDeleted(fs, dir, path);
+      }),
+    written: (storePath) =>
+      run(storePath, async (fs, dir, path, known) => {
+        if (!known.has(path)) return;
+        await forgetDeleted(fs, dir, (one) => one !== path);
+        known.delete(path);
+      }),
   };
 }

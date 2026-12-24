@@ -12,6 +12,7 @@ import {
 } from "./githubCommitApi";
 import { gitHttp } from "./gitHttp";
 import { noteFailure } from "./failureLog";
+import { withoutRecord } from "./deletedPaths";
 import { massDeletion, type MassDeletion } from "./massDelete";
 import { RECOVERY_DIRECTORY_NAME } from "./textFile";
 import type { createGitFs } from "./gitFs";
@@ -194,7 +195,10 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
   const deleted = changes.flatMap((change) => ("deleted" in change ? [change.path] : []));
   if (deleted.length === 0) return undefined;
   const added = new Set(changes.flatMap((change) => ("deleted" in change ? [] : [change.oid])));
-  const asked = new Set((input.askDeleted ?? []).map((path) => path.normalize("NFC")));
+  // 索引に無い物は、この端末に一度も置いていない：「消した」のではないので、1つでも訊く（引継ぎ書 377章）
+  // アプリが消した控えの在る物は、送信の途中で止まって索引からだけ外れた形なので、除く
+  const unrecorded = await withoutRecord(fs, dir, head, deleted);
+  const asked = new Set([...(input.askDeleted ?? []), ...(await neverPlaced(fs, dir, unrecorded))].map((path) => path.normalize("NFC")));
   const gone: string[] = [];
   for (const path of deleted) {
     const oid = added.size > 0 ? await headBlobOid(fs, dir, head, path) : undefined;
@@ -202,7 +206,16 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
     if (!oid || !added.has(oid) || asked.has(path.normalize("NFC"))) gone.push(path);
   }
   const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => !isRecoveryPath(path) && (!filter || filter(path)));
+  // アプリが消した控えの無い物は、どうして無くなったのか分からない：1つでも訊く
+  for (const path of unrecorded) if (gone.includes(path)) asked.add(path.normalize("NFC"));
   return massDeletion(before, gone, asked);
+}
+
+/** `paths` のうち、索引に無い物 */
+async function neverPlaced(fs: GitFs, dir: string, paths: readonly string[]): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const placed = new Set(await git.listFiles({ fs, cache: gitCache(fs), dir }));
+  return paths.filter((path) => !placed.has(path));
 }
 
 /** 索引の中身の名前が、前の版と違う道（原稿は読まない。大きい書庫で1件ずつそろえ直すと、分の単位で止まって見える） */
@@ -277,9 +290,12 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
    * 送れなかったら索引を前の版へ戻す（途中で投げたときも）。残すと、消した話を同じ中身で戻したときに、索引にだけ「消した」が残り、
    * 以後送れなくなる。中身の名前が合わずに止まったときは、前に止まった分の古い索引が残っているかもしれないので、前の版と違う所を全部そろえ直す
    */
+  // 初めから索引に無く、端末にも無い物は、そろえ直さない。足すと、次に送るとき「置いたあとで消した物」に見えて、訊かずに送ってしまう
+  const unplaced = new Set(await neverPlaced(fs, dir, changes.flatMap((change) => ("deleted" in change ? [change.path] : []))));
   const restoreIndex = async (everything: boolean): Promise<void> => {
     const paths = new Set(changes.map((change) => change.path));
     if (everything) for (const path of await staleIndexPaths(fs, dir, baseCommit)) paths.add(path);
+    for (const path of unplaced) paths.delete(path);
     for (const path of paths) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: path });
   };
   let result: PushResult;

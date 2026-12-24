@@ -159,6 +159,7 @@ function workFolderLocation(work: ScannedWork): string {
  */
 export function syncFlag(state: WorkSyncView, undecided = 0): { text: string; tone: "warn" | "ok" | "shu" } | undefined {
   if (!state) return undefined;
+  if (state === "half") return { text: "追加の途中で停止", tone: "shu" };
   if (undecided > 0) return { text: `競合：${undecided}話`, tone: "shu" };
   // git で持っているのに数えられない（2026-12-04 作者の iPad。札が出ず同期の画面へ入れなかった。引継ぎ書 250章）
   if (state === "unreadable") return { text: "状態を読めません", tone: "shu" };

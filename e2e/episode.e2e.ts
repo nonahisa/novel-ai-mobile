@@ -168,6 +168,35 @@ test.describe("原稿エディター（C）の土台", () => {
     });
   }
 
+  test("変換しているあいだは合わせず、確定してから、確定した字と外の変更の両方を残す", async ({ page }) => {
+    await openEpisode(page);
+    const START = "姉から手紙が届いた。\n// 付箋：ここは後で直す\n";
+    await replaceExternally(page, `${START}妹からも届いた。\n`);
+    // 変換中：確定前のかなが欄の中身に入っている
+    const put = (from: string, to: string, kind: "compositionstart" | "compositionend" | undefined) =>
+      page.evaluate(
+        ({ from, to, kind }) => {
+          const area = document.querySelector<HTMLTextAreaElement>("#msEditor")!;
+          area.focus();
+          if (kind === "compositionstart") area.dispatchEvent(new CompositionEvent(kind, { bubbles: true }));
+          area.value = area.value.replace(from, to);
+          area.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertCompositionText", data: to, isComposing: true }));
+          if (kind === "compositionend") area.dispatchEvent(new CompositionEvent(kind, { bubbles: true, data: to }));
+        },
+        { from, to, kind }
+      );
+    await put("姉から", "姉からきり", "compositionstart");
+    await expect(page.locator("#saveState")).toHaveText("外で変わりました", { timeout: 8000 });
+    await page.waitForTimeout(1200);
+    await expect(page.locator("#msEditor")).toHaveValue(START.replace("姉から", "姉からきり"));
+    expect(await readFakeFile(page, EPISODE)).toBe(`${START}妹からも届いた。\n`);
+    await put("姉からきり", "姉から霧の", "compositionend");
+    await expect(page.locator("#toast")).toHaveText("外の変更と合わせて保存しました", { timeout: 8000 });
+    const merged = `${START.replace("姉から", "姉から霧の")}妹からも届いた。\n`;
+    await expect(page.locator("#msEditor")).toHaveValue(merged);
+    expect(await readFakeFile(page, EPISODE)).toBe(merged);
+  });
+
   test("外の変更と書きかけが重ならなければ、黙って両方を合わせて保存する", async ({ page }) => {
     await openEpisode(page);
     // もとの本文は2行（「姉から手紙が届いた。」「// 付箋：ここは後で直す」）。こちらは1行目を変え、あちらは3行目を足す。

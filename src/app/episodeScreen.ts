@@ -1,3 +1,4 @@
+import { whenSettled } from "./compositionSettle";
 import { PHONE_SHORT_SIDE, watchLandscapeKeyboard } from "./landscapeKeyboard";
 import { materialsHash } from "./materialsScreen";
 import { lockScrollChain } from "./scrollChainLock";
@@ -2238,6 +2239,8 @@ export function mountEpisodeScreen(
     const done = finishMerge(planned, picks, from);
     return done.ok ? done.text : keepLive(live);
   };
+  /** 変換が終わるまで待つ（変換していなければすぐ） */
+  const settled = () => whenSettled(host, () => pane?.composing?.() ?? false, () => destroyed);
   let rescueTried = false;
   const showUnreadable = (result: { reason: string; detail?: string }): void => {
     if (destroyed) return;
@@ -2274,7 +2277,9 @@ export function mountEpisodeScreen(
         );
       },
       ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
-    }).then((result) => {
+    }).then(async (result) => {
+      // 合わせた本文を欄へ入れるのは、変換が終わってから（打っている字は `carryTyped` が合わせる）
+      if (mergedFrom !== undefined) await settled();
       if (destroyed || !options.stillHere()) {
         if (result.ok) result.session.dispose();
         return;
@@ -2360,6 +2365,9 @@ export function mountEpisodeScreen(
     if (merging || !current) return;
     merging = true;
     try {
+      // 変換中は始めない。読むのは待ったあと（外の本文も書きかけも、待つ前の物は使わない）
+      await settled();
+      if (destroyed || session !== current) return;
       let external: Awaited<ReturnType<typeof readTextFile>>;
       try {
         external = await readTextFile(store, path);
@@ -2377,12 +2385,18 @@ export function mountEpisodeScreen(
         // やめたら止めたまま（書きかけは控えに残る）
         if (!chosen || destroyed || session !== current) return;
         picks = chosen.map((which, index) => (which === "ours" ? choices[index]!.ours!.option : choices[index]!.theirs!.option));
+        // 選んだあとに、また変換が始まっていたら待つ（待つあいだに打った字は、開き直すときに `carryTyped` が合わせる）
+        await settled();
+        if (destroyed || session !== current) return;
       }
       const done = finishMerge(planned, picks, base);
       if (!done.ok) return void tell(EXTERNAL_CHANGE_MESSAGE);
       // 入れ替わった本文を退避に残して書く（ハッシュを照らし、文字コード・改行の形を保つ）
       const written = await writeTextFilePreservingFormat(store, path, done.text, external, external.hash);
       if (!written.ok) return void tell(failureMessage({ reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) }));
+      if (destroyed) return;
+      // 書いているあいだに変換が始まっていたら、終わるまで待つ（この間に打った字は、いまの控えに残る）
+      await settled();
       if (destroyed) return;
       // 控えを消してから開き直す（合わせた本文がこれからの元になる）
       session = undefined;

@@ -138,3 +138,24 @@ export function chooseMergeRegions(choices: readonly RegionChoice[]): Promise<("
     sheet.querySelector<HTMLElement>("[data-merge-cancel]")?.focus({ preventScroll: true });
   });
 }
+
+/**
+ * 落ちたあとに控えから戻す書きかけを、ほかで変わった本文と合わせる（引継ぎ書 370章）。重ならなければ訊かずに両方を残し、重なる所だけ選んで
+ * もらう。合わせられない・選ばずに閉じたなら undefined（呼ぶ側が、戻すかを訊く）
+ */
+export async function mergeRestoredDraft(
+  { base, draft, file }: { base: string; draft: string; file: string },
+  choose: typeof chooseMergeRegions = chooseMergeRegions
+): Promise<string | undefined> {
+  const planned = planExternalMerge({ base, ours: draft, theirs: file });
+  if (planned.kind !== "merge") return undefined;
+  const choices = regionChoices(planned);
+  let picks: number[] = [];
+  if (choices.length > 0) {
+    const chosen = await choose(choices);
+    if (!chosen) return undefined;
+    picks = chosen.map((which, index) => (which === "ours" ? choices[index]!.ours!.option : choices[index]!.theirs!.option));
+  }
+  const done = finishMerge(planned, picks, base);
+  return done.ok ? done.text : undefined;
+}

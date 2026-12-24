@@ -1,0 +1,44 @@
+import "../src/platform/bufferShim";
+import git from "isomorphic-git";
+import { sha256Text } from "novel-ai-assistant/src/core/hash";
+import { expect, test } from "vitest";
+import { findDraftBase } from "../src/platform/draftBase";
+import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
+import { readTextFile, writeTextFilePreservingFormat } from "../src/platform/textFile";
+import { author } from "./support/fakeGitHub";
+import { GitFsFileStore } from "./support/gitFsFileStore";
+
+/** 書きかけの控えの「もとの本文」を探す（引継ぎ書 370章）。作品は作り物 */
+const utf8 = (text: string) => new TextEncoder().encode(text);
+const STORY = "作品/本文/第1話.txt";
+async function setup() {
+  const backend = new MemoryGitFsBackend(1_000);
+  const fs = createGitFs(backend);
+  const store = new GitFsFileStore(backend);
+  await backend.mkdir("/作品");
+  await git.init({ fs, dir: "/作品", defaultBranch: "main" });
+  await store.createDirectory("作品/本文");
+  await backend.writeFile(`/${STORY}`, utf8("もと\r\n二行\r\n"));
+  await git.add({ fs, dir: "/作品", filepath: "本文/第1話.txt" });
+  await git.commit({ fs, dir: "/作品", message: "はじめ", author });
+  const { oid } = await git.hashBlob({ object: utf8("もと\r\n二行\r\n") });
+  const { text } = await readTextFile(store, STORY);
+  return { backend, fs, store, oid, hash: sha256Text(text), text };
+}
+
+test("受信で替わった話は、前の版の中身を端末の git から取り出す", async () => {
+  const { backend, fs, store, oid, hash, text } = await setup();
+  await backend.writeFile(`/${STORY}`, utf8("あちら\n"));
+  expect(await findDraftBase({ store, fs, path: STORY, hash, blob: oid })).toBe(text);
+});
+test("アプリの中で書き換えた話は、退避から取り出す", async () => {
+  const { store, hash, text } = await setup();
+  const original = await readTextFile(store, STORY);
+  expect((await writeTextFilePreservingFormat(store, STORY, "採った\n", original, original.hash)).ok).toBe(true);
+  expect(await findDraftBase({ store, path: STORY, hash })).toBe(text);
+});
+test("ハッシュの合わない物は返さない。どこにも無ければ undefined", async () => {
+  const { fs, store, oid } = await setup();
+  expect(await findDraftBase({ store, fs, path: STORY, hash: sha256Text("別の本文"), blob: oid })).toBeUndefined();
+  expect(await findDraftBase({ store, fs, path: STORY, hash: sha256Text("別の本文"), blob: "0".repeat(40) })).toBeUndefined();
+});

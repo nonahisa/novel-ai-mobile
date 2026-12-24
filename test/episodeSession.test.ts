@@ -1,3 +1,6 @@
+import git from "isomorphic-git";
+import { sha256Text } from "novel-ai-assistant/src/core/hash";
+import { mergeRestoredDraft } from "../src/app/externalMerge";
 import iconv from "iconv-lite";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { VisibilitySource } from "../src/app/autoSave";
@@ -273,12 +276,12 @@ describe("控えたあとで本文が変わっていたら訊く（2026-11-16 �
     session.edit("一\n");
     await vi.advanceTimersByTimeAsync(400);
     const first = decodeJournal(textOf(await store.readFile(journalPathFor(FILE))));
-    expect(first).toEqual(decodeJournal(encodeJournal("一\n", SAVED)));
+    expect(first).toMatchObject(decodeJournal(encodeJournal("一\n", SAVED)));
     await vi.advanceTimersByTimeAsync(2500);
     expect(await journalText(store)).toBeUndefined();
     session.edit("一\n二\n");
     await vi.advanceTimersByTimeAsync(400);
-    expect(decodeJournal(textOf(await store.readFile(journalPathFor(FILE))))).toEqual(decodeJournal(encodeJournal("一\n二\n", "一\n")));
+    expect(decodeJournal(textOf(await store.readFile(journalPathFor(FILE))))).toMatchObject(decodeJournal(encodeJournal("一\n二\n", "一\n")));
     session.dispose();
   });
 
@@ -500,7 +503,7 @@ describe("外の変更と合わせて書いたあとの開き直し（控えを�
     for (const typed of ["", "続き。\n"]) {
       const { store, before } = await setup();
       const carry = (live: string) => live.replace("書きかけ。\n", MERGED);
-      await rebaseDraft(before, MERGED, carry);
+      await rebaseDraft(before, utf8(MERGED), carry);
       if (typed) before.edit(`書きかけ。\n${typed}`);
       before.dispose();
       await vi.advanceTimersByTimeAsync(0);
@@ -512,7 +515,7 @@ describe("外の変更と合わせて書いたあとの開き直し（控えを�
     for (const recovered of [false, true]) {
       const { store, before } = await setup();
       let able = true;
-      await rebaseDraft(before, MERGED, (live) => (able ? live.replace("書きかけ。\n", MERGED) : undefined));
+      await rebaseDraft(before, utf8(MERGED), (live) => (able ? live.replace("書きかけ。\n", MERGED) : undefined));
       able = false;
       before.edit("書きかけ。\n合わせられない。\n");
       if (recovered) {
@@ -597,5 +600,55 @@ describe("保存で末尾の改行がそろえられた話を、落ちて開き�
     expect(again.ok && again.session.text()).toBe("一。\n二\n");
     await vi.advanceTimersByTimeAsync(0);
     expect(await journalText(store)).toBeUndefined();
+  });
+});
+
+describe("落ちたあと、開く前に、話がほかで変わった（受信など。引継ぎ書 370章）", () => {
+  const [BASE, DRAFT, OTHER] = ["一。\n二。\n三。\n", "一。書き足した。\n二。\n三。\n", "一。\n二。\n三。ほかの端末。\n"];
+  const setup = async (options: { draft?: string; other?: string } = {}) => {
+    const store = new MemoryFileStore();
+    store.putExternally(FILE, utf8(BASE));
+    const first = await openEpisode(store, FILE, { visibility: new FakeVisibility() });
+    if (!first.ok) throw new Error(first.reason);
+    first.session.edit(options.draft ?? DRAFT);
+    first.session.dispose(); // 保存の前に落ちた
+    await vi.advanceTimersByTimeAsync(0);
+    store.putExternally(FILE, utf8(options.other ?? OTHER)); // 受信で替わった
+    return store;
+  };
+  const findBase = vi.fn(async (hash: string, blob: string | undefined) => (hash === sha256Text(BASE) && blob !== undefined ? BASE : undefined));
+
+  test("重ならなければ、訊かずに両方を残す。控えも合わせた字になり、もう一度落ちても訊かずに戻る", async () => {
+    const store = await setup();
+    const open = () => openEpisode(store, FILE, { visibility: new FakeVisibility(), findBase, mergeRestore: (input) => mergeRestoredDraft(input, async () => Promise.reject(new Error("選ばせない"))), confirmRestore: async () => Promise.reject(new Error("訊かない")) });
+    const both = "一。書き足した。\n二。\n三。ほかの端末。\n";
+    const opened = await open();
+    if (!opened.ok) throw new Error(opened.reason);
+    expect([opened.session.text(), opened.session.restored]).toEqual([both, true]);
+    expect(findBase.mock.calls[0]![1]).toBe((await git.hashBlob({ object: utf8(BASE) })).oid);
+    opened.session.dispose();
+    await vi.advanceTimersByTimeAsync(0);
+    const again = await open();
+    if (!again.ok) throw new Error(again.reason);
+    expect(again.session.text()).toBe(both);
+    expect(await again.session.flush()).toBe("保存済み");
+    expect(textOf(await store.readFile(FILE))).toBe(both);
+  });
+  test("重なる所だけを選んでもらう。閉じたら、戻すかを訊く", async () => {
+    for (const [answer, expected] of [["ours", "一。書き足した。\n二。\n三。\n"], ["theirs", "一。ほか。\n二。\n三。\n"], [undefined, "一。ほか。\n二。\n三。\n"]] as const) {
+      const store = await setup({ other: "一。ほか。\n二。\n三。\n" });
+      const confirmRestore = vi.fn(async () => false);
+      const opened = await openEpisode(store, FILE, { visibility: new FakeVisibility(), findBase, mergeRestore: (input) => mergeRestoredDraft(input, async (choices) => (answer ? choices.map(() => answer) : undefined)), confirmRestore });
+      expect(opened.ok && opened.session.text()).toBe(expected);
+      expect(confirmRestore).toHaveBeenCalledTimes(answer ? 0 : 1);
+    }
+  });
+  test("もとの本文が見つからなければ、今までどおり訊く。git の名前の無い前の控えも読める", async () => {
+    const store = await setup();
+    store.putExternally(journalPathFor(FILE), utf8(encodeJournal(DRAFT, BASE)));
+    const confirmRestore = vi.fn(async () => true);
+    const opened = await openEpisode(store, FILE, { visibility: new FakeVisibility(), findBase, mergeRestore: async () => Promise.reject(new Error("合わせない")), confirmRestore });
+    expect(opened.ok && opened.session.text()).toBe(DRAFT);
+    expect(confirmRestore).toHaveBeenCalledTimes(1);
   });
 });

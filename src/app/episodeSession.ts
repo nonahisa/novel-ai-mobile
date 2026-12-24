@@ -1,12 +1,13 @@
+import { sha1Bytes } from "novel-ai-assistant/src/core/hash";
 import type { FileStore } from "../platform/fileStore";
-import { readTextFile } from "../platform/textFile";
+import { decodeBytes } from "../shared";
 import { createAutoSave, type AutoSave, type AutoSaveFailure, type AutoSaveStatus, type AutoSaveTimer, type VisibilitySource } from "./autoSave";
 import { createDraftJournal, restoreDecision, secondJournalPathFor, type DraftJournal, type JournalEntry } from "./draftJournal";
 
 /**
  * **話を開いて書くあいだの係**（原稿エディター C の土台。設計書 5.3 の4・5.4）。画面には触らない。
  *
- * 読む（`readTextFile`）・自動保存（`autoSave.ts`）・書きかけの控え（`draftJournal.ts`）を1つにまとめる。
+ * 読む・自動保存（`autoSave.ts`）・書きかけの控え（`draftJournal.ts`）を1つにまとめる。
  *
  * 守ること：
  *
@@ -69,6 +70,13 @@ export interface OpenEpisodeOptions {
    */
   confirmRestore?: () => Promise<boolean>;
   /**
+   * 控えたあとで本文が変わっていたとき、もとの本文・書きかけ・いまの本文を合わせる（引継ぎ書 370章）。合わせた字を返す。合わせられない・
+   * やめたなら undefined（{@link confirmRestore} で訊く）
+   */
+  mergeRestore?: (input: { base: string; draft: string; file: string }) => Promise<string | undefined>;
+  /** 控えに添えたハッシュ（と git での名前）から、もとの本文を探す（`draftBase.ts`） */
+  findBase?: (hash: string, blob: string | undefined) => Promise<string | undefined>;
+  /**
    * 書きかけの控えに触れない（編集者が校閲中の話。引継ぎ書 286章）。控えは戻さず・消さず・書かない（欄は読むだけなので、
    * 書きかけは増えない）。外れてから開いたときに、今までどおり戻すかを決める
    */
@@ -87,8 +95,10 @@ const JOURNAL_REREAD_MS = 200;
 
 export async function openEpisode(store: FileStore, path: string, options: OpenEpisodeOptions = {}): Promise<OpenEpisodeResult> {
   let opened;
+  let openedBytes: Uint8Array;
   try {
-    opened = await readTextFile(store, path);
+    openedBytes = await store.readFile(path);
+    opened = decodeBytes(openedBytes);
   } catch (error) {
     return { ok: false, reason: "unreadable", detail: error instanceof Error ? error.message : String(error) };
   }
@@ -98,10 +108,11 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   // 「保存済み」の知らせで覚えると、保存のあいだに1字でも打つと知らせが来ず、保存前の字のまま残る（開き直すと、外で変わっていないのに
   // 書きかけを戻すかを訊いた。2026-12-24）
   const inherited = options.continueFrom && drafts.get(options.continueFrom);
-  const base: DraftBase = inherited?.base ?? { text: () => opened.text };
+  const base: DraftBase = inherited?.base ?? { text: () => opened.text, blob: blobNameOf(() => openedBytes) };
   const journalAt = (file?: string): DraftJournal =>
     createDraftJournal(store, path, {
       base: () => base.text(),
+      baseBlob: () => base.blob(),
       ...(file ? { file } : {}),
       ...(options.timer ? { timer: options.timer } : {}),
       onError: (error, kind) => options.onJournalError?.(kind, error),
@@ -138,12 +149,22 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
     ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
   });
   // 控えのもとは、書いたファイルの字（打った字のままだと、末尾の改行をそろえて書いた話で、開き直すと「ほかで変わった」と訊く。2026-12-24）
-  const ownBase = () => autoSave.savedFileText();
+  const ownBase: DraftBase = { text: () => autoSave.savedFileText(), blob: blobNameOf(() => autoSave.savedBytes() ?? openedBytes) };
   // 引き継ぐときは、入れ替えるまで前の係の元のまま
-  if (!inherited) base.text = ownBase;
+  if (!inherited) Object.assign(base, ownBase);
   const decision = restoreDecision(kept, opened.text);
-  const restored = decision === "restore" || (decision === "ask" && (options.confirmRestore ? await options.confirmRestore() : true));
-  if (restored) autoSave.edit(kept!.text);
+  let merged: string | undefined;
+  if (decision === "ask" && kept?.base && options.findBase && options.mergeRestore) {
+    const original = await options.findBase(kept.base, kept.blob).catch(() => undefined);
+    if (original !== undefined) merged = await options.mergeRestore({ base: original, draft: kept.text, file: opened.text });
+  }
+  const restored = merged !== undefined || decision === "restore" || (decision === "ask" && (options.confirmRestore ? await options.confirmRestore() : true));
+  if (merged !== undefined) {
+    autoSave.edit(merged);
+    // 控えも、合わせた字と、いまの本文を元にした物へ（保存の前に止まっても、次に開いたとき訊かずに戻る）
+    if (merged === opened.text) await journal.clear();
+    else journal.note(merged);
+  } else if (restored) autoSave.edit(kept!.text);
   else if (kept !== undefined) await journal.clear();
   const draft: SessionDraft = { journal, base, ownBase, owned: !inherited, carry: (text) => text };
   const session = wrap(path, autoSave, ownedJournal(draft), restored, options.visibility, options.background);
@@ -154,11 +175,26 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
 /** 控えのもとになった本文（係を入れ替えると替わる） */
 interface DraftBase {
   text: () => string;
+  /** git での中身の名前（同じ中身なら1度だけ数える） */
+  blob: () => string | undefined;
+}
+function blobNameOf(bytesOf: () => Uint8Array): () => string {
+  let known: { bytes: Uint8Array; name: string } | undefined;
+  return () => {
+    const bytes = bytesOf();
+    if (known?.bytes === bytes) return known.name;
+    const head = new TextEncoder().encode(`blob ${bytes.length}\0`);
+    const whole = new Uint8Array(head.length + bytes.length);
+    whole.set(head);
+    whole.set(bytes, head.length);
+    known = { bytes, name: sha1Bytes(whole) };
+    return known.name;
+  };
 }
 interface SessionDraft {
   journal: DraftJournal;
   base: DraftBase;
-  ownBase: () => string;
+  ownBase: DraftBase;
   /** 控えに触れてよいか。引き継いで開いた係は、{@link takeOver} までは書かず・消さない（裏へ回った知らせで、前の係の控えを消さない） */
   owned: boolean;
   /** 控えに書く字の作り方（{@link rebaseDraft}） */
@@ -179,18 +215,20 @@ function ownedJournal(draft: SessionDraft): DraftJournal {
 }
 
 /**
- * 外の変更と合わせて書いた直後に呼ぶ：控えのもとを、いま書いた本文に替え、控えの字は `carry`（書きかけを、書いた本文へ合わせた物）にする。`written` は、書いたファイルの字。
+ * 外の変更と合わせて書いた直後に呼ぶ：控えのもとを、いま書いた本文に替え、控えの字は `carry`（書きかけを、書いた本文へ合わせた物）にする。`written` は、書いたファイルの中身。
  * `carry` が合わせられない（undefined）あいだは、書きかけを、もとも前のまま控える（次に開いたとき、訊かずに戻して外の変更を消さない）。
  * 係を入れ替える前にアプリが止まっても、次に開いたとき、古い書きかけで外の変更を消さない
  */
-export function rebaseDraft(session: EpisodeSession, written: string, carry: (text: string) => string | undefined): Promise<void> {
+export function rebaseDraft(session: EpisodeSession, written: Uint8Array, carry: (text: string) => string | undefined): Promise<void> {
   const draft = drafts.get(session);
   if (!draft) return Promise.resolve();
-  const before = draft.base.text;
-  draft.carry = (text) => {
-    const carried = carry(text);
-    draft.base.text = carried === undefined ? before : () => written;
-    return carried ?? text;
+  const before = { ...draft.base };
+  const text = decodeBytes(written).text;
+  const after: DraftBase = { text: () => text, blob: blobNameOf(() => written) };
+  draft.carry = (typed) => {
+    const carried = carry(typed);
+    Object.assign(draft.base, carried === undefined ? before : after);
+    return carried ?? typed;
   };
   draft.journal.note(draft.carry(session.text()));
   return draft.journal.flush();
@@ -204,7 +242,7 @@ export function takeOver(next: EpisodeSession, before: EpisodeSession): void {
   before.dispose();
   const draft = drafts.get(next);
   if (!draft) return;
-  draft.base.text = draft.ownBase;
+  Object.assign(draft.base, draft.ownBase);
   draft.owned = true;
 }
 

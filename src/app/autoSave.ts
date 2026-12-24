@@ -85,6 +85,8 @@ export interface AutoSave {
   savedText(): string;
   /** 最後に保存したファイルの字（末尾の改行などをそろえたあと。まだ保存していなければ、開いたときの字） */
   savedFileText(): string;
+  /** 最後に保存したファイルの中身。まだ保存していなければ undefined（開いたときのまま） */
+  savedBytes(): Uint8Array | undefined;
   /** 最後の保存が失敗した理由（済めば消える） */
   lastFailure(): AutoSaveFailure | undefined;
   /** 書きかけを渡す。打つのを止めて2秒で保存する */
@@ -122,6 +124,7 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
   let handle: unknown;
   let queue: Promise<void> = Promise.resolve();
   /** 最後に保存したファイルの字（末尾の改行などをそろえて書いた、そのままの字。要るときだけ読み解く） */
+  let savedBytes: Uint8Array | undefined;
   let savedFileText = (): string => opened.text;
   const listeners = new Set<(status: AutoSaveStatus) => void>();
   const failureListeners = new Set<(failure: AutoSaveFailure) => void>();
@@ -178,6 +181,7 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
       if (result.ok) {
         savedText = text;
         const { bytes } = result;
+        savedBytes = bytes;
         let decoded: string | undefined;
         savedFileText = () => (decoded ??= decodeBytes(bytes).text);
         hash = result.hash;
@@ -228,6 +232,7 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
     draft: () => draft,
     savedText: () => savedText,
     savedFileText: () => savedFileText(),
+    savedBytes: () => savedBytes,
     lastFailure: () => failure,
     edit(text: string): void {
       draft = text;

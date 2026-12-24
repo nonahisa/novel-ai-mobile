@@ -1,7 +1,7 @@
 import type { FileStore } from "../platform/fileStore";
 import { readTextFile } from "../platform/textFile";
 import { createAutoSave, type AutoSave, type AutoSaveFailure, type AutoSaveStatus, type AutoSaveTimer, type VisibilitySource } from "./autoSave";
-import { createDraftJournal, restoreDecision, type DraftJournal } from "./draftJournal";
+import { createDraftJournal, restoreDecision, secondJournalPathFor, type DraftJournal, type JournalEntry } from "./draftJournal";
 
 /**
  * **話を開いて書くあいだの係**（原稿エディター C の土台。設計書 5.3 の4・5.4）。画面には触らない。
@@ -19,6 +19,9 @@ import { createDraftJournal, restoreDecision, type DraftJournal } from "./draftJ
  *   （`confirmRestore`。同じなら黙って戻す。2026-11-16 作者の答え「本文が変わったときだけ訊く」）
  * - **控えを消すのは、保存が済んだ（「保存済み」になった）ときだけ**。「保存待ち」「外で変わりました」の
  *   あいだと、閉じたときに保存できていなければ控えを残す（次に開いたとき戻る）
+ * - **控えが在るのに読めないときは、その控えに書かず・消さず、この回は2つめの名前へ控える**（読み直しても駄目なとき。`onJournalError` で
+ *   知らせる）。前は、新しい控えで上書きするか、裏へ回すだけで消していて、書きかけが知らせなく無くなった（引継ぎ書 363章）。
+ *   2つめの控えが在れば、開いたときはそちらを使う（あとで書いた物）。いつもの控えは、その次に開いたときに訊く
  * - 裏に回ったら、保存と控えの両方をすぐ書く（`visibilitychange` と、端末のアプリの状態 `background`。
  *   どちらか一方が届かない端末があっても書く。設計書 5.4「アプリが裏に回るとき」）
  */
@@ -58,8 +61,8 @@ export interface OpenEpisodeOptions {
   background?: BackgroundSource;
   /** 自動保存と控えの時計（テストで偽の時計に差し替える） */
   timer?: AutoSaveTimer;
-  /** 控えを書けなかったとき（原稿は自動保存が書くので、知らせるだけ） */
-  onJournalError?: (error: unknown) => void;
+  /** 控えを読めなかった（`read`。その控えには触れない）・書けなかった（`write`。原稿は自動保存が書く）・消せなかった（`clear`）とき。知らせるだけ */
+  onJournalError?: (kind: "read" | "write" | "clear", error: unknown) => void;
   /**
    * 控えを書いたあとで本文が変わっていたとき、書きかけを戻すか（true で戻す。false なら控えを消す）。
    * 無ければ戻す（字を失わない側）
@@ -74,6 +77,9 @@ export interface OpenEpisodeOptions {
   beforeWrite?: (path: string) => Promise<void>;
 }
 
+/** 控えを読み直すまでの長さ */
+const JOURNAL_REREAD_MS = 200;
+
 export async function openEpisode(store: FileStore, path: string, options: OpenEpisodeOptions = {}): Promise<OpenEpisodeResult> {
   let opened;
   try {
@@ -87,17 +93,35 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   // 「保存済み」の知らせで覚えると、保存のあいだに1字でも打つと知らせが来ず、保存前の字のまま残る（開き直すと、外で変わっていないのに
   // 書きかけを戻すかを訊いた。2026-12-24）
   const base = { text: () => opened.text };
-  const realJournal = createDraftJournal(store, path, {
-    base: () => base.text(),
-    ...(options.timer ? { timer: options.timer } : {}),
-    ...(options.onJournalError ? { onError: options.onJournalError } : {}),
-  });
-  const journal = options.holdDraft ? heldJournal(realJournal) : realJournal;
-  let kept;
-  try {
-    kept = options.holdDraft ? undefined : await journal.readEntry();
-  } catch (error) {
-    options.onJournalError?.(error);
+  const journalAt = (file?: string): DraftJournal =>
+    createDraftJournal(store, path, {
+      base: () => base.text(),
+      ...(file ? { file } : {}),
+      ...(options.timer ? { timer: options.timer } : {}),
+      onError: (error, kind) => options.onJournalError?.(kind, error),
+    });
+  let journal = journalAt();
+  let kept: JournalEntry | undefined;
+  if (options.holdDraft) journal = heldJournal(journal);
+  else {
+    // 読めないのが1回だけのことがあるので、少し待って1度だけ読み直す
+    const read = (from: DraftJournal): Promise<{ entry?: JournalEntry; error?: unknown }> =>
+      from
+        .readEntry()
+        .catch(() => new Promise((resolve) => setTimeout(resolve, JOURNAL_REREAD_MS)).then(() => from.readEntry()))
+        .then((entry) => (entry ? { entry } : {}), (error: unknown) => ({ error: error ?? new Error("読めない") }));
+    const second = journalAt(secondJournalPathFor(path));
+    const later = await read(second);
+    if (later.entry && later.entry.text !== opened.text) [journal, kept] = [second, later.entry];
+    else {
+      if (later.entry) await second.clear();
+      const usual = await read(journal);
+      kept = usual.entry;
+      // 読めない控えには書かない・消さない。2つめも読めないなら、この回は控えない
+      if (usual.error) journal = later.error ? heldJournal(journal) : second;
+      const error = usual.error ?? later.error;
+      if (error) options.onJournalError?.("read", error);
+    }
   }
   const autoSave = createAutoSave({
     store,

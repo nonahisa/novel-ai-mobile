@@ -90,6 +90,16 @@ export function journalPathFor(path: string): string {
 }
 
 /**
+ * 2つめの控えの名前。**いつもの控えが在るのに読めなかった回だけ**、ここへ書く（読めない控えを上書きせず、その回に打った字も控える）。
+ * 在れば、いつもの控えより新しい
+ */
+export function secondJournalPathFor(path: string): string {
+  return journalPathFor(path).replace(/\.txt$/, "-2.txt");
+}
+/** その話の控えになりうる名前の全部 */
+export const journalPathsFor = (path: string): string[] => [journalPathFor(path), secondJournalPathFor(path)];
+
+/**
  * 開いたときに控えを戻すか。控えが在り、保存してある本文と違うときだけ戻す
  * （同じなら、控えを消し忘れただけ）
  */
@@ -109,12 +119,15 @@ export function createDraftJournal(
     delayMs?: number;
     maxWaitMs?: number;
     timer?: JournalTimer;
-    onError?: (error: unknown) => void;
+    /** 書けない（`write`）・消せない（`clear`） */
+    onError?: (error: unknown, kind: "write" | "clear") => void;
+    /** 控えの名前（省けば {@link journalPathFor}） */
+    file?: string;
     /** 書きかけのもとになっている本文（書くたびに聞く。保存が済むと変わる） */
     base?: () => string;
   } = {}
 ): DraftJournal {
-  const file = journalPathFor(path);
+  const file = options.file ?? journalPathFor(path);
   const delayMs = options.delayMs ?? JOURNAL_DELAY_MS;
   const maxWaitMs = options.maxWaitMs ?? JOURNAL_MAX_WAIT_MS;
   const timer = options.timer ?? defaultTimer;
@@ -129,8 +142,8 @@ export function createDraftJournal(
   let writing = 0;
   let queue: Promise<void> = Promise.resolve();
 
-  const enqueue = (job: () => Promise<void>): Promise<void> => {
-    queue = queue.then(job).catch((error) => options.onError?.(error));
+  const enqueue = (job: () => Promise<void>, kind: "write" | "clear" = "write"): Promise<void> => {
+    queue = queue.then(job).catch((error) => options.onError?.(error, kind));
     return queue;
   };
 
@@ -205,7 +218,7 @@ export function createDraftJournal(
         } catch (error) {
           if (!(error instanceof FileNotFoundError)) throw error;
         }
-      });
+      }, "clear");
     },
   };
 }

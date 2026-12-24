@@ -651,7 +651,12 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         const title = await readWorkLayout(store, workRoot).then((layout) => layout.title).catch(() => workRoot);
         // 作者のデータを消すので、確かめの窓に残す（設計書 4.6）
         if (!(await askChoice(`「${title}」をこの端末から外します。端末の中のフォルダーは消え、元に戻せません。GitHub の置き場は消しません（取り寄せ直せます）`, "外す", "やめる"))) return;
-        await removeFromDevice(backend, workRoot, editor);
+        try {
+          await removeFromDevice(backend, workRoot, editor);
+        } catch (error) {
+          noteFailure("登録の解除", error, { 作品: workRoot });
+          return tell("外せませんでした。もう一度押してください");
+        }
         toast("外しました");
         render();
       }
@@ -821,14 +826,14 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   const addEpisode = async (root: string) => {
     try {
       const work = await scanWorkFolder(store, root, scanOptions);
-      const existing = await manuscriptFileNames(store, root);
+      const existing = await manuscriptFileNames(store, root, work);
       const name = await askText("新しい話のファイルの名前", {
         initial: suggestEpisodeName(work),
         okLabel: "作る",
         validate: (value) => checkEpisodeName(value, existing),
       });
       if (name === undefined) return;
-      const path = await createEpisode(store, root, name);
+      const path = await createEpisode(store, root, name, work);
       location.hash = episodeHash(root, path);
     } catch (error) {
       noteFailure("新しい話を作る", error);

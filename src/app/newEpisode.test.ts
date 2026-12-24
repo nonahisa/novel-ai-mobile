@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { checkEpisodeName, nextNameLike, suggestEpisodeName } from "./newEpisode";
+import { checkEpisodeName, createEpisode, manuscriptFileNames, nextNameLike, suggestEpisodeName } from "./newEpisode";
+import { MemoryFileStore } from "../platform/memoryFileStore";
+import { scanWorkFolder } from "../platform/workScan";
 import { parseEpisodeFileName } from "../shared";
 
 const episodes = (...names: string[]) =>
@@ -30,5 +32,25 @@ describe("新しい話の名前（［…］→ 新しい話）", () => {
     expect(checkEpisodeName("第3話", [])).toBe("名前の終わりは .txt か .md にしてください");
     expect(checkEpisodeName("第1話 手紙.txt", ["第1話 手紙.txt"])).toBe("同じ名前の話がもうあります");
     expect(checkEpisodeName("第3話.txt", ["第1話 手紙.txt"])).toBeUndefined();
+  });
+});
+
+describe("新しい話を置くフォルダー", () => {
+  const work = (files: Record<string, string>) => {
+    const store = new MemoryFileStore();
+    for (const [path, body] of Object.entries({ ".aiwriter/config.json": "{}", ...files })) store.putExternally(`作品/${path}`, new TextEncoder().encode(body));
+    return store;
+  };
+  const names = async (store: MemoryFileStore) => (await scanWorkFolder(store, "作品")).episodes.map((episode) => episode.fileName);
+
+  it("原稿が作品の直下にある作品では直下に作り、今ある話が一覧から消えない", async () => {
+    const store = work({ "第1話.txt": "一", "第2話.txt": "二" });
+    expect(await manuscriptFileNames(store, "作品")).toContain("第2話.txt");
+    expect(await createEpisode(store, "作品", "第3話.txt")).toBe("作品/第3話.txt");
+    expect(await names(store)).toEqual(["第1話.txt", "第2話.txt", "第3話.txt"]);
+  });
+  it("本文フォルダーのある作品と、話がまだ無い作品では、本文フォルダーに作る", async () => {
+    expect(await createEpisode(work({ "本文/第1話.txt": "一" }), "作品", "第2話.txt")).toBe("作品/本文/第2話.txt");
+    expect(await createEpisode(work({}), "作品", "001.txt")).toBe("作品/本文/001.txt");
   });
 });

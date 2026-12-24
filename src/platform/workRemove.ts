@@ -1,6 +1,6 @@
-import { journalPathFor } from "../app/draftJournal";
+import { journalPathsFor } from "../app/draftJournal";
 import { toStorePath } from "./paths";
-import type { FileStore } from "./fileStore";
+import { FileNotFoundError, type FileStore } from "./fileStore";
 import { removeTree } from "./git";
 import { createGitFs, type GitFsBackend } from "./gitFs";
 import { readWorkSync } from "./workSync";
@@ -33,11 +33,14 @@ export async function checkRemovable(store: FileStore, fs: GitFs, root: string, 
     for (const episode of (await scanWorkFolder(store, root)).episodes) {
       const path = toStorePath(episode.filePath);
       if (!path) continue;
-      try {
-        await store.readFile(journalPathFor(path));
-        return { ok: false, reason: "保存していない書きかけがある話があるので外せません。その話を開いて保存してください" };
-      } catch {
-        /* 控えが無い（ふつう） */
+      for (const file of journalPathsFor(path)) {
+        try {
+          await store.readFile(file);
+          return { ok: false, reason: "保存していない書きかけがある話があるので外せません。その話を開いて保存してください" };
+        } catch (error) {
+          // 無いのがふつう。在るのに読めないなら、書きかけが無いとは言えない
+          if (!(error instanceof FileNotFoundError)) return { ok: false, reason: "書きかけの控えを読めない話があるので外せません。もう一度押してください" };
+        }
       }
     }
   } catch {
@@ -48,7 +51,24 @@ export async function checkRemovable(store: FileStore, fs: GitFs, root: string, 
   return { ok: true };
 }
 
-/** 外す（確かめてから呼ぶ）。リポジトリのフォルダーごと消す */
+/** 外している途中の作品の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない） */
+export const REMOVED_PREFIX = ".novelai-removed-";
+
+/**
+ * 外す（確かめてから呼ぶ）。リポジトリのフォルダーごと消す。
+ *
+ * **先に、作品でない名前へ1手で替えてから消す**：1つずつ消している途中で止まると、消えた話が「自分で消した話」に見え、次の同期で
+ * GitHub からも消えうる（引継ぎ書 363章）。名前を替えられなければ、何も消さずに投げる。替えたあとは外し終えたのと同じなので、
+ * 消し残しがあっても投げない（次に外すときに片づける）。名前を替える口が無い置き場では、`.git` を先に消す（同期の相手でなくする）
+ */
 export async function removeWorkFolder(backend: GitFsBackend, root: string, base = ""): Promise<void> {
-  await removeTree(backend, `${base}/${root}`);
+  const dir = `${base}/${root}`;
+  if (!backend.renameDirectory) {
+    await removeTree(backend, `${dir}/.git`);
+    return removeTree(backend, dir);
+  }
+  await backend.renameDirectory(dir, `${base}/${REMOVED_PREFIX}${crypto.randomUUID()}`);
+  for (const name of await backend.readdir(base || "/").catch(() => [] as string[])) {
+    if (name.startsWith(REMOVED_PREFIX)) await removeTree(backend, `${base}/${name}`).catch(() => undefined);
+  }
 }

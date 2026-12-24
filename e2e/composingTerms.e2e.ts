@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
+import { FAKE_WORKS, listFakeFiles, openWithWorks, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **右傍線は、変換中に用語を探し直さない**（2026-11-30 作者の答え「1：変換中は用語を探し直さない」。統合の設計書 6.34.5。
@@ -57,5 +57,23 @@ for (const build of ["sink", "ec"] as const) {
     await expect(page.locator("#msEditor")).toContainText("愛鵜");
     await expect.poll(() => scans(page)).toBeGreaterThan(before);
     expect(await sisterMarked(page)).toBe(true);
+  });
+}
+
+// 引継ぎ書 373章：右傍線の面の変換中の字は、確定するまで本文に無い
+for (const build of ["sink", "ec"] as const) {
+  test(`${build === "sink" ? "受け口" : "EditContext"}の作り：変換中に話の一覧へ戻っても、打っていた字が保存される`, async ({ page }) => {
+    await openRight(page, build);
+    const point = await page.locator("#msEditor [data-i]").nth(2).boundingBox();
+    await page.mouse.click(point!.x + point!.width / 2, point!.y + point!.height / 2);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.imeSetComposition", { text: "あいう", selectionStart: 3, selectionEnd: 3 });
+    await expect(page.locator("#msEditor")).toContainText("あいう");
+    await page.evaluate(() => (location.hash = "#/works"));
+    await expect(page.locator(".work-card").first()).toBeVisible();
+    await cdp.detach();
+    const stories = (await listFakeFiles(page, "")).filter((path) => path.includes("/本文/") && !path.includes("recovery"));
+    const texts = await Promise.all(stories.map((path) => readFakeFile(page, path)));
+    expect(texts.filter((text) => text?.includes("あいう"))).toHaveLength(1);
   });
 }

@@ -1,7 +1,7 @@
 import { GIT_WAIT_MS, findDraftBase, wasSavedBefore } from "../platform/draftBase";
 import type { createGitFs } from "../platform/gitFs";
 import { decodeBytes } from "../shared";
-import { stillComposing, whenSettled } from "./compositionSettle";
+import { stillComposing, trackCommitting, whenSettled } from "./compositionSettle";
 import { PHONE_SHORT_SIDE, watchLandscapeKeyboard } from "./landscapeKeyboard";
 import { materialsHash } from "./materialsScreen";
 import { lockScrollChain } from "./scrollChainLock";
@@ -2250,7 +2250,8 @@ export function mountEpisodeScreen(
   };
   /** 変換が終わるまで待つ（変換していなければすぐ） */
   const composingNow = () => pane?.composing?.() ?? false;
-  const settled = () => whenSettled(host, composingNow, () => destroyed);
+  const committing = trackCommitting(host);
+  const settled = () => whenSettled(host, composingNow, () => destroyed, committing);
   /** 書きかけを合わせて戻したときの知らせ（ふつうに戻したときと分ける） */
   let restoredNotice: string | undefined;
   let rescueTried = false;
@@ -2442,7 +2443,7 @@ export function mountEpisodeScreen(
           return;
         }
         if (!next.ok) return void tell("外の変更と合わせて保存しましたが、開き直せませんでした。話の一覧へ戻って、もう一度開いてください");
-        if (stillComposing(host, composingNow)) {
+        if (stillComposing(host, composingNow, committing)) {
           next.session.dispose();
           continue;
         }
@@ -2461,6 +2462,11 @@ export function mountEpisodeScreen(
     isDirty: () => session !== undefined && session.status() !== "保存済み",
     async beforeLeave() {
       if (!session) return true;
+      // 変換中なら、その場で確定してから保存する。右傍線の面の変換中の字は、確定するまで本文に無い
+      if (composingNow()) {
+        pane?.finishComposition?.();
+        await settled();
+      }
       pane?.settleHeld?.();
       const status = await session.flush();
       if (status === "保存済み") return true;

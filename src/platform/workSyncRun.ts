@@ -193,8 +193,13 @@ export async function fetchWork(
       ? await deps.fetchHead(target, onRelation)
       : await fetchRemoteHead({ fs: deps.fs, dir, ...target, token: deps.token, onRelation });
     if (!synced || head === synced || relation === "ahead") return { theirs: head, rewound: false };
-    return { theirs: head, rewound: relation === "behind" || (relation === undefined && (await isRewound(deps.fs, dir, synced, head))) };
+    const rewound = relation === "behind" || (relation === undefined && (await isRewound(deps.fs, dir, synced, head)));
+    // 戻されていたら、取ってきた版の印をすぐ戻す（待つ・訊くあいだに落ちても残さない）。残すと、競合の札と競合を選ぶ画面が古い版と
+    // 比べ、選び終えたときに古い版が丸ごと入る
+    if (rewound) await mark(known && known !== head ? known : synced);
+    return { theirs: head, rewound };
   };
+  const mark = (value: string) => git.writeRef({ fs: deps.fs, dir, ref: remoteRef, value, force: true });
   try {
     let seen = await look();
     lap("取得");
@@ -203,11 +208,9 @@ export async function fetchWork(
       await new Promise((resolve) => setTimeout(resolve, deps.rewoundRecheckMs ?? 3000));
       seen = await look();
     }
-    if (seen.rewound && !(await deps.confirmRewound?.())) {
-      // 取ってきた版の印を戻す。残すと、競合の札と競合を選ぶ画面が古い版と比べ、選び終えたときに古い版が丸ごと入る
-      const back = known && known !== seen.theirs ? known : synced;
-      if (back) await git.writeRef({ fs: deps.fs, dir, ref: remoteRef, value: back, force: true });
-      return { kind: "rewound" };
+    if (seen.rewound) {
+      if (!(await deps.confirmRewound?.())) return { kind: "rewound" };
+      await mark(seen.theirs);
     }
     theirs = seen.theirs;
   } catch (error) {

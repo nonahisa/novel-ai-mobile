@@ -377,6 +377,22 @@ describe("GitHub の枝が、前に同期した版より古い版へ戻された
     expect(await git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" })).toBe(synced);
     expect(await listConflicts(fs, WORK, BASE)).toEqual([]);
   });
+  test("聞き直しで通信が切れても・窓が出ているあいだに落ちても、古い版の印を残さない", async () => {
+    const { fs, synced, old, fetch } = await rewind();
+    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("一\nあとから書いた分\n書きかけ\n"));
+    const mark = () => git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" });
+    let times = 0;
+    const cut = async () => {
+      if (times++ > 0) throw new TypeError("Failed to fetch");
+      await git.writeRef({ fs, dir: DIR, ref: "refs/remotes/origin/main", value: old, force: true });
+      return old;
+    };
+    expect((await fetch({ fetchHead: cut, confirmRewound: async () => true })).kind).toBe("failed");
+    expect([await mark(), await listConflicts(fs, WORK, BASE)]).toEqual([synced, []]);
+    let during: string | undefined;
+    await fetch({ confirmRewound: async () => ((during = await mark()), false) });
+    expect(during).toBe(synced);
+  });
   test("手元の歴史が途切れていても、GitHub が「古い」と答えれば取り込まない。「新しい」なら取り込む", async () => {
     const { story, fetch, old } = await rewind();
     const answer = (relation: string) => ({ fetchHead: async (_target: unknown, onRelation: (one: string) => void) => (onRelation(relation), old) });

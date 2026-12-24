@@ -335,7 +335,8 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     } catch {
       return false;
     }
-    return (await writeTextFilePreservingFormat(store, storePath, entry.merged, original, original.hash)).ok;
+    // 台帳は、合わせるときに印の行が外れる。印の在るファイルを断ると、受信が止まり続けて画面から抜けられない
+    return (await writeTextFilePreservingFormat(store, storePath, entry.merged, original, original.hash, { replaceMarked: isAppendOnlyPath(entry.path) })).ok;
   };
   const merges = plan.conflicts.filter((entry) => entry.decision === "merge" && entry.merged !== undefined);
   for (const entry of merges) {

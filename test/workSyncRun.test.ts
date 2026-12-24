@@ -552,6 +552,14 @@ describe("台帳を両側が足したときの受信（編集部と作者が同�
     expect(text.startsWith(line("a") + line("b") + line("mine"))).toBe(true);
     expect([text.split("\n").length, text.endsWith("\n")]).toEqual([5, true]);
   });
+  test("手元の台帳に競合の印が入っていても、印を外して両方の行を残す。受信が止まり続けない", async () => {
+    const LEDGER = ".aiwriter/history/external.jsonl";
+    const { gh, fs, fetch, read } = await setup("https://github.com/sakka/toudai.git", 1_000, { ...start, [LEDGER]: '{"id":"a"}\n' });
+    await fs.promises.writeFile(`${DIR}/${LEDGER}`, utf8('{"id":"a"}\n<<<<<<< HEAD\n{"id":"mine"}\n=======\n{"id":"other"}\n>>>>>>> theirs\n'));
+    await gh.commitFiles({ [LEDGER]: '{"id":"a"}\n{"id":"b"}\n' });
+    expect((await fetch()).kind).toBe("fetched");
+    expect(await read(LEDGER)).toBe('{"id":"a"}\n{"id":"b"}\n{"id":"mine"}\n{"id":"other"}\n');
+  });
   test("提案と鍵のほか、history の記録も両側の行を残す（見分けは本体と同じ）", async () => {
     const LEDGER = ".aiwriter/history/ai-verdicts.jsonl";
     const { gh, fs, fetch, read } = await setup("https://github.com/sakka/toudai.git", 1_000, { ...start, [LEDGER]: '{"id":"a"}\n' });

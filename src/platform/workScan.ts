@@ -1,3 +1,4 @@
+import { decodeLedger } from "./ledgerText";
 import {
   AIWRITER_DIR,
   CHAPTERS_FILE,
@@ -356,7 +357,7 @@ export async function scanWorkFolder(store: FileStore, root: string, options: Sc
 async function readLocks(store: FileStore, root: string): Promise<Map<string, FileLock>> {
   try {
     const bytes = await store.readFile(joinStorePath(root, AIWRITER_DIR, "locks", "locks.jsonl"));
-    return resolveLocks(parseLockEvents(decodeBytes(bytes).text));
+    return resolveLocks(parseLockEvents(decodeLedger(bytes)));
   } catch {
     return new Map();
   }

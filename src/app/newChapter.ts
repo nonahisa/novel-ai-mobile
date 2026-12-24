@@ -1,6 +1,7 @@
-import { hashBytes } from "novel-ai-assistant/src/core/hash";
-import { CHAPTERS_FILE, CHAPTERS_SCHEMA_VERSION, assertUniqueStarts, findChapterStartingAt, parseChapterSet, withChapterStartingAt, type Chapter } from "../shared";
-import { FileNotFoundError, type FileStore } from "../platform/fileStore";
+import { CHAPTERS_FILE, CHAPTERS_SCHEMA_VERSION, assertUniqueStarts, decodeBytes, detectJsonFileFormat, findChapterStartingAt, formatJsonForFile, normalizeEpisodePath, parseChapterSet, withChapterStartingAt, type Chapter } from "../shared";
+import { FileChangedError, FileNotFoundError, type FileStore } from "../platform/fileStore";
+import { writeTextFilePreservingFormat } from "../platform/textFile";
+import { keepUnknownFields } from "../platform/unknownFields";
 import { readWorkLayout } from "../platform/workScan";
 import { ledgerShapeProblem } from "../platform/ledgerShapeGate";
 
@@ -39,7 +40,8 @@ export async function planChapter(store: FileStore, root: string, episodePath: s
   } catch (error) {
     if (!(error instanceof FileNotFoundError)) throw error;
   }
-  const set = before ? parseChapterSet(JSON.parse(new TextDecoder().decode(before))) : { schemaVersion: CHAPTERS_SCHEMA_VERSION, chapters: [] };
+  // 文字コードは一覧（`workScan.ts`）と同じに見分ける。UTF-8 と決めて読むと、Shift_JIS の章立ての名前が化けたまま書き戻された
+  const set = before ? parseChapterSet(JSON.parse(decodeBytes(before).text)) : { schemaVersion: CHAPTERS_SCHEMA_VERSION, chapters: [] };
   const start = episodePath.startsWith(`${root}/`) ? episodePath.slice(root.length + 1) : episodePath;
   const current = findChapterStartingAt(set.chapters, start)?.name;
   return { path, before, chapters: set.chapters, schemaVersion: set.schemaVersion || CHAPTERS_SCHEMA_VERSION, start, ...(current !== undefined ? { current } : {}) };
@@ -56,7 +58,7 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.e
 /** 章を置いて書く。読んだあとで外で変わっていれば書かずに投げる。改名なら "renamed"、新しく立てたなら "added" */
 export async function saveChapter(store: FileStore, plan: ChapterPlan, name: string): Promise<"added" | "renamed"> {
   // モバイル版の知らない新しい形なら書かない（2026-11-21 作者の答え「台帳の形が変わったときだけ止める」）
-  const newer = ledgerShapeProblem("章立て", plan.before ? new TextDecoder().decode(plan.before) : undefined, CHAPTERS_SCHEMA_VERSION);
+  const newer = ledgerShapeProblem("章立て", plan.before ? decodeBytes(plan.before).text : undefined, CHAPTERS_SCHEMA_VERSION);
   if (newer) throw new Error(newer);
   const chapters = withChapterStartingAt(plan.chapters, plan.start, name);
   assertUniqueStarts(chapters);
@@ -73,7 +75,17 @@ export async function saveChapter(store: FileStore, plan: ChapterPlan, name: str
     await store.createDirectory(plan.path.slice(0, plan.path.lastIndexOf("/")));
     await store.writeFile(plan.path, bytes, { mode: "create" });
   } else {
-    await store.writeFile(plan.path, bytes, { mode: "overwrite", expectedHash: hashBytes(plan.before) });
+    const original = decodeBytes(plan.before);
+    const body = keepUnknownFields(original.text, { schemaVersion: plan.schemaVersion || CHAPTERS_SCHEMA_VERSION, chapters }, "chapters", (chapter) =>
+      typeof chapter.startEpisodePath === "string" ? normalizeEpisodePath(chapter.startEpisodePath) : undefined
+    );
+    // 元の文字コード・改行のまま、退避を残して書く（字下げは本体と同じ2つ）
+    const text = formatJsonForFile(body, detectJsonFileFormat(plan.before));
+    const written = await writeTextFilePreservingFormat(store, plan.path, text, original, original.hash);
+    if (!written.ok) {
+      if (written.reason === "modified_externally") throw new FileChangedError(plan.path);
+      throw new Error(`${CHAPTERS_FILE} に書けませんでした${written.detail ? `（${written.detail}）` : ""}`);
+    }
   }
   return plan.current !== undefined ? "renamed" : "added";
 }

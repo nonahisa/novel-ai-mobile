@@ -40,6 +40,28 @@ describe("章を立てる（［…］→ 章を立てる。章立ては本体と
     ]);
   });
 
+  it("知らない欄は、章の中も外も残す", async () => {
+    const before = { schemaVersion: "1", 予定の欄: { a: 1 }, chapters: [{ name: "第一章", startEpisodePath: "本文/第1話.txt", 色: "赤" }, { name: "旧", startEpisodePath: "本文/第3話.txt", 色: "青" }] };
+    const store = await storeWith(`${JSON.stringify(before, null, 2)}\n`);
+    await saveChapter(store, await planChapter(store, ROOT, `${ROOT}/本文/第3話.txt`), "第二章");
+    before.chapters[1]!.name = "第二章";
+    expect(dec(store.peek(FILE))).toBe(`${JSON.stringify(before, null, 2)}\n`);
+  });
+
+  it("Shift_JIS の章立てに章を足しても、前からある章の名前が化けない。文字コードも元のまま", async () => {
+    const store = await storeWith(undefined);
+    // 名前の「はよ」が 82 CD 82 E6
+    const bytes = new Uint8Array([...enc('{"schemaVersion":"1","chapters":[{"name":"'), 0x82, 0xcd, 0x82, 0xe6, ...enc('","startEpisodePath":"a.txt"}]}')]);
+    await store.createDirectory(FILE.slice(0, FILE.lastIndexOf("/")));
+    await store.writeFile(FILE, bytes, { mode: "create" });
+    expect(await saveChapter(store, await planChapter(store, ROOT, `${ROOT}/本文/第1話.txt`), "ほな")).toBe("added");
+    const written = store.peek(FILE)!;
+    const has = (part: number[]) => written.some((_, at) => part.every((byte, k) => written[at + k] === byte));
+    expect(has([0x82, 0xcd, 0x82, 0xe6])).toBe(true); // はよ
+    expect(has([0x82, 0xd9, 0x82, 0xc8])).toBe(true); // ほな
+    expect(has([0xef, 0xbf, 0xbd])).toBe(false); // 化けた字
+  });
+
   it("壊れた章立ては直さずに止める", async () => {
     const store = await storeWith("{ 壊れた");
     await expect(planChapter(store, ROOT, `${ROOT}/本文/第1話.txt`)).rejects.toThrow();

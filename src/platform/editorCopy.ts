@@ -1,3 +1,5 @@
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
+import { decodeLedger } from "./ledgerText";
 import {
   EDITING_SITE_FILE,
   LEDGER_DIRECTORY,
@@ -96,8 +98,8 @@ export async function readCopyLedgers(ref: GithubRepoRef, token: string, fetcher
 /** `hash` は、在ったときの中身のハッシュ（無ければ undefined） */
 async function readText(store: FileStore, path: string): Promise<{ text: string; hash?: string }> {
   try {
-    const { text, hash } = decodeBytes(await store.readFile(path));
-    return { text, hash };
+    const bytes = await store.readFile(path);
+    return { text: decodeLedger(bytes), hash: hashBytes(bytes) };
   } catch (error) {
     if (error instanceof FileNotFoundError) return { text: "" };
     throw error;

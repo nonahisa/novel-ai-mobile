@@ -1,8 +1,8 @@
+import { decodeLedger } from "./ledgerText";
 import {
   arrivalLineOf,
   buildHandProposal,
   decisionLinesOf,
-  decodeBytes,
   editHistoryEntry,
   handProposalCategory,
   handProposalHistory,
@@ -51,7 +51,7 @@ export function pendingEditorProposals(source: string, file: string): ProposalVi
 export async function readEditorProposals(store: FileStore, workRoot: string): Promise<ProposalView[]> {
   try {
     const bytes = await store.readFile(joinStorePath(workRoot, EDITOR_PROPOSALS_PATH));
-    return resolveProposals(parseProposalLines(decodeBytes(bytes).text));
+    return resolveProposals(parseProposalLines(decodeLedger(bytes)));
   } catch (error) {
     if (error instanceof FileNotFoundError) return [];
     return [];

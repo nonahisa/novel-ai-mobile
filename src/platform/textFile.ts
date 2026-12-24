@@ -102,7 +102,7 @@ export async function writeTextFilePreservingFormat(
   newText: string,
   original: Pick<TextFileContent, "encoding" | "eol" | "hasTrailingNewline">,
   expectedHash: string,
-  options: { rewriteEol?: boolean; skipRecovery?: boolean } = {}
+  options: { rewriteEol?: boolean; skipRecovery?: boolean; /** いまのファイルに競合の印が在っても書く（印を外した台帳を書くときだけ） */ replaceMarked?: boolean } = {}
 ): Promise<WriteTextFileResult> {
   if (hasConflictMarkers(newText)) return { ok: false, reason: "conflict_markers" };
   // 編集者が校閲中の話は書かない（本体と同じ）。関所が投げたら書かせる側へ倒す（作者の原稿を触れなくしない）
@@ -116,7 +116,7 @@ export async function writeTextFilePreservingFormat(
     // 消えているのも外で変わったとみなす（本体と同じ）
     return { ok: false, reason: "modified_externally" };
   }
-  if (decodeBytes(current).hasConflictMarkers) return { ok: false, reason: "conflict_markers" };
+  if (options.replaceMarked !== true && decodeBytes(current).hasConflictMarkers) return { ok: false, reason: "conflict_markers" };
   if (hashBytes(current) !== expectedHash) return { ok: false, reason: "modified_externally" };
 
   // 本体 1.0.0 から：Shift_JIS に符号の無い字は表（`sjisFallback.ts`）の字へ置き換えてから書く。

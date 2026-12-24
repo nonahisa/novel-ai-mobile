@@ -1,3 +1,4 @@
+import { decodeLedger } from "./ledgerText";
 import "./bufferShim";
 import { gitCache } from "./gitCache";
 import { fetchIncrementally, type RemoteRelation } from "./fetchIncremental";
@@ -8,7 +9,7 @@ import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { FileChangedError, FileExistsError, FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 import type { createGitFs } from "./gitFs";
 import { gitHttp } from "./gitHttp";
-import { POSTING_FILE, mergeProposalJsonl } from "../shared";
+import { POSTING_FILE, isAppendOnlyPath, mergeProposalJsonl } from "../shared";
 import { mergePostingLedgerTexts } from "./postingMark";
 import { KEEP_WORDS_FILE } from "./proofreadCheck";
 import { isSettingsJsonPath, mergeSettingsTexts } from "./settingsMerge";
@@ -62,9 +63,6 @@ import { collectChanges } from "./workPush";
  */
 
 type GitFs = ReturnType<typeof createGitFs>;
-
-/** 編集部の台帳（`.aiwriter/` の下。書庫の中の作品なら、その作品の `.aiwriter/`） */
-const EDITOR_LEDGER_PATH = /(^|\/)\.aiwriter\/(proposals\/proposals|locks\/locks|history\/edits)\.jsonl$/;
 
 /** 指摘対象外の記録（`設定/keep_words.json`） */
 const isKeepWords = (path: string): boolean => path.slice(path.lastIndexOf("/") + 1) === KEEP_WORDS_FILE;
@@ -332,10 +330,13 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
       // 照らすのは、書き戻しの守り（`original.hash`）に使うのと同じバイト。別々に読むと、そのあいだに足された分を上書きする
       if ((await git.hashBlob({ object: bytes })).oid !== entry.ours) return false;
       original = decodeBytes(bytes);
+      // 途中で切れた台帳を Shift_JIS で書き戻さない・次の書き足しが同じ行につながらないよう、いつも改行で終える
+      if (isAppendOnlyPath(entry.path)) original = { ...original, encoding: original.encoding === "shift_jis" ? "utf8" : original.encoding, hasTrailingNewline: true };
     } catch {
       return false;
     }
-    return (await writeTextFilePreservingFormat(store, storePath, entry.merged, original, original.hash)).ok;
+    // 台帳は、合わせるときに印の行が外れる。印の在るファイルを断ると、受信が止まり続けて画面から抜けられない
+    return (await writeTextFilePreservingFormat(store, storePath, entry.merged, original, original.hash, { replaceMarked: isAppendOnlyPath(entry.path) })).ok;
   };
   const merges = plan.conflicts.filter((entry) => entry.decision === "merge" && entry.merged !== undefined);
   for (const entry of merges) {
@@ -411,12 +412,12 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
  * 競合した台帳（投稿・編集部・指摘対象外）と設定資料を、両方の直しを残して合わせられるなら、合わせた中身を返す（何も書かない）。合わせられなければ undefined
  */
 async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Promise<string | undefined> {
-  // 編集部の台帳（提案・鍵・編集履歴。1行1件で足すだけ）は、両方の行を残して合わせる（本体の `mergeProposalJsonl`：あちらの行の
+  // 行を足すだけの台帳（提案・鍵・`history/` の記録。見分けは本体の `isAppendOnlyPath`）は、両方の行を残して合わせる（本体の `mergeProposalJsonl`：あちらの行の
   // うしろに、こちらにしか無い行を足す。行は消さない）。編集部と作者が同じ台帳に行を足しても、どちらかを選んで行が消えない（段 4-3〜）
-  if (EDITOR_LEDGER_PATH.test(entry.path) && entry.ours !== null && entry.theirs !== null) {
+  if (isAppendOnlyPath(entry.path) && entry.ours !== null && entry.theirs !== null) {
     try {
-      const theirs = decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid: entry.theirs })).blob).text;
-      const ours = decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array)).text;
+      const theirs = decodeLedger((await git.readBlob({ fs, cache: gitCache(fs), dir, oid: entry.theirs })).blob);
+      const ours = decodeLedger(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array));
       return mergeProposalJsonl(theirs, ours).text;
     } catch {
       return undefined;

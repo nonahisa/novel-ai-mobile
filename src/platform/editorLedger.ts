@@ -1,7 +1,7 @@
+import { decodeLedger } from "./ledgerText";
 import {
   acquireLockEvents,
   appendJsonlBytes,
-  decodeBytes,
   LEDGER_DIRECTORY,
   LOCK_DIRECTORY,
   LOCK_FILE,
@@ -38,7 +38,9 @@ export async function appendLedger(store: FileStore, workRoot: string, relative:
   }
   if (existing) {
     try {
-      await store.writeFile(path, appendJsonlBytes(existing, records), { mode: "overwrite", expectedHash: hashBytes(existing) });
+      // 前の行が途中で切れていたら、改行を足してから続ける（同じ行につながると、足した件まで読めなくなる）
+      const cut = existing.length > 0 && existing.at(-1) !== 0x0a;
+      await store.writeFile(path, appendJsonlBytes(cut ? new Uint8Array([...existing, 0x0a]) : existing, records), { mode: "overwrite", expectedHash: hashBytes(existing) });
     } catch (error) {
       // 読んでから書くまでに行が足された：行を足すだけなので、1度だけ読み直してやり直す
       if (!again || !(error instanceof FileChangedError)) throw error;
@@ -54,7 +56,7 @@ export async function appendLedger(store: FileStore, workRoot: string, relative:
 /** 鍵の台帳を読む。無ければ空、**在るのに読めなければ投げる**（鍵を外す側は、読めないのを「鍵は無い」と読んではいけない） */
 async function readLocksOrThrow(store: FileStore, workRoot: string): Promise<Map<string, FileLock>> {
   try {
-    return resolveLocks(parseLockEvents(decodeBytes(await store.readFile(joinStorePath(workRoot, LOCKS_PATH))).text));
+    return resolveLocks(parseLockEvents(decodeLedger(await store.readFile(joinStorePath(workRoot, LOCKS_PATH)))));
   } catch (error) {
     if (error instanceof FileNotFoundError) return new Map();
     throw error;

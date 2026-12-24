@@ -666,6 +666,11 @@ describe("落ちたあと、開く前に、話がほかで変わった（受信�
     expect(opened.ok && opened.session.text()).toBe(OTHER);
     expect(confirmRestore).toHaveBeenCalledTimes(1);
   });
+  test("末尾で改行だけ打った書きかけは、消し忘れと取り違えずに合わせる", async () => {
+    const store = await setup({ draft: `${BASE}\n` });
+    const opened = await openEpisode(store, FILE, { visibility: new FakeVisibility(), findBase, alreadySaved: async () => true, mergeRestore: (input) => mergeRestoredDraft(input, async (choices) => choices.map(() => "theirs" as const)), confirmRestore: async () => Promise.reject(new Error("訊かない")) });
+    expect(opened.ok && opened.session.text()).toContain("三。ほかの端末。");
+  });
   test("もとの本文が見つからなければ、今までどおり訊く。git の名前の無い前の控えも読める", async () => {
     const store = await setup();
     store.putExternally(journalPathFor(FILE), utf8(encodeJournal(DRAFT, BASE)));

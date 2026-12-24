@@ -27,20 +27,23 @@ export interface DraftBaseQuery {
   hash: string;
   /** もとのファイルの、git での中身の名前 */
   blob?: string;
-  /** git を待つ長さの上限（大きい書庫では、まとまりの読み直しに時間がかかる。過ぎたら見つからないとみなす） */
-  waitMs?: number;
+  /** git をいつまで待つか（時刻。大きい書庫では、まとまりの読み直しに時間がかかる）。もと探しと見分けの全体で1つの持ち時間にする */
+  until?: number;
 }
 
-type Place = Pick<DraftBaseQuery, "store" | "fs" | "base" | "path" | "waitMs">;
-const WAIT_MS = 5000;
+type Place = Pick<DraftBaseQuery, "store" | "fs" | "base" | "path" | "until">;
+export const GIT_WAIT_MS = 5000;
 
-/** 中身の名前で git から引く。無い・読めない・遅すぎるなら undefined */
-async function fromGit({ fs, base = "", path, waitMs = WAIT_MS }: Place, oid: string): Promise<Uint8Array | undefined> {
+/** 中身の名前で git から引く。無ければ undefined。待ちきれない・読めないなら "unsure" */
+async function fromGit({ fs, base = "", path, until = Date.now() + GIT_WAIT_MS }: Place, oid: string): Promise<Uint8Array | "unsure" | undefined> {
   if (!fs) return undefined;
   const dir = `${base}/${normalizeStorePath(path).split("/")[0]!}`;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), waitMs)));
-  const read = git.readBlob({ fs, cache: gitCache(fs), dir, oid }).then(({ blob }) => blob, () => undefined);
+  const late = new Promise<"unsure">((resolve) => (timer = setTimeout(() => resolve("unsure"), Math.max(0, until - Date.now()))));
+  const read = git.readBlob({ fs, cache: gitCache(fs), dir, oid }).then(
+    ({ blob }) => blob,
+    (error: { code?: string }) => (error.code === "NotFoundError" ? undefined : ("unsure" as const))
+  );
   return Promise.race([read, late]).finally(() => clearTimeout(timer));
 }
 
@@ -58,22 +61,26 @@ async function* recoveries({ store, path }: Place): AsyncGenerator<string> {
 export async function findDraftBase({ hash, blob, ...place }: DraftBaseQuery): Promise<string | undefined> {
   for await (const text of recoveries(place)) if (sha256Text(text) === hash) return text;
   const bytes = blob ? await fromGit(place, blob) : undefined;
-  if (!bytes) return undefined;
+  if (!bytes || bytes === "unsure") return undefined;
   const { text } = decodeBytes(bytes);
   return sha256Text(text) === hash ? text : undefined;
 }
 
 /**
  * 控えの字が、前に同期した版か退避に、そのまま在るか。在れば、保存は済んでいた（控えの消し忘れ）。それを「書きかけ」として合わせると、
- * あとでほかの端末で消した文が、訊かずに戻る。Shift_JIS の話は git の側では見分けられない（退避だけで見る）
+ * あとでほかの端末で消した文が、訊かずに戻る。git を待ちきれない・読めないときも true（訊く側）。Shift_JIS の話は git の側では見分けられない（退避だけで見る）
  */
 export async function wasSavedBefore(place: Place, draft: string): Promise<boolean> {
-  const body = draft.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
-  for await (const text of recoveries(place)) if (text.replace(/\r\n?/g, "\n").replace(/\n+$/, "") === body) return true;
-  for (const text of [`${body}\n`, body]) {
-    for (const form of [text, text.replace(/\n/g, "\r\n")]) {
+  // 保存は末尾の改行をそろえるので、改行1つまでの違いは同じとみなす
+  const lf = draft.replace(/\r\n?/g, "\n");
+  const forms = [...new Set([lf, `${lf}\n`, lf.replace(/\n$/, "")])];
+  for await (const text of recoveries(place)) if (forms.includes(text.replace(/\r\n?/g, "\n"))) return true;
+  const limited = { ...place, until: place.until ?? Date.now() + GIT_WAIT_MS };
+  for (const text of forms) {
+    for (const form of new Set([text, text.replace(/\n/g, "\r\n")])) {
       const { oid } = await git.hashBlob({ object: new TextEncoder().encode(form) });
-      if (await fromGit(place, oid)) return true;
+      // 待ちきれない・読めないなら、保存していないとは言えない（合わせずに訊く側へ）
+      if ((await fromGit(limited, oid)) !== undefined) return true;
     }
   }
   return false;

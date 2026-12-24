@@ -182,7 +182,13 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
         );
         if (!ok || !deps.stillHere()) return;
         const row = button.closest<HTMLElement>(".synopsis-row");
-        const undecidedNow = await (deps.undecidedConflicts?.() ?? Promise.resolve<readonly string[]>([])).catch((): readonly string[] => []);
+        let undecidedNow: readonly string[];
+        try {
+          undecidedNow = (await deps.undecidedConflicts?.()) ?? [];
+        } catch {
+          // 競合の残った話の名前と台帳を書き換えない
+          return tell("競合が残っていないかを調べられなかったので、名前を変えませんでした。もう一度押してください");
+        }
         const outcome = await renameEpisodeWithLedgers({
           store: deps.store,
           root: deps.root,

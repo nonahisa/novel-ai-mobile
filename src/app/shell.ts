@@ -655,7 +655,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           await removeFromDevice(backend, workRoot, editor);
         } catch (error) {
           noteFailure("登録の解除", error, { 作品: workRoot });
-          return tell("外せませんでした。作品はそのまま残っています。もう一度押してください");
+          return tell("外せませんでした。もう一度押してください");
         }
         toast("外しました");
         render();
@@ -826,14 +826,14 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   const addEpisode = async (root: string) => {
     try {
       const work = await scanWorkFolder(store, root, scanOptions);
-      const existing = await manuscriptFileNames(store, root);
+      const existing = await manuscriptFileNames(store, root, work);
       const name = await askText("新しい話のファイルの名前", {
         initial: suggestEpisodeName(work),
         okLabel: "作る",
         validate: (value) => checkEpisodeName(value, existing),
       });
       if (name === undefined) return;
-      const path = await createEpisode(store, root, name);
+      const path = await createEpisode(store, root, name, work);
       location.hash = episodeHash(root, path);
     } catch (error) {
       noteFailure("新しい話を作る", error);

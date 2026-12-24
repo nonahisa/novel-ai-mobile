@@ -1,4 +1,4 @@
-import { journalPathFor } from "../app/draftJournal";
+import { journalPathsFor } from "../app/draftJournal";
 import { toStorePath } from "./paths";
 import { FileNotFoundError, type FileStore } from "./fileStore";
 import { removeTree } from "./git";
@@ -33,12 +33,14 @@ export async function checkRemovable(store: FileStore, fs: GitFs, root: string, 
     for (const episode of (await scanWorkFolder(store, root)).episodes) {
       const path = toStorePath(episode.filePath);
       if (!path) continue;
-      try {
-        await store.readFile(journalPathFor(path));
-        return { ok: false, reason: "保存していない書きかけがある話があるので外せません。その話を開いて保存してください" };
-      } catch (error) {
-        // 無いのがふつう。在るのに読めないなら、書きかけが無いとは言えない
-        if (!(error instanceof FileNotFoundError)) return { ok: false, reason: "書きかけの控えを読めない話があるので外せません。もう一度押してください" };
+      for (const file of journalPathsFor(path)) {
+        try {
+          await store.readFile(file);
+          return { ok: false, reason: "保存していない書きかけがある話があるので外せません。その話を開いて保存してください" };
+        } catch (error) {
+          // 無いのがふつう。在るのに読めないなら、書きかけが無いとは言えない
+          if (!(error instanceof FileNotFoundError)) return { ok: false, reason: "書きかけの控えを読めない話があるので外せません。もう一度押してください" };
+        }
       }
     }
   } catch {

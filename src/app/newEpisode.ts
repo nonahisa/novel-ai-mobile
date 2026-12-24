@@ -69,15 +69,16 @@ export function checkEpisodeName(raw: string, existing: readonly string[]): stri
  * 新しい話を置くフォルダー。**今ある話が作品の直下に並んでいる作品では、直下**（話の一覧と同じ決め方）。設定の本文フォルダーへ作ると、
  * 一覧はそのフォルダーを見るようになり、今ある話が全部一覧から消えていた（ファイルは残る。引継ぎ書 363章）
  */
-async function newEpisodeFolder(store: FileStore, root: string): Promise<string> {
+type Listed = Pick<ScannedWork, "manuscriptAtRoot" | "episodes">;
+async function newEpisodeFolder(store: FileStore, root: string, listed?: Listed): Promise<string> {
   const layout = await readWorkLayout(store, root);
-  const work = await scanWorkFolder(store, root);
+  const work = listed ?? (await scanWorkFolder(store, root));
   return work.manuscriptAtRoot === true && work.episodes.length > 0 ? root : layout.manuscript;
 }
 
-/** 空の話を作り、置き場の中の場所を返す。在れば作らずに投げる */
-export async function createEpisode(store: FileStore, root: string, name: string): Promise<string> {
-  const folder = await newEpisodeFolder(store, root);
+/** 空の話を作り、置き場の中の場所を返す。在れば作らずに投げる。`listed` は、もう読んだ作品（渡せば全話を読み直さない） */
+export async function createEpisode(store: FileStore, root: string, name: string, listed?: Listed): Promise<string> {
+  const folder = await newEpisodeFolder(store, root, listed);
   await store.createDirectory(folder);
   const path = `${folder}/${name.trim()}`;
   await store.writeFile(path, new Uint8Array(), { mode: "create" });
@@ -85,6 +86,6 @@ export async function createEpisode(store: FileStore, root: string, name: string
 }
 
 /** 新しい話を置くフォルダーの中のファイルの名前（同じ名前を避けるため）。フォルダーが無ければ空 */
-export async function manuscriptFileNames(store: FileStore, root: string): Promise<string[]> {
-  return store.listFiles(await newEpisodeFolder(store, root)).catch(() => []);
+export async function manuscriptFileNames(store: FileStore, root: string, listed?: Listed): Promise<string[]> {
+  return store.listFiles(await newEpisodeFolder(store, root, listed)).catch(() => []);
 }

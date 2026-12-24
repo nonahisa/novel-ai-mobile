@@ -1,7 +1,7 @@
 import { FileNotFoundError, joinStorePath, type FileStore } from "../platform/fileStore";
 import { toStorePath } from "../platform/paths";
 import { findWorkRoots, scanWorkFolder } from "../platform/workScan";
-import { JOURNAL_DIRECTORY, decodeJournal, journalPathFor } from "./draftJournal";
+import { JOURNAL_DIRECTORY, decodeJournal, journalPathFor, journalPathsFor } from "./draftJournal";
 import { escapeHtml, renderAppBar } from "./menuScreen";
 import { askChoice } from "./dialog";
 import { DRAFT_PATH } from "./tategakiDraft";
@@ -30,7 +30,7 @@ export async function knownJournalPaths(store: FileStore): Promise<Set<string>> 
     try {
       for (const episode of (await scanWorkFolder(store, root)).episodes) {
         const path = toStorePath(episode.filePath);
-        if (path) known.add(journalPathFor(path));
+        if (path) for (const file of journalPathsFor(path)) known.add(file);
       }
     } catch {
       /* 読めない作品は飛ばす。その作品の控えは一覧に出るが、消すのは作者が見てから */

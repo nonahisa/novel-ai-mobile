@@ -1,3 +1,5 @@
+import { GIT_WAIT_MS, findDraftBase, wasSavedBefore } from "../platform/draftBase";
+import type { createGitFs } from "../platform/gitFs";
 import { decodeBytes } from "../shared";
 import { stillComposing, whenSettled } from "./compositionSettle";
 import { PHONE_SHORT_SIDE, watchLandscapeKeyboard } from "./landscapeKeyboard";
@@ -31,7 +33,7 @@ import { editContextSupport } from "./editContextModel";
 import { mountEditContextPane } from "./editContextPane";
 import { redactSinkLog } from "./sinkLogRedact";
 import { mountImeSinkPane, readSinkTrial } from "./imeSinkPane";
-import { chooseMergeRegions, finishMerge, planExternalMerge, regionChoices } from "./externalMerge";
+import { chooseMergeRegions, finishMerge, mergeRestoredDraft, planExternalMerge, regionChoices } from "./externalMerge";
 import { noteFailure } from "../platform/failureLog";
 import { readTextFile, writeTextFilePreservingFormat } from "../platform/textFile";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
@@ -85,8 +87,10 @@ import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
  *   焦点・背景・端末の［戻る］キーは［書きかけを戻す］の側（字を失わない側）
  */
 
-/** 控えたあとで本文がほかで変わっていたとき（2026-11-16 作者の答え「本文が変わったときだけ訊く」） */
-export const RESTORE_QUESTION = "書きかけを控えたあとで、この話がほかで変わっています。\n戻さないと、書きかけは消えます";
+/** 控えたあとで本文がほかで変わっていて、合わせられないとき（2026-11-16 作者の答え「本文が変わったときだけ訊く」。合わせる道は {@link mergeRestoredDraft}） */
+export const RESTORE_QUESTION =
+  "書きかけを控えたあとで、この話がほかで変わっています。両方を合わせられないので、どちらかを選んでください。\n\n" +
+  "［書きかけを戻す］：ほかで変わった分は、この話から消えます\n［戻さない］：書きかけは消えます";
 
 export type WritingOrientation = "vertical" | "horizontal";
 
@@ -859,6 +863,8 @@ export function mountEpisodeScreen(
     runSuite?: () => void;
     /** 横の板の指摘の［対象外］（その番号の指摘の、直す字を指摘対象外に足す。`keepWordScreen.ts`） */
     keepWord?: (id: string) => Promise<void>;
+    /** 端末の git（書きかけの控えの、もとの本文を探すのに使う。省けば退避だけを見る。`draftBase.ts`） */
+    gitFs?: () => ReturnType<typeof createGitFs>;
     /** 話のファイルを読めなかったとき：前の保存の途中で無くなった物なら戻す（戻せたら true。`rescueLost.ts`） */
     rescue?: () => Promise<boolean>;
     /** AI が使えない訳（使えない機能だけ）。［…］の AI の3つを灰色にし、押すと訳を出す（`aiReach.ts`） */
@@ -2232,8 +2238,9 @@ export function mountEpisodeScreen(
   const carryText = (from: string, live: string, merged: string): string | undefined => {
     if (live === from) return merged;
     const planned = planExternalMerge({ base: from, ours: live, theirs: merged });
-    if (planned.kind !== "merge") return undefined;
-    const done = finishMerge(planned, regionChoices(planned).map((choice) => choice.ours?.option ?? 0), from);
+    // 外でも変わった段落へ打ち足した：黙ってどちらかを落とさない（控えなら次に訊く・画面なら打ったほうを残して知らせる）
+    if (planned.kind !== "merge" || regionChoices(planned).length > 0) return undefined;
+    const done = finishMerge(planned, [], from);
     return done.ok ? done.text : undefined;
   };
   const carryTyped = (from: string, merged: string): string => {
@@ -2244,6 +2251,8 @@ export function mountEpisodeScreen(
   /** 変換が終わるまで待つ（変換していなければすぐ） */
   const composingNow = () => pane?.composing?.() ?? false;
   const settled = () => whenSettled(host, composingNow, () => destroyed);
+  /** 書きかけを合わせて戻したときの知らせ（ふつうに戻したときと分ける） */
+  let restoredNotice: string | undefined;
   let rescueTried = false;
   const showUnreadable = (result: { reason: string; detail?: string }): void => {
     if (destroyed) return;
@@ -2274,27 +2283,39 @@ export function mountEpisodeScreen(
     if (!result.ok) return showUnreadable(result);
     adopt(result.session);
   };
+  const draftGit = options.gitFs ? { fs: options.gitFs() } : {};
   /** 話を開くときの頼み方（はじめと、合わせたあとの開き直しで同じ） */
-  const sessionOptions = (): OpenEpisodeOptions => ({
-    confirmRestore,
-    // 校閲中は書きかけの控えに触れない（戻さず・消さず・訊かない。外れてから開いたときに今までどおり）
-    ...(reviewLock ? { holdDraft: true } : {}),
-    background: appBackground,
-    onJournalError: (kind, error) => {
-      noteFailure(`書きかけの控え（${{ read: "読む", write: "書く", clear: "消す" }[kind]}）`, error);
-      // 消せなくても字は失わない（次に開いたとき、同じなら消える・違えば訊く）
-      if (kind === "clear") return;
-      // 書けない知らせは、話を開いているあいだに1度だけ（打つたびに出さない）
-      if (kind === "write" && journalWarned) return;
-      if (kind === "write") journalWarned = true;
-      void tell(
-        kind === "read"
-          ? "この話の、前の書きかけの控えを読めませんでした。控えはそのまま残しています。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
-          : "書きかけの控えを書けません（端末の空きが足りないのかもしれません）。\n打った字は、保存されるまで残らないことがあります"
-      );
-    },
-    ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
-  });
+  const sessionOptions = (): OpenEpisodeOptions => {
+    const until = Date.now() + GIT_WAIT_MS;
+    return {
+      confirmRestore,
+      stillWanted: () => !destroyed && options.stillHere(),
+      findBase: (hash, blob) => findDraftBase({ store, ...draftGit, path, until, hash, ...(blob ? { blob } : {}) }),
+      alreadySaved: (draft) => wasSavedBefore({ store, ...draftGit, path, until }, draft),
+      mergeRestore: async (input) => {
+        const merged = await mergeRestoredDraft(input);
+        if (merged !== undefined) restoredNotice = "書きかけと、ほかで変わった分を合わせました";
+        return merged;
+      },
+      // 校閲中は書きかけの控えに触れない（戻さず・消さず・訊かない。外れてから開いたときに今までどおり）
+      ...(reviewLock ? { holdDraft: true } : {}),
+      background: appBackground,
+      onJournalError: (kind, error) => {
+        noteFailure(`書きかけの控え（${{ read: "読む", write: "書く", clear: "消す" }[kind]}）`, error);
+        // 消せなくても字は失わない（次に開いたとき、同じなら消える・違えば訊く）
+        if (kind === "clear") return;
+        // 書けない知らせは、話を開いているあいだに1度だけ（打つたびに出さない）
+        if (kind === "write" && journalWarned) return;
+        if (kind === "write") journalWarned = true;
+        void tell(
+          kind === "read"
+            ? "この話の、前の書きかけの控えを読めませんでした。控えはそのまま残しています。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
+            : "書きかけの控えを書けません（端末の空きが足りないのかもしれません）。\n打った字は、保存されるまで残らないことがあります"
+        );
+      },
+      ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
+    };
+  };
   /**
    * 開いた係を画面につなぐ。`from` は、外の変更と合わせて書いたあとの開き直しのとき、合わせる元にした書きかけ（そのあとに打ち足した字を、
    * 合わせた本文へもう一度合わせる）
@@ -2361,7 +2382,8 @@ export function mountEpisodeScreen(
     });
     options.onOpened?.();
     session.onFailure((failure) => void tell(failureMessage(failure)));
-    if (session.restored) options.toast("保存していない書きかけを戻しました");
+    if (session.restored) options.toast(restoredNotice ?? "保存していない書きかけを戻しました");
+    restoredNotice = undefined;
   };
 
   /**
@@ -2405,7 +2427,7 @@ export function mountEpisodeScreen(
       if (!written.ok) return void tell(failureMessage({ reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) }));
       // 書けたらすぐ、控えも合わせた本文を元にした物へ（ここで止まっても、次に開いたとき、古い書きかけで外の変更を消さない）
       const file = decodeBytes(written.bytes).text;
-      await rebaseDraft(current, file, (live) => carryText(ours, live, file));
+      await rebaseDraft(current, written.bytes, (live) => carryText(ours, live, file));
       if (destroyed) return;
       /*
         開き直す。**入れ替えるまで、前の係（保存は止まったまま）が控えを書き続ける**ので、この間に打った字は、いつ止まっても控えに残る。

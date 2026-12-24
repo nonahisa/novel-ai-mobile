@@ -1047,6 +1047,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
               vault: secretVault(),
               undecidedConflicts: () => undecidedConflictPaths(store, episodeRoot),
             },
+            ...(store instanceof CapacitorFileStore ? { gitFs: () => createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }) } : {}),
             rescue: () => rescueOnce(store, episodeRoot).then(({ restored }) => restored.includes(route.path.normalize("NFC")), () => false),
             keepWord: (id) => keepProposalWord({ ...keepWordDeps(store, toast, () => busyRepos()), storage: globalThis.localStorage }, id),
             // 上のバーの［校正］：窓で選んだら、まとめ実行の画面へ（離れるときに書きかけは保存される。引継ぎ書 332章）

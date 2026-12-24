@@ -90,7 +90,7 @@ test.describe("原稿エディター（C）の土台", () => {
     const drafts = await listFakeFiles(page, ".novelai-drafts/");
     expect(drafts).toHaveLength(1);
     // 頭の1行はもとの本文のハッシュ（開き直したとき、本文が変わったかを見る）
-    expect(await readFakeFile(page, drafts[0]!)).toMatch(/^#novelai-draft base=[0-9a-f]{64}\nこちらの書きかけ。\n$/);
+    expect(await readFakeFile(page, drafts[0]!)).toMatch(/^#novelai-draft base=[0-9a-f]{64} blob=[0-9a-f]{40}\nこちらの書きかけ。\n$/);
     // 戻ろうとすると訊く（書きかけは控えにある）
     await page.locator(".appbar-back").click();
     await expect(page.locator(".dialog-message")).toContainText("書きかけは端末に残っています");
@@ -258,6 +258,24 @@ test.describe("原稿エディター（C）の土台", () => {
       await expect(page.locator('.dialog [data-answer="no"]')).toBeFocused();
       await page.locator('.dialog [data-answer="no"]').click();
       await expect(page.locator("#msEditor")).toHaveValue(DRAFT);
+    });
+
+    test("もとの本文が退避に在れば、訊かずに、書きかけとほかで変わった分の両方を残す", async ({ page }) => {
+      const before = "姉から手紙が届いた。\n間の行。\n終わり。\n";
+      const bak = `灯台守_確認用/本文/.novelai-recovery/${createHash("sha256").update(EPISODE).digest("hex")}-1790000000000-00000001-00000000-0000-4000-8000-000000000000.bak`;
+      await openWithWorks(page, "#/works", {
+        ...withJournal(`#novelai-draft base=${sha(before)}\n姉から手紙が届いた。止められる前の字。\n間の行。\n終わり。\n`),
+        [EPISODE]: "姉から手紙が届いた。\n間の行。\n終わり。ほかの端末の字。\n",
+        [bak]: before,
+      });
+      await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+      await page.locator(".ep-list .ep").first().click();
+      const both = "姉から手紙が届いた。止められる前の字。\n間の行。\n終わり。ほかの端末の字。\n";
+      await expect(page.locator("#msEditor")).toHaveValue(both);
+      await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
+      await expect(page.locator("#toast")).toHaveText("書きかけと、ほかで変わった分を合わせました");
+      await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 8000 });
+      expect(await readFakeFile(page, EPISODE)).toBe(both);
     });
 
     test("［戻さない］なら本文のまま、控えを消す", async ({ page }) => {

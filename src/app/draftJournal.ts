@@ -53,18 +53,20 @@ export interface JournalEntry {
   text: string;
   /** 書きかけのもとになった本文の SHA-256（添えていない控えは undefined） */
   base?: string;
+  /** もとのファイルの、git での中身の名前（控えたあとで話がほかで変わったとき、もとの本文を端末の git から引く。`draftBase.ts`） */
+  blob?: string;
 }
 
-/** 控えの頭に添える行。`<ハッシュ>` は本文の SHA-256（16進 64字） */
-export const JOURNAL_BASE_LINE = /^#novelai-draft base=([0-9a-f]{64})\n/;
+/** 控えの頭に添える行。`<ハッシュ>` は本文の SHA-256（16進 64字）、`blob` は無いこともある */
+export const JOURNAL_BASE_LINE = /^#novelai-draft base=([0-9a-f]{64})(?: blob=([0-9a-f]{40}))?\n/;
 
-export function encodeJournal(text: string, baseText: string | undefined, hashOf: (text: string) => string = sha256Text): string {
-  return baseText === undefined ? text : `#novelai-draft base=${hashOf(baseText)}\n${text}`;
+export function encodeJournal(text: string, baseText: string | undefined, hashOf: (text: string) => string = sha256Text, blob?: string): string {
+  return baseText === undefined ? text : `#novelai-draft base=${hashOf(baseText)}${blob ? ` blob=${blob}` : ""}\n${text}`;
 }
 
 export function decodeJournal(raw: string): JournalEntry {
   const head = JOURNAL_BASE_LINE.exec(raw);
-  return head ? { text: raw.slice(head[0].length), base: head[1]! } : { text: raw };
+  return head ? { text: raw.slice(head[0].length), base: head[1]!, ...(head[2] ? { blob: head[2] } : {}) } : { text: raw };
 }
 
 /**
@@ -125,6 +127,8 @@ export function createDraftJournal(
     timer?: JournalTimer;
     /** 書けない（`write`）・消せない（`clear`） */
     onError?: (error: unknown, kind: "write" | "clear") => void;
+    /** もとのファイルの、git での中身の名前 */
+    baseBlob?: () => string | undefined;
     /** 控えの名前（省けば {@link journalPathFor}） */
     file?: string;
     /** 書きかけのもとになっている本文（書くたびに聞く。保存が済むと変わる） */
@@ -151,8 +155,8 @@ export function createDraftJournal(
     return queue;
   };
 
-  const write = async (text: string, baseText: string | undefined): Promise<void> => {
-    const bytes = new TextEncoder().encode(encodeJournal(text, baseText, hashOf));
+  const write = async (text: string, baseText: string | undefined, blob: string | undefined): Promise<void> => {
+    const bytes = new TextEncoder().encode(encodeJournal(text, baseText, hashOf, blob));
     try {
       await store.writeFile(file, bytes, { mode: "overwrite" });
     } catch (error) {
@@ -182,8 +186,9 @@ export function createDraftJournal(
     pending = undefined;
     // もとの本文は、書きかけを受け取った時点のもの（並んで待つあいだに保存が済んでも変えない）
     const baseText = options.base?.();
+    const blob = options.baseBlob?.();
     writing++;
-    return enqueue(() => write(text, baseText).finally(() => void writing--));
+    return enqueue(() => write(text, baseText, blob).finally(() => void writing--));
   };
 
   const readEntry = async (): Promise<JournalEntry | undefined> => {

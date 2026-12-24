@@ -206,6 +206,8 @@ interface WritingPane {
   settleHeld?(): void;
   /** 変換中の字を、確定の合図を待たずに本文へ移す（話を離れるとき、合図が来ない端末で使う） */
   takeComposition?(): void;
+  /** 変換中の字も挟んだ本文（`value()` に変換中の字が無い面だけ） */
+  draftText?(): string;
   /**
    * 変換中の字をその場で確定する（欄から焦点を外すと、端末の日本語入力が確定する）。確定した字はカーソルの所に入り、
    * カーソルはそのうしろ。焦点は `refocus` で戻す（2026-11-30 作者の答え「その場で確定して切り替える」）
@@ -704,6 +706,7 @@ function mountRightLinePane(
     composing: () => pane.isComposing(),
     settleHeld: () => pane.settleHeld?.(),
     takeComposition: () => pane.takeComposition?.(),
+    draftText: () => pane.draftText?.() ?? pane.getText(),
     finishComposition() {
       if (element.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     },
@@ -1589,6 +1592,14 @@ export function mountEpisodeScreen(
   document.addEventListener("visibilitychange", onCaretHidden);
   for (const type of ["pointerup", "keyup", "input"] as const) host.addEventListener(type, touchCaret, true);
   const stopCaretBackground = appBackground(noteCaretNow);
+  // 変換中のまま裏に回った：右傍線の面の変換中の字は本文に無いので、控えにだけ書く（引継ぎ書 375章）
+  const keepComposing = () => {
+    const text = pane?.composing?.() ? pane.draftText?.() : undefined;
+    if (text !== undefined && text !== pane?.value()) void session?.keepDraft(text);
+  };
+  const onComposingHidden = () => (document.visibilityState === "hidden" ? keepComposing() : session?.resumeDraft());
+  document.addEventListener("visibilitychange", onComposingHidden);
+  const stopComposingBackground = appBackground(keepComposing);
   const editorEl = () => host.querySelector<HTMLElement>("#msEditor");
   const logPane = (what: string) => {
     if (!pane) return;
@@ -1664,8 +1675,24 @@ export function mountEpisodeScreen(
   };
   /** 編集者の提案の採否を書いているあいだ（続けて押しても、2度当てない） */
   let deciding = false;
+  let pressedAgain = false;
   boardBody.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
+    // 変換中なら、本文へ入りきってから押し直す（板が描き直されて押した所が無くなっていたら、何もしない）
+    if (pane && !pressedAgain && typingOutsideText(pane)) {
+      event.preventDefault();
+      void settleTyping(pane).then(() => {
+        if (!target.isConnected) return;
+        // 押し直しは1度だけ
+        pressedAgain = true;
+        try {
+          target.click();
+        } finally {
+          pressedAgain = false;
+        }
+      });
+      return;
+    }
     const all = readProposals(globalThis.localStorage);
     const dismiss = target.closest<HTMLElement>("[data-dismiss]")?.dataset.dismiss;
     if (dismiss) {
@@ -2136,7 +2163,19 @@ export function mountEpisodeScreen(
     const result = await markPosted({ store, workRoot: root, episodePath: path, site, ...(line !== undefined ? { caretLine: line } : {}), ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}) });
     options.toast(result.message);
   };
+  /**
+   * 道具・板を押したとき：変換中なら、その場で確定して本文へ入りきるのを待ち、焦点を戻す（引継ぎ書 375章）。右傍線の面の変換中の字は
+   * 本文に無いので、待たずに本文を書き換えると消えていた。変換中の字も本文に在る面（左傍線など）では、焦点に触らずに今までどおり動く
+   */
+  const typingOutsideText = (target: WritingPane): boolean => (target.composing?.() ?? false) && target.draftText !== undefined && target.draftText() !== target.value();
+  const settleTyping = async (target: WritingPane): Promise<void> => {
+    target.finishComposition?.();
+    if (!(await waitCommitted(() => target.composing?.() ?? false, committing))) target.takeComposition?.();
+    if (!destroyed) target.refocus?.();
+  };
   const copyOrPaste = async (id: "copy" | "paste", target: WritingPane): Promise<void> => {
+    if (typingOutsideText(target)) await settleTyping(target);
+    if (destroyed || pane !== target) return;
     const text = target.value();
     const { start, end } = target.selection();
     try {
@@ -2146,6 +2185,7 @@ export function mountEpisodeScreen(
         return;
       }
       const clip = await navigator.clipboard.readText();
+      if (destroyed || pane !== target) return;
       if (!clip) return options.toast("貼り付ける字がありません");
       const caret = start + clip.length;
       target.apply({ text: text.slice(0, start) + clip + text.slice(end), selStart: caret, selEnd: caret });
@@ -2154,6 +2194,8 @@ export function mountEpisodeScreen(
     }
   };
   const runTool = async (id: Exclude<ToolId, "consult">, target: WritingPane): Promise<void> => {
+    if (typingOutsideText(target)) await settleTyping(target);
+    if (destroyed || pane !== target) return;
     target.settleHeld?.();
     const text = target.value();
     const { start, end } = target.selection();
@@ -2248,6 +2290,8 @@ export function mountEpisodeScreen(
   };
   const carryTyped = (from: string, merged: string): string => {
     pane?.settleHeld?.();
+    // 裏に回った・焦点が外れたままで変換中の字が残っていたら、入れ替える前に本文へ移す
+    pane?.takeComposition?.();
     const live = pane?.value() ?? from;
     return carryText(from, live, merged) ?? keepLive(live);
   };
@@ -2351,7 +2395,8 @@ export function mountEpisodeScreen(
     }
     shown = from === undefined ? session.text() : carryTyped(from, session.text());
     if (shown !== session.text()) session.edit(shown);
-    else if (from !== undefined) void session.discardDraft(); // 合わせた本文は、もうファイルにある
+    // 合わせた本文は、もうファイルにある（待っていた字・変換中の字を移して保存待ちになっていたら、控えは残す）
+    else if (from !== undefined && session.status() === "保存済み") void session.discardDraft();
     pane.setText(shown);
     // 板を開いたまま話を開くと、本文より先に板を描いて付箋が0件のまま残る（2026-12-09 iPad 0.9.1）。本文を入れたあとに描き直す
     paintBoard();
@@ -2499,6 +2544,8 @@ export function mountEpisodeScreen(
       document.removeEventListener("visibilitychange", onCaretHidden);
       for (const type of ["pointerup", "keyup", "input"] as const) host.removeEventListener(type, touchCaret, true);
       stopCaretBackground();
+      stopComposingBackground();
+      document.removeEventListener("visibilitychange", onComposingHidden);
       document.removeEventListener("visibilitychange", onLogVisibility);
       host.removeEventListener("scroll", onPaneScroll, true);
       window.removeEventListener("scroll", onPageScroll);

@@ -223,7 +223,11 @@ export function mountImeSinkPane(
   /** 変換が終わってから、受け口を読み直して戻すまで（`commit`） */
   let composeEnding = false;
   /** 受け口を何も打っていない形（`idle`）に戻し、カーソルを真ん中（`sinkHome`）へ。試しでなければ見えない字2つとそのあいだ */
+  /** 確定の合図を待たずに本文へ移した字。遅れて来る合図で、2度入れない */
+  let taken: (TakenComposition & { inSink: boolean }) | undefined;
   const resetSink = () => {
+    // 移した字の合図を待つあいだは触らない（iOS は中身を書き換えると、変換中の字を確定してもう一度入れる）
+    if (taken) return;
     // 受け口を戻すときは、写している動きも終える（打った・押した・止まった）
     if (mapping && (sink.value !== idle || sink.selectionStart !== sinkHome || sink.selectionEnd !== sinkHome))
       log(`受け口を戻す（中身 ${sink.value.length}字・選び ${sink.selectionStart}-${sink.selectionEnd} → ${sinkHome}・${Math.round(performance.now())}ms）`);
@@ -259,8 +263,16 @@ export function mountImeSinkPane(
     pendingSpace = undefined;
     log("空白キーでの動きが始まったので、直前の空白1字は入れない");
   };
-  /** 確定の合図を待たずに本文へ移した字。遅れて来る合図で、2度入れない */
-  let taken: TakenComposition | undefined;
+  /** 受け口に残っている、まだ数えていない字 */
+  const uncounted = () => readSinkValue(sink.value, consumed, lines).inserted;
+  /** 合図が来ないまま次の字へ進む：移した字は数え終えたことにする */
+  const dropTaken = (deleting = false) => {
+    if (!taken) return;
+    // 受け口に残っている字は、もう本文に在る。⌫ で1字減っていたら、減った分も数える（`commit` が本文から1字消す）。
+    // ほかの減り方は、端末が受け口を空にしたとみなして数えない（次に打った字や本文を消さない）
+    if (uncounted().startsWith(taken.text) || (deleting && taken.inSink && uncounted().length === taken.text.length - 1)) consumed += taken.text.length;
+    taken = undefined;
+  };
   /** 受け口の中身を読んで、まだ当てていないことを本文に当て、受け口を空にする（変換していないときだけ） */
   const commit = () => {
     composeEnding = false;
@@ -288,10 +300,8 @@ export function mountImeSinkPane(
     changed();
   };
 
-  // 焦点が入り直したら、前の変換はもう終わっている（合図が来なかったときに、次の字を止めない）
-  sink.addEventListener("focus", () => (taken = undefined));
   sink.addEventListener("compositionstart", () => {
-    taken = undefined;
+    dropTaken();
     flushSpace();
     // 打ち始めたら写している動きを終える。残すと、変換中の字を ⌫ で消したあとの受け口の位置（端へ飛んで縮めた 1 など）を
     // 写し、原稿のカーソルが8字前へ跳んだ（2026-12-03 Mac の 0.2.48 の記録 44 → 36。引継ぎ書 246章）
@@ -320,8 +330,13 @@ export function mountImeSinkPane(
     // （端末によって compositionend と input の順が違うので、少し待ってから受け口の残りを読む）
     const data = e.data ?? "";
     state = taken ? settleTaken(state, taken, data) : commitSinkValue({ ...state, composing: false, compText: "" }, data);
+    if (!taken) consumed += data.length;
+    else {
+      // 移した字の合図：受け口に残っている分だけを、本文へ移した数に足す
+      const moved = [data, taken.text].find((text) => text !== "" && uncounted().startsWith(text));
+      consumed += moved?.length ?? 0;
+    }
     taken = undefined;
-    consumed += data.length;
     if (data) log(`確定「${data}」（受け口）`);
     // 描き直しの中で、待たせていたカーソル送りもする（変換が終わったので）
     changed();
@@ -330,7 +345,11 @@ export function mountImeSinkPane(
     window.setTimeout(commit, 0);
   });
   sink.addEventListener("input", (e) => {
-    if (!state.composing && !(e as InputEvent).isComposing) commit();
+    if (state.composing || (e as InputEvent).isComposing) return;
+    // 確定の合図より先に来る、変換の字の知らせは数えない（合図のほうで見る）
+    if (taken && /Composition/.test((e as InputEvent).inputType)) return;
+    dropTaken(((e as InputEvent).inputType ?? "").startsWith("delete"));
+    commit();
   });
   sink.addEventListener("beforeinput", (e) => {
     flushSpace();
@@ -423,7 +442,7 @@ export function mountImeSinkPane(
     const now = performance.now();
     if (now - lastAwayAt > JUMP_QUIET_MS) jumped = false;
     if (start !== sinkHome || end !== sinkHome) lastAwayAt = now;
-    if (state.composing || tapping || composeEnding) return;
+    if (state.composing || taken || tapping || composeEnding) return;
     if (ignoreNext) {
       ignoreNext = false;
       return;
@@ -629,10 +648,12 @@ export function mountImeSinkPane(
     },
     isComposing: () => state.composing,
     settleHeld: flushSpace,
+    draftText: () => sinkDisplayState(state).text,
     takeComposition() {
       const done = takeComposition(state);
       if (!done) return;
-      ({ state, taken } = done);
+      state = done.state;
+      taken = { ...done.taken, inSink: uncounted().startsWith(done.taken.text) };
       log(`確定「${taken.text}」（合図を待たない）`);
       changed();
     },

@@ -3,6 +3,7 @@ import git from "isomorphic-git";
 import { describe, expect, it } from "vitest";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import { listDeleted, restoreDeleted } from "../src/platform/restoreDeleted";
+import { noteTouched } from "../src/platform/touchedPaths";
 import { author } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
 
@@ -36,10 +37,13 @@ describe("無くなった物を数える", () => {
     expect(await listDeleted(where)).toEqual(["甲/本文/第2話.txt"]);
     expect(await listDeleted({ ...where, root: "書庫" })).toEqual(["乙/本文/第1話.txt", "甲/本文/第2話.txt"]);
   });
-  it("名前を替えただけの話は数えない", async () => {
+  it("名前を替えただけの話は数えない。［両方残す］の別ファイルが同じ中身で在っても、無くなった話は数える", async () => {
     const { drop, put, where } = await setup();
     await drop("甲/本文/第2話.txt");
+    await put("甲/本文/第2話.conflict-2026-12-24-0800.txt", "二\n");
+    expect(await listDeleted(where)).toEqual(["甲/本文/第2話.txt"]);
     await put("甲/本文/第2話 灯台.txt", "二\n");
+    await noteTouched(where.fs, "/書庫", "甲/本文/第2話 灯台.txt"); // アプリの名前替えは、新しい名前も控えに書く
     expect(await listDeleted(where)).toEqual([]);
   });
   it("在るか調べられなければ投げる", async () => {

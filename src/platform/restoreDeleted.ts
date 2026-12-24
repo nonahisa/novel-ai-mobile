@@ -3,6 +3,7 @@ import git from "isomorphic-git";
 import { FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 import { gitCache } from "./gitCache";
 import type { createGitFs } from "./gitFs";
+import { readTouched } from "./touchedPaths";
 import { isRecoveryPath } from "./workPush";
 
 /**
@@ -10,7 +11,8 @@ import { isRecoveryPath } from "./workPush";
  *
  * - 中身は、端末の git の最後の版（HEAD＝前に同期した GitHub の版）に在る。通信しない
  * - **戻すのは無くなった物だけ**。いま在る物には触れない（無いときだけ作る）
- * - 名前を替えただけの物は、無くなった物に数えない（同じ中身が、前の版に無い名前で在る）
+ * - 名前を替えただけの物は、無くなった物に数えない（同じ中身が、前の版に無く、アプリが書いた控えに在る名前で在る。［両方残す］の
+ *   別ファイルは控えに無いので、これに当たらない）
  * - 在るかを調べられないときは投げる（在る話を「無い」とみなさない）
  */
 type GitFs = ReturnType<typeof createGitFs>;
@@ -45,6 +47,7 @@ export async function listDeleted({ store, fs, root, base = "" }: Where): Promis
     folders.set(folder, [...(folders.get(folder) ?? []), path]);
   }
   const known = new Set(before.map((path) => path.normalize("NFC")));
+  const touched = new Set((await readTouched(fs, dir)).map((path) => path.normalize("NFC")));
   const gone: string[] = [];
   const added: string[] = [];
   for (const [folder, paths] of folders) {
@@ -61,7 +64,7 @@ export async function listDeleted({ store, fs, root, base = "" }: Where): Promis
       if (await missing(store, joinStorePath(repo, path))) gone.push(path);
     }
     const prefix = folder === repo ? "" : `${folder.slice(repo.length + 1)}/`;
-    for (const name of names) if (!known.has(`${prefix}${name}`.normalize("NFC"))) added.push(`${folder}/${name}`);
+    for (const name of names) if (!known.has(`${prefix}${name}`.normalize("NFC")) && touched.has(`${prefix}${name}`.normalize("NFC"))) added.push(`${folder}/${name}`);
   }
   if (gone.length === 0 || added.length === 0) return gone.sort();
   const renamed = new Set<string>();

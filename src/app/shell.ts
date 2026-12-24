@@ -2388,11 +2388,25 @@ async function sendRepo(
 
 /** 無くなった物を戻し、結果の1行を返す（`restoreDeleted.ts`）。`paths` はリポジトリの中の道 */
 async function restoreInto(store: FileStore, root: string, paths: readonly string[]): Promise<string> {
-  const { restored, failed } = await restoreDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root }, paths);
+  const repo = root.split("/")[0]!;
+  const full = (path: string) => `${repo}/${path}`.normalize("NFC");
+  /*
+    **前に同期した中身で戻す前に、端末に残っている新しい中身を先に見せる**（［あとで］と答えた物も、もう一度訊く）。先に古い中身で
+    戻すと、話が「在る」ようになって、残っていた新しい字は二度と訊かれない。また［あとで］なら、その話は戻さない
+  */
+  for (const path of [...rescueLater]) if (path.startsWith(`${repo}/`)) rescueLater.delete(path);
+  rescues.delete(repo);
+  const rescued = await rescueOnce(store, root);
+  const back = paths.filter((path) => rescued.restored.includes(full(path)));
+  const held = paths.filter((path) => rescueLater.has(full(path)));
+  const wanted = paths.filter((path) => !back.includes(path) && !held.includes(path));
+  const result = await restoreDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root }, wanted);
+  const restored = [...back, ...result.restored];
+  const failed = result.failed;
   // 戻した分を「書いた字」に数えない・一覧を数え直す（受信のあとと同じ）
   if (restored.length > 0) await afterIntegrated(store, root.split("/")[0]!)({ kind: "fetched" });
   if (failed.length > 0) noteFailure("無くなった話を戻す", "戻せなかった", { 作品: root, 数: String(failed.length) });
-  return `${restored.length}件を戻しました${failed.length > 0 ? `。${failed.length}件は戻せませんでした` : ""}。まだ送信していません`;
+  return [`${restored.length}件を戻しました`, ...(failed.length > 0 ? [`${failed.length}件は戻せませんでした`] : []), ...(held.length > 0 ? [`${held.length}件は［あとで］なので戻していません`] : []), "まだ送信していません"].join("。");
 }
 
 /**
@@ -2448,12 +2462,16 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
       return answer === true;
     };
     const outcome = await sendRepo(root, token, state === "unreadable" ? undefined : state, fs, confirm);
-    if (restoring) return restoreInto(store, root, [...restoring.stories, ...restoring.others]);
+    if (restoring) {
+      // 2件以上なら、自分で消した物も混ざりうるので選んでもらう
+      const lost = [...restoring.stories, ...restoring.others];
+      return (lost.length === 1 ? await restoreInto(store, root, lost) : await pickAndRestore(lost)) ?? told(kind, outcome);
+    }
     return told(kind, outcome);
   };
   /** ［無くなった話を戻す］：無くなった物を並べ、選んだ物だけを戻す。やめれば undefined */
-  const pickAndRestore = async (): Promise<string | undefined> => {
-    const lost = await listDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root });
+  const pickAndRestore = async (found?: readonly string[]): Promise<string | undefined> => {
+    const lost = found ?? (await listDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root }));
     if (lost.length === 0) return "無くなった話はありません";
     const base = root.includes("/") ? root.slice(root.indexOf("/") + 1).length + 1 : 0;
     const options = lost.map((path) => ({ id: path, label: path.slice(base).replace(/\.(txt|md)$/i, ""), checked: true }));

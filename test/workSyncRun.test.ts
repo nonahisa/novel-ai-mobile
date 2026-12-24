@@ -339,6 +339,82 @@ test("版の見出しは送る話の名前（3話より多ければ ほかN話�
   expect(pushMessage(["a/1.txt", "a/2.txt", "a/3.txt", "a/4.txt", "a/5.txt"])).toBe("モバイル版で書いた：1・2・3 ほか2話");
 });
 
+describe("GitHub の枝が、前に同期した版より古い版へ戻された（引継ぎ書 371章）", () => {
+  const rewind = async () => {
+    const env = await setup();
+    const old = await git.resolveRef({ fs: env.fs, dir: DIR, ref: "HEAD" });
+    // 2つめの版まで同期してから、GitHub の枝だけが1つめへ戻る
+    await env.fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("一\nあとから書いた分\n"));
+    await env.fs.promises.writeFile(`${DIR}/本文/第3話 舟.txt`, utf8("三\n"));
+    for (const filepath of ["本文/第1話 手紙.txt", "本文/第3話 舟.txt"]) await git.add({ fs: env.fs, dir: DIR, filepath });
+    const synced = await git.commit({ fs: env.fs, dir: DIR, message: "2つめ\n", author, committer: author });
+    const story = async () => new TextDecoder().decode((await env.fs.promises.readFile(`${DIR}/本文/第1話 手紙.txt`)) as Uint8Array);
+    const fetch = (extra: object) => fetchWork({ fs: env.fs, root: WORK, base: BASE, token: "t", store: env.store, storeDir: `works/${WORK}`, rewoundRecheckMs: 0, fetchHead: async () => {
+      await git.writeRef({ fs: env.fs, dir: DIR, ref: "refs/remotes/origin/main", value: old, force: true });
+      return old;
+    }, ...extra });
+    return { ...env, old, synced, story, fetch };
+  };
+  test("自動の受信・全体同期・引き下げは取り込まない。本文も手元の版もそのまま", async () => {
+    const { fs, synced, story, fetch } = await rewind();
+    for (const extra of [{ fastForwardOnly: true }, {}, { confirmRewound: async () => false }]) {
+      const outcome = await fetch(extra);
+      expect(outcome).toEqual({ kind: "rewound" });
+      expect(outcomeText(outcome)).toContain("古くなっている");
+    }
+    expect(await story()).toBe("一\nあとから書いた分\n");
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(synced);
+  });
+  test("同期の画面で［古い版に合わせる］を選んだときだけ取り込む", async () => {
+    const { story, fetch } = await rewind();
+    expect((await fetch({ confirmRewound: async () => true })).kind).toBe("fetched");
+    expect(await story()).toBe("一\n");
+  });
+  test("取り込まなければ、取ってきた版の印も戻す。書きかけのある話が「競合」にならず、競合の画面から古い版が入らない", async () => {
+    const { fs, synced, fetch } = await rewind();
+    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("一\nあとから書いた分\n書きかけ\n"));
+    expect(await fetch({ fastForwardOnly: true })).toEqual({ kind: "rewound" });
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" })).toBe(synced);
+    expect(await listConflicts(fs, WORK, BASE)).toEqual([]);
+  });
+  test("聞き直しで通信が切れても・窓が出ているあいだに落ちても、古い版の印を残さない", async () => {
+    const { fs, synced, old, fetch } = await rewind();
+    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("一\nあとから書いた分\n書きかけ\n"));
+    const mark = () => git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" });
+    let times = 0;
+    const cut = async () => {
+      if (times++ > 0) throw new TypeError("Failed to fetch");
+      await git.writeRef({ fs, dir: DIR, ref: "refs/remotes/origin/main", value: old, force: true });
+      return old;
+    };
+    expect((await fetch({ fetchHead: cut, confirmRewound: async () => true })).kind).toBe("failed");
+    expect([await mark(), await listConflicts(fs, WORK, BASE)]).toEqual([synced, []]);
+    let during: string | undefined;
+    await fetch({ confirmRewound: async () => ((during = await mark()), false) });
+    expect(during).toBe(synced);
+  });
+  test("手元の歴史が途切れていても、GitHub が「古い」と答えれば取り込まない。「新しい」なら取り込む", async () => {
+    const { story, fetch, old } = await rewind();
+    const answer = (relation: string) => ({ fetchHead: async (_target: unknown, onRelation: (one: string) => void) => (onRelation(relation), old) });
+    expect(await fetch(answer("behind"))).toEqual({ kind: "rewound" });
+    expect(await story()).toBe("一\nあとから書いた分\n");
+    expect((await fetch(answer("ahead"))).kind).toBe("fetched");
+  });
+  test("送った直後の古い答えなら、もう一度聞いて新しい版に替わっていれば、訊かない", async () => {
+    const { synced, old, fetch } = await rewind();
+    let asked = 0;
+    const heads = [old, synced];
+    expect(await fetch({ fetchHead: async () => heads.shift()!, confirmRewound: async () => (asked++, true) })).toEqual({ kind: "up_to_date" });
+    expect(asked).toBe(0);
+  });
+  test("送るときは「GitHub のほうが新しい」と言わない", async () => {
+    const { fs, send, story } = await rewind();
+    await fs.promises.writeFile(`${DIR}/本文/第2話 灯.txt`, utf8("二\n続き\n"));
+    expect(await send()).toEqual({ kind: "rewound" });
+    expect(await story()).toBe("一\nあとから書いた分\n");
+  });
+});
+
 describe("台帳だけを送る（編集者メニューの「6. 校閲終了・作者へ返却」。設計書 13.4）", () => {
   test("台帳（.aiwriter）だけが変わっていれば、それだけを送る", async () => {
     const { gh, fs } = await setup("https://github.com/sakka/toudai.git");

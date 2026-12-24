@@ -4,6 +4,8 @@ import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import type { FileStore } from "./fileStore";
 import { nextAction, type ApiFailureKind, type ApiFetch, type CommitIdentity } from "./githubCommitApi";
+import type { RemoteRelation } from "./fetchIncremental";
+import { isRewound } from "./rewoundRemote";
 import { massDeletionCount, type MassDeletion } from "./massDelete";
 import { collectChanges, pushWork } from "./workPush";
 import { changesOutsideLedger, LEDGER_DIRECTORY } from "../shared";
@@ -85,6 +87,8 @@ export type SyncOutcome =
   | { kind: "conflict_markers"; paths: string[] }
   /** 前の保存の途中で無くなったファイルが無いかを調べられなかった（`rescueLost.ts`）。何も動かしていない */
   | { kind: "unchecked_loss" }
+  /** GitHub の版が、この端末で前に同期した版より古くなっている（`rewoundRemote.ts`）。取り込んでいない・送っていない */
+  | { kind: "rewound" }
   | { kind: "failed"; reason: ApiFailureKind };
 
 /** 作者に出す1行（説明の文を並べない。次の操作が分かる短さ） */
@@ -114,6 +118,8 @@ export function outcomeText(outcome: SyncOutcome): string {
       return `${massDeletionCount(outcome.found)}、この端末から無くなっているので、送信を止めました。GitHub からは消していません。自分で消したのなら、同期の画面の［GitHub へ送信］から同期できます`;
     case "conflict_markers":
       return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
+    case "rewound":
+      return "GitHub の版が、この端末で前に同期した版より古くなっているので、同期していません。端末の話はそのままです。パソコンなどで GitHub を新しい版へ戻してから、もう一度同期してください";
     case "unchecked_loss":
       return "この端末から無くなったファイルが無いかを調べられなかったので、同期していません。もう一度押してください";
     case "failed":
@@ -151,13 +157,17 @@ export async function fetchWork(
     /** 置き場（`FileStore`）の側のリポジトリの道。省けばリポジトリの名前 */
     storeDir?: string;
     /** 向こうの版を取ってくる（省けば git の浅い取得）。テストで替える */
-    fetchHead?: (target: RepoTarget) => Promise<string>;
+    fetchHead?: (target: RepoTarget, onRelation: (relation: RemoteRelation) => void) => Promise<string>;
     /**
      * 自動の取得（設計書 6章「早送りできるときだけ取り込む」）。こちらに送っていない変更（原稿でも設定でも）が
      * ある作品には触れない。触れずに取り込めなければ `held`（取ってきた版は refs/remotes に入るので、
      * ［取ってくる］・競合の画面で使える）。決め方は `autoFetchAllows`
      */
     fastForwardOnly?: boolean;
+    /** GitHub の版が、前に同期した版より古いとき、それでも取り込むか。省けば取り込まない（自動の受信・全体同期・引き下げ） */
+    confirmRewound?: () => Promise<boolean>;
+    /** 訊く前に、枝の版をもう一度聞くまでの待ち（送った直後の、GitHub の古い答えと取り違えない） */
+    rewoundRecheckMs?: number;
     /** 段ごとにかかった時間（取得・下調べ・書き込み・索引のそろえ。作品一覧の時間の記録 works-log へ。引継ぎ書 264章） */
     timing?: (stage: string, ms: number) => void;
   }
@@ -172,14 +182,40 @@ export async function fetchWork(
     deps.timing?.(stage, now - started);
     started = now;
   };
+  const synced = await git.resolveRef({ fs: deps.fs, dir, ref: "HEAD" }).catch(() => undefined);
+  const remoteRef = `refs/remotes/origin/${target.branch}`;
+  const known = await git.resolveRef({ fs: deps.fs, dir, ref: remoteRef }).catch(() => undefined);
+  /** 向こうの版を取り、前に同期した版より古いかも見る。GitHub の答えを先に信じ、聞けなければ手元の歴史で見る */
+  const look = async (): Promise<{ theirs: string; rewound: boolean }> => {
+    let relation: RemoteRelation | undefined;
+    const onRelation = (answer: RemoteRelation) => void (relation = answer);
+    const head = deps.fetchHead
+      ? await deps.fetchHead(target, onRelation)
+      : await fetchRemoteHead({ fs: deps.fs, dir, ...target, token: deps.token, onRelation });
+    if (!synced || head === synced || relation === "ahead") return { theirs: head, rewound: false };
+    const rewound = relation === "behind" || (relation === undefined && (await isRewound(deps.fs, dir, synced, head)));
+    // 戻されていたら、取ってきた版の印をすぐ戻す（待つ・訊くあいだに落ちても残さない）。残すと、競合の札と競合を選ぶ画面が古い版と
+    // 比べ、選び終えたときに古い版が丸ごと入る
+    if (rewound) await mark(known && known !== head ? known : synced);
+    return { theirs: head, rewound };
+  };
+  const mark = (value: string) => git.writeRef({ fs: deps.fs, dir, ref: remoteRef, value, force: true });
   try {
-    theirs = deps.fetchHead
-      ? await deps.fetchHead(target)
-      : await fetchRemoteHead({ fs: deps.fs, dir, ...target, token: deps.token });
+    let seen = await look();
+    lap("取得");
+    if (seen.rewound && deps.confirmRewound) {
+      // 送った直後は、GitHub が少しのあいだ前の版を答えることがある（289章）。訊く前に、もう一度だけ聞く
+      await new Promise((resolve) => setTimeout(resolve, deps.rewoundRecheckMs ?? 3000));
+      seen = await look();
+    }
+    if (seen.rewound) {
+      if (!(await deps.confirmRewound?.())) return { kind: "rewound" };
+      await mark(seen.theirs);
+    }
+    theirs = seen.theirs;
   } catch (error) {
     return { kind: "failed", reason: fetchFailure(error) };
   }
-  lap("取得");
   const storeDir = deps.storeDir ?? deps.root.split("/")[0]!;
   const touched = await readTouched(deps.fs, dir);
   if (deps.fastForwardOnly) {
@@ -310,8 +346,11 @@ export async function sendWork(
       return { kind: "pushed", adopted: result.adopted };
     case "nothing_to_push":
       return { kind: "nothing_to_push" };
-    case "behind":
-      return { kind: "behind" };
+    case "behind": {
+      // GitHub のほうが新しいのか、古い版へ戻されているのか
+      const synced = result.remoteHead ? await git.resolveRef({ fs: deps.fs, dir, ref: "HEAD" }).catch(() => undefined) : undefined;
+      return { kind: synced && (await isRewound(deps.fs, dir, synced, result.remoteHead!)) ? "rewound" : "behind" };
+    }
     case "mass_delete":
     case "conflict_markers":
       return result;

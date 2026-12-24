@@ -38,7 +38,11 @@ export interface IncrementalFetchInput {
    * 「もう持っている」と取得を飛ばしていた（2026-12-09 夜 Mac の写しで、送った版が3分後の自動の受信まで手元に無かった。引継ぎ書 289章）
    */
   knownHead?: string;
+  /** 手元の枝の版から見た、あちらの版（GitHub の compare の答え）。聞けなければ呼ばない。`behind` は、前に同期した版より古い */
+  onRelation?: (relation: RemoteRelation) => void;
 }
+
+export type RemoteRelation = "ahead" | "behind" | "diverged" | "identical";
 
 const enc = encodeURIComponent;
 
@@ -81,24 +85,30 @@ export async function fetchIncrementally(input: IncrementalFetchInput): Promise<
     remoteHead = typeof refData?.object?.sha === "string" ? refData.object.sha : undefined;
   }
 
+  let local: string | undefined;
+  try {
+    local = await git.resolveRef({ fs, dir, ref: `refs/heads/${branch}` });
+  } catch {
+    local = undefined;
+  }
+  const relate = async (): Promise<RemoteRelation | undefined> => {
+    const compare = (await apiGet(input, `${repoPath}/compare/${local}...${remoteHead}`)) as { status?: unknown } | undefined;
+    const known = (["ahead", "behind", "diverged", "identical"] as const).find((one) => one === compare?.status);
+    if (known) input.onRelation?.(known);
+    return known;
+  };
+
   let depth: number | undefined = 1;
   if (remoteHead) {
     // 1. もう持っている版なら取りに行かない
     if (await hasCommit(fs, dir, remoteHead)) {
       await git.writeRef({ fs, dir, ref: remoteRef, value: remoteHead, force: true });
+      // 手元に在るのに、いまの枝の版ではない：古い版へ戻されたのかもしれない（浅い歴史では、手元だけでは分からない）
+      if (local && local !== remoteHead && input.onRelation) await relate();
       return remoteHead;
     }
     // 2. 手元の枝の版の子孫なら、新しい分だけ
-    let local: string | undefined;
-    try {
-      local = await git.resolveRef({ fs, dir, ref: `refs/heads/${branch}` });
-    } catch {
-      local = undefined;
-    }
-    if (local) {
-      const compare = (await apiGet(input, `${repoPath}/compare/${local}...${remoteHead}`)) as { status?: unknown } | undefined;
-      if (compare?.status === "ahead") depth = undefined;
-    }
+    if (local && (await relate()) === "ahead") depth = undefined;
   }
   await input.gitFetch(depth);
   return git.resolveRef({ fs, dir, ref: remoteRef });

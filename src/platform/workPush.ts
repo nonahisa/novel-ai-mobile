@@ -194,13 +194,15 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
   const deleted = changes.flatMap((change) => ("deleted" in change ? [change.path] : []));
   if (deleted.length === 0) return undefined;
   const added = new Set(changes.flatMap((change) => ("deleted" in change ? [] : [change.oid])));
+  const asked = new Set((input.askDeleted ?? []).map((path) => path.normalize("NFC")));
   const gone: string[] = [];
   for (const path of deleted) {
     const oid = added.size > 0 ? await headBlobOid(fs, dir, head, path) : undefined;
-    if (!oid || !added.has(oid)) gone.push(path);
+    // 無くなったのかもしれない物は、同じ中身の別ファイル（［両方残す］の写しなど）が在っても、名前替えとみなさない
+    if (!oid || !added.has(oid) || asked.has(path.normalize("NFC"))) gone.push(path);
   }
   const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => !isRecoveryPath(path) && (!filter || filter(path)));
-  return massDeletion(before, gone, new Set(input.askDeleted ?? []));
+  return massDeletion(before, gone, asked);
 }
 
 /** 索引の中身の名前が、前の版と違う道（原稿は読まない。大きい書庫で1件ずつそろえ直すと、分の単位で止まって見える） */

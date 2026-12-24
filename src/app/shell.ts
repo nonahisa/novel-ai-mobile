@@ -2315,6 +2315,10 @@ function rescueOnce(store: FileStore, root: string): Promise<RescueResult> {
       if (result.untold && result.untold.length > 0) {
         void tell(`次のファイルが、この端末から無くなっています。前の保存が途中で止まったせいかもしれません。残っていた中身がどのファイルの物か決められないので、戻していません。自分で消したのなら、このままで構いません\n${names(result.untold)}`);
       }
+      if (result.failed && result.failed.length > 0) {
+        noteFailure("無くなったファイルを戻す", "書けなかった", { 作品: repo, 数: String(result.failed.length) });
+        void tell(`無くなっていたファイルを戻せませんでした（空きが足りないのかもしれません）。中身は端末に残っていて、次に開いたときにもう一度戻します\n${names(result.failed)}`);
+      }
       if (result.unsure.length > 0) noteFailure("無くなったファイルを戻す", "戻さなかったファイルが在る", { 作品: repo, 数: String(result.unsure.length) });
       if (result.restored.length > 0) {
         touchWorkList(repo);

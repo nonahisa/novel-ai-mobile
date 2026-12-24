@@ -3,6 +3,7 @@ import git from "isomorphic-git";
 import { describe, expect, it, vi } from "vitest";
 import { encodeJournal, journalPathFor } from "../src/app/draftJournal";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
+import { renameEpisodeWithLedgers } from "../src/platform/episodeRename";
 import { likeness, rescueLostFiles, rescueQuestion, type RescueOptions } from "../src/platform/rescueLost";
 import { noteTouched } from "../src/platform/touchedPaths";
 import { pushWork } from "../src/platform/workPush";
@@ -205,8 +206,42 @@ describe("取りこぼさない（2回目のレビュー）", () => {
     expect(await full({ ask: async () => undefined })).toEqual({ restored: [], unsure: ["作品/本文/第2話.txt"], again: true });
     expect((await full({ ask: yes })).restored).toEqual(["作品/本文/第2話.txt"]);
   });
+  it("［戻す］のあと・黙って戻すときに書けなければ、知らせる側へ返し、次の機会にもう一度戻す", async () => {
+    for (const certain of [true, false]) {
+      const { store, put, lose, full } = await setup();
+      const saved = story("弟", "　書き足した。\n");
+      await lose("本文/第2話.txt", saved);
+      if (certain) await put(journalPathFor("作品/本文/第2話.txt"), saved);
+      const writeFile = store.writeFile.bind(store);
+      store.writeFile = async () => Promise.reject(new Error("空きが無い（作り物）"));
+      const lost = ["作品/本文/第2話.txt"];
+      expect(await full({ ask: yes })).toEqual({ restored: [], unsure: lost, failed: lost, again: true });
+      store.writeFile = writeFile;
+      expect((await full({ ask: yes })).restored).toEqual(lost);
+    }
+  });
+  it("［戻さない］は、ほかの物が済まずに調べ直す回でも覚えている", async () => {
+    const { lose, full } = await setup();
+    await lose("本文/第2話.txt", story("弟", "　書き足した。\n"));
+    await lose("設定/characters/char_002.json", person("char_002", "弟", "メモ"));
+    const ask = vi.fn(async (path: string) => (path.endsWith("第2話.txt") ? false : undefined));
+    for (let n = 0; n < 3; n++) expect((await full({ ask })).unsure).toHaveLength(2);
+    expect(ask.mock.calls.filter(([path]) => path.endsWith("第2話.txt"))).toHaveLength(1);
+  });
+  it("アプリで名前だけ変えた話は、残りが在っても、無くなった物に数えない・訊かない・知らせない", async () => {
+    for (const rest of [START["本文/第2話.txt"]!.slice(0, 20), "　関わりの無い残り。\n"]) {
+      const { store, fs, put, full } = await setup();
+      await put("作品/.aiwriter/config.json", "{}");
+      await put("作品/本文/.novelai-recovery/.tmp-x", rest);
+      const beforeWrite = async (path: string) => noteTouched(fs, DIR, path.slice(REPO.length + 1));
+      expect((await renameEpisodeWithLedgers({ store, root: REPO, path: "作品/本文/第2話.txt", subtitle: "灯台", beforeWrite })).ok).toBe(true);
+      const ask = vi.fn(yes);
+      expect(await full({ ask })).toEqual({ restored: [], unsure: [], untold: [] });
+      expect(ask).not.toHaveBeenCalled();
+    }
+  });
   it("済んだ印が壊れていたら、投げずに調べ直す", async () => {
-    for (const broken of ["", "null", '{"unsure":[', "{}"]) {
+    for (const broken of ["", "null", '{"unsure":[', "{}", '{"unsure":[]}']) {
       const { fs, lose, full } = await setup();
       await lose("本文/第2話.txt", story("弟", "　書き足した。\n"));
       await fs.promises.writeFile(`${DIR}/.git/novelai-rescued.json`, broken);

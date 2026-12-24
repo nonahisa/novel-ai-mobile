@@ -36,6 +36,8 @@ export interface RescueResult {
   unsure: string[];
   /** そのうち、作者にまだ見せていない物（訊けなかった。1度は知らせる） */
   untold?: string[];
+  /** 戻そうとして書けなかった物。中身は一時ファイルに残っている（次の機会にもう一度） */
+  failed?: string[];
   /** 調べが済まなかった（読めない物があった・［あとで］など）。次の機会にもう一度 */
   again?: boolean;
 }
@@ -56,7 +58,7 @@ export function rescueQuestion(title: string, text: string): string {
   const body = lines.length > 3 ? [...lines.slice(0, 2), "…", lines[lines.length - 1]!] : lines;
   return [
     `「${title}」が、この端末から無くなっています。前の保存が途中で止まったせいかもしれません。`,
-    `残っていた中身（${text.length.toLocaleString("ja-JP")}字）で戻しますか？ 自分で消した・名前を変えたのなら、［戻さない］を押してください。`,
+    `残っていた中身（この話の物とは限りません。${text.length.toLocaleString("ja-JP")}字）で戻しますか？ 自分で消した・名前を変えたのなら、［戻さない］を押してください。`,
     "",
     ...body.map(clip),
   ].join("\n");
@@ -143,8 +145,16 @@ async function textIfAny(store: FileStore, path: string): Promise<string | undef
   }
 }
 
-/** 済んだ印。無ければ undefined。在るのに読めなければ投げる */
-async function readDone(fs: GitFs, dir: string): Promise<string[] | undefined> {
+interface Progress {
+  /** 調べ終えた。もう調べない */
+  done: boolean;
+  unsure: string[];
+  /** ［戻さない］と答えた物。調べ直す回でも、もう訊かない */
+  declined: string[];
+}
+
+/** 済んだ印と答え。無ければ undefined。在るのに読めなければ投げる */
+async function readProgress(fs: GitFs, dir: string): Promise<Progress | undefined> {
   let text: string;
   try {
     text = (await fs.promises.readFile(`${dir}/.git/${DONE_FILE}`, "utf8")) as string;
@@ -153,8 +163,9 @@ async function readDone(fs: GitFs, dir: string): Promise<string[] | undefined> {
     throw error;
   }
   try {
-    const unsure = (JSON.parse(text) as { unsure?: unknown }).unsure;
-    if (Array.isArray(unsure)) return unsure.filter((path): path is string => typeof path === "string");
+    const { done, unsure, declined } = JSON.parse(text) as Partial<Record<keyof Progress, unknown>>;
+    const paths = (value: unknown): value is string[] => Array.isArray(value) && value.every((path) => typeof path === "string");
+    if (typeof done === "boolean" && paths(unsure) && paths(declined)) return { done, unsure, declined };
   } catch {
     // 途中で切れた印。同期を止め続けないよう、無いとみなして調べ直す
   }
@@ -179,10 +190,10 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
   } catch {
     return { restored: [], unsure: [] };
   }
-  const done = await readDone(fs, dir);
-  if (done) {
+  const progress = await readProgress(fs, dir);
+  if (progress?.done) {
     const unsure: string[] = [];
-    for (const path of done) if (await gone(store, path)) unsure.push(path);
+    for (const path of progress.unsure) if (await gone(store, path)) unsure.push(path);
     return { restored: [], unsure };
   }
 
@@ -197,6 +208,8 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
   const candidates: Candidate[] = [];
   const unsure: string[] = [];
   const untold: string[] = [];
+  const failed: string[] = [];
+  const declined = new Set(progress?.declined ?? []);
   let finished = true;
   for (const [folder, known] of byFolder) {
     const recovery = joinStorePath(folder, RECOVERY_DIRECTORY_NAME);
@@ -231,7 +244,7 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
     for (let at = 0; at < wanted.length; at += READ_PARALLEL) {
       others.push(...(await Promise.all(wanted.slice(at, at + READ_PARALLEL).map(async (name) => ({ name, text: (await textIfAny(store, joinStorePath(folder, name))) ?? "" })))));
     }
-    const fresh = new Set(others.filter(({ name }) => !known.has(`${folder}/${name}`.normalize("NFC"))).map(({ text }) => text));
+    const fresh = new Set(others.filter(({ name }) => !inHead.has(`${folder}/${name}`.normalize("NFC"))).map(({ text }) => text));
     const evidence: { path: string; drafts: { text: string; base?: string }[]; before: string[] }[] = [];
     for (const path of lost) {
       const drafts = (await Promise.all(journalPathsFor(path).map((file) => textIfAny(store, file)))).filter((text): text is string => text !== undefined).map(decodeJournal);
@@ -270,6 +283,10 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
     for (const path of lost) {
       const mine = contents.filter((temp) => temp.owner === path).sort((a, b) => b.at - a.at);
       const best = mine[0];
+      if (declined.has(path)) {
+        if (inHead.has(path)) unsure.push(path);
+        continue;
+      }
       const doubtful = !best || unreadable || mine[1]?.at === best.at || contents.some((temp) => temp.owner === undefined && temp.at >= best.at);
       if (best && !doubtful) candidates.push({ path, file: best.file, text: best.text, certain: best.certain });
       else {
@@ -283,16 +300,25 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
   for (const { path, file, text, certain } of candidates) {
     const answer = certain || (await options.ask?.(path, text));
     if (answer === undefined) finished = false;
+    if (answer === false) declined.add(path);
+    if (!answer) {
+      if (inHead.has(path) && (await gone(store, path))) unsure.push(path);
+      continue;
+    }
     try {
-      if (!answer) throw new Error("戻さない");
       await store.writeFile(path, await store.readFile(file), { mode: "create" });
       restored.push(path);
     } catch {
-      if (inHead.has(path) && (await gone(store, path))) unsure.push(path);
+      // 訊いているあいだに同じ所へ書かれたのなら、そちらを残す。書けなかったのなら、次の機会にもう一度
+      if (await gone(store, path)) {
+        failed.push(path);
+        finished = false;
+        if (inHead.has(path)) unsure.push(path);
+      }
       continue;
     }
     await store.deleteFile(file).catch(() => undefined);
   }
-  if (finished) await fs.promises.writeFile(`${dir}/.git/${DONE_FILE}`, JSON.stringify({ unsure }));
-  return { restored, unsure, ...(finished ? { untold } : { again: true }) };
+  await fs.promises.writeFile(`${dir}/.git/${DONE_FILE}`, JSON.stringify({ done: finished, unsure, declined: [...declined] } satisfies Progress));
+  return { restored, unsure, ...(failed.length > 0 ? { failed } : {}), ...(finished ? { untold } : { again: true }) };
 }

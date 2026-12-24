@@ -59,7 +59,7 @@ export function renderImportView(view: ImportView): string {
       const rows = view.repos
         .map((repo) => {
           const name = `<span class="no"></span><span class="name">${escapeHtml(repo.name)}</span>`;
-          if (view.existing.has(repo.name)) {
+          if (view.existing.has(repo.name) || view.existing.has(`${repo.owner}/${repo.name}`)) {
             return `<div class="ep" aria-disabled="true">${name}<span class="chars"><span class="flag ok">${IMPORTED_LABEL}</span></span></div>`;
           }
           return `<button class="ep" data-import="${escapeHtml(`${repo.owner}/${repo.name}`)}">${name}<span class="chars"></span></button>`;

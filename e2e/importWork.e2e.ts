@@ -54,8 +54,14 @@ test.describe("GitHub から取り寄せる", () => {
     await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
     await expect(page).toHaveURL(/#\/works$/);
     await add.click();
-    // サインインしていなければ、新しく作るはサインインの画面へ
+    // サインインしていなければ、クラウドに置くを選んだときにサインインの画面へ
     await page.locator("[data-choice=new]").click();
+    await page.locator("#dialogInput").fill("港の灯_確認用");
+    await page.locator("[data-answer=yes]").click();
+    await expect(page.locator(".dialog-message")).toHaveText("「港の灯_確認用」の置き場");
+    await expect(page.locator(".dialog-actions button")).toHaveText(["クラウド（GitHub）に置く", "この端末だけ", "やめる"]);
+    await expect(page.locator(".dialog-caution")).toContainText("原稿がこの端末にしかありません");
+    await page.locator("[data-choice=cloud]").click();
     await expect(page).toHaveURL(/#\/github$/);
     await page.evaluate(() => (location.hash = "#/works"));
     await add.click();
@@ -176,6 +182,7 @@ test.describe("新しく作る", () => {
     await expect(page.locator(".dialog-message")).toHaveText("作品の題");
     await page.locator("#dialogInput").fill("港の灯_確認用");
     await page.locator("[data-answer=yes]").click();
+    await page.locator("[data-choice=cloud]").click();
     await expect(page.locator(".dialog-message")).toHaveText("GitHub のリポジトリの名前（英数字）");
     await page.locator("#dialogInput").fill("港");
     await page.locator("[data-answer=yes]").click();
@@ -186,5 +193,37 @@ test.describe("新しく作る", () => {
     await page.locator("[data-answer=yes]").click();
     await expect(page.locator(".dialog-message")).toContainText("同じ名前のリポジトリが、もう GitHub にあります");
     expect(created).toEqual([{ name: "minato-kakuninyou", description: "港の灯_確認用", private: true, auto_init: true }]);
+  });
+
+  test("［この端末だけ］：サインインせずに作れて、一覧に「この端末だけ」の札。押すと［クラウドに置く］、つなぐ前に作品の名前を出す", async ({ page }) => {
+    await signIn(page);
+    await openWithWorks(page, "#/works");
+    await page.locator("#addWork").click();
+    await page.locator("[data-choice=new]").click();
+    await page.locator("#dialogInput").fill("港の灯_確認用");
+    await page.locator("[data-answer=yes]").click();
+    await page.locator("[data-choice=local]").click();
+    await expect(page).toHaveURL(/#\/work\//);
+    await expect(page.locator(".ep-list .ep")).toHaveCount(1);
+    await page.evaluate(() => (location.hash = "#/works"));
+    const card = page.locator(".work-card", { hasText: "港の灯_確認用" });
+    await expect(card.locator("[data-sync]")).toHaveText("この端末だけ");
+    await card.locator("[data-sync]").click();
+    const link = page.locator("[data-link-cloud]");
+    await expect(link).toHaveText("クラウドに置く");
+    // サインインしていなければ、知らせてからサインインの画面へ
+    await link.click();
+    await expect(page.locator(".dialog-message")).toHaveText("先に GitHub にサインインしてください");
+    await page.locator("[data-answer=ok]").click();
+    await page.getByRole("button", { name: "サインイン" }).click();
+    await expect(page.locator(".gh-state")).toContainText("サインイン済み", { timeout: 10_000 });
+    await page.evaluate(() => (location.hash = "#/works"));
+    await card.locator("[data-sync]").click();
+    await link.click();
+    await page.locator("#dialogInput").fill("minato-kakuninyou");
+    await page.locator("[data-answer=yes]").click();
+    await expect(page.locator(".dialog-message")).toContainText("「港の灯_確認用」を GitHub に置きます。非公開のリポジトリ「minato-kakuninyou」を作ります");
+    await page.locator("[data-answer=no]").click();
+    await expect(link).toBeEnabled();
   });
 });

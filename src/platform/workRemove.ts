@@ -30,7 +30,7 @@ export type RemoveCheck = { ok: true } | { ok: false; reason: string; unsentOnly
 export async function checkRemovable(store: FileStore, fs: GitFs, root: string, base = ""): Promise<RemoveCheck> {
   if (root.includes("/")) return { ok: false, reason: "書庫の中の作品は外せません（外すと、それが送っていない変更になります）" };
   const state = await readWorkSync(fs, root, base).catch(() => undefined);
-  if (!state) return { ok: false, reason: "GitHub と結んでいない作品なので外せません（外すと、どこにも残りません）" };
+  if (!state) return { ok: false, reason: "この端末だけの作品なので外せません（外すと、どこにも残りません）" };
   if (state.unsent.length > 0) return { ok: false, reason: `送っていない話が ${state.unsent.length} 話あるので外せません。先に送ってください` };
   try {
     for (const episode of (await scanWorkFolder(store, root)).episodes) {

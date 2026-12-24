@@ -1,0 +1,139 @@
+import git from "isomorphic-git";
+import { sanitizeFileName } from "../shared";
+import { noteFailure } from "./failureLog";
+import { joinStorePath, type FileStore } from "./fileStore";
+import { removeTree } from "./git";
+import { createGitFs, type GitFsBackend } from "./gitFs";
+import type { ApiFailureKind } from "./githubCommitApi";
+import { createPrivateRepo, newWorkGitignore, repoNameProblem, scaffoldNewWork } from "./newWork";
+import { findWorkRoots } from "./workScan";
+import { importWork, type CloneFn } from "./workImport";
+
+/**
+ * **この端末だけの作品**（引継ぎ書 374章。2026-12-24 作者の答え「作る時に選びます」）。git を持たない、置き場の直下の1フォルダー。
+ *
+ * あとから GitHub に置くときも、つなぐのはその作品だけ（1作品＝1リポジトリ。Windows版と決めた）。隣の作品には触れない。
+ */
+
+/** 題から作るフォルダーの名前（端末の1つの名前は 255 バイトまで。`.` で始まると作品一覧が隠す） */
+export function localFolderName(title: string): string {
+  const cleaned = sanitizeFileName(title.replace(/[\u0000-\u001f\u007f]/g, " ")).trim().replace(/^\.+/, "");
+  return ([...cleaned].slice(0, 60).join("").replace(/[.\s]+$/, "") || "作品").normalize("NFC");
+}
+
+export type LocalWorkResult = { kind: "created"; root: string } | { kind: "local_exists" };
+
+/** 端末の中だけに、「新規作成」と同じ形で作る */
+export async function createLocalWork(input: { backend: GitFsBackend; store: FileStore; title: string; base?: string; now?: Date }): Promise<LocalWorkResult> {
+  const title = input.title.trim();
+  const root = localFolderName(title);
+  if (await input.backend.stat(`${input.base ?? ""}/${root}`)) return { kind: "local_exists" };
+  await scaffoldNewWork(input.store, root, title, input.now);
+  return { kind: "created", root };
+}
+
+/** つなぐ途中の `.git` を組み立てる場所の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない） */
+export const LINKING_PREFIX = ".novelai-linking-";
+
+export type LinkResult =
+  | { kind: "linked"; repo: string }
+  | { kind: "bad_name"; problem: string }
+  /** もうつないである */
+  | { kind: "already" }
+  /** 作品1つのフォルダーではない（書庫・書庫の中の作品）。何も作っていない */
+  | { kind: "not_single" }
+  | { kind: "repo_exists" }
+  /** GitHub には作れたが、端末でつなげなかった（作品はそのまま。空のリポジトリが GitHub に残る） */
+  | { kind: "half"; repo: string }
+  | { kind: "failed"; reason: ApiFailureKind };
+
+/**
+ * この端末だけの作品を、GitHub の新しい非公開のリポジトリにつなぐ。**作品の中の在るファイルには触れない**（送るのは、作者が［送信］を押したとき）。
+ *
+ * `.git` は別の隠しフォルダーに取り寄せて仕上げ、名前の変更1手で作品の中へ置く。途中で止まっても、作品は「この端末だけ」のまま残る
+ */
+export async function linkWorkToGithub(input: {
+  backend: GitFsBackend;
+  store: FileStore;
+  root: string;
+  title: string;
+  token: string;
+  repoName: string;
+  base?: string;
+  createRepo?: typeof createPrivateRepo;
+  clone?: CloneFn;
+}): Promise<LinkResult> {
+  const { backend, store, root } = input;
+  const base = input.base ?? "";
+  const dir = `${base}/${root}`;
+  const name = input.repoName.trim();
+  const problem = repoNameProblem(name);
+  if (problem) return { kind: "bad_name", problem };
+  // 一緒に送られる作品が、この1つだけのときに限る
+  const inside = root.includes("/") ? [] : (await findWorkRoots(store)).filter((work) => work === root || work.startsWith(`${root}/`));
+  if (inside.length !== 1 || inside[0] !== root) return { kind: "not_single" };
+  if (await backend.stat(`${dir}/.git`)) return { kind: "already" };
+  if (!backend.renameDirectory) return { kind: "failed", reason: "unknown" };
+
+  const created = await (input.createRepo ?? createPrivateRepo)(input.token, name, input.title.trim());
+  if (created.kind === "exists") return { kind: "repo_exists" };
+  if (created.kind === "failed") return created;
+  const repo = `${created.repo.owner}/${created.repo.name}`;
+
+  // 前に止まった組み立て途中の物は、取り寄せた物だけなので片づける
+  for (const left of await backend.readdir(base || "/").catch(() => [] as string[])) {
+    if (left.startsWith(LINKING_PREFIX)) await removeTree(backend, `${base}/${left}`).catch(() => undefined);
+  }
+  const workshop = `${base}/${LINKING_PREFIX}${crypto.randomUUID()}`;
+  try {
+    await backend.mkdir(workshop);
+    const imported = await importWork({ backend, repo: created.repo, token: input.token, base: workshop, ...(input.clone ? { clone: input.clone } : {}) });
+    if (imported.kind !== "imported") return { kind: "half", repo };
+    const taken = `${workshop}/${imported.root}`;
+    await git.resolveRef({ fs: createGitFs(backend), dir: taken, ref: "HEAD" });
+    // リポジトリの初めの版の物（README）が作品に無いと「消した」に見えるので、無い物だけを足す
+    for (const file of await backend.readdir(taken)) {
+      if (file === ".git" || (await backend.stat(`${taken}/${file}`))?.type !== "file") continue;
+      await putIfMissing(backend, store, `${dir}/${file}`, joinStorePath(root, file), await backend.readFile(`${taken}/${file}`));
+    }
+    // 作り直せる作業用の物を送らない決まり
+    await putIfMissing(backend, store, `${dir}/.gitignore`, joinStorePath(root, ".gitignore"), new TextEncoder().encode(newWorkGitignore()));
+    if (await backend.stat(`${dir}/.git`)) return { kind: "already" };
+    await backend.renameDirectory(`${taken}/.git`, `${dir}/.git`);
+    return { kind: "linked", repo };
+  } catch (error) {
+    noteFailure("クラウドに置く（つなぐ）", error, { 作品: root });
+    return { kind: "half", repo };
+  } finally {
+    await removeTree(backend, workshop).catch(() => undefined);
+  }
+}
+
+async function putIfMissing(backend: GitFsBackend, store: FileStore, path: string, storePath: string, bytes: Uint8Array): Promise<void> {
+  if (!(await backend.stat(path))) await store.writeFile(storePath, bytes, { mode: "create" });
+}
+
+export function linkResultText(result: LinkResult): string {
+  switch (result.kind) {
+    case "linked":
+      return "GitHub につなぎました。まだ送信していません。［GitHub へ送信］を押すと、本文が GitHub に置かれます";
+    case "bad_name":
+      return result.problem;
+    case "already":
+      return "この作品は、もう GitHub とつないであります。";
+    case "not_single":
+      return "作品1つのフォルダーではないので、つなげません。";
+    case "repo_exists":
+      return "同じ名前のリポジトリが、もう GitHub にあります。別の名前にしてください。";
+    case "half":
+      return `GitHub に非公開のリポジトリ「${result.repo}」はできましたが、端末の作品とつなげませんでした。作品はこの端末にそのままあります。もう一度つなぐときは、別の名前にしてください。`;
+    case "failed":
+      return result.reason === "sign_in_again"
+        ? "GitHub にサインインし直してください。"
+        : result.reason === "offline"
+          ? "ネットにつながってから、もう一度押してください。"
+          : result.reason === "no_access"
+            ? "リポジトリを作る権限がありません。サインインした GitHub のアカウントを確かめてください。"
+            : "GitHub にリポジトリを作れませんでした。";
+  }
+}

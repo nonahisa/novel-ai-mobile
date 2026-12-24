@@ -7,8 +7,9 @@ import {
   type StoreEntry,
   type WriteMode,
 } from "./fileStore";
-import { replaceViaTemp, type ReplaceOps } from "./atomicReplace";
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { AtomicFile } from "./atomicFile";
+import { createViaTemp, replaceViaTemp, type ReplaceOps } from "./atomicReplace";
+import { Capacitor } from "@capacitor/core";
 
 /**
  * 端末の置き場：アプリ専用の領域（`Directory.Data`）の下（設計書 2.3。docs/開発の手引き.md「先に潰すべき問題」b）。
@@ -38,9 +39,6 @@ function notifyChange(path: string): void {
     }
   }
 }
-
-/** 自前の口（Android は `AtomicFilePlugin.java`、iOS は `AtomicFilePlugin.swift`）。道はアプリ専用の領域（`Directory.Data`）から */
-const AtomicFile = registerPlugin<{ replace(options: { from: string; to: string }): Promise<void> }>("AtomicFile");
 
 export class CapacitorFileStore implements FileStore {
   /**
@@ -85,12 +83,18 @@ export class CapacitorFileStore implements FileStore {
     // 書くので、途中で止められると原稿が半分になる。一時ファイルに書いてから名前の変更で置く（`atomicReplace.ts`）
     if (options.mode === "overwrite" && missing) throw new FileNotFoundError(path);
     if (options.mode === "overwrite") return replaceViaTemp(this.replaceOps(), path, bytes);
-    await Filesystem.writeFile({
-      path: this.full(path),
-      directory: this.directory,
-      data: bytesToBase64(bytes),
-      recursive: false,
-    });
+    // 新しく作るファイルも、書き終えてから置く（途中で止められても、半分の話を残さない）
+    return createViaTemp(
+      {
+        ...this.replaceOps(),
+        // 一時ファイルのフォルダーを1段だけ作る。無い親までは作らない（親が無ければ、次の書き込みが今までどおり失敗する）。在っても失敗が返るので、結果は見ない
+        mkdir: async (folder) => {
+          await Filesystem.mkdir({ path: this.full(folder), directory: this.directory, recursive: false }).catch(() => undefined);
+        },
+      },
+      path,
+      bytes
+    );
   }
 
   private replaceOps(): ReplaceOps {
@@ -100,10 +104,10 @@ export class CapacitorFileStore implements FileStore {
         await Filesystem.writeFile({ ...where(path), data: bytesToBase64(bytes), recursive: false });
       },
       read: (path) => this.readFile(path),
-      replace: async (from, to) => {
+      place: async (from, to, target) => {
         const paths = { from: this.full(from), to: this.full(to) };
         // 端末の部品の rename は、置き先を消してから名前を変える2手（`atomicReplace.ts`）。自前の口で1手で置き換える
-        if (Capacitor.isNativePlatform()) return AtomicFile.replace(paths);
+        if (Capacitor.isNativePlatform()) return AtomicFile.replace({ ...paths, target });
         await Filesystem.rename({ ...paths, directory: this.directory, toDirectory: this.directory });
       },
       remove: async (path) => {

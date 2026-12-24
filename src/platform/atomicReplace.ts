@@ -15,13 +15,16 @@
  * 端末では自前の口（`AtomicFilePlugin`。`rename(2)`）を呼ぶ。同じ訳で、「断られたら元を消してから置く」備えも持たない。
  *
  * どこで失敗しても、元のファイルには触れていない（一時ファイルは消す）。
+ *
+ * **新しく作るファイルも同じ手順**（`createViaTemp`。引継ぎ書 362章）：直に書くと、途中で止められたときに半分の話が残り、次の受信で
+ * 「両方で書き換えた」になって、選び方しだいで GitHub の全部を半分で上書きする。
  */
 
 export interface ReplaceOps {
   write(path: string, bytes: Uint8Array): Promise<void>;
   read(path: string): Promise<Uint8Array>;
-  /** 在る `to` を `from` で1手で置き換える（間に `to` の無い時間を作らない）。できなければ投げ、`to` には触れない */
-  replace(from: string, to: string): Promise<void>;
+  /** `from` を `to` へ1手で置く（`exists` は在る物の置き換え、`missing` は無いときだけ）。できなければ投げ、`to` には触れない */
+  place(from: string, to: string, target: "exists" | "missing"): Promise<void>;
   remove(path: string): Promise<void>;
   mkdir(path: string): Promise<void>;
 }
@@ -50,16 +53,23 @@ function randomName(): string {
 export function tempPathFor(path: string, name = randomName()): string {
   const slash = path.lastIndexOf("/");
   const folder = slash >= 0 ? path.slice(0, slash) : "";
+  // 退避そのものを作るときは、その中に置く（退避の中に退避のフォルダーを作らない）
+  if (folder.split("/").pop() === TEMP_DIRECTORY) return `${folder}/${name}`;
   return `${folder ? `${folder}/` : ""}${TEMP_DIRECTORY}/${name}`;
 }
 
-export async function replaceViaTemp(ops: ReplaceOps, path: string, bytes: Uint8Array): Promise<void> {
+/** 在るファイルを書き換える */
+export const replaceViaTemp = (ops: ReplaceOps, path: string, bytes: Uint8Array): Promise<void> => placeViaTemp(ops, path, bytes, "exists");
+/** 新しいファイルを作る（在れば投げる） */
+export const createViaTemp = (ops: ReplaceOps, path: string, bytes: Uint8Array): Promise<void> => placeViaTemp(ops, path, bytes, "missing");
+
+async function placeViaTemp(ops: ReplaceOps, path: string, bytes: Uint8Array, target: "exists" | "missing"): Promise<void> {
   const temp = tempPathFor(path);
   await ops.mkdir(temp.slice(0, temp.lastIndexOf("/")));
   try {
     await ops.write(temp, bytes);
     if (!sameBytes(await ops.read(temp), bytes)) throw new ReplaceError("書いた中身が、書こうとしたものと違います");
-    await ops.replace(temp, path);
+    await ops.place(temp, path, target);
   } catch (error) {
     await ops.remove(temp).catch(() => undefined);
     throw error;

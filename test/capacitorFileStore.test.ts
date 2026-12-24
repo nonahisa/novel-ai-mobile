@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 端末の口：「無い」と「在るのに調べられない」を分ける（2026-12-23）。端末の部品は偽物 */
-const device = vi.hoisted(() => ({ files: new Map<string, string>(), statError: undefined as unknown, readError: undefined as unknown, dirError: undefined as unknown, emptyDir: false, replaced: [] as { from: string; to: string }[], replaceError: undefined as unknown, touched: [] as string[] }));
+const device = vi.hoisted(() => ({ files: new Map<string, string>(), statError: undefined as unknown, readError: undefined as unknown, dirError: undefined as unknown, emptyDir: false, replaced: [] as { from: string; to: string; target?: string }[], replaceError: undefined as unknown, touched: [] as string[] }));
 const missing = () => Object.assign(new Error("'stat' failed because file does not exist."), { code: "OS-PLUG-FILE-0008" });
 vi.mock("@capacitor/core", () => ({
   Capacitor: { getPlatform: () => "ios", isNativePlatform: () => true },
   // 自前の口（`AtomicFilePlugin`）
   registerPlugin: () => ({
-    replace: async (paths: { from: string; to: string }) => {
+    replace: async (paths: { from: string; to: string; target?: string }) => {
       if (device.replaceError) throw device.replaceError;
       device.replaced.push(paths);
       device.files.set(paths.to, device.files.get(paths.from)!);
@@ -66,8 +66,15 @@ describe("在るファイルの書き換え（引継ぎ書 360章）", () => {
   it("端末では、自前の口で1手で置き換える。元の道を消さず、部品の名前の変更も使わない", async () => {
     await store.writeFile(RECORD, new Uint8Array([98]), { mode: "overwrite" });
     expect(device.files).toEqual(new Map([[`works/${RECORD}`, btoa("b")]]));
-    expect(device.replaced).toEqual([{ from: expect.stringMatching(/^works\/灯台守_確認用\/\.novelai-recovery\/\.tmp-/), to: `works/${RECORD}` }]);
+    expect(device.replaced).toEqual([{ from: expect.stringMatching(/^works\/灯台守_確認用\/\.novelai-recovery\/\.tmp-/), to: `works/${RECORD}`, target: "exists" }]);
     expect(device.touched).toEqual([]);
+  });
+  it("新しいファイルも、書き終えてから「無いときだけ」置く。置けなければ何も残さない", async () => {
+    await store.writeFile("灯台守_確認用/第2話.txt", new Uint8Array([98]), { mode: "create" });
+    expect(device.replaced).toEqual([{ from: expect.stringMatching(/\.novelai-recovery\/\.tmp-/), to: "works/灯台守_確認用/第2話.txt", target: "missing" }]);
+    device.replaceError = new Error("置けない（作り物）");
+    await expect(store.writeFile("灯台守_確認用/第3話.txt", new Uint8Array([98]), { mode: "create" })).rejects.toThrow("置けない（作り物）");
+    expect([...device.files.keys()].sort()).toEqual(["works/灯台守_確認用/第2話.txt", `works/${RECORD}`].sort());
   });
   it("置き換えられなければ、元のファイルに触れずに失敗を投げる（消すのは一時ファイルだけ）", async () => {
     device.replaceError = new Error("置き換えられない（作り物）");

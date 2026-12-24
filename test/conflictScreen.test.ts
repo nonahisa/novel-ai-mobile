@@ -67,5 +67,7 @@ describe("競合を選ぶ画面", () => {
     const words = renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready", [{ path: "設定/keep_words.json", decision: "merge" }]);
     expect(visibleText(words)).toContain("語を合わせる");
     expect(words).not.toContain("data-conflict=");
+    const person = renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready", [{ path: "設定/characters/char_001.json", decision: "merge" }]);
+    expect(visibleText(person)).toContain("項目を合わせる");
   });
 });

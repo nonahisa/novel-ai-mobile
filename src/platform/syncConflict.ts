@@ -11,6 +11,7 @@ import { POSTING_FILE, mergeProposalJsonl } from "../shared";
 import { decideKeepWords, sameKeepWords } from "./keepWordMerge";
 import { mergePostingLedgerTexts } from "./postingMark";
 import { KEEP_WORDS_FILE } from "./proofreadCheck";
+import { isSettingsJsonPath, mergeSettingsTexts } from "./settingsMerge";
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
 import { collectChanges } from "./workPush";
 
@@ -54,6 +55,9 @@ import { collectChanges } from "./workPush";
  * - **指摘対象外の記録（`keep_words.json`）は、語で足し合わせる**（2026-12-24。決まりは統合と同じ。`keepWordMerge.ts`）。扱いは投稿の
  *   台帳と同じ「合わせると決めた」形。片側がファイルごと消した・壊れているなどで合わせられなければ、いつもどおり選ぶ
  *
+ * - **設定資料（`設定/` の JSON）は、項目ごとに合わせる**（2026-12-24。`settingsMerge.ts`）。どちらの直しも1つも消えないと
+ *   確かめられたときだけ。ほかは、いつもどおり選ぶ
+ *
  * 選んだ結果（［こちら］［両方残す］）は、端末の中だけの控え（`.git/novelai-conflict-choices.json`。
  * 送らない）に、あちらの版とこちらの中身の名前と一緒に残す。どちらかが変われば控えは効かなくなり、
  * もう一度選んでもらう。全部選び終えたら `integrateIncoming` が取り込む。
@@ -66,6 +70,9 @@ const EDITOR_LEDGER_PATH = /(^|\/)\.aiwriter\/(proposals\/proposals|locks\/locks
 
 /** 指摘対象外の記録（`設定/keep_words.json`） */
 const isKeepWords = (path: string): boolean => path.slice(path.lastIndexOf("/") + 1) === KEEP_WORDS_FILE;
+
+/** 項目ごとに合わせる設定資料か（決まりを別に持つ投稿の台帳と指摘対象外の記録は除く） */
+const isPlainSettings = (path: string): boolean => isSettingsJsonPath(path) && !isKeepWords(path) && !path.endsWith(`/${POSTING_FILE}`);
 
 /** 話ごとの分け方 */
 export type IncomingKind =
@@ -334,15 +341,16 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   };
   const merges = plan.conflicts.filter((entry) => entry.decision === "merge" && entry.merged !== undefined);
   for (const entry of merges) {
-    // あとで書く記録（下）も、こちらで書き換わっていないかは、話に触れる前に見る（話だけ新しくなって止まるのを減らす）
-    const ok = isKeepWords(entry.path) ? (await worktreeOid(fs, dir, entry.path)) === entry.ours : await writeMerged(entry);
+    // あとで書く物（下）も、こちらで書き換わっていないかは、話に触れる前に見る（話だけ新しくなって止まるのを減らす）
+    const ok = isKeepWords(entry.path) || isPlainSettings(entry.path) ? (await worktreeOid(fs, dir, entry.path)) === entry.ours : await writeMerged(entry);
     if (!ok) return { kind: "changed_meanwhile", path: entry.path };
   }
 
   const taken: string[] = [];
-  // 指摘対象外の記録は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
+  // 指摘対象外の記録と設定資料は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
+  const late = (path: string) => isKeepWords(path) || isPlainSettings(path);
   const incoming = plan.entries.filter((entry) => entry.kind === "theirs_only");
-  for (const entry of [...incoming.filter((item) => !isKeepWords(item.path)), ...incoming.filter((item) => isKeepWords(item.path))]) {
+  for (const entry of [...incoming.filter((item) => !late(item.path)), ...incoming.filter((item) => late(item.path))]) {
     // 書く直前にもう一度読む（分けたあとに打った字を潰さない）
     if ((await worktreeOid(fs, dir, entry.path)) !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
     const storePath = joinStorePath(storeDir, entry.path);
@@ -361,10 +369,10 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     taken.push(entry.path);
   }
 
-  // 指摘対象外の記録は、話を全部書いたあとに合わせる。先に書いて途中で止まると、次の受信では、あちらの語が「こちらで足した語」に見え、
+  // 指摘対象外の記録と設定資料は、話を全部書いたあとに合わせる。先に書いて途中で止まると、次の受信では、あちらの語が「こちらで足した語」に見え、
   // 止まっているあいだに外した語が戻る（足す・外すを、分かれる前の記録と比べて決めるため）
   for (const entry of merges) {
-    if (isKeepWords(entry.path) && !(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
+    if (late(entry.path) && !(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
   }
   lap(`書き込み（${taken.length}件）`);
   const branch = (await git.currentBranch({ fs, dir })) ?? "main";
@@ -384,7 +392,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
 }
 
 /**
- * 競合した台帳（投稿・編集部・指摘対象外）を、両方の印を残して合わせられるなら、合わせた中身を返す（何も書かない）。台帳でない・合わせられなければ undefined
+ * 競合した台帳（投稿・編集部・指摘対象外）と設定資料を、両方の直しを残して合わせられるなら、合わせた中身を返す（何も書かない）。合わせられなければ undefined
  */
 async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Promise<string | undefined> {
   // 編集部の台帳（提案・鍵・編集履歴。1行1件で足すだけ）は、両方の行を残して合わせる（本体の `mergeProposalJsonl`：あちらの行の
@@ -411,6 +419,17 @@ async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Pr
       const decision = decideKeepWords({ ...base, ours: ours.text, theirs: theirs.text });
       if (decision.side === "conflict") return undefined;
       return decision.side === "merged" ? decision.text : decision.side === "ours" ? ours.text : theirs.text;
+    } catch {
+      return undefined;
+    }
+  }
+  if (isPlainSettings(entry.path) && entry.base !== null && entry.ours !== null && entry.theirs !== null) {
+    try {
+      const blobText = async (oid: string) => decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid })).blob).text;
+      const ours = decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array));
+      // 指摘対象外の記録と同じ訳（あちらの字を書けずに、受信が止まり続けることがある）
+      if (ours.encoding === "shift_jis") return undefined;
+      return mergeSettingsTexts({ path: entry.path, base: await blobText(entry.base), ours: ours.text, theirs: await blobText(entry.theirs) });
     } catch {
       return undefined;
     }

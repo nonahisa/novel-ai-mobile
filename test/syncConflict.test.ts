@@ -607,6 +607,104 @@ describe("開いている話は、取り込む前に保存を済ませる（2026
   });
 });
 
+describe("指摘対象外の記録がぶつかったら、語で足し合わせる（2026-12-24）", () => {
+  const FILE = "設定/keep_words.json";
+  const words = (...list: string[]) => `${JSON.stringify({ schemaVersion: 1, words: list.map((word) => ({ word, note: "", addedAt: "2026-12-24" })) }, null, 2)}\n`;
+  const wordsIn = (text: string | undefined) => (JSON.parse(text!) as { words: { word: string }[] }).words.map((entry) => entry.word);
+
+  test("両方の端末が初めて作っても、選ばずに取り込み、両方の語が残る。こちらの語は、送っていない変更として残る", async () => {
+    const { fs, theirs, io } = await setup();
+    const remote = await theirs({ [FILE]: words("はよ") });
+    await writeWork(fs, FILE, words("ほな"));
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated", kept: [FILE] });
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(remote);
+    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["ほな", "はよ"]);
+    expect((await collectChanges(fs, DIR, [])).map((change) => change.path)).toEqual([FILE]);
+  });
+
+  test("並びだけが違うときは、あちらの並びになり、送る物を作らない（2台で別々に合わせても、記録が増え続けない）", async () => {
+    const { fs, theirs, io } = await setup();
+    await theirs({ [FILE]: words("はよ", "ほな") });
+    await writeWork(fs, FILE, words("ほな", "はよ"));
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(textOf(await readWork(fs, FILE))).toBe(words("はよ", "ほな"));
+    expect(await collectChanges(fs, DIR, [FILE])).toEqual([]);
+    expect(await integrateIncoming(io)).toEqual({ kind: "up_to_date" });
+  });
+
+  test("話を書けずに途中で止まったら、記録はまだ合わせない（止まっているあいだに外した語が、次の受信で戻らない）", async () => {
+    const { fs, store, theirs, io, base } = await setup();
+    await theirs({ [FILE]: words("はよ"), "本文/第1話.txt": "パソコンで直した\n" });
+    await writeWork(fs, FILE, words("ほな"));
+    const writeFile = store.writeFile.bind(store);
+    store.writeFile = async (path, bytes, options) => (path.endsWith("第1話.txt") ? Promise.reject(new Error("端末の部品の失敗")) : writeFile(path, bytes, options));
+    await expect(integrateIncoming(io)).rejects.toThrow("端末の部品の失敗");
+    expect(textOf(await readWork(fs, FILE))).toBe(words("ほな"));
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
+    // 押し直せば続けられる
+    store.writeFile = writeFile;
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated", kept: [FILE] });
+    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["ほな", "はよ"]);
+  });
+
+  test("あちらだけが変えた記録も、話を全部書いたあとに書く（途中で止まり、そのあいだに外した語が戻らない）", async () => {
+    const { fs, store, theirs, io } = await setup();
+    // 「設定/」は道の順で「話」のあとに来るので、記録よりあとに並ぶファイルで止める
+    await theirs({ [FILE]: words("はよ"), "設定/zz.json": "{}\n" });
+    const writeFile = store.writeFile.bind(store);
+    store.writeFile = async (path, bytes, options) => (path.endsWith("zz.json") ? Promise.reject(new Error("端末の部品の失敗")) : writeFile(path, bytes, options));
+    await expect(integrateIncoming(io)).rejects.toThrow("端末の部品の失敗");
+    expect(await readWork(fs, FILE)).toBeUndefined();
+    store.writeFile = writeFile;
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["はよ"]);
+  });
+
+  test("分けたあとに語が足されたら、合わせずに止める（足した語を上書きしない）", async () => {
+    const { fs, store, theirs, io, base } = await setup();
+    await theirs({ [FILE]: words("はよ"), "本文/第1話.txt": "パソコンで直した\n" });
+    await writeWork(fs, FILE, words("ほな"));
+    const readFile = store.readFile.bind(store);
+    let added = false;
+    store.readFile = async (path) => {
+      if (path.endsWith("keep_words.json") && !added) {
+        added = true;
+        await writeWork(fs, FILE, words("ほな", "せや"));
+      }
+      return readFile(path);
+    };
+    expect(await integrateIncoming(io)).toEqual({ kind: "changed_meanwhile", path: FILE });
+    expect(textOf(await readWork(fs, FILE))).toBe(words("ほな", "せや"));
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["ほな", "せや", "はよ"]);
+  });
+
+  test("壊れている・Shift_JIS・片側がファイルごと消したときは、いつもどおり選ぶまで何も動かさない", async () => {
+    for (const [ours, their] of [["{壊れ", words("はよ")], [words("ほな"), "{壊れ"], [sjis(words("ほな")), words("はよ")]] as [Content, Content][]) {
+      const { fs, theirs, io, base } = await setup();
+      await theirs({ [FILE]: their });
+      await writeWork(fs, FILE, ours);
+      expect(await integrateIncoming(io)).toMatchObject({ kind: "conflicts" });
+      expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
+      expect(await readWork(fs, FILE)).toEqual(typeof ours === "string" ? utf8(ours) : ours);
+    }
+  });
+
+  test("自分で［あちら］と選んだら、そちらが勝つ。原稿の競合は、今までどおり選ぶ", async () => {
+    const { fs, theirs, io } = await setup();
+    await theirs({ [FILE]: words("はよ"), "本文/第2話.txt": "パソコンで直した\n" });
+    await writeWork(fs, FILE, words("ほな"));
+    await writeWork(fs, "本文/第2話.txt", "スマホで直した\n");
+    expect((await planIncoming(io)).conflicts.map((entry) => [entry.path, entry.decision])).toEqual([["本文/第2話.txt", undefined], [FILE, "merge"]]);
+    const material = (await readConflict({ ...io, path: FILE }))!;
+    expect((await applyConflictChoice({ ...io, material, choice: "theirs" })).ok).toBe(true);
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "conflicts" });
+    expect(wordsIn(textOf(await readWork(fs, FILE)))).toEqual(["はよ"]);
+    expect(textOf(await readWork(fs, "本文/第2話.txt"))).toBe("スマホで直した\n");
+  });
+});
+
 describe("投稿の台帳がぶつかったら、両方の印を残して合わせる（2026-11-28 作者の答え）", () => {
   const p1 = { episodePath: "本文/第1話.txt", site: "kakuyomu", postedAt: "2026-11-01T00:00:00.000Z" };
   const mine = { episodePath: "本文/第2話.txt", site: "kakuyomu", postedAt: "2026-11-28T00:00:00.000Z" };

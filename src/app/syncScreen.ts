@@ -1,4 +1,5 @@
 import { episodeNameOf } from "../platform/paths";
+import { KEEP_WORDS_FILE } from "../platform/proofreadCheck";
 import { escapeHtml } from "./menuScreen";
 import type { WorkSyncView } from "../platform/workSync";
 
@@ -45,7 +46,7 @@ function actionButtons(access: SyncAccess): string {
 /** 取ってきた版と競合した話（リポジトリの中の道）。選んだものは `decision` */
 export interface SyncConflictRow {
   path: string;
-  /** `merge`：投稿の台帳を両方の印を残して合わせる（選ばなくてよい。押せない行にする。`syncConflict.ts`） */
+  /** `merge`：投稿の台帳・指摘対象外の記録を、両方の印（語）を残して合わせる（選ばなくてよい。押せない行にする。`syncConflict.ts`） */
   decision?: "ours" | "both" | "theirs" | "merge";
 }
 
@@ -59,7 +60,7 @@ function conflictList(root: string, conflicts: readonly SyncConflictRow[]): stri
     .map((row) => {
       const name = episodeNameOf(row.path);
       const mark = row.decision
-        ? `<span class="flag ok">${DECISION_LABELS[row.decision]}</span>`
+        ? `<span class="flag ok">${row.decision === "merge" && row.path.endsWith(`/${KEEP_WORDS_FILE}`) ? "語を合わせる" : DECISION_LABELS[row.decision]}</span>`
         : `<span class="flag shu">選んでください</span>`;
       // 投稿の台帳を合わせる行は押せない（［こちら］を選ぶと、あちらの印を消して送ることになる）
       if (row.decision === "merge") {

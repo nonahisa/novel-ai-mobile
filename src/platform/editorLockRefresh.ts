@@ -58,16 +58,16 @@ export function createEditorLockRefresher(options: LockRefreshOptions): (workRoo
 
 async function mergeLocks(store: FileStore, workRoot: string, incoming: string): Promise<number> {
   const path = joinStorePath(workRoot, LOCKS_PATH);
-  let current: string | undefined;
+  let current: { text: string; hash: string } | undefined;
   try {
-    current = decodeBytes(await store.readFile(path)).text;
+    current = decodeBytes(await store.readFile(path));
   } catch (error) {
     if (!(error instanceof FileNotFoundError)) throw error;
   }
-  const merged = mergeProposalJsonl(current ?? "", incoming);
+  const merged = mergeProposalJsonl(current?.text ?? "", incoming);
   if (merged.added === 0) return 0;
   const bytes = new TextEncoder().encode(merged.text);
-  if (current !== undefined) await store.writeFile(path, bytes, { mode: "overwrite" });
+  if (current !== undefined) await store.writeFile(path, bytes, { mode: "overwrite", expectedHash: current.hash });
   else {
     await store.createDirectory(path.slice(0, path.lastIndexOf("/"))).catch(() => undefined);
     await store.writeFile(path, bytes, { mode: "create" });

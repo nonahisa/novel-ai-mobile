@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 import { emptyCharacter } from "novel-ai-assistant/src/models/character";
 import { emptyLocation } from "novel-ai-assistant/src/models/location";
 import { MemoryFileStore } from "../../src/platform/memoryFileStore";
-import type { FileStore } from "../../src/platform/fileStore";
+import type { FileStore, WriteOptions } from "../../src/platform/fileStore";
 import { listWorks, scanWorkFolder } from "../../src/platform/workScan";
 import { readWorkTerms } from "../../src/platform/workTerms";
 
@@ -26,11 +26,11 @@ class SlowStore implements FileStore {
   readFile(path: string) {
     return this.wait(() => this.inner.readFile(path));
   }
-  writeFile(path: string, bytes: Uint8Array, options: { mode: "create" | "overwrite" }) {
+  writeFile(path: string, bytes: Uint8Array, options: WriteOptions) {
     return this.wait(() => this.inner.writeFile(path, bytes, options));
   }
-  deleteFile(path: string) {
-    return this.wait(() => this.inner.deleteFile(path));
+  deleteFile(path: string, options?: { expectedHash?: string }) {
+    return this.wait(() => this.inner.deleteFile(path, options));
   }
   createDirectory(path: string) {
     return this.wait(() => this.inner.createDirectory(path));

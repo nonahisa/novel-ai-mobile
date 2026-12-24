@@ -1,11 +1,13 @@
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import {
+  FileChangedError,
   FileExistsError,
   FileNotFoundError,
   normalizeStorePath,
   type FileStore,
   type StoreEntry,
-  type WriteMode,
+  type WriteOptions,
 } from "./fileStore";
 import { AtomicFile } from "./atomicFile";
 import { createViaTemp, replaceViaTemp, type ReplaceOps } from "./atomicReplace";
@@ -66,7 +68,7 @@ export class CapacitorFileStore implements FileStore {
     return base64ToBytes(data);
   }
 
-  async writeFile(path: string, bytes: Uint8Array, options: { mode: WriteMode }): Promise<void> {
+  async writeFile(path: string, bytes: Uint8Array, options: WriteOptions): Promise<void> {
     try {
       await this.write(path, bytes, options);
     } finally {
@@ -74,7 +76,12 @@ export class CapacitorFileStore implements FileStore {
     }
   }
 
-  private async write(path: string, bytes: Uint8Array, options: { mode: WriteMode }): Promise<void> {
+  /** いまの中身が、読んだときのままか。違えば投げる */
+  private async unchanged(path: string, expectedHash: string): Promise<void> {
+    if (hashBytes(await this.readFile(path)) !== expectedHash) throw new FileChangedError(path);
+  }
+
+  private async write(path: string, bytes: Uint8Array, options: WriteOptions): Promise<void> {
     // Capacitor の書き込みには「無いときだけ」が無い。直前に確かめる（本体の `create` と同じ約束にそろえる）。
     // 確かめてから書くまでの間に別の道から書かれる隙は残る——モバイル版ではこの領域へ書くのはアプリだけ
     const missing = await this.missing(path);
@@ -82,7 +89,10 @@ export class CapacitorFileStore implements FileStore {
     // `overwrite` は在るものだけを書き換える（消えたものを作り直さない）。Capacitor の writeFile は元を空にしてから
     // 書くので、途中で止められると原稿が半分になる。一時ファイルに書いてから名前の変更で置く（`atomicReplace.ts`）
     if (options.mode === "overwrite" && missing) throw new FileNotFoundError(path);
-    if (options.mode === "overwrite") return replaceViaTemp(this.replaceOps(), path, bytes);
+    if (options.mode === "overwrite") {
+      const { expectedHash } = options;
+      return replaceViaTemp(this.replaceOps(), path, bytes, expectedHash === undefined ? undefined : () => this.unchanged(path, expectedHash));
+    }
     // 新しく作るファイルも、書き終えてから置く（途中で止められても、半分の話を残さない）
     return createViaTemp(
       {
@@ -117,8 +127,9 @@ export class CapacitorFileStore implements FileStore {
     };
   }
 
-  async deleteFile(path: string): Promise<void> {
+  async deleteFile(path: string, options: { expectedHash?: string } = {}): Promise<void> {
     if (await this.missing(path)) throw new FileNotFoundError(path);
+    if (options.expectedHash !== undefined) await this.unchanged(path, options.expectedHash);
     try {
       await Filesystem.deleteFile({ path: this.full(path), directory: this.directory });
     } finally {

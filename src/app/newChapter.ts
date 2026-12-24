@@ -1,3 +1,4 @@
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { CHAPTERS_FILE, CHAPTERS_SCHEMA_VERSION, assertUniqueStarts, findChapterStartingAt, parseChapterSet, withChapterStartingAt, type Chapter } from "../shared";
 import { FileNotFoundError, type FileStore } from "../platform/fileStore";
 import { readWorkLayout } from "../platform/workScan";
@@ -72,7 +73,7 @@ export async function saveChapter(store: FileStore, plan: ChapterPlan, name: str
     await store.createDirectory(plan.path.slice(0, plan.path.lastIndexOf("/")));
     await store.writeFile(plan.path, bytes, { mode: "create" });
   } else {
-    await store.writeFile(plan.path, bytes, { mode: "overwrite" });
+    await store.writeFile(plan.path, bytes, { mode: "overwrite", expectedHash: hashBytes(plan.before) });
   }
   return plan.current !== undefined ? "renamed" : "added";
 }

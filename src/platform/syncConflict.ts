@@ -4,7 +4,8 @@ import { fetchIncrementally } from "./fetchIncremental";
 import git from "isomorphic-git";
 import { sideFileName } from "novel-ai-assistant/src/core/conflictFile";
 import { decodeBytes, type TextFileContent } from "novel-ai-assistant/src/core/textDecode";
-import { FileExistsError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
+import { FileChangedError, FileExistsError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 import type { createGitFs } from "./gitFs";
 import { gitHttp } from "./gitHttp";
 import { POSTING_FILE, mergeProposalJsonl } from "../shared";
@@ -351,20 +352,31 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   const late = (path: string) => isKeepWords(path) || isPlainSettings(path);
   const incoming = plan.entries.filter((entry) => entry.kind === "theirs_only");
   for (const entry of [...incoming.filter((item) => !late(item.path)), ...incoming.filter((item) => late(item.path))]) {
-    // 書く直前にもう一度読む（分けたあとに打った字を潰さない）
+    // 書く直前にもう一度読む（分けたあとに打った字を潰さない）。照らしたバイト列のハッシュを添え、置き場が置く直前にも照らす
     if ((await worktreeOid(fs, dir, entry.path)) !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
     const storePath = joinStorePath(storeDir, entry.path);
-    if (entry.theirs === null) {
-      await store.deleteFile(storePath);
-    } else {
-      // あちらの中身をそのまま書く（取り込んだ版の木と作業の木を同じにするため。形を変えると「変わった話」になる）
-      const { blob } = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: entry.theirs });
-      if (entry.base === null) {
-        await store.createDirectory(dirname(storePath));
-        await store.writeFile(storePath, blob, { mode: "create" });
+    let expectedHash: string | undefined;
+    if (entry.base !== null) {
+      const now = await store.readFile(storePath);
+      if ((await git.hashBlob({ object: now })).oid !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
+      expectedHash = hashBytes(now);
+    }
+    try {
+      if (entry.theirs === null) {
+        await store.deleteFile(storePath, { expectedHash });
       } else {
-        await store.writeFile(storePath, blob, { mode: "overwrite" });
+        // あちらの中身をそのまま書く（取り込んだ版の木と作業の木を同じにするため。形を変えると「変わった話」になる）
+        const { blob } = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: entry.theirs });
+        if (entry.base === null) {
+          await store.createDirectory(dirname(storePath));
+          await store.writeFile(storePath, blob, { mode: "create" });
+        } else {
+          await store.writeFile(storePath, blob, { mode: "overwrite", expectedHash });
+        }
       }
+    } catch (error) {
+      if (error instanceof FileChangedError) return { kind: "changed_meanwhile", path: entry.path };
+      throw error;
     }
     taken.push(entry.path);
   }

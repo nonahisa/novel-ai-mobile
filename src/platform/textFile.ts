@@ -15,7 +15,7 @@ import {
   describeUnencodable,
   substituteForShiftJis,
 } from "novel-ai-assistant/src/core/sjisFallback";
-import { FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
+import { FileChangedError, FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 
 /**
  * 本文の読み書き（設計書 2.3。本体の `core/textFile.ts` の差し替え）。
@@ -159,20 +159,14 @@ export async function writeTextFilePreservingFormat(
     return { ok: false, reason: "path_conflict", detail: `回復先へコピーできませんでした: ${describe(error)}` };
   }
 
-  // 置き換える直前にもう一度確かめる（退避を写すあいだに外で書かれていたら、その字を潰さない）
-  try {
-    if (hashBytes(await store.readFile(filePath)) !== expectedHash) return { ok: false, reason: "modified_externally", recoveryPaths: [recoveryPath] };
-  } catch {
-    return { ok: false, reason: "modified_externally", recoveryPaths: [recoveryPath] };
-  }
-
+  // 置き換える直前に、置き場がもう一度中身を照らす（`expectedHash`。退避と一時ファイルを書くあいだに外で書かれていたら、その字を潰さない）。
   // 元を消してから作るのでなく、置き換える（置き場の `overwrite` は一時ファイルに書いてから名前の変更で置く。
   // 消してから作るまでの間に止められると、原稿が無くなり退避だけが残っていた。引継ぎ書 63章）
   try {
-    await store.writeFile(filePath, bytes, { mode: "overwrite" });
+    await store.writeFile(filePath, bytes, { mode: "overwrite", expectedHash });
   } catch (error) {
-    // 退避のあとで消えた（外で消された）
-    if (error instanceof FileNotFoundError) return { ok: false, reason: "modified_externally", recoveryPaths: [recoveryPath] };
+    // 退避のあとで、外で消された・書き換えられた
+    if (error instanceof FileNotFoundError || error instanceof FileChangedError) return { ok: false, reason: "modified_externally", recoveryPaths: [recoveryPath] };
     const detail = describe(error);
     return {
       ok: false,
@@ -220,7 +214,7 @@ export async function deleteTextFileWithRecovery(
     return { ok: false, reason: "path_conflict", detail: `回復先へコピーできませんでした: ${describe(error)}` };
   }
   try {
-    await store.deleteFile(filePath);
+    await store.deleteFile(filePath, { expectedHash });
   } catch {
     // 元の原稿にはまだ触れていない
     return { ok: false, reason: "modified_externally" };
@@ -231,7 +225,7 @@ export async function deleteTextFileWithRecovery(
 }
 
 /**
- * 退避を作らずに書く（`skipRecovery`）。書く直前にもう一度ハッシュを確かめ、1手で書き換える。
+ * 退避を作らずに書く（`skipRecovery`）。置く直前に置き場がもう一度ハッシュを照らし（`expectedHash`）、1手で書き換える。
  * 退避の写しは増えないので、片付け（`pruneRecoveries`）も知らせ（`notifyWorkRecordWritten`）もしない
  */
 async function overwriteWithoutRecovery(
@@ -240,19 +234,11 @@ async function overwriteWithoutRecovery(
   bytes: Uint8Array,
   expectedHash: string
 ): Promise<WriteTextFileResult> {
-  let recheck: Uint8Array;
   try {
-    recheck = await store.readFile(filePath);
-  } catch {
-    return { ok: false, reason: "modified_externally" };
-  }
-  if (hashBytes(recheck) !== expectedHash) return { ok: false, reason: "modified_externally" };
-
-  try {
-    await store.writeFile(filePath, bytes, { mode: "overwrite" });
+    await store.writeFile(filePath, bytes, { mode: "overwrite", expectedHash });
   } catch (error) {
-    // 確かめてから書くまでの間に消えた
-    if (error instanceof FileNotFoundError) return { ok: false, reason: "modified_externally" };
+    // 読んでから置くまでの間に、外で消された・書き換えられた
+    if (error instanceof FileNotFoundError || error instanceof FileChangedError) return { ok: false, reason: "modified_externally" };
     return { ok: false, reason: "path_conflict", detail: describe(error) };
   }
   return { ok: true, hash: hashBytes(bytes) };

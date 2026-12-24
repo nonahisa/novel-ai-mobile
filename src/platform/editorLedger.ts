@@ -10,6 +10,7 @@ import {
   resolveLocks,
   type FileLock,
 } from "../shared";
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 
 /**
@@ -36,7 +37,7 @@ export async function appendLedger(store: FileStore, workRoot: string, relative:
     if (!(error instanceof FileNotFoundError)) throw error;
   }
   if (existing) {
-    await store.writeFile(path, appendJsonlBytes(existing, records), { mode: "overwrite" });
+    await store.writeFile(path, appendJsonlBytes(existing, records), { mode: "overwrite", expectedHash: hashBytes(existing) });
     return;
   }
   const folder = path.slice(0, path.lastIndexOf("/"));

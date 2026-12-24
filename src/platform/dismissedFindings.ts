@@ -1,4 +1,4 @@
-import { sha1Text } from "novel-ai-assistant/src/core/hash";
+import { hashBytes, sha1Text } from "novel-ai-assistant/src/core/hash";
 import { FileNotFoundError, dirname, joinStorePath, type FileStore } from "./fileStore";
 
 /**
@@ -44,7 +44,7 @@ export function isDismissed(dismissed: ReadonlySet<string>, item: DismissTarget)
 }
 
 /** 控えの中身。無ければ空、読めない・形が違えば undefined */
-async function load(store: FileStore, root: string): Promise<{ keys: string[]; exists: boolean } | undefined> {
+async function load(store: FileStore, root: string): Promise<{ keys: string[]; exists: boolean; hash?: string } | undefined> {
   let bytes: Uint8Array;
   try {
     bytes = await store.readFile(joinStorePath(root, DISMISSED_PATH));
@@ -53,7 +53,7 @@ async function load(store: FileStore, root: string): Promise<{ keys: string[]; e
   }
   try {
     const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    return Array.isArray(value) ? { keys: value.filter((item): item is string => typeof item === "string"), exists: true } : undefined;
+    return Array.isArray(value) ? { keys: value.filter((item): item is string => typeof item === "string"), exists: true, hash: hashBytes(bytes) } : undefined;
   } catch {
     return undefined;
   }
@@ -78,7 +78,7 @@ function update(store: FileStore, root: string, change: (keys: string[]) => stri
     const bytes = new TextEncoder().encode(`${JSON.stringify(next, null, 2)}\n`);
     try {
       if (!before.exists) await store.createDirectory(dirname(path));
-      await store.writeFile(path, bytes, { mode: before.exists ? "overwrite" : "create" });
+      await store.writeFile(path, bytes, before.exists ? { mode: "overwrite", expectedHash: before.hash } : { mode: "create" });
     } catch {
       return undefined;
     }

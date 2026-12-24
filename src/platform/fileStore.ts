@@ -22,9 +22,9 @@ export interface FileStore {
    *   作り直さない）。自動保存の2回目からの保存（退避を作らない。設計書 5.4）だけが使う。
    *   「消してから作る」2手と違い、原稿の無い時間を作らない
    */
-  writeFile(path: string, bytes: Uint8Array, options: { mode: WriteMode }): Promise<void>;
-  /** 消す。無ければ `FileNotFoundError` を投げる */
-  deleteFile(path: string): Promise<void>;
+  writeFile(path: string, bytes: Uint8Array, options: WriteOptions): Promise<void>;
+  /** 消す。無ければ `FileNotFoundError` を投げる。`expectedHash` は `writeFile` と同じ */
+  deleteFile(path: string, options?: { expectedHash?: string }): Promise<void>;
   /** フォルダーを作る（途中のフォルダーも。在ってもよい） */
   createDirectory(path: string): Promise<void>;
   /** フォルダーの中のファイルの名前。フォルダーが無ければ `FileNotFoundError` */
@@ -43,6 +43,22 @@ export interface FileStore {
 export type StoreEntry = readonly [name: string, kind: "file" | "directory", mtimeMs?: number];
 
 export type WriteMode = "create" | "overwrite";
+
+export interface WriteOptions {
+  mode: WriteMode;
+  /**
+   * **読んだときの中身のハッシュ**（`hashBytes`）。`overwrite` のとき、置き換える直前の中身と違えば `FileChangedError` を投げ、
+   * 元のファイルには触れない。読んでから書くまでに、別の道（自動保存・受信・台帳）が書いた分を潰さないため（引継ぎ書 367章）
+   */
+  expectedHash?: string;
+}
+
+export class FileChangedError extends Error {
+  constructor(readonly path: string) {
+    super(`読んだあとで中身が変わっています: ${path}`);
+    this.name = "FileChangedError";
+  }
+}
 
 export class FileNotFoundError extends Error {
   constructor(readonly path: string) {

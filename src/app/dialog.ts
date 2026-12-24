@@ -33,6 +33,35 @@ export function askChoice(message: string, yesLabel: string, noLabel: string, op
 }
 
 /**
+ * 2択に［あとで］を添えた窓（ボタンは積む）。**背景・端末の［戻る］は［あとで］**（undefined）：うっかり閉じただけで「いいえ」と決めない
+ */
+export function askOrLater(message: string, yesLabel: string, noLabel: string, laterLabel = "あとで"): Promise<boolean | undefined> {
+  return new Promise((resolve) => {
+    const backdrop = document.createElement("div");
+    backdrop.className = "dialog-backdrop";
+    backdrop.innerHTML =
+      `<div class="dialog dialog-stacked" role="alertdialog" aria-modal="true"><p class="dialog-message"></p>` +
+      `<div class="dialog-actions"><button type="button" data-answer="no"></button><button type="button" data-answer="decline"></button><button type="button" class="danger" data-answer="yes"></button></div></div>`;
+    backdrop.querySelector<HTMLElement>(".dialog-message")!.textContent = message;
+    const answer = (value: boolean | undefined) => {
+      backdrop.remove();
+      resolve(value);
+    };
+    // data-answer="no" は、端末の［戻る］が押す所（`hardwareBack.ts`）
+    for (const [key, label, value] of [["no", laterLabel, undefined], ["decline", noLabel, false], ["yes", yesLabel, true]] as const) {
+      const button = backdrop.querySelector<HTMLButtonElement>(`[data-answer="${key}"]`)!;
+      button.textContent = label;
+      button.addEventListener("click", () => answer(value));
+    }
+    backdrop.addEventListener("click", (event) => {
+      if (event.target === backdrop) answer(undefined);
+    });
+    document.body.appendChild(backdrop);
+    backdrop.querySelector<HTMLButtonElement>('[data-answer="no"]')!.focus({ preventScroll: true });
+  });
+}
+
+/**
  * **画面の中に出す、字を1行打つ窓**（C 組んで書く の［ルビ］の読み。2026-11-13）。
  * ［決める］で打った字を、［やめる］・背景を押す・Esc で undefined を返す。
  * 変換を確定する Enter では決めない（`isComposing`。日本語入力で読みを打つため）

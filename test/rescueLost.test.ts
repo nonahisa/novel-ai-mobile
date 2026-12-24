@@ -50,7 +50,10 @@ async function setup() {
   };
   const read = (path: string) => store.readFile(`${REPO}/${path}`).then(textOf, () => undefined);
   const temps = async (folder: string) => (await store.listFiles(`${REPO}/${folder}/.novelai-recovery`).catch(() => [])).filter((name) => name.startsWith(".tmp-"));
-  return { backend, fs, store, put, lose, read, temps, rescue: (options: RescueOptions = {}) => rescueLostFiles(store, fs, REPO, options) };
+  return { backend, fs, store, put, lose, read, temps, full: (options: RescueOptions = {}) => rescueLostFiles(store, fs, REPO, options), rescue: async (options: RescueOptions = {}) => {
+    const { restored, unsure } = await rescueLostFiles(store, fs, REPO, options);
+    return { restored, unsure };
+  } };
 }
 
 const yes = async () => true;
@@ -69,13 +72,15 @@ describe("書きかけの控えと同じ中身なら、訊かずに戻す", () =
       for (const path of ["本文/第1話.txt", "本文/第3話.txt"]) expect(await read(path)).toBe(START[path]);
     }
   });
-  it("まだ送っていない新しい話も戻す。控えが無ければ、消した話かもしれないので触れない（訊きもしない）", async () => {
+  it("まだ送っていない新しい話も戻す。控えが無ければ、消した話かもしれないので訊く", async () => {
     for (const journal of [true, false]) {
       const { fs, lose, put, read, rescue } = await setup();
       await noteTouched(fs, DIR, "本文/第4話.txt");
       await lose("本文/第4話.txt", "　新しい話。\n");
       if (journal) await put(journalPathFor("作品/本文/第4話.txt"), "　新しい話。\n");
-      expect(await rescue({ ask: yes })).toEqual({ restored: journal ? ["作品/本文/第4話.txt"] : [], unsure: [] });
+      const ask = vi.fn(async () => false);
+      expect(await rescue({ ask })).toEqual({ restored: journal ? ["作品/本文/第4話.txt"] : [], unsure: [] });
+      expect(ask).toHaveBeenCalledTimes(journal ? 0 : 1);
       expect(await read("本文/第4話.txt")).toBe(journal ? "　新しい話。\n" : undefined);
     }
   });
@@ -124,7 +129,7 @@ describe("無くなった話と取り違えない", () => {
     await lose("本文/第2話.txt", START["本文/第2話.txt"]!.slice(0, 20)); // 途中で切れた中身
     await put("作品/本文/第2話 灯台.txt", START["本文/第2話.txt"]!);
     const ask = vi.fn(yes);
-    await rescue({ ask });
+    expect(await rescue({ ask })).toEqual({ restored: [], unsure: [] });
     expect(ask).not.toHaveBeenCalled();
     expect(await read("本文/第2話.txt")).toBeUndefined();
   });
@@ -184,6 +189,68 @@ describe("無くなった話と取り違えない", () => {
   });
 });
 
+describe("取りこぼさない（2回目のレビュー）", () => {
+  it("一時ファイルの読みが1回だけ失敗しても、次の機会にもう一度調べて訊く", async () => {
+    const { store, lose, full } = await setup();
+    await lose("本文/第2話.txt", story("弟", "　書き足した。\n"));
+    const readFile = store.readFile.bind(store);
+    store.readFile = async (path) => (path.endsWith(".tmp-1") ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+    expect(await full({ ask: yes })).toEqual({ restored: [], unsure: ["作品/本文/第2話.txt"], again: true });
+    store.readFile = readFile;
+    expect((await full({ ask: yes })).restored).toEqual(["作品/本文/第2話.txt"]);
+  });
+  it("［あとで］なら、次の機会にまた訊く", async () => {
+    const { lose, full } = await setup();
+    await lose("本文/第2話.txt", story("弟", "　書き足した。\n"));
+    expect(await full({ ask: async () => undefined })).toEqual({ restored: [], unsure: ["作品/本文/第2話.txt"], again: true });
+    expect((await full({ ask: yes })).restored).toEqual(["作品/本文/第2話.txt"]);
+  });
+  it("済んだ印が壊れていたら、投げずに調べ直す", async () => {
+    for (const broken of ["", "null", '{"unsure":[', "{}"]) {
+      const { fs, lose, full } = await setup();
+      await lose("本文/第2話.txt", story("弟", "　書き足した。\n"));
+      await fs.promises.writeFile(`${DIR}/.git/novelai-rescued.json`, broken);
+      expect((await full({ ask: yes })).restored).toEqual(["作品/本文/第2話.txt"]);
+    }
+  });
+  it("端末で新しく作った人物の資料は、名前の番号で見つけて訊く", async () => {
+    const { fs, lose, read, full } = await setup();
+    await noteTouched(fs, DIR, "設定/characters/char_005_守人.json");
+    await lose("設定/characters/char_005_守人.json", person("char_005", "守人"));
+    expect((await full({ ask: yes })).restored).toEqual(["作品/設定/characters/char_005_守人.json"]);
+    expect(await read("設定/characters/char_005_守人.json")).toBe(person("char_005", "守人"));
+  });
+  it("全部書き直した話でも、無くなった話も持ち主の分からない一時ファイルも1つずつなら、見せて訊く。2つ在れば訊かずに知らせる", async () => {
+    const one = await setup();
+    await one.lose("本文/第2話.txt", "　全部書き直した。\n");
+    expect((await one.full({ ask: yes })).restored).toEqual(["作品/本文/第2話.txt"]);
+    const two = await setup();
+    await two.lose("本文/第2話.txt", "　全部書き直した二。\n");
+    await two.lose("本文/第3話.txt", "　全部書き直した三。\n");
+    const lost = ["作品/本文/第2話.txt", "作品/本文/第3話.txt"];
+    expect(await two.full({ ask: yes })).toEqual({ restored: [], unsure: lost, untold: lost });
+    // 知らせるのは1度だけ
+    expect(await two.full({ ask: yes })).toEqual({ restored: [], unsure: lost });
+  });
+  it("話が多くても、一度に読むのは8つまで。画像は読まない", async () => {
+    const { store, put, lose, full } = await setup();
+    for (let n = 10; n < 60; n++) await put(`作品/本文/第${n}話.txt`, story(`人${n}`));
+    await put("作品/本文/挿絵.png", "画像");
+    await lose("本文/第2話.txt", story("弟", "　書き足した。\n"));
+    const readFile = store.readFile.bind(store);
+    let now = 0;
+    let most = 0;
+    store.readFile = async (path) => {
+      expect(path).not.toMatch(/png$/);
+      most = Math.max(most, ++now);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return readFile(path).finally(() => now--);
+    };
+    expect((await full({ ask: yes })).restored).toHaveLength(1);
+    expect(most).toBeLessThanOrEqual(8);
+  });
+});
+
 describe("決められないとき・調べられないとき", () => {
   it("読めない一時ファイル・もっと新しくて持ち主の分からない一時ファイルが在れば、古いほうで戻さない", async () => {
     for (const how of ["読めない", "全部書き直した"]) {
@@ -201,7 +268,7 @@ describe("決められないとき・調べられないとき", () => {
     await lose("本文/第2話.txt", story("弟", "　書き足した。\n"));
     const name = (await store.listFiles("作品/本文/.novelai-recovery"))[0]!;
     const at = (await backend.stat(`/作品/本文/.novelai-recovery/${name}`))!.mtimeMs;
-    expect(await rescueLostFiles(store, fs, REPO, { ask: yes, now: () => at + 1_000 })).toEqual({ restored: [], unsure: ["作品/本文/第2話.txt"] });
+    expect(await rescueLostFiles(store, fs, REPO, { ask: yes, now: () => at + 1_000 })).toEqual({ restored: [], unsure: ["作品/本文/第2話.txt"], again: true });
     expect((await rescueLostFiles(store, fs, REPO, { ask: yes, now: () => at + 600_000 })).restored).toEqual(["作品/本文/第2話.txt"]);
   });
   it("途中で調べに失敗したら、何も置かずに投げる。次の機会にもう一度調べる", async () => {

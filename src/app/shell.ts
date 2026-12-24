@@ -42,7 +42,7 @@ import {
   saveFailureMessage,
   type TrialPrefs,
 } from "./tategakiDraft";
-import { askChoice, askText, chooseFrom, chooseMany, tell } from "./dialog";
+import { askChoice, askOrLater, askText, chooseFrom, chooseMany, tell } from "./dialog";
 import { checkEpisodeName, createEpisode, manuscriptFileNames, suggestEpisodeName } from "./newEpisode";
 import { planChapter, saveChapter } from "./newChapter";
 import { applyBodyFont, applyBodySize, DEFAULT_BODY_SIZE, parseBodyFont, readBodyFont, readBodySize, renderBodyFontSection, renderBodySizeSection, steppedBodySize, updateBodySizeSection, writeBodyFont, writeBodySize } from "./bodyFont";
@@ -2305,15 +2305,21 @@ function rescueOnce(store: FileStore, root: string): Promise<RescueResult> {
   if (!(store instanceof CapacitorFileStore)) return Promise.resolve({ restored: [], unsure: [] });
   const known = rescues.get(repo);
   if (known) return known;
-  const ask = (path: string, text: string) => askChoice(rescueQuestion(fileTitle(path), text), "戻す", "戻さない", { stacked: true });
+  // 話を開いて打てるあいだは窓を出さない（打っている途中に割り込まない）。次に調べたときに訊く
+  const ask = async (path: string, text: string) =>
+    document.querySelector('#msHost:not([aria-busy="true"])') ? undefined : askOrLater(rescueQuestion(fileTitle(path), text), "戻す", "戻さない");
   const run = rescueLostFiles(store, createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), repo, { ask }).then(
     (result) => {
+      if (result.again) rescues.delete(repo);
+      const names = (paths: readonly string[]) => `${paths.slice(0, 8).map((path) => `・${fileTitle(path)}`).join("\n")}${paths.length > 8 ? `\nほか ${paths.length - 8}件` : ""}`;
+      if (result.untold && result.untold.length > 0) {
+        void tell(`次のファイルが、この端末から無くなっています。前の保存が途中で止まったせいかもしれません。残っていた中身がどのファイルの物か決められないので、戻していません。自分で消したのなら、このままで構いません\n${names(result.untold)}`);
+      }
       if (result.unsure.length > 0) noteFailure("無くなったファイルを戻す", "戻さなかったファイルが在る", { 作品: repo, 数: String(result.unsure.length) });
       if (result.restored.length > 0) {
         touchWorkList(repo);
         noteFailure("無くなったファイルを戻す", "戻した", { 作品: repo, 数: String(result.restored.length) });
-        const names = result.restored.map(fileTitle);
-        void tell(`前の保存が途中で止まって無くなっていたファイルを、元の場所に戻しました。中を見て確かめてください\n${names.slice(0, 8).map((name) => `・${name}`).join("\n")}${names.length > 8 ? `\nほか ${names.length - 8}件` : ""}`);
+        void tell(`前の保存が途中で止まって無くなっていたファイルを、元の場所に戻しました。中を見て確かめてください\n${names(result.restored)}`);
       }
       return result;
     },

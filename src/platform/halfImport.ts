@@ -74,12 +74,17 @@ export async function carryLocalEdits(backend: GitFsBackend, old: string, fresh:
       const folder = path.slice(0, path.lastIndexOf("/") + 1);
       const story = /\.(txt|md)$/i.test(name);
       const place = story ? folder : `${folder}.novelai-recovery/`;
-      const names = await backend.readdir(`${fresh}/${place}`.replace(/\/$/, "")).catch(() => [] as string[]);
+      const shelf = `${fresh}/${place}`.replace(/\/$/, "");
+      const names = (await backend.stat(shelf)) ? await backend.readdir(shelf) : [];
       const stem = story ? `${name.slice(0, name.lastIndexOf("."))}.conflict-` : `${name}.`;
       let already = false;
       for (const one of names) if (one.startsWith(stem) && hashBytes(await backend.readFile(`${fresh}/${place}${one}`)) === hash) already = true;
       if (already) continue;
-      const side = `${place}${story ? sideFileName(name, now, new Set(names)) : `${name}.${now.getTime()}.bak`}`;
+      // 一覧が空と返っても（端末は、開けなかったフォルダーを空と答えることがある）、在る写しには重ねない
+      const taken = new Set(names);
+      const next = () => (story ? sideFileName(name, now, taken) : `${name}.${now.getTime() + taken.size}.bak`);
+      while (await backend.stat(`${fresh}/${place}${next()}`)) taken.add(next());
+      const side = `${place}${next()}`;
       await put(backend, fresh, side, bytes);
       kept.push(side);
     }

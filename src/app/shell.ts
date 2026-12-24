@@ -3035,6 +3035,7 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
       running = false;
       // 残した物は、画面を離れていても知らせる（別の名前になっているので、言わないと気づけない）
       if (result.kind === "imported" && result.kept) void tell(`取り直しました。この端末にしか無かった物を残しました（${result.kept.slice(0, 5).join("、")}${result.kept.length > 5 ? ` ほか${result.kept.length - 5}件` : ""}）。`);
+      if (result.kind === "imported") touchWorkList(result.root);
       if (!stillHere()) return;
       if (result.kind === "imported") {
         location.hash = workHash(result.root);

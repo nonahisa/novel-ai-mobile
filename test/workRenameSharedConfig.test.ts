@@ -9,7 +9,8 @@ import { writeWorkKind } from "../src/platform/workSettings";
  * **題の変更が作る設定ファイルを、統合（パソコン版）の本物の読み口に通す**（2026-12-23）。
  *
  * 題だけの設定ファイル（`schemaVersion`・`workTitle` の2欄）を作っていたので、統合の `parseWorkConfig` が
- * `manuscriptDir` などを求めて断り、同期したあとパソコンでその作品を開けなかった。
+ * `manuscriptDir` などを求めて断り、同期したあとパソコンでその作品を開けなかった（1.32.3 からは補って読むが、前の版を使う会員のために、
+ * モバイル版は今までどおり全部の欄を書く）。
  *
  * 統合の `core/workRegistry.ts` は vscode に頼るので、アプリからは借りられない。試験でだけ、統合の単体テストが使う
  * vscode の代役（`test/unit/support/vscodeStub.ts`）を当てて、`readWorkConfig`（読む・確かめる）をそのまま動かす。
@@ -57,11 +58,11 @@ function readByShared(store: MemoryFileStore): Promise<SharedConfig | undefined>
 }
 
 describe("統合の本物の読み口（readWorkConfig）", () => {
-  test("設定ファイルが無ければ undefined、2欄だけなら断る（作者のパソコンで起きること）", async () => {
+  test("設定ファイルが無ければ undefined。2欄だけのファイルは、足りない欄を既定で補って読む（統合 1.32.3 から。1.26.1 までは断っていた）", async () => {
     const store = new MemoryFileStore();
     expect(await readByShared(store)).toBeUndefined();
     store.putExternally(CONFIG, utf8(JSON.stringify({ schemaVersion: "0.1", workTitle: "霧笛の灯台" })));
-    await expect(readByShared(store)).rejects.toThrow("作品設定を読み込めません: 作品設定の manuscriptDir は空でない文字列にしてください。");
+    expect(await readByShared(store)).toEqual({ schemaVersion: "0.1", workTitle: "霧笛の灯台", manuscriptDir: "本文", settingsDir: "設定", createdAt: "" });
   });
 
   test("設定ファイルの無い作品で題を変えたあと、統合が読める", async () => {

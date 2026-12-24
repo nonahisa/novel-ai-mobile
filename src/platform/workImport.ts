@@ -150,12 +150,26 @@ export async function isUnfinishedImport(backend: GitFsBackend, dir: string): Pr
   }
 }
 
-/** 置き場の直下で「取り寄せ済み」に数える名前（作りかけは数えない。取り寄せの一覧の印） */
+/** つないである GitHub のリポジトリ（`owner/name`）。つないでいない・読めなければ undefined */
+async function originOf(backend: GitFsBackend, dir: string): Promise<string | undefined> {
+  try {
+    const url: unknown = await git.getConfig({ fs: createGitFs(backend), dir, path: "remote.origin.url" });
+    return typeof url === "string" ? /^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url)?.[1] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 置き場の直下で「取り寄せ済み」に数える名前（作りかけは数えない。取り寄せの一覧の印）。つないであるリポジトリの `owner/name` も入れる */
 export async function importedRoots(backend: GitFsBackend, base = ""): Promise<Set<string>> {
   const names = await backend.readdir(base || "/").catch(() => [] as string[]);
   const done = new Set<string>();
   for (const name of names) {
-    if (!(await isUnfinishedImport(backend, `${base}/${name}`))) done.add(name);
+    if (await isUnfinishedImport(backend, `${base}/${name}`)) continue;
+    done.add(name);
+    // あとからつないだ作品は、フォルダーの名前とリポジトリの名前が違う（引継ぎ書 374章）。もう1つ取り寄せて二重にしない
+    const origin = name.startsWith(".") ? undefined : await originOf(backend, `${base}/${name}`);
+    if (origin) done.add(origin);
   }
   return done;
 }

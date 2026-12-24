@@ -148,7 +148,7 @@ describe("登録から外す", () => {
   test("GitHub と結んでいない作品（git の置き場が無い）は外さない", async () => {
     const fs = createGitFs(new MemoryGitFsBackend(1_000));
     const check = await checkRemovable(storeOf(), fs, ROOT, "/works");
-    expect(check.ok ? "" : check.reason).toContain("GitHub と結んでいない");
+    expect(check.ok ? "" : check.reason).toContain("この端末だけの作品");
   });
   test("保存していない書きかけ（控え）がある話があれば外さない", async () => {
     const { fs } = await gitWork(ROOT, files);

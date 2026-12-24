@@ -44,6 +44,14 @@ function actionButtons(access: SyncAccess): string {
   return `<div class="seg sync-actions">${button("GitHub から受信", "fetch")}${button("GitHub へ送信", "send")}</div><p class="sync-result" id="syncResult" role="status"></p>`;
 }
 
+/** この端末だけの作品の同期の画面（引継ぎ書 374章） */
+export function renderLocalOnlyScreen(): string {
+  return (
+    `<div class="gh-panel"><p class="gh-state"><span class="flag warn">この端末だけ</span></p>` +
+    `<button class="primary" data-link-cloud>クラウドに置く</button><p class="sync-result" id="syncResult" role="status"></p></div>`
+  );
+}
+
 /** 取ってきた版と競合した話（リポジトリの中の道）。選んだものは `decision` */
 export interface SyncConflictRow {
   path: string;

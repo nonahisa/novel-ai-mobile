@@ -88,7 +88,7 @@ import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
 import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
-import { renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
+import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
 import type { ConflictChoice, ConflictMaterial } from "../platform/syncConflict";
 import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser, writeGithubUser, type GithubUser } from "./githubScreen";
@@ -102,6 +102,8 @@ import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
 import { createNewWork, newWorkResultText, repoNameProblem } from "../platform/newWork";
+import { createLocalWork, linkResultText, linkWorkToGithub } from "../platform/localWork";
+import { choosePlace } from "./placeDialog";
 import { DeviceFontShelf } from "../platform/fontShelf";
 import { CLOUD_PROVIDERS, checkApiKey, keyCheckText, saveApiKey, validateApiKeyFormat, type CloudProviderId } from "../platform/aiKeys";
 import { loadUsableAis, localMachinesOf, type AiProviderId } from "../platform/usableAi";
@@ -2134,7 +2136,8 @@ async function syncStateOf(store: FileStore, root: string): Promise<WorkSyncView
     if (state) return state;
     // 版を読めなかった。git で持っていなければ札を出さない。`.git` が在るのに読めなければ「状態を読めません」
     const repo = workRepo(root).dir;
-    if (!(await new CapacitorGitFsBackend().stat(`${repo}/.git`).catch(() => undefined))) return undefined;
+    // 在るかを調べられなければ、下で「状態を読めません」（「この端末だけ」と言わない）
+    if (!(await new CapacitorGitFsBackend().stat(`${repo}/.git`))) return undefined;
     noteFailure("同期の状態を数える", "版（HEAD）を読めません", { 作品: root });
     return "unreadable";
   } catch (error) {
@@ -2444,7 +2447,9 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     if (!stillHere()) return;
     state = next;
     if (library) knownLibraries.add(root);
-    slot.innerHTML = renderSyncScreen(root, state, access, conflicts, library);
+    // 書庫の中の作品は、書庫ごと同期するので出さない
+    const local = state === undefined && !library && !root.includes("/") && store instanceof CapacitorFileStore;
+    slot.innerHTML = local ? renderLocalOnlyScreen() : renderSyncScreen(root, state, access, conflicts, library);
     // 競合を選び終えて取り込んだ結果は、戻ってきたこの画面に出す
     const shown = result ?? takeSyncNotice(root);
     if (shown) slot.querySelector<HTMLElement>("#syncResult")!.textContent = shown;
@@ -2493,6 +2498,27 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     return picked && picked.length > 0 ? restoreInto(store, root, picked) : undefined;
   };
   slot.addEventListener("click", (event) => {
+    const link = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-link-cloud]");
+    if (link) {
+      if (running) return;
+      running = true;
+      void linkToCloud(store, root, (busy) => {
+        if (!stillHere()) return;
+        link.disabled = busy;
+        slot.querySelector<HTMLElement>("#syncResult")!.textContent = busy ? "つないでいます…" : "";
+      })
+        .catch((error: unknown) => {
+          noteFailure("クラウドに置く", error, { 作品: root });
+          return "つなげませんでした。作品はこの端末にそのままあります。もう一度押してください";
+        })
+        .then((result) => {
+          running = false;
+          if (result === undefined) return;
+          // 画面を離れていても、結果は知らせる（リポジトリだけできたことがある）
+          return stillHere() ? paint(result) : tell(`${root}：${result}`);
+        });
+      return;
+    }
     const pick = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-restore-deleted]");
     if (pick && !running) {
       running = true;
@@ -2559,6 +2585,11 @@ export function checkingFlagHtml(root: string, inCard: boolean): string {
     : `<button class="flag muted work-warn sync-open" data-sync="${escapeHtml(root)}" data-sync-checking>${inner}</button>`;
 }
 
+/** この端末だけの作品の札（数えないので、はじめから出す）。押すと同期の画面 */
+function localOnlyFlagHtml(root: string): string {
+  return `<span class="flag warn work-warn sync-open" data-sync="${escapeHtml(root)}"><span class="sync-open-state">この端末だけ</span></span>`;
+}
+
 /** 「確認中…」の札を、数えた札に替える（札が出ない作品なら消す） */
 function replaceChecking(holder: Element | null, html: string): void {
   const checking = holder?.querySelector("[data-sync-checking]");
@@ -2584,8 +2615,14 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
     git で持っていない作品に出すと、数え終わって札が消えたとき行が低くなり、押そうとした指の下に1つ下の作品が来る
     （2026-12-06 #290 の CI：作品の長押しが下の作品に効いた。会員が押す瞬間にも起きる）
   */
-  const hasGit = async (root: string): Promise<boolean> =>
-    store instanceof CapacitorFileStore && !!(await new CapacitorGitFsBackend().stat(`${workRepo(root).dir}/.git`).catch(() => undefined));
+  // 調べられなければ undefined（「この端末だけ」と言わない）
+  const hasGit = async (root: string): Promise<boolean | undefined> =>
+    store instanceof CapacitorFileStore
+      ? new CapacitorGitFsBackend().stat(`${workRepo(root).dir}/.git`).then(
+          (stat) => stat !== undefined,
+          () => undefined
+        )
+      : undefined;
   const sections = [...slot.querySelectorAll<HTMLElement>("section.library[data-library]")];
   const cards = [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")].filter((card) => libraryOf(card.dataset.work!) === undefined);
   const [sectionGit, cardGit] = await Promise.all([Promise.all(sections.map((section) => hasGit(section.dataset.library!))), Promise.all(cards.map((card) => hasGit(card.dataset.work!)))]);
@@ -2595,6 +2632,7 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
   });
   cards.forEach((card, index) => {
     if (cardGit[index]) card.insertAdjacentHTML("beforeend", checkingFlagHtml(card.dataset.work!, true));
+    else if (cardGit[index] === false) card.insertAdjacentHTML("beforeend", localOnlyFlagHtml(card.dataset.work!));
   });
   // 書庫と、書庫の外の作品は、並べて数える（2026-12-05 iPad：18作品の書庫を数え終わるまで、ほかの作品の札も出なかった。
   // 引継ぎ書 261章）。書庫の外の作品から先に始める（1作品ずつで、早く済む）
@@ -2982,19 +3020,32 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
 /* ---------- 新しく作る（引継ぎ書 75章） ---------- */
 
 /**
- * 題 → リポジトリの名前 → 確かめ（「GitHub に非公開のリポジトリ〈名前〉を作ります」）→ 作って取り寄せ、形を置いて話の一覧を開く。
+ * 題 → 置き場（クラウド・この端末だけ。引継ぎ書 374章）→ リポジトリの名前 → 確かめ（「GitHub に非公開のリポジトリ〈名前〉を作ります」）→ 作って取り寄せ、形を置いて話の一覧を開く。
  * サインインしていなければ［GitHub と同期］へ
  */
 async function startNewWork(store: FileStore, toast: (text: string) => void): Promise<void> {
   if (!(store instanceof CapacitorFileStore)) return toast(NOT_BUILT_MESSAGE);
+  const title = await askText("作品の題", { okLabel: "次へ", validate: (value) => (value.trim() ? undefined : "題を入れてください") });
+  if (title === undefined) return;
+  const place = await choosePlace(title.trim(), CLOUDS);
+  if (place === undefined) return;
+  if (place === "local") {
+    try {
+      const made = await createLocalWork({ backend: new CapacitorGitFsBackend(), store, title });
+      if (made.kind === "created") location.hash = workHash(made.root);
+      else await tell("同じ名前の作品が、もう端末にあります。別の題にしてください。");
+    } catch (error) {
+      noteFailure("この端末だけの作品を作る", error);
+      await tell("作り終えられませんでした。作品の一覧を見て、できていなければ別の題で作り直してください");
+    }
+    return;
+  }
   const token = await secretVault().get(GITHUB_TOKEN_SECRET);
   if (!token) {
     toast("先に GitHub にサインインしてください");
     location.hash = "#/github";
     return;
   }
-  const title = await askText("作品の題", { okLabel: "次へ", validate: (value) => (value.trim() ? undefined : "題を入れてください") });
-  if (title === undefined) return;
   const repoName = await askText("GitHub のリポジトリの名前（英数字）", { okLabel: "次へ", validate: (value) => repoNameProblem(value) });
   if (repoName === undefined) return;
   const go = await askChoice(`GitHub に非公開のリポジトリ「${repoName.trim()}」を作ります`, "作る", "やめる");
@@ -3013,6 +3064,34 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
     return;
   }
   await tell(newWorkResultText(result));
+}
+
+/** いま使えるクラウド。Google ドライブは、できしだい足す（2026-12-24 作者の答え） */
+const CLOUDS = [{ id: "github", label: "GitHub" }] as const;
+
+/** この端末だけの作品を、あとからクラウドに置く（同期の画面の［クラウドに置く］）。出す1行を返す。やめたら undefined */
+async function linkToCloud(store: FileStore, root: string, onBusy: (busy: boolean) => void): Promise<string | undefined> {
+  const token = await secretVault().get(GITHUB_TOKEN_SECRET);
+  if (!token) {
+    await tell("先に GitHub にサインインしてください");
+    location.hash = "#/github";
+    return undefined;
+  }
+  const title = await readWorkLayout(store, root).then((layout) => layout.title).catch(() => root);
+  const repoName = await askText("GitHub のリポジトリの名前（英数字）", { okLabel: "次へ", validate: (value) => repoNameProblem(value) });
+  if (repoName === undefined) return undefined;
+  const go = await askChoice(
+    `「${title}」を GitHub に置きます。非公開のリポジトリ「${repoName.trim()}」を作ります。\n\n本文は変わりません。送るのは、［GitHub へ送信］か［全体同期］を押したときです。`,
+    "つなぐ",
+    "やめる"
+  );
+  if (!go) return undefined;
+  onBusy(true);
+  try {
+    return linkResultText(await linkWorkToGithub({ backend: new CapacitorGitFsBackend(), store, root, title, token, repoName }));
+  } finally {
+    onBusy(false);
+  }
 }
 
 /* ---------- 設定 → AI（クラウドの AI の鍵。引継ぎ書 71章） ---------- */

@@ -41,7 +41,7 @@ test("作品を長押し → 登録から外す：GitHub と結んでいない�
   await openWithWorks(page, "#/works", FAKE_WORKS);
   await longPressWork(page, "灯台守の手紙_確認用");
   await page.locator(".dialog-choices button", { hasText: "登録の解除" }).click();
-  await expect(page.locator(".dialog-message")).toContainText("GitHub と結んでいない");
+  await expect(page.locator(".dialog-message")).toContainText("この端末だけの作品なので外せません");
   await page.locator(".dialog [data-answer]").first().click();
   await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" })).toBeVisible();
   expect(await readFakeFile(page, "灯台守_確認用/本文/第1話 手紙.txt")).toBeDefined();
@@ -164,9 +164,9 @@ test("作品の設定 → 形式・ジャンル：ジャンルの所で［すべ
 /*
   2026-12-06 #290 の CI：0.3.0 は数え終わるまで作品の行に「確認中…」を出し、git で持っていない作品では数え終わると消していた。
   行が低くなり、試験が押す所を測ったあとで1つ下の作品が指の下に来て、長押しが「壊れた設定_確認用」に効いた。
-  git で持っていない作品には、はじめから「確認中…」を出さない（行の高さが変わらない）
+  git で持っていない作品には、はじめから「確認中…」を出さない。「この端末だけ」の札（引継ぎ書 374章）は1度足したら消えない（行の高さが変わらない）
 */
-test("git で持っていない作品の行には「確認中…」を出さず、開いたあとで行の高さが変わらない", async ({ page }) => {
+test("git で持っていない作品の行には「確認中…」を出さず、「この端末だけ」の札が出たあとは行の高さが変わらない", async ({ page }) => {
   await page.addInitScript(() => {
     const seen: string[] = [];
     (window as unknown as { __checkingSeen: string[] }).__checkingSeen = seen;
@@ -176,6 +176,7 @@ test("git で持っていない作品の行には「確認中…」を出さず�
   });
   await openWithWorks(page, "#/works", FAKE_WORKS);
   const card = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" });
+  await expect(card.locator("[data-sync]")).toHaveText("この端末だけ");
   const before = (await card.boundingBox())!;
   await page.waitForTimeout(800);
   const after = (await card.boundingBox())!;

@@ -897,6 +897,14 @@ a.menu-item {
   color: var(--surface);
   font-weight: 700;
 }
+/* 置き場を選ぶ窓の、［この端末だけ］の注意（`placeDialog.ts`） */
+.dialog-caution {
+  flex: none;
+  margin: 12px 0 0;
+  color: var(--shu);
+  font-size: 13px;
+  line-height: 1.6;
+}
 /* C の［ルビ］［傍点］の知らせ。何も無いときは場所を取らない */
 #composedNote:empty {
   display: none;

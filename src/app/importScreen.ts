@@ -15,6 +15,7 @@ export type ImportView =
   | { kind: "repos"; repos: GithubRepo[]; existing: ReadonlySet<string> };
 
 export const IMPORTED_LABEL = "取り寄せ済み";
+export const SAME_NAME_LABEL = "同じ名前の作品があります";
 
 export function failureText(reason: ApiFailureKind): string {
   switch (reason) {
@@ -59,8 +60,10 @@ export function renderImportView(view: ImportView): string {
       const rows = view.repos
         .map((repo) => {
           const name = `<span class="no"></span><span class="name">${escapeHtml(repo.name)}</span>`;
-          if (view.existing.has(repo.name)) {
-            return `<div class="ep" aria-disabled="true">${name}<span class="chars"><span class="flag ok">${IMPORTED_LABEL}</span></span></div>`;
+          const imported = view.existing.has(`${repo.owner}/${repo.name}`);
+          // 名前だけが同じ別の作品（この端末だけの作品など）は、取り寄せると重なるので押せない
+          if (imported || view.existing.has(repo.name)) {
+            return `<div class="ep" aria-disabled="true">${name}<span class="chars"><span class="flag ${imported ? "ok" : "muted"}">${imported ? IMPORTED_LABEL : SAME_NAME_LABEL}</span></span></div>`;
           }
           return `<button class="ep" data-import="${escapeHtml(`${repo.owner}/${repo.name}`)}">${name}<span class="chars"></span></button>`;
         })

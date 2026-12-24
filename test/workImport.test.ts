@@ -94,7 +94,7 @@ describe("取り寄せる", () => {
 });
 
 test("画面：取り寄せ済みの行は押せず印。ほかは押せる。サインインしていなければサインインへ", () => {
-  const html = renderImportView({ kind: "repos", repos: [repo("toudai"), repo("ame")], existing: new Set(["toudai"]) });
+  const html = renderImportView({ kind: "repos", repos: [repo("toudai"), repo("ame"), repo("minato")], existing: new Set(["toudai", "sakka/toudai", "minato"]) });
   expect(html).toContain(`<div class="ep" aria-disabled="true"><span class="no"></span><span class="name">toudai</span><span class="chars"><span class="flag ok">取り寄せ済み</span>`);
   expect(html).toContain(`data-import="sakka/ame"`);
   expect(renderImportView({ kind: "signedOut" })).toContain(`data-github-start`);

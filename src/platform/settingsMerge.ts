@@ -8,7 +8,10 @@ import { decideSettingsConflict, isSettingsJsonPath } from "../shared";
  * 確かめられたときだけ**その答えを使い、ほかは今までどおり作者が選ぶ。統合の決まりは、AI の読みとみなした項目では新しいほうを採るが、
  * 作者が押して決めた値（承認した掘り下げメモ・見取り図の位置・固定した位置関係・伏線の状態）も、そこに入ることがある（引継ぎ書 361章）。
  *
- * - 同じ項目を両側が違うように変えていたら合わせない（登場話数は両方の和、更新時刻は新しいほう。この2つは機械が書く）
+ * - 同じ項目を両側が違うように変えていたら合わせない（更新時刻は新しいほう。機械が書く）
+ * - 登場話数は、**両側とも足しただけのとき**は両方の和。どちらかが話を外した・番号を付け直したなら、ほかの項目と同じに見る（和にすると、
+ *   外した話が戻り、付け直す前の番号が混ざる）
+ * - 話の番号の欄（張った話・回収した話など）は、別々の欄でも、両側が変えていたら合わせない（付け直す前と後の番号が混ざる）
  * - 片側だけが変えた項目が、合わせた結果に残っていなければ合わせない
  * - 1件1ファイルでない台帳（年表・章立て・各話あらすじ など。`id` が無い）は合わせない。項目どうしが指し合っていて、別々に合わせると
  *   無い時期を指す年表になり、読めなくなる
@@ -17,8 +20,13 @@ import { decideSettingsConflict, isSettingsJsonPath } from "../shared";
 export { isSettingsJsonPath };
 
 type Fields = Record<string, unknown>;
-/** 機械が書く項目。両側が変えていてよい */
-const MACHINE_KEYS = new Set(["updatedAt", "appearedChapters"]);
+/** 話の番号が1つ入る欄（伏線） */
+const CHAPTER_KEYS = ["plantedChapter", "resolvedChapter", "plannedResolveChapter"];
+/** 分かれる前に在った話を、1つも外していない */
+const onlyAdded = (before: unknown, after: unknown): boolean => {
+  const had = before === undefined || before === null ? [] : before;
+  return Array.isArray(had) && Array.isArray(after) && had.every((chapter) => after.includes(chapter));
+};
 
 const parse = (text: string): Fields | undefined => {
   try {
@@ -47,8 +55,11 @@ export function mergeSettingsTexts(input: { path: string; base: string; ours: st
   const text = decision.side === "merged" ? decision.text : decision.side === "ours" ? input.ours : input.theirs;
   const merged = parse(text);
   if (!merged) return undefined;
+  const changed = (side: Fields) => CHAPTER_KEYS.some((key) => !same(base[key], side[key]));
+  if (changed(ours) && changed(theirs) && CHAPTER_KEYS.some((key) => !same(ours[key], theirs[key]))) return undefined;
   for (const key of new Set([...Object.keys(base), ...Object.keys(ours), ...Object.keys(theirs)])) {
-    if (MACHINE_KEYS.has(key) || same(ours[key], theirs[key])) continue;
+    if (key === "updatedAt" || same(ours[key], theirs[key])) continue;
+    if (key === "appearedChapters" && onlyAdded(base[key], ours[key]) && onlyAdded(base[key], theirs[key])) continue;
     const [byOurs, byTheirs] = [!same(base[key], ours[key]), !same(base[key], theirs[key])];
     if (byOurs && byTheirs) return undefined;
     if (!same(merged[key], byOurs ? ours[key] : theirs[key])) return undefined;

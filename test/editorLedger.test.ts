@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { LOCKS_PATH, locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../src/platform/editorLedger";
+import { editorLockOf } from "../src/platform/reviewLockGate";
 
 /**
  * 編集部の鍵（校閲中。設計書 13.4 の「2. 校閲範囲の選択」「6. 校閲終了」と 13.5 の作者が外す）。
@@ -19,6 +20,18 @@ describe("編集部の鍵", () => {
     expect(locksHeldBy(locks, "henshu").sort()).toEqual([A, B]);
     expect(locks.get(A)).toMatchObject({ holderKind: "editor", note: "校閲中", since: "2026-12-08T05:00:00.000Z" });
     expect((await text(store)).split("\n").filter(Boolean)).toHaveLength(2);
+  });
+
+  it("台帳の最後の行が字の途中で切れていても、前の鍵を見落とさない。続けて足した鍵も読める", async () => {
+    const store = new MemoryFileStore();
+    await takeReviewLocks(store, WORK, [A], "henshu", new Date("2026-12-08T05:00:00Z"));
+    const path = `${WORK}/${LOCKS_PATH}`;
+    const cut = new TextEncoder().encode('{"kind":"acquire","file":"本文/灯');
+    store.putExternally(path, new Uint8Array([...(await store.readFile(path)), ...cut.slice(0, cut.length - 1)]));
+    expect(locksHeldBy(await readWorkLocks(store, WORK), "henshu")).toEqual([A]);
+    expect((await editorLockOf(store, WORK, A))?.holder).toBe("henshu");
+    await takeReviewLocks(store, WORK, [B], "henshu", new Date("2026-12-08T06:00:00Z"));
+    expect(locksHeldBy(await readWorkLocks(store, WORK), "henshu").sort()).toEqual([A, B]);
   });
 
   it("校閲終了で自分の鍵だけを外す。前の行は消さずに足す", async () => {

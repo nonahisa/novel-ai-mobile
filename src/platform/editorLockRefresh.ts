@@ -1,4 +1,6 @@
-import { decideLockRefresh, mergeProposalJsonl, decodeBytes } from "../shared";
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
+import { decodeLedger } from "./ledgerText";
+import { decideLockRefresh, mergeProposalJsonl } from "../shared";
 import { copyRepoOf, readCopyFile, readEditingSite, type RawFetch } from "./editorCopy";
 import { LOCKS_PATH, readWorkLocks } from "./editorLedger";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
@@ -60,7 +62,8 @@ async function mergeLocks(store: FileStore, workRoot: string, incoming: string):
   const path = joinStorePath(workRoot, LOCKS_PATH);
   let current: { text: string; hash: string } | undefined;
   try {
-    current = decodeBytes(await store.readFile(path));
+    const bytes = await store.readFile(path);
+    current = { text: decodeLedger(bytes), hash: hashBytes(bytes) };
   } catch (error) {
     if (!(error instanceof FileNotFoundError)) throw error;
   }

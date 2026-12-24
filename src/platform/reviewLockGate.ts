@@ -1,4 +1,5 @@
-import { decodeBytes, normalizeFile, parseLockEvents, resolveLocks, reviewLockBannerText, reviewLockDetail, type FileLock } from "../shared";
+import { decodeLedger } from "./ledgerText";
+import { normalizeFile, parseLockEvents, resolveLocks, reviewLockBannerText, reviewLockDetail, type FileLock } from "../shared";
 import { readEditingSite } from "./editorCopy";
 import { LOCKS_PATH } from "./editorLedger";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
@@ -48,7 +49,7 @@ export async function editorLockOf(store: FileStore, workRoot: string, file: str
     if (error instanceof FileNotFoundError) return undefined;
     throw error;
   }
-  const lock = lockOfFile(resolveLocks(parseLockEvents(decodeBytes(bytes).text)), file);
+  const lock = lockOfFile(resolveLocks(parseLockEvents(decodeLedger(bytes))), file);
   return lock?.holderKind === "editor" ? lock : undefined;
 }
 

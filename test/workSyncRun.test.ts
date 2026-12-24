@@ -540,4 +540,24 @@ describe("台帳を両側が足したときの受信（編集部と作者が同�
     expect({ outcome: outcome.kind, text }).toEqual({ outcome: "fetched", text: expect.stringContaining('"id":"b"') });
     expect(text).toContain('"proposalId":"a"');
   });
+  test("手元の台帳が字の途中で切れていても、無事な行を化けさせずに両方の行を残す。UTF-8・改行で終わる", async () => {
+    const LEDGER = ".aiwriter/proposals/proposals.jsonl";
+    const line = (id: string) => `{"kind":"proposal","id":"${id}","reason":"霧笛"}\n`;
+    const { gh, fs, fetch, read } = await setup("https://github.com/sakka/toudai.git", 1_000, { ...start, [LEDGER]: line("a") });
+    const cut = utf8('{"kind":"proposal","id":"c","reason":"灯');
+    await fs.promises.writeFile(`${DIR}/${LEDGER}`, new Uint8Array([...utf8(line("a") + line("mine")), ...cut.slice(0, cut.length - 1)]));
+    await gh.commitFiles({ [LEDGER]: line("a") + line("b") });
+    expect((await fetch()).kind).toBe("fetched");
+    const text = await read(LEDGER);
+    expect(text.startsWith(line("a") + line("b") + line("mine"))).toBe(true);
+    expect([text.split("\n").length, text.endsWith("\n")]).toEqual([5, true]);
+  });
+  test("提案と鍵のほか、history の記録も両側の行を残す（見分けは本体と同じ）", async () => {
+    const LEDGER = ".aiwriter/history/ai-verdicts.jsonl";
+    const { gh, fs, fetch, read } = await setup("https://github.com/sakka/toudai.git", 1_000, { ...start, [LEDGER]: '{"id":"a"}\n' });
+    await fs.promises.writeFile(`${DIR}/${LEDGER}`, utf8('{"id":"a"}\n{"id":"mine"}\n'));
+    await gh.commitFiles({ [LEDGER]: '{"id":"a"}\n{"id":"b"}\n' });
+    expect((await fetch()).kind).toBe("fetched");
+    expect(await read(LEDGER)).toBe('{"id":"a"}\n{"id":"b"}\n{"id":"mine"}\n');
+  });
 });

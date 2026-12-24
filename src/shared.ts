@@ -514,6 +514,7 @@ export { EDITING_HOME_FOLDER, EDITING_SITE_FILE, EDITOR_SHARE_MANIFEST_FILE, LED
 export { workModeFromMarks, type FolderMarkState } from "novel-ai-assistant/src/core/editorMode";
 export { EDITOR_STEP_DEFS } from "novel-ai-assistant/src/core/stepDefs";
 /** 編集部の台帳へ足す行（本体 1.14.7 で core へ移った。設計書 13.6。段 4-3〜） */
+export { isAppendOnlyPath } from "novel-ai-assistant/src/core/mergePreview";
 export { appendJsonlBytes, jsonlText } from "novel-ai-assistant/src/core/jsonlAppend";
 // 話を開いたときに、編集者の鍵の台帳を取りに行くか（`platform/editorLockRefresh.ts`）
 export { LOCK_REFRESH_INTERVAL_MS, decideLockRefresh } from "novel-ai-assistant/src/core/lockRefreshPolicy";

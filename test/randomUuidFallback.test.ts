@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { installRandomUuid } from "../src/platform/randomUuidFallback";
 
 test("命令が無い端末では補い（形の決まりどおり・毎回違う）、在る端末では替えない", () => {
-  const old = { getRandomValues: (bytes: Uint8Array) => globalThis.crypto.getRandomValues(bytes) } as unknown as Crypto;
+  const old = { getRandomValues: (bytes: Uint8Array<ArrayBuffer>) => globalThis.crypto.getRandomValues(bytes) } as unknown as Crypto;
   installRandomUuid(old);
   const made = Array.from({ length: 200 }, () => old.randomUUID());
   for (const id of made) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);

@@ -266,11 +266,11 @@ export function mountImeSinkPane(
   /** 受け口に残っている、まだ数えていない字 */
   const uncounted = () => readSinkValue(sink.value, consumed, lines).inserted;
   /** 合図が来ないまま次の字へ進む：移した字は数え終えたことにする */
-  const dropTaken = () => {
+  const dropTaken = (deleting = false) => {
     if (!taken) return;
-    // 移したときに受け口に在った字は、もう本文に在る。減った1字は ⌫ として数える。もっと減っていたら、端末が受け口を空にしたとみなし、
-    // 本文を消さない
-    if (taken.inSink && uncounted().length >= taken.text.length - 1) consumed += taken.text.length;
+    // 受け口に残っている字は、もう本文に在る。⌫ で1字減っていたら、減った分も数える（`commit` が本文から1字消す）。
+    // ほかの減り方は、端末が受け口を空にしたとみなして数えない（次に打った字や本文を消さない）
+    if (uncounted().startsWith(taken.text) || (deleting && taken.inSink && uncounted().length === taken.text.length - 1)) consumed += taken.text.length;
     taken = undefined;
   };
   /** 受け口の中身を読んで、まだ当てていないことを本文に当て、受け口を空にする（変換していないときだけ） */
@@ -348,7 +348,7 @@ export function mountImeSinkPane(
     if (state.composing || (e as InputEvent).isComposing) return;
     // 確定の合図より先に来る、変換の字の知らせは数えない（合図のほうで見る）
     if (taken && /Composition/.test((e as InputEvent).inputType)) return;
-    dropTaken();
+    dropTaken(((e as InputEvent).inputType ?? "").startsWith("delete"));
     commit();
   });
   sink.addEventListener("beforeinput", (e) => {

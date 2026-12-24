@@ -163,3 +163,28 @@ test("受け口の作り：変換中のまま裏に回ると、打っていた�
   await expect.poll(async () => (await drafts()).length).toBe(0);
   await cdp.detach();
 });
+
+test("受け口の作り：合図が来ないまま端末が受け口を空にしても、次に打った字が消えない（移した字が1字のとき）", async ({ page }) => {
+  await openRight(page, "sink");
+  await tapAfterArrived(page);
+  const sink = page.locator("#msEditor textarea");
+  await sink.evaluate((el) => {
+    const area = el as HTMLTextAreaElement;
+    area.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    area.setRangeText("あ", area.selectionStart, area.selectionEnd, "end");
+    area.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: "あ" }));
+  });
+  await page.locator('[data-tool="dash"]').click();
+  await expect(page.locator("#msEditor")).toContainText("あ――");
+  await sink.evaluate((el) => {
+    const area = el as HTMLTextAreaElement;
+    const at = area.value.indexOf("あ");
+    area.setRangeText("", at, at + 1, "end");
+    area.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    area.setRangeText("か", area.selectionStart, area.selectionEnd, "end");
+    area.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: "か" }));
+    area.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "か" }));
+  });
+  await page.waitForTimeout(100);
+  await expect(page.locator("#msEditor")).toContainText("あ――か");
+});

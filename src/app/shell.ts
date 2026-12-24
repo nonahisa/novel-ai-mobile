@@ -132,7 +132,7 @@ import {
   sendWork,
   type SyncOutcome,
 } from "../platform/workSyncRun";
-import { listDeleted, restoreDeleted } from "../platform/restoreDeleted";
+import { listDeleted, planRestore, restoreDeleted } from "../platform/restoreDeleted";
 import { rescueLostFiles, rescueQuestion, type RescueResult } from "../platform/rescueLost";
 import { noteFailure } from "../platform/failureLog";
 import { mountIssueReportScreen } from "./issueReportScreen";
@@ -2386,27 +2386,37 @@ async function sendRepo(
   return outcome;
 }
 
+/** 残っている中身を読めない・書けないので、1度戻すのを控えた物（2度目は、前の中身で戻してよいかを訊く） */
+const restoreStuck = new Set<string>();
 /** 無くなった物を戻し、結果の1行を返す（`restoreDeleted.ts`）。`paths` はリポジトリの中の道 */
 async function restoreInto(store: FileStore, root: string, paths: readonly string[]): Promise<string> {
   const repo = root.split("/")[0]!;
-  const full = (path: string) => `${repo}/${path}`.normalize("NFC");
   /*
     **前に同期した中身で戻す前に、端末に残っている新しい中身を先に見せる**（［あとで］と答えた物も、もう一度訊く）。先に古い中身で
-    戻すと、話が「在る」ようになって、残っていた新しい字は二度と訊かれない。また［あとで］なら、その話は戻さない
+    戻すと、話が「在る」ようになって、残っていた新しい字は二度と訊かれない。また［あとで］・書けない・読めないなら、その話は戻さない
   */
+  await rescues.get(repo)?.catch(() => undefined); // 走っている調べと並べて訊かない
   for (const path of [...rescueLater]) if (path.startsWith(`${repo}/`)) rescueLater.delete(path);
   rescues.delete(repo);
-  const rescued = await rescueOnce(store, root);
-  const back = paths.filter((path) => rescued.restored.includes(full(path)));
-  const held = paths.filter((path) => rescueLater.has(full(path)));
-  const wanted = paths.filter((path) => !back.includes(path) && !held.includes(path));
+  const plan = planRestore(repo, paths, await rescueOnce(store, root), rescueLater);
+  let stuck = plan.stuck;
+  const wanted = [...plan.wanted];
+  if (stuck.length > 0 && stuck.every((path) => restoreStuck.has(`${repo}/${path}`))) {
+    // 2度目も読めない・書けない：残っている中身は消さずに、GitHub の中身で戻してよいかを訊く
+    const names = stuck.slice(0, 8).map((path) => `・${fileTitle(path)}`).join("\n");
+    if (await askChoice(`端末に残っている中身を、読めないか書けません。もっと新しい字が残っているかもしれませんが、前に同期したときの中身で戻しますか？\n${names}`, "前の中身で戻す", "やめる", { stacked: true })) {
+      wanted.push(...stuck);
+      stuck = [];
+    }
+  }
+  for (const path of stuck) restoreStuck.add(`${repo}/${path}`);
   const result = await restoreDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root }, wanted);
-  const restored = [...back, ...result.restored];
+  const restored = [...plan.back, ...result.restored];
   const failed = result.failed;
   // 戻した分を「書いた字」に数えない・一覧を数え直す（受信のあとと同じ）
   if (restored.length > 0) await afterIntegrated(store, root.split("/")[0]!)({ kind: "fetched" });
   if (failed.length > 0) noteFailure("無くなった話を戻す", "戻せなかった", { 作品: root, 数: String(failed.length) });
-  return [`${restored.length}件を戻しました`, ...(failed.length > 0 ? [`${failed.length}件は戻せませんでした`] : []), ...(held.length > 0 ? [`${held.length}件は［あとで］なので戻していません`] : []), "まだ送信していません"].join("。");
+  return [`${restored.length}件を戻しました`, ...(failed.length > 0 ? [`${failed.length}件は戻せませんでした`] : []), ...(plan.later.length > 0 ? [`${plan.later.length}件は［あとで］なので戻していません`] : []), ...(stuck.length > 0 ? [`${stuck.length}件は、端末に残っている中身を読めないか書けないので、戻していません。もう一度押してください`] : []), "まだ送信していません"].join("。");
 }
 
 /**

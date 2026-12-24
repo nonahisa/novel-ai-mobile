@@ -2,7 +2,7 @@ import "../src/platform/bufferShim";
 import git from "isomorphic-git";
 import { describe, expect, it } from "vitest";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
-import { listDeleted, restoreDeleted } from "../src/platform/restoreDeleted";
+import { listDeleted, planRestore, restoreDeleted } from "../src/platform/restoreDeleted";
 import { noteTouched } from "../src/platform/touchedPaths";
 import { author } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
@@ -51,6 +51,17 @@ describe("無くなった物を数える", () => {
     await drop("甲/本文/第2話.txt");
     store.readFile = async () => Promise.reject(new Error("読めない（作り物）"));
     await expect(listDeleted(where)).rejects.toThrow("読めない");
+  });
+});
+
+describe("端末に残った新しい中身が先", () => {
+  it("［あとで］・書けなかった・読めなかった話は、前の中身で戻さない。ほかは戻す", () => {
+    const full = (n: number) => `書庫/甲/本文/第${n}話.txt`;
+    const paths = [1, 2, 3, 4, 5].map((n) => `甲/本文/第${n}話.txt`);
+    const rescued = { restored: [full(1)], unsure: [full(2), full(3), full(4)], failed: [full(3)], again: true };
+    expect(planRestore("書庫", paths, rescued, new Set([full(2)]))).toEqual({ back: [paths[0]], later: [paths[1]], stuck: [paths[2], paths[3]], wanted: [paths[4]] });
+    // 調べが済んで、［戻さない］と答えた・合う中身が無かった話は、前の中身で戻してよい
+    expect(planRestore("書庫", paths.slice(1, 2), { restored: [], unsure: [full(2)] }, new Set()).wanted).toEqual([paths[1]]);
   });
 });
 

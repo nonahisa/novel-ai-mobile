@@ -1,5 +1,5 @@
 import { nextAction } from "../platform/githubCommitApi";
-import type { SyncOutcome } from "../platform/workSyncRun";
+import { outcomeText, type SyncOutcome } from "../platform/workSyncRun";
 
 /**
  * **引き下げての最新化**（2026-11-29 作者「作品タブで下にスライドさせたら、状況を最新化したりできないでしょうか？」。引継ぎ書 205章）。
@@ -84,6 +84,8 @@ export async function refreshWorks(deps: RefreshDeps): Promise<RefreshResult> {
     else if (outcome.kind === "failed") {
       if (outcome.reason === "offline") offline += 1;
       failures.push({ root, text: nextAction(outcome.reason), kind: outcome.reason });
+    } else if (outcome.kind === "unchecked_loss") {
+      failures.push({ root, text: outcomeText(outcome), kind: outcome.kind });
     } else if (outcome.kind === "changed_meanwhile" || outcome.kind === "no_remote") {
       failures.push({ root, text: outcome.kind === "no_remote" ? "この作品の GitHub の置き場が分かりません" : "取り込む途中で書き換わったので止めました", kind: outcome.kind });
     }

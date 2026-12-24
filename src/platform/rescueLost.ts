@@ -13,25 +13,50 @@ import { readTouched } from "./touchedPaths";
  * **保存の途中で止まって無くなったファイルを、残った一時ファイルから戻す**（引継ぎ書 365章）。
  *
  * 0.1.52〜0.9.62 の保存は、元のファイルを消してから名前を変えていたので、間にアプリが止められると、原稿のファイルが無くなり、新しい中身が
- * `<同じフォルダー>/.novelai-recovery/.tmp-<番号>` にだけ残った（360章）。一時ファイルには、どのファイルの物かの印が無い。
+ * `<同じフォルダー>/.novelai-recovery/.tmp-<番号>` にだけ残った（360章）。**一時ファイルが残っていることは、無くなった印ではない**：書いている
+ * 途中で止まれば、元は無事のまま残る（新しいバージョンでも）。そのあとで作者が消した・名前を変えた話を戻さないように、次の形にする。
  *
- * - **探す物**：前の版（HEAD）か、アプリが書いたファイルの控え（`touchedPaths.ts`。書く前に控えるので、送っていない新しい話も分かる）に
- *   在るのに、いま無いファイル。同じフォルダーに一時ファイルが残っているときだけ
- * - **どのファイルの物か**：書きかけの控え（道のハッシュが名前）の字か、そのもとの本文と同じ。または、前の版か退避（`.bak`。名前の頭が道の
- *   ハッシュ）と中身がよく似ている。合うファイルが1つに決まるときだけ戻す。同じファイルに合う物がいくつも在れば、新しいほう
- *   （時刻で決められなければ戻さない）
+ * - **調べるのは、リポジトリごとに1度だけ**（済んだ印は `.git` の中）。新しいバージョンではこの形が出来ないので、あとから残った
+ *   一時ファイルを、無くなった話と取り違えない
+ * - **探す物**：前の版（HEAD）に在るのに、いま無いファイル。送っていない新しい話（アプリが書いたファイルの控えにだけ在る物）は、書きかけの
+ *   控えと一致するときだけ（あちらで消えて端末からも消した話が、控えに残っていることがある）
+ * - **黙って戻すのは、書きかけの控え（道のハッシュが名前）の字か、そのもとの本文と同じときだけ**。前の版か退避（`.bak`）と似ているだけの物は、
+ *   中身の頭を見せて作者に訊く（`ask`）
+ * - いま在る別のファイルと、同じかそれ以上に似ている一時ファイルは、そのファイルの物とみなして使わない
+ * - 読めない一時ファイル・もっと新しくて持ち主の分からない一時ファイルが在るフォルダーでは戻さない（古いほうで戻さない）
  * - **戻し方**：無いときだけ置く（在る物には触れない）。置けたのを確かめてから、使った一時ファイルを消す
- * - 決められない物は `unsure` で返す。戻さず、一時ファイルも消さない。送るときは、消した話に数えて黙って送らずに訊く（`workPush.ts`）
+ * - 戻さなかった物は `unsure` で返す（一時ファイルは消さない）。印の中に残し、送るときは、消した話に数えて黙って送らずに訊く（`workPush.ts`）
+ * - 調べに失敗したら投げる。呼ぶ側は受信も送信も止める（先に進むと「こちらが消した」に見える）
  * - 無くなったあとで、短い新しい物が作り直された台帳や記録は、いま在るので見つけられない
  */
 export interface RescueResult {
   /** 戻したファイル（置き場の根から） */
   restored: string[];
-  /** 無くなっていて、同じフォルダーに一時ファイルが在るのに、戻せなかったファイル（置き場の根から） */
+  /** 無くなっていて、同じフォルダーに一時ファイルが在るのに、戻さなかったファイル（置き場の根から） */
   unsure: string[];
 }
 
+export interface RescueOptions {
+  base?: string;
+  /** 似ているだけの中身で戻してよいか。省けば戻さない */
+  ask?: (path: string, text: string) => Promise<boolean>;
+  now?: () => number;
+}
+
 type GitFs = ReturnType<typeof createGitFs>;
+
+/** 似ているだけの中身で戻してよいかを訊く文。作者が消した・名前を変えた物かもしれないので、中身の頭を見せる */
+export function rescueQuestion(title: string, text: string): string {
+  const lines = text.split(/\r\n?|\n/).map((line) => line.trim()).filter(Boolean);
+  const clip = (line: string) => (line.length > 40 ? `${line.slice(0, 40)}…` : line);
+  const body = lines.length > 3 ? [...lines.slice(0, 2), "…", lines[lines.length - 1]!] : lines;
+  return [
+    `「${title}」が、この端末から無くなっています。前の保存が途中で止まったせいかもしれません。`,
+    `残っていた中身（${text.length.toLocaleString("ja-JP")}字）で戻しますか？ 自分で消した・名前を変えたのなら、［戻さない］を押してください。`,
+    "",
+    ...body.map(clip),
+  ].join("\n");
+}
 const TEMP = /^\.tmp-/;
 
 /** 空でない行の並びが、どれだけ同じか（0〜1。長いほうの行の数で割る） */
@@ -59,23 +84,18 @@ const jsonId = (text: string): string | undefined => {
   }
 };
 
-/** 似ているだけで決めてよい線。1行を直しただけの短い話は、控えか退避の側で決まる */
+/** 作者に見せてよい線（黙って戻す線ではない） */
 const ALIKE = 0.5;
-/** 設定資料は、どれも同じ欄の名前が並ぶので、番号（`id`）で決める。番号の無い台帳は、ほとんど同じときだけ */
-const ALIKE_JSON = 0.8;
+/** できたばかりの一時ファイルは、いま保存している最中の物かもしれないので触らない */
+const FRESH_MS = 120_000;
+const DONE_FILE = "novelai-rescued.json";
 
-/** その中身が、このファイルの物である確かさ（0 は違う。2 は控えと一致） */
-function certainty(path: string, text: string, known: { drafts: { text: string; base?: string }[]; before: string[] }): number {
-  if (known.drafts.some((draft) => draft.text === text || (draft.base !== undefined && draft.base === sha256Text(text)))) return 2;
-  const json = path.toLowerCase().endsWith(".json");
-  const scores = known.before.map((old) => {
-    if (!json) return likeness(old, text);
-    const [was, now] = [jsonId(old), jsonId(text)];
-    if (was !== undefined || now !== undefined) return was === now ? 1 : 0;
-    return likeness(old, text) >= ALIKE_JSON ? 1 : 0;
-  });
-  const best = Math.max(0, ...scores);
-  return best >= ALIKE ? best : 0;
+/** 似ている度合い。設定資料は、どれも同じ欄の名前が並ぶので番号（`id`）で決める。番号の無い台帳は、同じ中身のときだけ */
+function resemblance(path: string, old: string, text: string): number {
+  if (old === text) return 1;
+  if (!path.toLowerCase().endsWith(".json")) return likeness(old, text);
+  const id = jsonId(text);
+  return id !== undefined && id === jsonId(old) ? 1 : 0;
 }
 
 /** 在るか。調べられなければ投げる（在る話を「無い」とみなして作り直さない） */
@@ -98,75 +118,142 @@ async function namesIn(store: FileStore, folder: string): Promise<readonly (read
   }
 }
 
-const readText = async (store: FileStore, path: string): Promise<string | undefined> => store.readFile(path).then((bytes) => decodeBytes(bytes).text, () => undefined);
+/** 無ければ undefined。読めなければ投げる */
+async function textIfAny(store: FileStore, path: string): Promise<string | undefined> {
+  try {
+    return decodeBytes(await store.readFile(path)).text;
+  } catch (error) {
+    if (error instanceof FileNotFoundError) return undefined;
+    throw error;
+  }
+}
+
+/** 済んだ印。無ければ undefined。在るのに読めなければ投げる */
+async function readDone(fs: GitFs, dir: string): Promise<string[] | undefined> {
+  let text: string;
+  try {
+    text = (await fs.promises.readFile(`${dir}/.git/${DONE_FILE}`, "utf8")) as string;
+  } catch (error) {
+    if ((error as { code?: string }).code === "ENOENT") return undefined;
+    throw error;
+  }
+  const unsure = (JSON.parse(text) as { unsure?: unknown }).unsure;
+  return Array.isArray(unsure) ? unsure.filter((path): path is string => typeof path === "string") : [];
+}
+
+interface Candidate {
+  path: string;
+  file: string;
+  text: string;
+  /** 書きかけの控えと一致した */
+  certain: boolean;
+}
 
 /** `repo` は置き場の直下のフォルダー（書庫なら書庫ごと）。git で持っていなければ何もしない */
-export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string, base = ""): Promise<RescueResult> {
-  const result: RescueResult = { restored: [], unsure: [] };
-  const dir = `${base}/${repo}`;
+export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string, options: RescueOptions = {}): Promise<RescueResult> {
+  const dir = `${options.base ?? ""}/${repo}`;
+  const now = (options.now ?? Date.now)();
   let head: string;
   try {
     head = await git.resolveRef({ fs, dir, ref: "HEAD" });
   } catch {
-    return result;
+    return { restored: [], unsure: [] };
   }
-  const inHead = new Set(await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head }));
-  const byFolder = new Map<string, Set<string>>();
-  for (const path of [...inHead, ...(await readTouched(fs, dir))]) {
-    if (path.split("/").some((part) => part === RECOVERY_DIRECTORY_NAME || part === ".git")) continue;
-    const full = normalizeStorePath(`${repo}/${path}`.normalize("NFC"));
-    byFolder.set(dirname(full), (byFolder.get(dirname(full)) ?? new Set()).add(full));
+  const done = await readDone(fs, dir);
+  if (done) {
+    const unsure: string[] = [];
+    for (const path of done) if (await gone(store, path)) unsure.push(path);
+    return { restored: [], unsure };
   }
 
+  // まず全部を調べ、何も書かない（途中で失敗したら、何も動かさずに投げる）
+  const full = (path: string) => normalizeStorePath(`${repo}/${path}`.normalize("NFC"));
+  const inHead = new Map((await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).map((path) => [full(path), path]));
+  const byFolder = new Map<string, Set<string>>();
+  for (const path of [...inHead.keys(), ...(await readTouched(fs, dir)).map(full)]) {
+    if (path.split("/").some((part) => part === RECOVERY_DIRECTORY_NAME || part === ".git")) continue;
+    byFolder.set(dirname(path), (byFolder.get(dirname(path)) ?? new Set()).add(path));
+  }
+  const candidates: Candidate[] = [];
+  const unsure: string[] = [];
+  let finished = true;
   for (const [folder, known] of byFolder) {
     const recovery = joinStorePath(folder, RECOVERY_DIRECTORY_NAME);
     const kept = await namesIn(store, recovery);
     const temps = kept.filter(([name, kind]) => kind === "file" && TEMP.test(name));
     if (temps.length === 0) continue;
-    const present = new Set((await namesIn(store, folder)).map(([name]) => name.normalize("NFC")));
+    const present = (await namesIn(store, folder)).filter(([, kind]) => kind === "file").map(([name]) => name);
+    const here = new Set(present.map((name) => name.normalize("NFC")));
     const lost: string[] = [];
-    for (const path of known) if (!present.has(path.slice(folder.length + 1)) && (await gone(store, path))) lost.push(path);
+    for (const path of known) if (!here.has(path.slice(folder.length + 1)) && (await gone(store, path))) lost.push(path);
     if (lost.length === 0) continue;
-
-    const evidence = new Map<string, { drafts: { text: string; base?: string }[]; before: string[] }>();
-    for (const path of lost) {
-      const drafts = (await Promise.all(journalPathsFor(path).map((file) => readText(store, file)))).filter((raw): raw is string => raw !== undefined).map(decodeJournal);
-      const key = sha256Text(path);
-      const baks = kept.filter(([name]) => name.startsWith(`${key}-`) && name.endsWith(".bak")).map(([name]) => joinStorePath(recovery, name));
-      const before = (await Promise.all(baks.map((file) => readText(store, file)))).filter((text): text is string => text !== undefined);
-      const inRepo = path.slice(repo.length + 1);
-      if (inHead.has(inRepo)) {
-        const blob = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath: inRepo }).catch(() => undefined);
-        if (blob) before.push(decodeBytes(blob.blob).text);
-      }
-      evidence.set(path, { drafts, before });
+    // 保存の最中の物があるかもしれない回は、触らずに次の機会へ
+    if (temps.some(([, , at]) => at !== undefined && Math.abs(now - at) < FRESH_MS)) {
+      finished = false;
+      unsure.push(...lost.filter((path) => inHead.has(path)));
+      continue;
     }
 
-    /** ファイル → 合う一時ファイル（新しい順） */
-    const matched = new Map<string, { file: string; at: number }[]>();
+    const contents: { file: string; at: number; text: string; owner?: string; certain: boolean }[] = [];
+    let unreadable = false;
     for (const [name, , at] of temps) {
       const file = joinStorePath(recovery, name);
-      const text = await readText(store, file);
-      if (text === undefined) continue;
-      const ranked = lost.map((path) => ({ path, score: certainty(path, text, evidence.get(path)!) })).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score);
-      // どのファイルの物かが1つに決まらなければ戻さない
-      if (!ranked[0] || ranked[0].score === ranked[1]?.score) continue;
-      matched.set(ranked[0].path, [...(matched.get(ranked[0].path) ?? []), { file, at: at ?? 0 }]);
-    }
-    for (const path of lost) {
-      const [best, next] = matched.get(path)?.sort((a, b) => b.at - a.at) ?? [];
       try {
-        // 時刻が無い・同じで、どちらが新しいか決められなければ戻さない
-        if (best && next && best.at === next.at) throw new Error("新しいほうが決まらない");
-        if (!best) throw new Error("合う一時ファイルが無い");
-        await store.writeFile(path, await store.readFile(best.file), { mode: "create" });
-        result.restored.push(path);
+        contents.push({ file, at: at ?? 0, text: decodeBytes(await store.readFile(file)).text, certain: false });
       } catch {
-        result.unsure.push(path);
+        unreadable = true;
+      }
+    }
+    const others = await Promise.all(present.map(async (name) => ({ name, text: (await textIfAny(store, joinStorePath(folder, name))) ?? "" })));
+    const evidence: { path: string; drafts: { text: string; base?: string }[]; before: string[] }[] = [];
+    for (const path of lost) {
+      const drafts = (await Promise.all(journalPathsFor(path).map((file) => textIfAny(store, file)))).filter((text): text is string => text !== undefined).map(decodeJournal);
+      const before: string[] = [];
+      const original = inHead.get(path);
+      if (original !== undefined) {
+        const key = sha256Text(path);
+        for (const [name] of kept) if (name.startsWith(`${key}-`) && name.endsWith(".bak")) before.push((await textIfAny(store, joinStorePath(recovery, name))) ?? "");
+        before.push(decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath: original })).blob).text);
+      }
+      evidence.push({ path, drafts, before });
+    }
+    for (const temp of contents) {
+      const hash = sha256Text(temp.text);
+      const exact = evidence.filter(({ drafts }) => drafts.some((draft) => draft.text === temp.text || draft.base === hash));
+      if (exact.length === 1) {
+        temp.owner = exact[0]!.path;
+        temp.certain = true;
         continue;
       }
-      await store.deleteFile(best.file).catch(() => undefined);
+      const ranked = evidence
+        .map(({ path, before }) => ({ path, score: Math.max(0, ...before.map((old) => resemblance(path, old, temp.text))) }))
+        .filter(({ score }) => score >= ALIKE)
+        .sort((a, b) => b.score - a.score);
+      const rival = Math.max(0, ...others.map(({ name, text }) => resemblance(name, text, temp.text)));
+      if (rival >= ALIKE && rival >= (ranked[0]?.score ?? 0)) temp.owner = ""; // いま在るファイルの物
+      else if (ranked[0] && ranked[0].score !== ranked[1]?.score) temp.owner = ranked[0].path;
+    }
+    for (const path of lost) {
+      const mine = contents.filter((temp) => temp.owner === path).sort((a, b) => b.at - a.at);
+      const best = mine[0];
+      const doubtful = !best || unreadable || mine[1]?.at === best.at || contents.some((temp) => temp.owner === undefined && temp.at >= best.at);
+      if (best && !doubtful) candidates.push({ path, file: best.file, text: best.text, certain: best.certain });
+      else if (inHead.has(path)) unsure.push(path);
     }
   }
-  return result;
+
+  const restored: string[] = [];
+  for (const { path, file, text, certain } of candidates) {
+    try {
+      if (!certain && !(await options.ask?.(path, text))) throw new Error("戻さない");
+      await store.writeFile(path, await store.readFile(file), { mode: "create" });
+      restored.push(path);
+    } catch {
+      if (await gone(store, path)) unsure.push(path);
+      continue;
+    }
+    await store.deleteFile(file).catch(() => undefined);
+  }
+  if (finished) await fs.promises.writeFile(`${dir}/.git/${DONE_FILE}`, JSON.stringify({ unsure }));
+  return { restored, unsure };
 }

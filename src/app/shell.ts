@@ -132,7 +132,7 @@ import {
   sendWork,
   type SyncOutcome,
 } from "../platform/workSyncRun";
-import { rescueLostFiles, type RescueResult } from "../platform/rescueLost";
+import { rescueLostFiles, rescueQuestion, type RescueResult } from "../platform/rescueLost";
 import { noteFailure } from "../platform/failureLog";
 import { mountIssueReportScreen } from "./issueReportScreen";
 import { mountAloudSettings } from "./aloudSettings";
@@ -1046,7 +1046,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
               vault: secretVault(),
               undecidedConflicts: () => undecidedConflictPaths(store, episodeRoot),
             },
-            rescue: async () => (await rescueOnce(store, episodeRoot)).restored.includes(route.path.normalize("NFC")),
+            rescue: () => rescueOnce(store, episodeRoot).then(({ restored }) => restored.includes(route.path.normalize("NFC")), () => false),
             keepWord: (id) => keepProposalWord({ ...keepWordDeps(store, toast, () => busyRepos()), storage: globalThis.localStorage }, id),
             // 上のバーの［校正］：窓で選んだら、まとめ実行の画面へ（離れるときに書きかけは保存される。引継ぎ書 332章）
             runSuite: () => {
@@ -2295,23 +2295,24 @@ async function isEditorRepo(root: string): Promise<boolean> {
  * 版の見出しは送っていない話の名前（`state` が無ければ数え直す）
  */
 /**
- * 保存の途中で止まって無くなったファイルを戻す（`rescueLost.ts`）。新しい形は今のバージョンでは出来ないので、リポジトリごとに、アプリを
- * 起こすたび1度だけ調べる。失敗したら、次の機会にもう一度
+ * 保存の途中で止まって無くなったファイルを戻す（`rescueLost.ts`）。同じリポジトリの調べは、アプリを起こすたび1つにまとめる
+ * （一覧・受信・送信が重なっても、訊く窓は1つ）。調べに失敗したら投げる。次の機会にもう一度
  */
 const rescues = new Map<string, Promise<RescueResult>>();
+const fileTitle = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.(txt|md|json)$/i, "");
 function rescueOnce(store: FileStore, root: string): Promise<RescueResult> {
   const repo = root.split("/")[0]!;
-  const none: RescueResult = { restored: [], unsure: [] };
-  if (!(store instanceof CapacitorFileStore)) return Promise.resolve(none);
+  if (!(store instanceof CapacitorFileStore)) return Promise.resolve({ restored: [], unsure: [] });
   const known = rescues.get(repo);
   if (known) return known;
-  const run = rescueLostFiles(store, createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), repo).then(
+  const ask = (path: string, text: string) => askChoice(rescueQuestion(fileTitle(path), text), "戻す", "戻さない", { stacked: true });
+  const run = rescueLostFiles(store, createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), repo, { ask }).then(
     (result) => {
-      if (result.unsure.length > 0) noteFailure("無くなったファイルを戻す", "どのファイルの物か決められない一時ファイルが在る", { 作品: repo, 数: String(result.unsure.length) });
+      if (result.unsure.length > 0) noteFailure("無くなったファイルを戻す", "戻さなかったファイルが在る", { 作品: repo, 数: String(result.unsure.length) });
       if (result.restored.length > 0) {
         touchWorkList(repo);
         noteFailure("無くなったファイルを戻す", "戻した", { 作品: repo, 数: String(result.restored.length) });
-        const names = result.restored.map((path) => path.slice(path.lastIndexOf("/") + 1).replace(/\.(txt|md)$/i, ""));
+        const names = result.restored.map(fileTitle);
         void tell(`前の保存が途中で止まって無くなっていたファイルを、元の場所に戻しました。中を見て確かめてください\n${names.slice(0, 8).map((name) => `・${name}`).join("\n")}${names.length > 8 ? `\nほか ${names.length - 8}件` : ""}`);
       }
       return result;
@@ -2319,15 +2320,19 @@ function rescueOnce(store: FileStore, root: string): Promise<RescueResult> {
     (error: unknown) => {
       rescues.delete(repo);
       noteFailure("無くなったファイルを戻す", error, { 作品: repo });
-      return none;
+      throw error;
     }
   );
   rescues.set(repo, run);
   return run;
 }
-/** 無くなったファイルを戻してから受信する（先に受信すると「こちらが消した」と見える） */
-const fetchAfterRescue = async (deps: Parameters<typeof fetchWork>[0]): ReturnType<typeof fetchWork> => {
-  await rescueOnce(deps.store, deps.root);
+/** 無くなったファイルを戻してから受信する（先に受信すると「こちらが消した」と見える）。調べられなければ受信しない */
+const fetchAfterRescue = async (deps: Parameters<typeof fetchWork>[0]): Promise<SyncOutcome> => {
+  try {
+    await rescueOnce(deps.store, deps.root);
+  } catch {
+    return { kind: "unchecked_loss" };
+  }
   return fetchWork(deps);
 };
 
@@ -2348,7 +2353,12 @@ async function sendRepo(
   }
   if (!user) return { kind: "failed", reason: "offline" };
   // 無くなったファイルを戻してから数える。戻せなかった物は、消した話に数えて黙って送らずに訊く
-  const rescued = await rescueOnce(new CapacitorFileStore(), root);
+  let rescued: RescueResult;
+  try {
+    rescued = await rescueOnce(new CapacitorFileStore(), root);
+  } catch {
+    return { kind: "unchecked_loss" };
+  }
   if (rescued.restored.length > 0) state = undefined;
   const askDeleted = rescued.unsure.map((path) => path.slice(path.indexOf("/") + 1));
   const unsent = (state ?? (await readWorkSync(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), root).catch(() => undefined)))?.unsent ?? [];
@@ -2745,7 +2755,7 @@ function mountEpisodeList(screen: HTMLElement, store: FileStore, root: string, o
       rescueShown.add(root);
       mountEpisodeList(screen, store, root, options, stillHere, afterShown);
     }
-  });
+  }, () => undefined);
   scanWorkFolder(store, root, options).then(
     (work) => {
       if (!stillHere()) return;

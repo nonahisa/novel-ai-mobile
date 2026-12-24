@@ -83,6 +83,8 @@ export type SyncOutcome =
   | { kind: "mass_delete"; found: MassDeletion }
   /** 競合の印が新しく入った物があるので送っていない */
   | { kind: "conflict_markers"; paths: string[] }
+  /** 前の保存の途中で無くなったファイルが無いかを調べられなかった（`rescueLost.ts`）。何も動かしていない */
+  | { kind: "unchecked_loss" }
   | { kind: "failed"; reason: ApiFailureKind };
 
 /** 作者に出す1行（説明の文を並べない。次の操作が分かる短さ） */
@@ -112,6 +114,8 @@ export function outcomeText(outcome: SyncOutcome): string {
       return `${massDeletionCount(outcome.found)}、この端末から無くなっているので、送信を止めました。GitHub からは消していません。自分で消したのなら、同期の画面の［GitHub へ送信］から同期できます`;
     case "conflict_markers":
       return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
+    case "unchecked_loss":
+      return "この端末から無くなったファイルが無いかを調べられなかったので、同期していません。もう一度押してください";
     case "failed":
       return nextAction(outcome.reason);
   }

@@ -30,7 +30,7 @@ import { ledgerShapeProblem } from "./ledgerShapeGate";
 import { readTextFile, writeTextFilePreservingFormat, type TextFileContent } from "./textFile";
 import { readWorkLayout, scanWorkFolder } from "./workScan";
 import { CHAPTER_SYNOPSES_FILE } from "./synopsisStore";
-import { journalPathFor } from "../app/draftJournal";
+import { journalPathsFor } from "../app/draftJournal";
 
 /**
  * **話のファイル名を変え、パスで話を指す台帳を付け替える**（2026-11-21 作者の答え「パソコンと同じにする」：サブタイトル案を
@@ -175,7 +175,7 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
     return { ok: false, message: "話を読めないので、名前を変えませんでした" };
   }
   if (containsConflictMarkers(body.text) || input.undecidedConflicts?.includes(path)) return { ok: false, message: "競合が残っている話の名前は変えません" };
-  if (await exists(store, journalPathFor(path))) return { ok: false, message: "この話に書きかけの控えがあります。先に話を開いて、保存するか捨ててから、名前を変えてください" };
+  if ((await Promise.all(journalPathsFor(path).map((file) => exists(store, file)))).some(Boolean)) return { ok: false, message: "この話に書きかけの控えがあります。先に話を開いて、保存するか捨ててから、名前を変えてください" };
   let layout;
   let work;
   try {

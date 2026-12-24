@@ -1,3 +1,4 @@
+import "./platform/randomUuidFallback";
 import "./style.css";
 import "./looks.css";
 import { App } from "@capacitor/app";

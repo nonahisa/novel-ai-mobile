@@ -1,7 +1,7 @@
 import iconv from "iconv-lite";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { VisibilitySource } from "../src/app/autoSave";
-import { decodeJournal, encodeJournal, journalPathFor } from "../src/app/draftJournal";
+import { decodeJournal, encodeJournal, journalPathFor, secondJournalPathFor } from "../src/app/draftJournal";
 import { openEpisode } from "../src/app/episodeSession";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { RECOVERY_DIRECTORY_NAME } from "../src/platform/textFile";
@@ -395,6 +395,8 @@ describe("控えが在るのに読めないとき（引継ぎ書 363章）", () 
     expect(onJournalError).not.toHaveBeenCalled();
   });
 
+  const second = async (store: MemoryFileStore) => store.readFile(secondJournalPathFor(FILE)).then((bytes) => decodeJournal(textOf(bytes)).text, () => undefined);
+
   test("続けて読めなければ知らせ、控えを消さず・上書きしない。次に開くと戻る", async () => {
     const store = failing(2);
     const onJournalError = vi.fn();
@@ -407,7 +409,47 @@ describe("控えが在るのに読めないとき（引継ぎ書 363章）", () 
     expect(await result.session.flush()).toBe("保存済み");
     result.session.dispose();
     expect(await journalText(store)).toBe(DRAFT);
+    expect(await second(store)).toBeUndefined();
     const again = await openEpisode(store, FILE, { visibility: new FakeVisibility() });
     expect(again.ok && again.session.text()).toBe(DRAFT);
+  });
+
+  test("その回に保存も通らなければ、打った字は2つめの控えに残る。次に開くと、あとで打ったほうが戻り、前の控えも残っている", async () => {
+    const store = failing(2);
+    const result = await openEpisode(store, FILE, { visibility: new FakeVisibility() });
+    if (!result.ok) throw new Error(result.reason);
+    store.putExternally(FILE, utf8("外で変わった。\n"));
+    result.session.edit("その回に打った字。\n");
+    expect(await result.session.flush()).toBe("外で変わりました");
+    result.session.dispose();
+    expect([await journalText(store), await second(store)]).toEqual([DRAFT, "その回に打った字。\n"]);
+    const asked = vi.fn(async () => true);
+    const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: asked });
+    if (!again.ok) throw new Error(again.reason);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(again.session.text()).toBe("その回に打った字。\n");
+    expect(await again.session.flush()).toBe("保存済み");
+    expect([await journalText(store), await second(store)]).toEqual([DRAFT, undefined]);
+  });
+
+  test("2つめの控えを読めないときは、それにも触れない。どちらも読めなければ、この回は控えない", async () => {
+    const store = failing(0);
+    store.putExternally(secondJournalPathFor(FILE), utf8("あとで打った字。\n"));
+    const readFile = store.readFile.bind(store);
+    const broken = new Set([secondJournalPathFor(FILE)]);
+    store.readFile = async (path) => (broken.has(path) ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+    for (const both of [false, true]) {
+      if (both) broken.add(journalPathFor(FILE));
+      const onJournalError = vi.fn();
+      const result = await openEpisode(store, FILE, { visibility: new FakeVisibility(), onJournalError });
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.session.restored).toBe(!both);
+      expect(onJournalError).toHaveBeenCalledTimes(1);
+      result.session.edit(`打った ${both}\n`);
+      await result.session.flush();
+      result.session.dispose();
+    }
+    broken.clear();
+    expect(await second(store)).toBe("あとで打った字。\n");
   });
 });

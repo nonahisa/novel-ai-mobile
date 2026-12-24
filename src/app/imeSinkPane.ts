@@ -224,7 +224,7 @@ export function mountImeSinkPane(
   let composeEnding = false;
   /** 受け口を何も打っていない形（`idle`）に戻し、カーソルを真ん中（`sinkHome`）へ。試しでなければ見えない字2つとそのあいだ */
   /** 確定の合図を待たずに本文へ移した字。遅れて来る合図で、2度入れない */
-  let taken: TakenComposition | undefined;
+  let taken: (TakenComposition & { inSink: boolean }) | undefined;
   const resetSink = () => {
     // 移した字の合図を待つあいだは触らない（iOS は中身を書き換えると、変換中の字を確定してもう一度入れる）
     if (taken) return;
@@ -263,14 +263,14 @@ export function mountImeSinkPane(
     pendingSpace = undefined;
     log("空白キーでの動きが始まったので、直前の空白1字は入れない");
   };
-  /** `text` が受け口に残っていれば、もう本文へ移した数に足す（残っていないのに足すと、減った字とみなして本文を消す） */
-  const countMoved = (text: string) => {
-    if (readSinkValue(sink.value, consumed, lines).inserted.startsWith(text)) consumed += text.length;
-  };
+  /** 受け口に残っている、まだ数えていない字 */
+  const uncounted = () => readSinkValue(sink.value, consumed, lines).inserted;
   /** 合図が来ないまま次の字へ進む：移した字は数え終えたことにする */
   const dropTaken = () => {
     if (!taken) return;
-    countMoved(taken.text);
+    // 移したときに受け口に在った字は、もう本文に在る。減った1字は ⌫ として数える。もっと減っていたら、端末が受け口を空にしたとみなし、
+    // 本文を消さない
+    if (taken.inSink && uncounted().length >= taken.text.length - 1) consumed += taken.text.length;
     taken = undefined;
   };
   /** 受け口の中身を読んで、まだ当てていないことを本文に当て、受け口を空にする（変換していないときだけ） */
@@ -330,8 +330,12 @@ export function mountImeSinkPane(
     // （端末によって compositionend と input の順が違うので、少し待ってから受け口の残りを読む）
     const data = e.data ?? "";
     state = taken ? settleTaken(state, taken, data) : commitSinkValue({ ...state, composing: false, compText: "" }, data);
-    if (taken) countMoved(data);
-    else consumed += data.length;
+    if (!taken) consumed += data.length;
+    else {
+      // 移した字の合図：受け口に残っている分だけを、本文へ移した数に足す
+      const moved = [data, taken.text].find((text) => text !== "" && uncounted().startsWith(text));
+      consumed += moved?.length ?? 0;
+    }
     taken = undefined;
     if (data) log(`確定「${data}」（受け口）`);
     // 描き直しの中で、待たせていたカーソル送りもする（変換が終わったので）
@@ -648,7 +652,8 @@ export function mountImeSinkPane(
     takeComposition() {
       const done = takeComposition(state);
       if (!done) return;
-      ({ state, taken } = done);
+      state = done.state;
+      taken = { ...done.taken, inSink: uncounted().startsWith(done.taken.text) };
       log(`確定「${taken.text}」（合図を待たない）`);
       changed();
     },

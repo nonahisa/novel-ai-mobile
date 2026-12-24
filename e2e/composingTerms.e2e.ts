@@ -122,6 +122,29 @@ test("受け口の作り：確定の合図が来ない端末でも、道具を�
   await expect(page.locator("#msEditor")).toContainText("あいう――灯");
 });
 
+test("受け口の作り：確定の合図が来ないまま ⌫ を押すと、1字だけ減る（移した字がもう一度入らない）", async ({ page }) => {
+  await openRight(page, "sink");
+  await tapAfterArrived(page);
+  const length = async () => ((await page.locator("#msEditor .sink-view").textContent()) ?? "").length;
+  const sink = page.locator("#msEditor textarea");
+  await sink.evaluate((el) => {
+    const area = el as HTMLTextAreaElement;
+    area.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    area.setRangeText("あいう", area.selectionStart, area.selectionEnd, "end");
+    area.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: "あいう" }));
+  });
+  await page.locator('[data-tool="dash"]').click();
+  await expect(page.locator("#msEditor")).toContainText("あいう――");
+  const before = await length();
+  await sink.evaluate((el) => {
+    const area = el as HTMLTextAreaElement;
+    area.value = area.value.replace("あいう", "あい");
+    area.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+  });
+  await expect.poll(length).toBe(before - 1);
+  await expect(page.locator("#msEditor")).toContainText("あいう―");
+});
+
 test("受け口の作り：変換中のまま裏に回ると、打っていた字が控えに残る。戻って来たら控えを片づける", async ({ page }) => {
   await openRight(page, "sink");
   await tapAfterArrived(page);

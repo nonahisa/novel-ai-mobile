@@ -334,6 +334,7 @@ function wrap(
     onStatusChange: (listener) => autoSave.onStatusChange(listener),
     onFailure: (listener) => autoSave.onFailure(listener),
     dispose() {
+      kept = false;
       detachAutoSave();
       source?.removeEventListener("visibilitychange", onHidden);
       detachBackground?.();

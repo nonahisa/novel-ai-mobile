@@ -88,8 +88,10 @@ export function finishMerge(plan: ExternalMergePlan, picks: readonly number[], b
 export function suspiciousShrink(base: string, theirs: string): "tail" | "shrunk" | undefined {
   const before = lf(base).replace(/\n+$/, "");
   const after = lf(theirs).replace(/[\n\ufffd]+$/, "");
-  if (before === after) return undefined;
   if (/\ufffd\n*$/.test(lf(theirs)) && !before.endsWith("\ufffd")) return "tail";
+  if (before === after) return undefined;
+  // 元は改行で終わるのに、中身の違う外が行の途中で終わっている（後ろのほうを大きく直していると、下の見分けでは拾えない）
+  if (lf(base).endsWith("\n") && !lf(theirs).endsWith("\n")) return "tail";
   if (before.startsWith(after) || endsEarly(before.split("\n"), after.split("\n"))) return "tail";
   const lost = before.length - after.length;
   return lost >= 500 && lost >= before.length * 0.3 ? "shrunk" : undefined;
@@ -194,7 +196,7 @@ const ROUNDS = 4;
  */
 export async function resolveExternal<E extends ExternalText, W extends { ok: boolean }>(
   deps: ResolveExternalDeps<E, W>
-): Promise<{ kind: "written"; result: W; ours: string; asked: boolean } | { kind: "failed"; result: W } | { kind: "gone" | "busy" } | { kind: "cancelled" | "unmergeable"; hash: string } | { kind: "unreadable" }> {
+): Promise<{ kind: "written"; result: W; ours: string; asked: boolean } | { kind: "failed"; result: W; asked: boolean; hash: string } | { kind: "gone" | "busy" } | { kind: "cancelled" | "unmergeable"; hash: string } | { kind: "unreadable" }> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const choose = deps.choose ?? chooseMergeRegions;
   for (let round = 0; round < ROUNDS; round++) {
@@ -223,7 +225,7 @@ export async function resolveExternal<E extends ExternalText, W extends { ok: bo
     const result = await deps.write(merged.text, external, merged.keepOurs === true);
     if (deps.gone() && !result.ok) return { kind: "gone" };
     if (result.ok) return { kind: "written", result, ours, asked: merged.asked };
-    if (!deps.changedAgain(result)) return { kind: "failed", result };
+    if (!deps.changedAgain(result)) return { kind: "failed", result, asked: merged.asked, hash: external.hash };
   }
   return { kind: "busy" };
 }

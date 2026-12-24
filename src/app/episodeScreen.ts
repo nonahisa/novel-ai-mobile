@@ -2443,12 +2443,14 @@ export function mountEpisodeScreen(
   let merging = false;
   /** 合わせられない訳を、もう知らせた係 */
   let externalTold: EpisodeSession | undefined;
+  /** 書けずに止まったあと：書きかけが変わっても、もう一度始める */
+  let retryOnEdit = false;
   /** 合わせを止めたあと、外の本文が `stopped` から変わるのを待って、もう一度始める */
-  const watchExternal = (current: EpisodeSession, stopped: string | undefined): void => {
+  const watchExternal = (current: EpisodeSession, stopped: string | undefined, draft = current.text()): void => {
     window.setTimeout(async () => {
       if (destroyed || session !== current || current.status() !== "外で変わりました") return;
       const now = await store.readFile(path).then(hashBytes, () => undefined);
-      if (stopped !== undefined && (now === undefined || now === stopped)) return watchExternal(current, stopped);
+      if (stopped !== undefined && (now === undefined || now === stopped) && !(retryOnEdit && current.text() !== draft)) return watchExternal(current, stopped, draft);
       void mergeExternal();
     }, 10_000);
   };
@@ -2487,6 +2489,7 @@ export function mountEpisodeScreen(
       if (!done || done.kind === "unmergeable" || done.kind === "unreadable" || done.kind === "cancelled" || done.kind === "busy") {
         // 止めたままにしない：外の本文がまた変わったら（書き続けられている・読めなかったなら、少しおいて）もう一度始める
         const stopped = done && "hash" in done ? done.hash : undefined;
+        retryOnEdit = false;
         watchExternal(current, stopped);
         // 同じ訳を、回るたびに出さない
         const told = done?.kind === "busy" || done?.kind === "cancelled" || externalTold === current;
@@ -2496,8 +2499,10 @@ export function mountEpisodeScreen(
       }
       if (done.kind === "failed") {
         const { result } = done;
-        // 空き不足などの一時の失敗でも、合わせを止めたままにしない
-        watchExternal(current, undefined);
+        // 空き不足などの一時の失敗でも、合わせを止めたままにしない。窓で訊いて選んだあとなら、外の本文か書きかけが変わるまで始めない
+        // （書けない字があると、同じ窓が何度も出る）
+        retryOnEdit = true;
+        watchExternal(current, done.asked ? done.hash : undefined);
         if (externalTold === current) return;
         externalTold = current;
         return void (result.ok ? undefined : tell(failureMessage({ reason: result.reason, ...(result.detail !== undefined ? { detail: result.detail } : {}) })));

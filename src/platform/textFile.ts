@@ -13,6 +13,7 @@ import {
 import {
   describeSubstitutions,
   describeUnencodable,
+  findUnencodableShiftJis,
   substituteForShiftJis,
 } from "novel-ai-assistant/src/core/sjisFallback";
 import { FileChangedError, FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
@@ -85,10 +86,11 @@ export function setBodyWriteGuard(guard: BodyWriteGuard | undefined): void {
 
 /**
  * UTF-8 の本文が、字の途中で切れた物か（書いている途中）。1字でも UTF-8 として読めないと、部品は全文を Shift_JIS とみなすので、
- * 文字コードが Shift_JIS と出たのに、UTF-8 で読むと終わりのほかは全部読める、で見分ける
+ * 文字コードが Shift_JIS と出たのに、UTF-8 で読むと終わりのほかは全部読める、で見分ける（切れた字の「�」は、何バイトの字でも1つ。
+ * 2つ以上なら、英数字で始まる短い Shift_JIS の話）
  */
 export function isCutUtf8(bytes: Uint8Array, encoding: TextFileContent["encoding"]): boolean {
-  return encoding === "shift_jis" && /^[^\ufffd]+\ufffd+$/.test(new TextDecoder().decode(bytes));
+  return encoding === "shift_jis" && /^[^\ufffd]+\ufffd$/.test(new TextDecoder().decode(bytes));
 }
 
 export async function readTextFile(store: FileStore, filePath: string): Promise<TextFileContent> {
@@ -133,7 +135,7 @@ export async function writeTextFilePreservingFormat(
   const encoded: ReturnType<typeof encodePreservingFormat> = fresh
     ? { ok: true, bytes: fresh, substitutions: [] }
     : options.whole === true
-      ? { ok: false, unencodable: [] }
+      ? { ok: false, unencodable: findUnencodableShiftJis(newText) }
       : encodePreservingFormat(current, newText, original, { rewriteEol: options.rewriteEol === true });
   if (!encoded.ok) {
     return {

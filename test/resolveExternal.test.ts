@@ -46,10 +46,10 @@ const mine = BASE.replace("30行目。", "30行目に書き足した。");
 test("減り方の見分け：後ろだけ無いのは少しでも、ほかは3割以上かつ500字以上。末尾の改行・増えた・少し消したは普通", () => {
   expect(suspiciousShrink(BASE, LINES.slice(0, 39).join("\n"))).toBe("tail");
   expect(suspiciousShrink(BASE, "")).toBe("tail");
-  expect(suspiciousShrink(BASE, LINES.slice(20).join("\n"))).toBe("shrunk");
+  expect(suspiciousShrink(BASE, `${LINES.slice(20).join("\n")}\n`)).toBe("shrunk");
   expect(suspiciousShrink(BASE, BASE.trimEnd())).toBeUndefined();
   expect(suspiciousShrink(BASE, `${BASE}続き\n`)).toBeUndefined();
-  expect(suspiciousShrink(BASE, LINES.filter((_, n) => n !== 5).join("\n"))).toBeUndefined();
+  expect(suspiciousShrink(BASE, `${LINES.filter((_, n) => n !== 5).join("\n")}\n`)).toBeUndefined();
   expect(suspiciousShrink("短い話。\n二行目。\n三行目。\n", "三行目。\n")).toBeUndefined();
 });
 test("ふつうの変更は、0.2秒あけて2度読み、訊かずに合わせる", async () => {
@@ -67,17 +67,23 @@ test("書いている途中の半分の本文は使わない。書き終わる�
 test("前のほうを直した新しい本文が途中で切れても見分ける。ふつうの直し・段落の入れ替え・区切りの多い話は、怪しまない", () => {
   const next = BASE.replace("10行目。", "10行目を、パソコンで大きく書き直した。").trimEnd();
   for (const ratio of [0.3, 0.5, 0.7, 0.85, 0.95]) expect(suspiciousShrink(BASE, next.slice(0, Math.floor(next.length * ratio))), String(ratio)).toBe("tail");
+  // 後ろのほうを大きく直した・段落を足した本文が、行の途中で切れたとき
+  const tailRewritten = LINES.map((line, n) => (n >= 20 ? `書き直した${line}` : line)).join("\n");
+  const added = [...LINES.slice(0, 38), "足した一。", "足した二。", "足した三。", ...LINES.slice(38)].join("\n");
+  for (const text of [tailRewritten.slice(0, -30), added.slice(0, added.indexOf("足した三") + 2)]) expect(suspiciousShrink(BASE, text)).toBe("tail");
+  // うしろに足した1字目の途中で切れた
+  expect(suspiciousShrink(BASE, `${BASE}\ufffd`)).toBe("tail");
   // 書き足して長くなった本文が切れたとき
   const longer = BASE.replace("5行目。", `5行目。\n${"長く書き足した段落。\n".repeat(150)}`);
   expect(suspiciousShrink(BASE, longer.slice(0, Math.floor(longer.length * 0.9)))).toBe("tail");
   const scenes = LINES.map((line, n) => (n % 7 === 6 ? "◇" : line));
   expect(suspiciousShrink(scenes.join("\n"), scenes.slice(0, 30).join("\n").replace("3行目。", "3行目を直した。"))).toBe("tail");
   for (const [name, text] of Object.entries({
-    直した: next,
+    直した: `${next}\n`,
     終わりを直した: BASE.replace("40行目。", "最後を書き直した。"),
     終わりに足した: `${BASE}もう一段落。\n`,
-    途中を消した: LINES.filter((_, n) => n < 10 || n > 13).join("\n"),
-    入れ替えた: [...LINES.slice(0, 5), ...LINES.slice(6), LINES[5]!].join("\n"),
+    途中を消した: `${LINES.filter((_, n) => n < 10 || n > 13).join("\n")}\n`,
+    入れ替えた: `${[...LINES.slice(0, 5), ...LINES.slice(6), LINES[5]!].join("\n")}\n`,
     区切りの話を直した: scenes.join("\n").replace("3行目。", "3行目を直した。"),
   }))
     expect(suspiciousShrink(name === "区切りの話を直した" ? scenes.join("\n") : BASE, text), name).toBeUndefined();
@@ -165,6 +171,9 @@ describe("字の途中で切れた本文（バイトから）", () => {
     }
   });
   test("全部が Shift_JIS の話・ふつうの UTF-8 の話を、切れた物と取り違えない", () => {
+    // 英数字で始まり、日本語で終わる短い Shift_JIS
+    const memo = new Uint8Array(iconv.encode("Memo 灯台", "Shift_JIS"));
+    expect(isCutUtf8(memo, decodeBytes(memo).encoding)).toBe(false);
     for (const [name, encode] of Object.entries(encodings)) expect(isCutUtf8(encode(BASE), decodeBytes(encode(BASE)).encoding), name).toBe(false);
   });
 });
@@ -186,4 +195,20 @@ test("書きかけでも同じ後ろを消していたら訊かない。後ろ�
   await shown.run;
   expect(shown.log.asked[0]![0]!.ours!.lines.at(-1)).toBe("終わりを書き直した。");
   expect(shown.log.writes).toEqual([rewritten]);
+});
+test("書けなかったときは、訊いたあとか・どの本文に対してかを添えて返す（同じ窓を繰り返さないため）", async () => {
+  const half = `${LINES.slice(0, 20).join("\n")}\n`;
+  const fail = async (file: string) =>
+    resolveExternal({
+      base: BASE,
+      ours: async () => mine,
+      read: async () => ({ text: file, hash: `印${file.length}`, hasConflictMarkers: false }),
+      write: async () => ({ ok: false as const, reason: "encoding_error" }),
+      changedAgain: () => false,
+      gone: () => false,
+      sleep: async () => undefined,
+      choose: async (choices) => choices.map(() => "ours" as const),
+    });
+  expect(await fail(half)).toMatchObject({ kind: "failed", asked: true, hash: `印${half.length}` });
+  expect(await fail(edited)).toMatchObject({ kind: "failed", asked: false });
 });

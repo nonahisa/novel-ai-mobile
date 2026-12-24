@@ -2249,13 +2249,15 @@ export function mountEpisodeScreen(
       ...(reviewLock ? { holdDraft: true } : {}),
       background: appBackground,
       onJournalError: (kind, error) => {
-        noteFailure(kind === "read" ? "書きかけの控え（読む）" : "書きかけの控え（書く）", error);
+        noteFailure(`書きかけの控え（${{ read: "読む", write: "書く", clear: "消す" }[kind]}）`, error);
+        // 消せなくても字は失わない（次に開いたとき、同じなら消える・違えば訊く）
+        if (kind === "clear") return;
         // 書けない知らせは、話を開いているあいだに1度だけ（打つたびに出さない）
         if (kind === "write" && journalWarned) return;
         if (kind === "write") journalWarned = true;
         void tell(
           kind === "read"
-            ? "この話の書きかけの控えを読めませんでした。控えはそのまま残しています。\n話の一覧へ戻って開き直すと、書きかけが戻ることがあります"
+            ? "この話の、前の書きかけの控えを読めませんでした。控えはそのまま残しています。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
             : "書きかけの控えを書けません（端末の空きが足りないのかもしれません）。\n打った字は、保存されるまで残らないことがあります"
         );
       },

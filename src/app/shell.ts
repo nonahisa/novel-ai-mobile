@@ -105,7 +105,7 @@ import { createNewWork, newWorkResultText, repoNameProblem } from "../platform/n
 import { createLocalWork, linkResultText, linkWorkToGithub } from "../platform/localWork";
 import { choosePlace } from "./placeDialog";
 import { journalPathsFor } from "./draftJournal";
-import { placeZipFile, readLastExport, rememberExport } from "./placeZipFile";
+import { forgetExport, placeZipFile, readLastExport, rememberExport } from "./placeZipFile";
 import { countUnsaved, listWorkFiles, workZipName, zipFolderName, zipWork } from "../platform/workZip";
 import { DeviceFontShelf } from "../platform/fontShelf";
 import { CLOUD_PROVIDERS, checkApiKey, keyCheckText, saveApiKey, validateApiKeyFormat, type CloudProviderId } from "../platform/aiKeys";
@@ -674,6 +674,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   /** 端末の中のフォルダーと、この端末の覚えを消す（確かめてから呼ぶ） */
   const removeFromDevice = async (backend: CapacitorGitFsBackend, workRoot: string, editor: boolean): Promise<void> => {
     await removeWorkFolder(backend, workRoot);
+    forgetExport(workRoot);
     writeProposals(globalThis.localStorage, readProposals(globalThis.localStorage).filter((proposal) => proposal.root !== workRoot));
     followBulkRecords(globalThis.localStorage, workRoot);
     // 相談のやり取りも消す（消せなくても、作品はもう外れている）
@@ -2507,14 +2508,15 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
       running = true;
       zip.disabled = true;
       slot.querySelector<HTMLElement>("#syncResult")!.textContent = "書き出しています…";
-      void exportWorkZip(store, root)
+      void exportWorkZip(store, root, stillHere)
         .catch((error: unknown) => {
           noteFailure("作品の書き出し（ZIP）", error, { 作品: root });
           return `書き出せませんでした（${error instanceof Error ? error.message : String(error)}）`;
         })
         .then((result) => {
           running = false;
-          if (stillHere()) void paint(result);
+          // 画面を離れていても、結果は知らせる（書き出せたと思わせない）
+          return stillHere() ? paint(result) : tell(`${root}：${result}`);
         });
       return;
     }
@@ -3052,8 +3054,10 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
   if (place === "local") {
     try {
       const made = await createLocalWork({ backend: new CapacitorGitFsBackend(), store, title });
-      if (made.kind === "created") location.hash = workHash(made.root);
-      else await tell("同じ名前の作品が、もう端末にあります。別の題にしてください。");
+      if (made.kind === "created") {
+        forgetExport(made.root);
+        location.hash = workHash(made.root);
+      } else await tell("同じ名前の作品が、もう端末にあります。別の題にしてください。");
     } catch (error) {
       noteFailure("この端末だけの作品を作る", error);
       await tell("作り終えられませんでした。作品の一覧を見て、できていなければ別の題で作り直してください");
@@ -3095,20 +3099,31 @@ const lastExportLabel = (root: string): string => {
 };
 
 /** 作品をまるごと ZIP にして、端末の外から見える所へ置く（引継ぎ書 376章）。出す1行を返す */
-async function exportWorkZip(store: FileStore, root: string): Promise<string> {
+async function exportWorkZip(store: FileStore, root: string, stillHere: () => boolean): Promise<string> {
   const now = new Date();
   const title = await readWorkLayout(store, root).then((layout) => layout.title).catch(() => root);
-  // 保存していない書きかけは入らないので、在れば知らせる
-  const drafts = (await scanWorkFolder(store, root)).episodes.flatMap((episode) => {
+  // 話の数と、保存していない書きかけ（ZIP に入らない）を調べる。設定が壊れていて調べられなくても、書き出しは続ける
+  const episodes = await scanWorkFolder(store, root).then((work) => work.episodes, () => undefined);
+  const drafts = (episodes ?? []).flatMap((episode) => {
     const path = toStorePath(episode.filePath);
     return path ? journalPathsFor(path) : [];
   });
   const unsaved = await countUnsaved(store, drafts);
-  const files = await listWorkFiles(store, root);
-  const placed = await placeZipFile(workZipName(title, now), zipWork(store, root, zipFolderName(title), files, now));
+  const { files, empty } = await listWorkFiles(store, root);
+  const backend = new CapacitorGitFsBackend();
+  const chunks = zipWork((path) => backend.readFile(`/${root}/${path}`), zipFolderName(title), files, now);
+  const placed = await placeZipFile(workZipName(title, now), chunks, stillHere);
   if (!placed.ok) return "書き出しを終えていません";
-  rememberExport(root, now);
-  return `書き出しました（${placed.where}）${unsaved > 0 ? "。保存していない書きかけのある話は、保存した所までが入っています" : ""}`;
+  // 話が1つも無いのは、本文のフォルダーを開けなかったのかもしれない：日付を付けない
+  if (episodes?.length !== 0) rememberExport(root, now);
+  const notes = [
+    `書き出しました（${placed.where}）`,
+    episodes === undefined ? `ファイルは${files.length}件。作品の設定を読めないので、話の数と、保存していない書きかけがあるかは調べられませんでした` : `話は${episodes.length}話、ファイルは${files.length}件`,
+    ...(episodes?.length === 0 ? ["話が1つも入っていません。話の一覧に話が在るなら、もう一度書き出してください"] : []),
+    ...(empty.length > 0 ? [`中身が空のフォルダーがありました（${empty.join("、")}）。空でないはずなら、もう一度書き出してください`] : []),
+    ...(unsaved > 0 ? ["保存していない書きかけのある話は、保存した所までが入っています"] : []),
+  ];
+  return notes.join("。");
 }
 
 /** この端末だけの作品を、あとからクラウドに置く（同期の画面の［クラウドに置く］）。出す1行を返す。やめたら undefined */

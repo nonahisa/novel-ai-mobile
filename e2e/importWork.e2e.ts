@@ -214,7 +214,7 @@ test.describe("新しく作る", () => {
     // まるごとの書き出し。置けたのを確かめてから、日付が付く
     await expect(page.locator(".local-export")).toHaveText("最後に書き出した日：なし");
     await page.locator("[data-export-zip]").click();
-    await expect(page.locator("#syncResult")).toContainText(/書き出しました（Documents › 小説執筆 の 港の灯_確認用_\d{8}-\d{6}\.zip）/);
+    await expect(page.locator("#syncResult")).toContainText(/書き出しました（Documents › 小説執筆 の 港の灯_確認用_\d{8}-\d{6}\.zip）。話は1話、ファイルは3件/);
     await expect(page.locator(".local-export")).toHaveText("最後に書き出した日：今日");
     // サインインしていなければ、知らせてからサインインの画面へ
     await link.click();

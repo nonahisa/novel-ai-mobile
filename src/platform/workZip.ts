@@ -12,11 +12,31 @@ import { isRecoveryPath } from "./workPush";
 
 const TEMPORARY = /(^|\/)\.tmp-[^/]*$/;
 
-/** ZIP に入れるファイル（作品のフォルダーからの道。並びは名前の順） */
-export async function listWorkFiles(store: FileStore, root: string): Promise<string[]> {
+export interface WorkFiles {
+  /** 作品のフォルダーからの道（名前の順） */
+  files: string[];
+  /** 空だったフォルダー。端末は、開けなかったフォルダーも空と答えることがあるので、作者に見せる */
+  empty: string[];
+}
+
+/** 新規作成が空のまま作るフォルダー */
+const MADE_EMPTY = /(^|\/)icons$/;
+
+/** ZIP に入れるファイル。空と返ったフォルダーは、少しおいて読み直す */
+export async function listWorkFiles(store: FileStore, root: string, waitMs = 200): Promise<WorkFiles> {
   const files: string[] = [];
+  const empty: string[] = [];
+  const list = async (relative: string) => {
+    const dir = relative ? joinStorePath(root, relative) : root;
+    const entries = await store.listEntries(dir);
+    if (entries.length > 0 || MADE_EMPTY.test(relative)) return entries;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    const again = await store.listEntries(dir);
+    if (again.length === 0) empty.push(relative);
+    return again;
+  };
   const walk = async (relative: string): Promise<void> => {
-    for (const [name, kind] of await store.listEntries(relative ? joinStorePath(root, relative) : root)) {
+    for (const [name, kind] of await list(relative)) {
       const path = relative ? `${relative}/${name}` : name;
       if (path === ".git" || isRecoveryPath(path) || TEMPORARY.test(path)) continue;
       if (IGNORED_PATHS.some((known) => (known.endsWith("/") ? `${path}/` === known : path === known))) continue;
@@ -25,7 +45,8 @@ export async function listWorkFiles(store: FileStore, root: string): Promise<str
     }
   };
   await walk("");
-  return files.sort();
+  if (files.length === 0) throw new Error("作品の中のファイルが1つも見つからないので、書き出していません");
+  return { files: files.sort(), empty };
 }
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
@@ -62,8 +83,11 @@ function fields(size: number, values: readonly (readonly [offset: number, bytes:
 const UTF8_NAME = 0x0800;
 const LIMIT = 0xffffffff;
 
-/** ZIP の中身を、頭から順に少しずつ渡す。`folder` は、開いたときのいちばん外のフォルダーの名前 */
-export async function* zipWork(store: FileStore, root: string, folder: string, files: readonly string[], now: Date): AsyncGenerator<Uint8Array> {
+/**
+ * ZIP の中身を、頭から順に少しずつ渡す。`folder` は、開いたときのいちばん外のフォルダーの名前。`read` は作品のフォルダーからの道を読む
+ * （端末では、大きいファイルを分けて読む口を渡す）
+ */
+export async function* zipWork(read: (path: string) => Promise<Uint8Array>, folder: string, files: readonly string[], now: Date): AsyncGenerator<Uint8Array> {
   if (files.length > 0xfffe) throw new Error("ファイルが多すぎて、書き出せません");
   const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
   const date = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
@@ -72,7 +96,7 @@ export async function* zipWork(store: FileStore, root: string, folder: string, f
   for (const path of files) {
     let data: Uint8Array;
     try {
-      data = await store.readFile(joinStorePath(root, path));
+      data = await read(path);
     } catch (error) {
       throw new Error(`読めないファイルがあるので、書き出していません（${path}）`, { cause: error });
     }
@@ -102,7 +126,13 @@ export function workZipName(title: string, now: Date): string {
 }
 
 export function zipFolderName(title: string): string {
-  return [...title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "")].slice(0, 40).join("").replace(/^\.+|[.\s]+$/g, "").trim() || "作品";
+  let name = "";
+  // iOS は濁点を分けて数えるので、その形で測る（1つの名前は 255 バイトまで。日時と拡張子の分を残す）
+  for (const char of [...title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").normalize("NFC")].slice(0, 40)) {
+    if (new TextEncoder().encode((name + char).normalize("NFD")).length > 200) break;
+    name += char;
+  }
+  return name.replace(/^\.+|[.\s]+$/g, "").trim() || "作品";
 }
 
 /** 保存していない書きかけの控えがある話の数（ZIP には、保存した分だけが入る） */

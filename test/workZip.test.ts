@@ -30,7 +30,7 @@ function work(): MemoryFileStore {
 }
 async function build(store: MemoryFileStore): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
-  for await (const part of zipWork(store, ROOT, "港の灯", await listWorkFiles(store, ROOT), NOW)) parts.push(part);
+  for await (const part of zipWork((path) => store.readFile(`${ROOT}/${path}`), "港の灯", (await listWorkFiles(store, ROOT, 0)).files, NOW)) parts.push(part);
   return new Uint8Array(Buffer.concat(parts));
 }
 
@@ -69,4 +69,21 @@ test("1つでも読めなければ投げる。名前は題と日時", async () =
   store.readFile = async (path) => (path.endsWith("002.txt") ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
   await expect(build(store)).rejects.toThrow("読めないファイルがあるので、書き出していません（本文/002.txt）");
   expect(workZipName("港/灯?", NOW)).toBe("港灯_20261224-210508.zip");
+});
+test("空と返ったフォルダーは読み直し、それでも空なら名前を返す。ファイルが1つも無ければ投げる", async () => {
+  const store = work();
+  const listEntries = store.listEntries.bind(store);
+  let times = 0;
+  // 1度目だけ開けない
+  store.listEntries = async (path) => (path === `${ROOT}/本文` && times++ === 0 ? [] : listEntries(path));
+  expect(await listWorkFiles(store, ROOT, 0)).toMatchObject({ files: expect.arrayContaining(["本文/001.txt"]), empty: [] });
+  store.listEntries = async (path) => (path === `${ROOT}/本文` ? [] : listEntries(path));
+  const broken = await listWorkFiles(store, ROOT, 0);
+  expect(broken.empty).toEqual(["本文"]);
+  expect(broken.files.some((path) => path.startsWith("本文/"))).toBe(false);
+  store.listEntries = async () => [];
+  await expect(listWorkFiles(store, ROOT, 0)).rejects.toThrow("1つも見つからない");
+});
+test("濁点の多い長い題でも、端末の名前の長さに収まる", () => {
+  expect(new TextEncoder().encode(workZipName("が".repeat(60), NOW).normalize("NFD")).length).toBeLessThanOrEqual(255);
 });

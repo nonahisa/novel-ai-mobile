@@ -11,11 +11,19 @@ import type { PlacedFile } from "./placeTextFile";
  * ZIP を端末の外から見える所へ置き、**読み戻して同じかを確かめる**（引継ぎ書 376章）。置き場は `placeTextFile.ts` と同じ
  * （Android は「Documents/小説執筆」、iOS は共有の画面）。
  *
- * 端末の橋は大きい物を一度に渡すと止まるので、切れごとに書き・読む。途中で失敗したら、書きかけを消してから投げる
+ * 端末の橋は大きい物を一度に渡すと止まるので、切れごとに書き・読む。**仕上がるまでは `.part` の付いた名前**で、合っていたら名前を替える
+ * （途中でアプリが止められても、壊れた ZIP を本物と見間違えない）。`stillHere` が false なら、iOS の共有の画面は開かない
  */
-export async function placeZipFile(name: string, chunks: AsyncIterable<Uint8Array>, platform: string = Capacitor.getPlatform()): Promise<PlacedFile> {
+export async function placeZipFile(name: string, chunks: AsyncIterable<Uint8Array>, stillHere: () => boolean = () => true, platform: string = Capacitor.getPlatform()): Promise<PlacedFile> {
   const ios = platform === "ios";
-  const place = ios ? { path: `export/${name}`, directory: Directory.Cache } : { path: `${REPORT_FOLDER}/${name}`, directory: Directory.Documents };
+  const folder = ios ? { path: "export", directory: Directory.Cache } : { path: REPORT_FOLDER, directory: Directory.Documents };
+  const done = { path: `${folder.path}/${name}`, directory: folder.directory };
+  const place = { path: `${done.path}.part`, directory: folder.directory };
+  // 前に止まった書きかけと、iOS の一時の置き場に残った前の写しを片づける
+  const { files } = await Filesystem.readdir(folder).catch(() => ({ files: [] }));
+  for (const file of files) {
+    if (file.name.endsWith(".zip.part") || (ios && file.name.endsWith(".zip"))) await Filesystem.deleteFile({ path: `${folder.path}/${file.name}`, directory: folder.directory }).catch(() => undefined);
+  }
   const written = crc32Of();
   let size = 0;
   try {
@@ -38,18 +46,20 @@ export async function placeZipFile(name: string, chunks: AsyncIterable<Uint8Arra
       at += part.length;
     }
     if (at !== size || back.value() !== written.value()) throw new Error("書き出したファイルを読み戻すと、中身が違いました");
+    await Filesystem.rename({ from: place.path, to: done.path, directory: folder.directory, toDirectory: folder.directory });
   } catch (error) {
     await Filesystem.deleteFile(place).catch(() => undefined);
     throw error;
   }
   if (!ios) return { ok: true, where: `Documents › ${REPORT_FOLDER} の ${name}` };
-  const { uri } = await Filesystem.getUri(place);
+  if (!stillHere()) return { ok: false, cancelled: true };
+  const { uri } = await Filesystem.getUri(done);
   try {
     const { activityType } = await Share.share({ title: name, files: [uri] });
     return activityType === "com.apple.UIKit.activity.CopyToPasteboard" ? { ok: false, cancelled: true } : { ok: true, where: name };
   } catch {
     // やめたときだけ片づける。渡したあとは、渡した先が写し終えたか分からないので消さない（端末が片づける一時の置き場）
-    await Filesystem.deleteFile(place).catch(() => undefined);
+    await Filesystem.deleteFile(done).catch(() => undefined);
     return { ok: false, cancelled: true };
   }
 }
@@ -88,6 +98,16 @@ function readAll(): Record<string, number> {
 export function readLastExport(root: string): Date | undefined {
   const at = readAll()[root];
   return typeof at === "number" && Number.isFinite(at) ? new Date(at) : undefined;
+}
+
+/** 作品を外した・同じ名前で作り直したとき（前の作品の日付を、別の作品に出さない） */
+export function forgetExport(root: string): void {
+  try {
+    const { [root]: _gone, ...rest } = readAll();
+    globalThis.localStorage?.setItem(LAST_EXPORT_KEY, JSON.stringify(rest));
+  } catch {
+    // 消せなければ、そのまま
+  }
 }
 
 export function rememberExport(root: string, at: Date): void {

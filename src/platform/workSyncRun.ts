@@ -272,6 +272,8 @@ export async function sendWork(
     message: string;
     /** 消える物が多すぎるときの確かめ（省けば送らない） */
     confirmMassDelete?: (found: MassDeletion) => Promise<boolean>;
+    /** 消えていたら必ず確かめる道（`workPush.ts`） */
+    askDeleted?: readonly string[];
     touched?: readonly string[];
     fetcher?: ApiFetch;
     apiBase?: string;
@@ -292,6 +294,7 @@ export async function sendWork(
     touched: [...new Set([...(deps.touched ?? []), ...(await readTouched(deps.fs, dir))])],
     filter: prefix ? (path) => path.startsWith(prefix) : undefined,
     ...(deps.confirmMassDelete ? { confirmMassDelete: deps.confirmMassDelete } : {}),
+    ...(deps.askDeleted ? { askDeleted: deps.askDeleted } : {}),
     fetcher: deps.fetcher,
     apiBase: deps.apiBase,
     adopt: deps.adopt,

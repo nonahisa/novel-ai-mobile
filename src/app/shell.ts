@@ -104,6 +104,9 @@ import { mountMaterialEdit } from "./materialEditScreen";
 import { createNewWork, newWorkResultText, repoNameProblem } from "../platform/newWork";
 import { createLocalWork, linkResultText, linkWorkToGithub } from "../platform/localWork";
 import { choosePlace } from "./placeDialog";
+import { journalPathsFor } from "./draftJournal";
+import { placeZipFile, readLastExport, rememberExport } from "./placeZipFile";
+import { countUnsaved, listWorkFiles, workZipName, zipFolderName, zipWork } from "../platform/workZip";
 import { DeviceFontShelf } from "../platform/fontShelf";
 import { CLOUD_PROVIDERS, checkApiKey, keyCheckText, saveApiKey, validateApiKeyFormat, type CloudProviderId } from "../platform/aiKeys";
 import { loadUsableAis, localMachinesOf, type AiProviderId } from "../platform/usableAi";
@@ -2449,7 +2452,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     if (library) knownLibraries.add(root);
     // 書庫の中の作品は、書庫ごと同期するので出さない
     const local = state === undefined && !library && !root.includes("/") && store instanceof CapacitorFileStore;
-    slot.innerHTML = local ? renderLocalOnlyScreen() : renderSyncScreen(root, state, access, conflicts, library);
+    slot.innerHTML = local ? renderLocalOnlyScreen(lastExportLabel(root)) : renderSyncScreen(root, state, access, conflicts, library);
     // 競合を選び終えて取り込んだ結果は、戻ってきたこの画面に出す
     const shown = result ?? takeSyncNotice(root);
     if (shown) slot.querySelector<HTMLElement>("#syncResult")!.textContent = shown;
@@ -2498,6 +2501,23 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     return picked && picked.length > 0 ? restoreInto(store, root, picked) : undefined;
   };
   slot.addEventListener("click", (event) => {
+    const zip = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-export-zip]");
+    if (zip) {
+      if (running) return;
+      running = true;
+      zip.disabled = true;
+      slot.querySelector<HTMLElement>("#syncResult")!.textContent = "書き出しています…";
+      void exportWorkZip(store, root)
+        .catch((error: unknown) => {
+          noteFailure("作品の書き出し（ZIP）", error, { 作品: root });
+          return `書き出せませんでした（${error instanceof Error ? error.message : String(error)}）`;
+        })
+        .then((result) => {
+          running = false;
+          if (stillHere()) void paint(result);
+        });
+      return;
+    }
     const link = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-link-cloud]");
     if (link) {
       if (running) return;
@@ -3068,6 +3088,28 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
 
 /** いま使えるクラウド。Google ドライブは、できしだい足す（2026-12-24 作者の答え） */
 const CLOUDS = [{ id: "github", label: "GitHub" }] as const;
+
+const lastExportLabel = (root: string): string => {
+  const at = readLastExport(root);
+  return at ? dayLabel(at, new Date()) : "なし";
+};
+
+/** 作品をまるごと ZIP にして、端末の外から見える所へ置く（引継ぎ書 376章）。出す1行を返す */
+async function exportWorkZip(store: FileStore, root: string): Promise<string> {
+  const now = new Date();
+  const title = await readWorkLayout(store, root).then((layout) => layout.title).catch(() => root);
+  // 保存していない書きかけは入らないので、在れば知らせる
+  const drafts = (await scanWorkFolder(store, root)).episodes.flatMap((episode) => {
+    const path = toStorePath(episode.filePath);
+    return path ? journalPathsFor(path) : [];
+  });
+  const unsaved = await countUnsaved(store, drafts);
+  const files = await listWorkFiles(store, root);
+  const placed = await placeZipFile(workZipName(title, now), zipWork(store, root, zipFolderName(title), files, now));
+  if (!placed.ok) return "書き出しを終えていません";
+  rememberExport(root, now);
+  return `書き出しました（${placed.where}）${unsaved > 0 ? "。保存していない書きかけのある話は、保存した所までが入っています" : ""}`;
+}
 
 /** この端末だけの作品を、あとからクラウドに置く（同期の画面の［クラウドに置く］）。出す1行を返す。やめたら undefined */
 async function linkToCloud(store: FileStore, root: string, onBusy: (busy: boolean) => void): Promise<string | undefined> {

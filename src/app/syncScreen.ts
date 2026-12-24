@@ -45,10 +45,11 @@ function actionButtons(access: SyncAccess): string {
 }
 
 /** この端末だけの作品の同期の画面（引継ぎ書 374章） */
-export function renderLocalOnlyScreen(): string {
+export function renderLocalOnlyScreen(lastExport: string): string {
   return (
     `<div class="gh-panel"><p class="gh-state"><span class="flag warn">この端末だけ</span></p>` +
-    `<button class="primary" data-link-cloud>クラウドに置く</button><p class="sync-result" id="syncResult" role="status"></p></div>`
+    `<button class="primary" data-link-cloud>クラウドに置く</button><button class="ghost" data-export-zip>書き出す（ZIP）</button>` +
+    `<p class="local-export">${escapeHtml(`最後に書き出した日：${lastExport}`)}</p><p class="sync-result" id="syncResult" role="status"></p></div>`
   );
 }
 

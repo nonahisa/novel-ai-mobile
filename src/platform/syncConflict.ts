@@ -1,6 +1,6 @@
 import "./bufferShim";
 import { gitCache } from "./gitCache";
-import { fetchIncrementally } from "./fetchIncremental";
+import { fetchIncrementally, type RemoteRelation } from "./fetchIncremental";
 import git from "isomorphic-git";
 import { sideFileName } from "novel-ai-assistant/src/core/conflictFile";
 import { decodeBytes, type TextFileContent } from "novel-ai-assistant/src/core/textDecode";
@@ -635,6 +635,7 @@ export async function fetchRemoteHead(input: {
   repo: string;
   branch: string;
   token?: string;
+  onRelation?: (relation: RemoteRelation) => void;
 }): Promise<string> {
   // 2回目からは手元の版より新しい分だけ（深さは `fetchIncrementally` が決める。引継ぎ書 262章）
   return fetchIncrementally({

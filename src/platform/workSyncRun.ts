@@ -4,6 +4,7 @@ import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import type { FileStore } from "./fileStore";
 import { nextAction, type ApiFailureKind, type ApiFetch, type CommitIdentity } from "./githubCommitApi";
+import type { RemoteRelation } from "./fetchIncremental";
 import { isRewound } from "./rewoundRemote";
 import { massDeletionCount, type MassDeletion } from "./massDelete";
 import { collectChanges, pushWork } from "./workPush";
@@ -118,7 +119,7 @@ export function outcomeText(outcome: SyncOutcome): string {
     case "conflict_markers":
       return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
     case "rewound":
-      return "GitHub の版が、この端末で前に同期した版より古くなっているので、同期していません。端末の話はそのままです";
+      return "GitHub の版が、この端末で前に同期した版より古くなっているので、同期していません。端末の話はそのままです。パソコンなどで GitHub を新しい版へ戻してから、もう一度同期してください";
     case "unchecked_loss":
       return "この端末から無くなったファイルが無いかを調べられなかったので、同期していません。もう一度押してください";
     case "failed":
@@ -156,7 +157,7 @@ export async function fetchWork(
     /** 置き場（`FileStore`）の側のリポジトリの道。省けばリポジトリの名前 */
     storeDir?: string;
     /** 向こうの版を取ってくる（省けば git の浅い取得）。テストで替える */
-    fetchHead?: (target: RepoTarget) => Promise<string>;
+    fetchHead?: (target: RepoTarget, onRelation: (relation: RemoteRelation) => void) => Promise<string>;
     /**
      * 自動の取得（設計書 6章「早送りできるときだけ取り込む」）。こちらに送っていない変更（原稿でも設定でも）が
      * ある作品には触れない。触れずに取り込めなければ `held`（取ってきた版は refs/remotes に入るので、
@@ -165,6 +166,8 @@ export async function fetchWork(
     fastForwardOnly?: boolean;
     /** GitHub の版が、前に同期した版より古いとき、それでも取り込むか。省けば取り込まない（自動の受信・全体同期・引き下げ） */
     confirmRewound?: () => Promise<boolean>;
+    /** 訊く前に、枝の版をもう一度聞くまでの待ち（送った直後の、GitHub の古い答えと取り違えない） */
+    rewoundRecheckMs?: number;
     /** 段ごとにかかった時間（取得・下調べ・書き込み・索引のそろえ。作品一覧の時間の記録 works-log へ。引継ぎ書 264章） */
     timing?: (stage: string, ms: number) => void;
   }
@@ -179,16 +182,37 @@ export async function fetchWork(
     deps.timing?.(stage, now - started);
     started = now;
   };
+  const synced = await git.resolveRef({ fs: deps.fs, dir, ref: "HEAD" }).catch(() => undefined);
+  const remoteRef = `refs/remotes/origin/${target.branch}`;
+  const known = await git.resolveRef({ fs: deps.fs, dir, ref: remoteRef }).catch(() => undefined);
+  /** 向こうの版を取り、前に同期した版より古いかも見る。GitHub の答えを先に信じ、聞けなければ手元の歴史で見る */
+  const look = async (): Promise<{ theirs: string; rewound: boolean }> => {
+    let relation: RemoteRelation | undefined;
+    const onRelation = (answer: RemoteRelation) => void (relation = answer);
+    const head = deps.fetchHead
+      ? await deps.fetchHead(target, onRelation)
+      : await fetchRemoteHead({ fs: deps.fs, dir, ...target, token: deps.token, onRelation });
+    if (!synced || head === synced || relation === "ahead") return { theirs: head, rewound: false };
+    return { theirs: head, rewound: relation === "behind" || (relation === undefined && (await isRewound(deps.fs, dir, synced, head))) };
+  };
   try {
-    theirs = deps.fetchHead
-      ? await deps.fetchHead(target)
-      : await fetchRemoteHead({ fs: deps.fs, dir, ...target, token: deps.token });
+    let seen = await look();
+    lap("取得");
+    if (seen.rewound && deps.confirmRewound) {
+      // 送った直後は、GitHub が少しのあいだ前の版を答えることがある（289章）。訊く前に、もう一度だけ聞く
+      await new Promise((resolve) => setTimeout(resolve, deps.rewoundRecheckMs ?? 3000));
+      seen = await look();
+    }
+    if (seen.rewound && !(await deps.confirmRewound?.())) {
+      // 取ってきた版の印を戻す。残すと、競合の札と競合を選ぶ画面が古い版と比べ、選び終えたときに古い版が丸ごと入る
+      const back = known && known !== seen.theirs ? known : synced;
+      if (back) await git.writeRef({ fs: deps.fs, dir, ref: remoteRef, value: back, force: true });
+      return { kind: "rewound" };
+    }
+    theirs = seen.theirs;
   } catch (error) {
     return { kind: "failed", reason: fetchFailure(error) };
   }
-  lap("取得");
-  const synced = await git.resolveRef({ fs: deps.fs, dir, ref: "HEAD" }).catch(() => undefined);
-  if (synced && (await isRewound(deps.fs, dir, synced, theirs)) && !(await deps.confirmRewound?.())) return { kind: "rewound" };
   const storeDir = deps.storeDir ?? deps.root.split("/")[0]!;
   const touched = await readTouched(deps.fs, dir);
   if (deps.fastForwardOnly) {

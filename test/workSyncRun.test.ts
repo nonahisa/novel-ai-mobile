@@ -349,7 +349,10 @@ describe("GitHub の枝が、前に同期した版より古い版へ戻された
     for (const filepath of ["本文/第1話 手紙.txt", "本文/第3話 舟.txt"]) await git.add({ fs: env.fs, dir: DIR, filepath });
     const synced = await git.commit({ fs: env.fs, dir: DIR, message: "2つめ\n", author, committer: author });
     const story = async () => new TextDecoder().decode((await env.fs.promises.readFile(`${DIR}/本文/第1話 手紙.txt`)) as Uint8Array);
-    const fetch = (extra: object) => fetchWork({ fs: env.fs, root: WORK, base: BASE, token: "t", store: env.store, storeDir: `works/${WORK}`, fetchHead: async () => old, ...extra });
+    const fetch = (extra: object) => fetchWork({ fs: env.fs, root: WORK, base: BASE, token: "t", store: env.store, storeDir: `works/${WORK}`, rewoundRecheckMs: 0, fetchHead: async () => {
+      await git.writeRef({ fs: env.fs, dir: DIR, ref: "refs/remotes/origin/main", value: old, force: true });
+      return old;
+    }, ...extra });
     return { ...env, old, synced, story, fetch };
   };
   test("自動の受信・全体同期・引き下げは取り込まない。本文も手元の版もそのまま", async () => {
@@ -366,6 +369,27 @@ describe("GitHub の枝が、前に同期した版より古い版へ戻された
     const { story, fetch } = await rewind();
     expect((await fetch({ confirmRewound: async () => true })).kind).toBe("fetched");
     expect(await story()).toBe("一\n");
+  });
+  test("取り込まなければ、取ってきた版の印も戻す。書きかけのある話が「競合」にならず、競合の画面から古い版が入らない", async () => {
+    const { fs, synced, fetch } = await rewind();
+    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("一\nあとから書いた分\n書きかけ\n"));
+    expect(await fetch({ fastForwardOnly: true })).toEqual({ kind: "rewound" });
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" })).toBe(synced);
+    expect(await listConflicts(fs, WORK, BASE)).toEqual([]);
+  });
+  test("手元の歴史が途切れていても、GitHub が「古い」と答えれば取り込まない。「新しい」なら取り込む", async () => {
+    const { story, fetch, old } = await rewind();
+    const answer = (relation: string) => ({ fetchHead: async (_target: unknown, onRelation: (one: string) => void) => (onRelation(relation), old) });
+    expect(await fetch(answer("behind"))).toEqual({ kind: "rewound" });
+    expect(await story()).toBe("一\nあとから書いた分\n");
+    expect((await fetch(answer("ahead"))).kind).toBe("fetched");
+  });
+  test("送った直後の古い答えなら、もう一度聞いて新しい版に替わっていれば、訊かない", async () => {
+    const { synced, old, fetch } = await rewind();
+    let asked = 0;
+    const heads = [old, synced];
+    expect(await fetch({ fetchHead: async () => heads.shift()!, confirmRewound: async () => (asked++, true) })).toEqual({ kind: "up_to_date" });
+    expect(asked).toBe(0);
   });
   test("送るときは「GitHub のほうが新しい」と言わない", async () => {
     const { fs, send, story } = await rewind();

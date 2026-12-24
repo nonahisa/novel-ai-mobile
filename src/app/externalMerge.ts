@@ -79,17 +79,37 @@ export function finishMerge(plan: ExternalMergePlan, picks: readonly number[], b
 }
 
 /**
- * **外の本文が、書いている途中で切れた物かもしれないか**（引継ぎ書 378章。Windows版の設計書 5.4 と同じ決まり）。
- * - `tail`：元の本文の頭と同じで、後ろだけ無い（減った量は問わない。末尾の改行だけの違いは除く。字の途中で切れた終わりの「�」は外して比べる）
+ * **外の本文が、書いている途中で切れた物かもしれないか**（引継ぎ書 378章。Windows版の設計書 5.4 をもとに、終わりで見る形にした）。
+ * - `tail`：後ろだけ無い（減った量は問わない）。書いている途中の物は「新しい本文の頭」なので、前のほうを直してあると、頭は元と同じにならない。
+ *   だから、外に在る元の行のうちいちばん後ろを探し、元にはその先の行が在るのに、外はそこ（か、書きかけの1行）で終わっているかを見る。
+ *   日本語の字の途中で切れて、終わりに「�」が付いた物も
  * - `shrunk`：3割以上かつ500字以上減った
  */
 export function suspiciousShrink(base: string, theirs: string): "tail" | "shrunk" | undefined {
   const before = lf(base).replace(/\n+$/, "");
   const after = lf(theirs).replace(/[\n\ufffd]+$/, "");
+  if (before === after) return undefined;
+  if (/\ufffd\n*$/.test(lf(theirs)) && !before.endsWith("\ufffd")) return "tail";
+  if (before.startsWith(after) || endsEarly(before.split("\n"), after.split("\n"))) return "tail";
   const lost = before.length - after.length;
-  if (lost <= 0) return undefined;
-  if (before.startsWith(after)) return "tail";
   return lost >= 500 && lost >= before.length * 0.3 ? "shrunk" : undefined;
+}
+
+function endsEarly(before: readonly string[], after: readonly string[]): boolean {
+  const filled = (lines: readonly string[]) => lines.filter((line) => line.trim() !== "");
+  const count = new Map<string, number>();
+  for (const line of before) count.set(line, (count.get(line) ?? 0) + 1);
+  const there = new Set(after);
+  // 目印は、元に1度しか出ない行だけ（場面の区切りの「◇」などでは、どこまで在るかが分からない）
+  let mark = -1;
+  before.forEach((line, at) => {
+    if (line.trim() !== "" && count.get(line) === 1 && there.has(line)) mark = at;
+  });
+  if (mark < 0) return false;
+  const lost = filled(before.slice(mark + 1));
+  const rest = filled(after.slice(after.lastIndexOf(before[mark]!) + 1));
+  if (lost.length === 0) return false;
+  return rest.length === 0 || (rest.length === 1 && (lost.length >= 2 || (lost[0] !== rest[0] && lost[0]!.startsWith(rest[0]!))));
 }
 
 /** 減った所を選ぶ画面の1つ：後ろだけ無いなら、書きかけのうち、あちらに無い後ろだけ。そう切り分けられなければ、両方の全文を並べる */

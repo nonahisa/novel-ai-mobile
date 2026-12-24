@@ -2476,7 +2476,9 @@ export function mountEpisodeScreen(
           await settled();
           // 待つあいだに話を離れていたら書かない
           if (destroyed || session !== current) return { ok: false as const, reason: "modified_externally" as const };
-          return writeTextFilePreservingFormat(store, path, text, (keepOurs && openedFormat(current)) || external, external.hash);
+          const own = keepOurs ? openedFormat(current) : undefined;
+          // 文字コードが違うときは、いまのファイルのバイトを使い回さない（先頭の印〈BOM〉が違うと、頭の字が崩れる）
+          return writeTextFilePreservingFormat(store, path, text, own ?? external, external.hash, own && own.encoding !== external.encoding ? { whole: true } : {});
         },
         changedAgain: (result) => !result.ok && result.reason === "modified_externally",
         gone: () => destroyed || session !== current,
@@ -2494,6 +2496,10 @@ export function mountEpisodeScreen(
       }
       if (done.kind === "failed") {
         const { result } = done;
+        // 空き不足などの一時の失敗でも、合わせを止めたままにしない
+        watchExternal(current, undefined);
+        if (externalTold === current) return;
+        externalTold = current;
         return void (result.ok ? undefined : tell(failureMessage({ reason: result.reason, ...(result.detail !== undefined ? { detail: result.detail } : {}) })));
       }
       if (done.kind !== "written" || !done.result.ok) return;

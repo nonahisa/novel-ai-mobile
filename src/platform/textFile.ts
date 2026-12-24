@@ -110,7 +110,7 @@ export async function writeTextFilePreservingFormat(
   newText: string,
   original: Pick<TextFileContent, "encoding" | "eol" | "hasTrailingNewline">,
   expectedHash: string,
-  options: { rewriteEol?: boolean; skipRecovery?: boolean; /** いまのファイルに競合の印が在っても書く（印を外した台帳を書くときだけ） */ replaceMarked?: boolean } = {}
+  options: { rewriteEol?: boolean; skipRecovery?: boolean; /** いまのファイルに競合の印が在っても書く（印を外した台帳を書くときだけ） */ replaceMarked?: boolean; /** いまのファイルのバイトを使い回さず、`original` の形で全体を作り直す（文字コードがいまのファイルと違うとき） */ whole?: boolean } = {}
 ): Promise<WriteTextFileResult> {
   if (hasConflictMarkers(newText)) return { ok: false, reason: "conflict_markers" };
   // 編集者が校閲中の話は書かない（本体と同じ）。関所が投げたら書かせる側へ倒す（作者の原稿を触れなくしない）
@@ -129,9 +129,12 @@ export async function writeTextFilePreservingFormat(
 
   // 本体 1.0.0 から：Shift_JIS に符号の無い字は表（`sjisFallback.ts`）の字へ置き換えてから書く。
   // 置き換えても書けない字（♡・絵文字など）が残れば書かず、どの字がどこにあるかを detail に添える
-  const encoded = encodePreservingFormat(current, newText, original, {
-    rewriteEol: options.rewriteEol === true,
-  });
+  const fresh = options.whole === true ? encodeForNewFile(newText, original) : undefined;
+  const encoded: ReturnType<typeof encodePreservingFormat> = fresh
+    ? { ok: true, bytes: fresh, substitutions: [] }
+    : options.whole === true
+      ? { ok: false, unencodable: [] }
+      : encodePreservingFormat(current, newText, original, { rewriteEol: options.rewriteEol === true });
   if (!encoded.ok) {
     return {
       ok: false,

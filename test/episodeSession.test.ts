@@ -97,6 +97,21 @@ describe("開く", () => {
     expect(await openEpisode(store, FILE, { visibility: new FakeVisibility() })).toEqual({ ok: false, reason: "conflict_markers" });
   });
 
+  test("字の途中で切れた UTF-8 の話は、少し待って読み直す。切れたままなら、文字コードを取り違えて開かない。控えにも触れない", async () => {
+    const store = new MemoryFileStore();
+    const whole = utf8("姉から手紙が届いた。\n灯台の階段。\n");
+    store.putExternally(FILE, whole.slice(0, 41)); // 字の途中
+    const stuck = openEpisode(store, FILE, { visibility: new FakeVisibility() });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await stuck).toMatchObject({ ok: false, reason: "unreadable", detail: expect.stringContaining("途中で切れています") });
+    const later = openEpisode(store, FILE, { visibility: new FakeVisibility() });
+    await vi.advanceTimersByTimeAsync(800);
+    store.putExternally(FILE, whole);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const opened = await later;
+    expect(opened.ok && opened.session.text()).toBe("姉から手紙が届いた。\n灯台の階段。\n");
+  });
+
   test("無い話は理由を返す（投げない）", async () => {
     const result = await openEpisode(new MemoryFileStore(), FILE, { visibility: new FakeVisibility() });
     expect(result.ok).toBe(false);

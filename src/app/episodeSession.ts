@@ -101,6 +101,9 @@ export interface OpenEpisodeOptions {
 
 /** 控えを読み直すまでの長さ */
 const JOURNAL_REREAD_MS = 200;
+/** 途中で切れた本文を読み直す回数と間 */
+const CUT_REREADS = 3;
+const CUT_WAIT_MS = 700;
 
 export async function openEpisode(store: FileStore, path: string, options: OpenEpisodeOptions = {}): Promise<OpenEpisodeResult> {
   let opened;
@@ -108,6 +111,13 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   try {
     openedBytes = await store.readFile(path);
     opened = decodeBytes(openedBytes);
+    // ほかの道具が書いている途中で、字の途中で切れている：文字コードを取り違えて開くと、保存で原稿の文字コードが替わる。少し待って読み直す
+    for (let wait = 0; wait < CUT_REREADS && isCutUtf8(openedBytes, opened.encoding); wait++) {
+      await new Promise((resolve) => setTimeout(resolve, CUT_WAIT_MS));
+      openedBytes = await store.readFile(path);
+      opened = decodeBytes(openedBytes);
+    }
+    if (isCutUtf8(openedBytes, opened.encoding)) return { ok: false, reason: "unreadable", detail: "ファイルが途中で切れています。ほかの道具が書いている途中かもしれません。少しおいて、もう一度開いてください" };
   } catch (error) {
     return { ok: false, reason: "unreadable", detail: error instanceof Error ? error.message : String(error) };
   }
@@ -165,8 +175,7 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   const left = () => options.stillWanted?.() === false;
   const gone: OpenEpisodeResult = { ok: false, reason: "unreadable", detail: "開く前に離れました" };
   let merged: string | undefined;
-  // 字の途中で切れて文字コードを取り違えた本文とは、合わせない
-  if (decision === "ask" && kept?.base && options.findBase && options.mergeRestore && !isCutUtf8(openedBytes, opened.encoding)) {
+  if (decision === "ask" && kept?.base && options.findBase && options.mergeRestore) {
     const original = await options.findBase(kept.base, kept.blob).catch(() => undefined);
     // 末尾の改行だけを打った書きかけは、保存した版と見分けられないので、消し忘れを疑わずに合わせる
     const bare = (text: string) => text.replace(/\n+$/, "");

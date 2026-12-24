@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import iconv from "iconv-lite";
 import { decodeBytes } from "../src/shared";
-import { isCutUtf8 } from "../src/platform/textFile";
+import { MemoryFileStore } from "../src/platform/memoryFileStore";
+import { isCutUtf8, readTextFile, writeTextFilePreservingFormat } from "../src/platform/textFile";
 import { mergeRestoredDraft, renderMergeChoices, resolveExternal, suspiciousShrink, type RegionChoice } from "../src/app/externalMerge";
 
 /** 外で変わった本文との合わせ：書いている途中の半分の本文・書く直前にまた変わった形（引継ぎ書 378章） */
@@ -49,7 +50,7 @@ test("減り方の見分け：後ろだけ無いのは少しでも、ほかは3�
   expect(suspiciousShrink(BASE, BASE.trimEnd())).toBeUndefined();
   expect(suspiciousShrink(BASE, `${BASE}続き\n`)).toBeUndefined();
   expect(suspiciousShrink(BASE, LINES.filter((_, n) => n !== 5).join("\n"))).toBeUndefined();
-  expect(suspiciousShrink("短い話。\n二行目。\n三行目。\n", "二行目。\n")).toBeUndefined();
+  expect(suspiciousShrink("短い話。\n二行目。\n三行目。\n", "三行目。\n")).toBeUndefined();
 });
 test("ふつうの変更は、0.2秒あけて2度読み、訊かずに合わせる", async () => {
   const { log, run } = setup({ files: [edited], ours: mine });
@@ -62,6 +63,44 @@ test("書いている途中の半分の本文は使わない。書き終わる�
   expect((await run).kind).toBe("written");
   expect(log.asked).toEqual([]);
   expect(log.writes).toEqual([mine.replace("2行目。", "2行目を直した。")]);
+});
+test("前のほうを直した新しい本文が途中で切れても見分ける。ふつうの直し・段落の入れ替え・区切りの多い話は、怪しまない", () => {
+  const next = BASE.replace("10行目。", "10行目を、パソコンで大きく書き直した。").trimEnd();
+  for (const ratio of [0.3, 0.5, 0.7, 0.85, 0.95]) expect(suspiciousShrink(BASE, next.slice(0, Math.floor(next.length * ratio))), String(ratio)).toBe("tail");
+  // 書き足して長くなった本文が切れたとき
+  const longer = BASE.replace("5行目。", `5行目。\n${"長く書き足した段落。\n".repeat(150)}`);
+  expect(suspiciousShrink(BASE, longer.slice(0, Math.floor(longer.length * 0.9)))).toBe("tail");
+  const scenes = LINES.map((line, n) => (n % 7 === 6 ? "◇" : line));
+  expect(suspiciousShrink(scenes.join("\n"), scenes.slice(0, 30).join("\n").replace("3行目。", "3行目を直した。"))).toBe("tail");
+  for (const [name, text] of Object.entries({
+    直した: next,
+    終わりを直した: BASE.replace("40行目。", "最後を書き直した。"),
+    終わりに足した: `${BASE}もう一段落。\n`,
+    途中を消した: LINES.filter((_, n) => n < 10 || n > 13).join("\n"),
+    入れ替えた: [...LINES.slice(0, 5), ...LINES.slice(6), LINES[5]!].join("\n"),
+    区切りの話を直した: scenes.join("\n").replace("3行目。", "3行目を直した。"),
+  }))
+    expect(suspiciousShrink(name === "区切りの話を直した" ? scenes.join("\n") : BASE, text), name).toBeUndefined();
+});
+test("［こちら］で書いたファイルは、外の文字コード・先頭の印が違っていても、読み直すと書きかけと同じ", async () => {
+  const forms = {
+    "utf8-bom": (text: string) => new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(text)]),
+    utf8: (text: string) => new TextEncoder().encode(text),
+    shift_jis: (text: string) => new Uint8Array(iconv.encode(text, "Shift_JIS")),
+  };
+  for (const [from, encode] of Object.entries(forms)) {
+    for (const [to, other] of Object.entries(forms)) {
+      const store = new MemoryFileStore();
+      const path = "作品/本文/第1話.txt";
+      store.putExternally(path, other(LINES.slice(0, 20).join("\n")));
+      const own = decodeBytes(encode(BASE));
+      const now = await readTextFile(store, path);
+      const written = await writeTextFilePreservingFormat(store, path, mine, own, now.hash, own.encoding !== now.encoding ? { whole: true } : {});
+      expect(written.ok, `${from}→${to}`).toBe(true);
+      const back = await readTextFile(store, path);
+      expect([back.text, back.encoding], `${from}→${to}`).toEqual([mine, from]);
+    }
+  }
 });
 describe("10秒待っても減ったまま", () => {
   const half = `${LINES.slice(0, 20).join("\n")}\n`;

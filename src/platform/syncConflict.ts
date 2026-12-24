@@ -423,7 +423,8 @@ async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Pr
     }
   }
   const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
-  if (name !== POSTING_FILE && isSettingsJsonPath(entry.path) && entry.ours !== null && entry.theirs !== null) {
+  // 指摘対象外の語は、設定フォルダーの名前が「設定」でない作品でも、ファイルの名前で見分ける
+  if (name !== POSTING_FILE && (isKeepWords(entry.path) || isSettingsJsonPath(entry.path)) && entry.ours !== null && entry.theirs !== null) {
     try {
       const blob = async (oid: string) => decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid })).blob).text;
       const ours = decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array));

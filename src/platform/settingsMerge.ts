@@ -28,8 +28,10 @@ export function mergeSettingsTexts(input: SettingsTexts): string | undefined {
   if (decision.side === "conflict") return undefined;
   if (decision.side === "merged") return decision.text;
   if (decision.side === "theirs") return input.theirs;
-  // 並びだけの違いは、あちらの並びをそのまま使う（こちらの並びを残すと「送っていない変更」になり、送るたびに記録が増える）
-  return sameButOrder(input.ours, input.theirs) ? input.theirs : input.ours;
+  // 意味の無い並びの違いは、あちらの並びをそのまま使う（こちらの並びを残すと「送っていない変更」になり、送るたびに記録が増える）。
+  // 年表・章立てのように並びに意味がある物は、並べ替えた側を部品が選ぶので、入れ替えると答えが替わる。どちら向きでも「こちら」のときだけ
+  const orderOnly = sameButOrder(input.ours, input.theirs) && decideSettingsConflict({ ...input, ours: input.theirs, theirs: input.ours }).side === "ours";
+  return orderOnly ? input.theirs : input.ours;
 }
 
 /** 欄と件の並びのほかは、同じ中身か */

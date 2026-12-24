@@ -245,7 +245,7 @@ describe("レビューで見つかった形", () => {
       const rename = backend.renameDirectory.bind(backend);
       backend.renameDirectory = async (from, to) => (to === DIR ? (how === "止まる" ? new Promise<never>(() => undefined) : Promise.reject(new Error("替えられない（作り物）"))) : rename(from, to));
       const run = app.importWork(takeInput);
-      if (how === "止まる") await new Promise((resolve) => setTimeout(resolve, 200));
+      if (how === "止まる") await vi.waitUntil(async () => (await backend.readdir("/")).some((name) => name.startsWith(ASIDE_PREFIX)), { timeout: 10_000 });
       else expect((await run).kind).toBe("failed");
       backend.renameDirectory = rename;
       const aside = (await backend.readdir("/")).filter((name) => name.startsWith(ASIDE_PREFIX));

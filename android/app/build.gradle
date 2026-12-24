@@ -7,7 +7,7 @@ android {
         applicationId "com.nonahisa.novelai"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 320
+        versionCode 321
         versionName "0.9.69"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

@@ -339,6 +339,42 @@ test("版の見出しは送る話の名前（3話より多ければ ほかN話�
   expect(pushMessage(["a/1.txt", "a/2.txt", "a/3.txt", "a/4.txt", "a/5.txt"])).toBe("モバイル版で書いた：1・2・3 ほか2話");
 });
 
+describe("GitHub の枝が、前に同期した版より古い版へ戻された（引継ぎ書 371章）", () => {
+  const rewind = async () => {
+    const env = await setup();
+    const old = await git.resolveRef({ fs: env.fs, dir: DIR, ref: "HEAD" });
+    // 2つめの版まで同期してから、GitHub の枝だけが1つめへ戻る
+    await env.fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("一\nあとから書いた分\n"));
+    await env.fs.promises.writeFile(`${DIR}/本文/第3話 舟.txt`, utf8("三\n"));
+    for (const filepath of ["本文/第1話 手紙.txt", "本文/第3話 舟.txt"]) await git.add({ fs: env.fs, dir: DIR, filepath });
+    const synced = await git.commit({ fs: env.fs, dir: DIR, message: "2つめ\n", author, committer: author });
+    const story = async () => new TextDecoder().decode((await env.fs.promises.readFile(`${DIR}/本文/第1話 手紙.txt`)) as Uint8Array);
+    const fetch = (extra: object) => fetchWork({ fs: env.fs, root: WORK, base: BASE, token: "t", store: env.store, storeDir: `works/${WORK}`, fetchHead: async () => old, ...extra });
+    return { ...env, old, synced, story, fetch };
+  };
+  test("自動の受信・全体同期・引き下げは取り込まない。本文も手元の版もそのまま", async () => {
+    const { fs, synced, story, fetch } = await rewind();
+    for (const extra of [{ fastForwardOnly: true }, {}, { confirmRewound: async () => false }]) {
+      const outcome = await fetch(extra);
+      expect(outcome).toEqual({ kind: "rewound" });
+      expect(outcomeText(outcome)).toContain("古くなっている");
+    }
+    expect(await story()).toBe("一\nあとから書いた分\n");
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(synced);
+  });
+  test("同期の画面で［古い版に合わせる］を選んだときだけ取り込む", async () => {
+    const { story, fetch } = await rewind();
+    expect((await fetch({ confirmRewound: async () => true })).kind).toBe("fetched");
+    expect(await story()).toBe("一\n");
+  });
+  test("送るときは「GitHub のほうが新しい」と言わない", async () => {
+    const { fs, send, story } = await rewind();
+    await fs.promises.writeFile(`${DIR}/本文/第2話 灯.txt`, utf8("二\n続き\n"));
+    expect(await send()).toEqual({ kind: "rewound" });
+    expect(await story()).toBe("一\nあとから書いた分\n");
+  });
+});
+
 describe("台帳だけを送る（編集者メニューの「6. 校閲終了・作者へ返却」。設計書 13.4）", () => {
   test("台帳（.aiwriter）だけが変わっていれば、それだけを送る", async () => {
     const { gh, fs } = await setup("https://github.com/sakka/toudai.git");

@@ -132,6 +132,7 @@ import {
   sendWork,
   type SyncOutcome,
 } from "../platform/workSyncRun";
+import { REWOUND_QUESTION } from "../platform/rewoundRemote";
 import { listDeleted, planRestore, restoreDeleted } from "../platform/restoreDeleted";
 import { rescueLostFiles, rescueQuestion, type RescueResult } from "../platform/rescueLost";
 import { noteFailure } from "../platform/failureLog";
@@ -2451,7 +2452,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
   };
   /** 同期の結果を1行にする。うまくいかなかったものは失敗の記録にも残す（障害報告用の記録の材料） */
   const told = (kind: "fetch" | "send", outcome: SyncOutcome): string => {
-    if (outcome.kind === "failed" || outcome.kind === "changed_meanwhile" || outcome.kind === "mass_delete" || outcome.kind === "conflict_markers") {
+    if (outcome.kind === "failed" || outcome.kind === "changed_meanwhile" || outcome.kind === "mass_delete" || outcome.kind === "conflict_markers" || outcome.kind === "rewound") {
       noteFailure(kind === "fetch" ? "同期（受け取る）" : "同期（送る）", outcomeText(outcome), {
         種別: outcome.kind === "failed" ? outcome.reason : outcome.kind,
       });
@@ -2463,7 +2464,9 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     if (!token) return told(kind, { kind: "failed", reason: "sign_in_again" });
     // 1回の［取ってくる］［送る］ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     const fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true });
-    if (kind === "fetch") return told(kind, await fetchAfterRescue({ fs, root, token, store }).then(afterIntegrated(store, root)));
+    // 古い版へ合わせると、あとから書いた分が本文から消える。［取り込まない］が先（焦点・背景・端末の［戻る］も）
+    const confirmRewound = () => (stillHere() ? askChoice(REWOUND_QUESTION, "古い版に合わせる", "取り込まない", { stacked: true }) : Promise.resolve(false));
+    if (kind === "fetch") return told(kind, await fetchAfterRescue({ fs, root, token, store, confirmRewound }).then(afterIntegrated(store, root)));
     // ［消していない］が先（焦点・背景・端末の［戻る］も送らない側）。［GitHub から戻す］なら、送らずに止めて戻す
     let restoring: MassDeletion | undefined;
     const confirm = async (found: MassDeletion): Promise<boolean> => {

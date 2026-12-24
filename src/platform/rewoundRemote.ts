@@ -3,6 +3,11 @@ import git from "isomorphic-git";
 import { gitCache } from "./gitCache";
 import type { createGitFs } from "./gitFs";
 
+/** 同期の画面の［GitHub から受信］で、GitHub の版が古くなっていたとき */
+export const REWOUND_QUESTION =
+  "GitHub の版が、この端末で前に同期した版より古くなっています。ほかの道具で、前の版に戻されたのかもしれません。\n\n" +
+  "古い版に合わせると、そのあとに書いた分が、この端末の本文からも消えます。";
+
 /**
  * **GitHub の枝が、この端末が前に同期した版より古い版へ戻されていないか**（引継ぎ書 371章。Windows版の一覧の形12）。
  *

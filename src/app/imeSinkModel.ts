@@ -63,6 +63,26 @@ export function commitSinkValue(state: SinkState, value: string): SinkState {
   return { text, selection: at, anchor: at, composing: false, compText: "" };
 }
 
+/** 確定の合図を待たずに本文へ移した、変換中の字（`takeComposition`） */
+export interface TakenComposition {
+  at: number;
+  text: string;
+}
+
+/** 変換中の字を、確定の合図を待たずに本文へ移す（話を離れるとき。引継ぎ書 373章）。変換中の字が無ければ undefined */
+export function takeComposition(state: SinkState): { state: SinkState; taken: TakenComposition } | undefined {
+  if (!state.composing || state.compText === "") return undefined;
+  return { state: commitSinkValue(state, state.compText), taken: { at: rangeOf(state).start, text: state.compText } };
+}
+
+/** 本文へ移したあとで、遅れて確定の合図が来た：同じ字なら足さない。違う字（漢字に替えた など）なら、移した字と置き換える */
+export function settleTaken(state: SinkState, taken: TakenComposition, data: string): SinkState {
+  const end = taken.at + taken.text.length;
+  if (data === "" || data === taken.text || state.text.slice(taken.at, end) !== taken.text) return state;
+  const shift = (at: number) => (at >= end ? at + data.length - taken.text.length : Math.min(at, taken.at + data.length));
+  return { ...state, text: state.text.slice(0, taken.at) + data + state.text.slice(end), selection: shift(state.selection), anchor: shift(state.anchor) };
+}
+
 /** 少し待ってから本文へ入れる字（`imeSinkPane.ts` の空白1字）と、**打ったときの場所**（範囲を選んでいたら、その範囲） */
 export interface HeldInput {
   text: string;

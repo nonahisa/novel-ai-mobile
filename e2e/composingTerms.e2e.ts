@@ -77,6 +77,7 @@ for (const build of ["sink", "ec"] as const) {
     await cdp.detach();
     const stories = (await listFakeFiles(page, "")).filter((path) => path.includes("/本文/") && !path.includes("recovery"));
     const texts = await Promise.all(stories.map((path) => readFakeFile(page, path)));
-    expect(texts.filter((text) => text?.includes("あいう"))).toHaveLength(1);
+    // 1度だけ入る
+    expect(texts.map((text) => (text ?? "").split("あいう").length - 1).reduce((sum, count) => sum + count, 0)).toBe(1);
   });
 }

@@ -79,9 +79,10 @@ export function importableName(name: string): boolean {
   return name !== "" && !name.startsWith(".") && !/[\\/]/.test(name);
 }
 
-export type ImportResult =
-  /** `kept`：途中で止まっていた作品を取り直したとき、端末にしか無かったので残した物の道 */
-  | { kind: "imported"; root: string; kept?: string[] }
+/** `kept`：途中で止まっていた作品を取り直した・前に退けた物を片づけたとき、端末にしか無かったので残した物の道（取り寄せがしくじっても付く） */
+export type ImportResult = ImportOutcome & { kept?: string[] };
+type ImportOutcome =
+  | { kind: "imported"; root: string }
   /** 同じ名前のフォルダーがもう在る（取り寄せていない） */
   | { kind: "exists"; root: string }
   | { kind: "bad_name" }
@@ -161,22 +162,30 @@ export async function importedRoots(backend: GitFsBackend, base = ""): Promise<S
 }
 
 /** 取り寄せる。`base` は git の置き場の根（端末では空） */
-export async function importWork(input: {
+export async function importWork(input: ImportInput): Promise<ImportResult> {
+  // 前に退けたままの物を先に片づける（この作品の物なら、元の名前へ戻してから見る）
+  const kept = (await settleAsides(input.backend, input.base)).map(({ path }) => path);
+  const outcome = await takeWork(input, kept);
+  return { ...outcome, ...(kept.length > 0 ? { kept } : {}) };
+}
+
+interface ImportInput {
   backend: GitFsBackend;
   repo: GithubRepo;
   token: string;
   base?: string;
   clone?: CloneFn;
   onProgress?: ImportProgress;
-}): Promise<ImportResult> {
+}
+
+/** 残した物の道は `kept` へ足す */
+async function takeWork(input: ImportInput, kept: string[]): Promise<ImportOutcome> {
   const { backend, repo } = input;
   if (!importableName(repo.name)) return { kind: "bad_name" };
   const root = repo.name;
   const base = input.base ?? "";
   const dir = `${base}/${root}`;
   const fs = createGitFs(backend);
-  // 前に退けたままの物を先に片づける（この作品の物なら、元の名前へ戻してから見る）
-  const kept = (await settleAsides(backend, base)).map(({ path }) => path);
   let half = false;
   try {
     if (await backend.stat(dir)) {
@@ -215,7 +224,7 @@ export async function importWork(input: {
     });
     if (!half) {
       if (!(await moveInTurn(backend, `${base}/${making}`, dir))) return { kind: "exists", root };
-      return { kind: "imported", root, ...(kept.length > 0 ? { kept } : {}) };
+      return { kind: "imported", root };
     }
     const seen = new Map<string, string>();
     kept.push(...(await carryLocalEdits(backend, dir, `${base}/${making}`, seen)));
@@ -235,7 +244,7 @@ export async function importWork(input: {
     } catch (error) {
       noteFailure("GitHub から追加（前の物の片づけ）", error, { 作品: root });
     }
-    return { kind: "imported", root, ...(kept.length > 0 ? { kept } : {}) };
+    return { kind: "imported", root };
   } catch (error) {
     const reason = cloneFailure(error);
     // 元の中身を残す（今までは種類だけを返し、何で止まったかがどこにも残らなかった）
@@ -263,7 +272,8 @@ const active = new Set<string>();
 let moves: Promise<unknown> = Promise.resolve();
 /**
  * フォルダーの名前を替える。置き先が在れば替えずに false。端末の部品は、置き先を消してから替えることがあるので（`atomicReplace.ts`）、
- * 必ず先に見る。見てから替えるまでに、ほかの入れ替えが割り込まないよう、1つずつ並べる（端末の約束が返らないこともあるので、待つのは10秒まで）
+ * 必ず先に見る。見てから替えるまでに、ほかの入れ替えが割り込まないよう、1つずつ並べる。前の入れ替えが10秒たっても終わらなければ、
+ * **進まずに投げる**（遅れて動き出した1つ目が、あとから置いた作品を消しうる。起こし直すまで取り寄せられないが、字は失わない）
  */
 function moveInTurn(backend: GitFsBackend, from: string, to: string): Promise<boolean> {
   const step = async () => {
@@ -272,8 +282,13 @@ function moveInTurn(backend: GitFsBackend, from: string, to: string): Promise<bo
     await backend.renameDirectory(from, to);
     return true;
   };
-  const run = Promise.race([moves, new Promise((resolve) => setTimeout(resolve, 10_000))]).then(step);
-  moves = run.catch(() => undefined);
+  const before = moves;
+  const run = Promise.race([before.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 10_000))]).then((free) => {
+    if (!free) throw new Error("前の入れ替えが終わりません。アプリを起こし直してから、もう一度押してください");
+    return step();
+  });
+  // 並ぶのは、前の物が本当に終わったあと（上限で投げても、列は空けない）
+  moves = Promise.all([before, run.catch(() => undefined)]);
   return run;
 }
 

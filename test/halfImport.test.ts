@@ -1,6 +1,6 @@
 import "../src/platform/bufferShim";
 import git from "isomorphic-git";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { removeTree } from "../src/platform/git";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import { createDeletedRecorder, readDeleted } from "../src/platform/deletedPaths";
@@ -52,7 +52,7 @@ async function setup(branch: string, placed?: readonly string[]) {
   const clone: CloneFn = async ({ fs: target, dir }) => place(gh, target as typeof fs, dir, branch);
   const repo = { owner: "sakka", name: ROOT, private: true, defaultBranch: branch };
   const read = async (path: string) => new TextDecoder().decode(await backend.readFile(`${DIR}/${path}`));
-  return { gh, backend, fs, deps, send, read, take: (extra: object = {}) => importWork({ backend, repo, token: "tkn", clone, ...extra }) };
+  return { gh, backend, fs, deps, send, read, takeInput: { backend, repo, token: "tkn", clone }, take: (extra: object = {}) => importWork({ backend, repo, token: "tkn", clone, ...extra }) };
 }
 const shapes = [
   ["main・半分", "main", ALL.slice(0, 7)],
@@ -238,26 +238,42 @@ describe("レビューで見つかった形", () => {
   }, 30_000);
   test("退けた作品は、途中で止まっても戻せなくても消さない。次に起こしたとき・取り寄せるときに戻る", async () => {
     for (const how of ["止まる", "戻せない"]) {
-      const { backend, take, read } = await setup("master", ALL.slice(0, 7));
+      const { backend, takeInput, read } = await setup("master", ALL.slice(0, 7));
+      vi.resetModules(); // 止まった入れ替えの列が、ほかの試験に残らないように
+      const app = await import("../src/platform/workImport");
       await backend.writeFile(`${DIR}/本文/書き下ろし.txt`, utf8("端末だけの話\n"));
       const rename = backend.renameDirectory.bind(backend);
       backend.renameDirectory = async (from, to) => (to === DIR ? (how === "止まる" ? new Promise<never>(() => undefined) : Promise.reject(new Error("替えられない（作り物）"))) : rename(from, to));
-      const run = take();
+      const run = app.importWork(takeInput);
       if (how === "止まる") await new Promise((resolve) => setTimeout(resolve, 200));
       else expect((await run).kind).toBe("failed");
       backend.renameDirectory = rename;
       const aside = (await backend.readdir("/")).filter((name) => name.startsWith(ASIDE_PREFIX));
       expect(aside, how).toHaveLength(1);
-      // 起こし直すと、番号が替わる（いま使っている物ではなくなる）
-      if (how === "止まる") await backend.renameDirectory(`/${aside[0]}`, `/${ASIDE_PREFIX}${crypto.randomUUID()}-${ROOT}`);
-      expect(await restoreAsides(backend), how).toEqual([ROOT]);
+      if (how === "止まる") {
+        // 終わらない入れ替えの後ろでは、進まずに投げる（あとから動き出した1つ目が、置いた作品を消さないように）
+        await expect(app.importWork({ backend, repo: { owner: "sakka", name: "minato", private: true, defaultBranch: "main" }, token: "tkn", clone: async ({ fs, dir }) => void (await fs.promises.mkdir(dir)) })).resolves.toMatchObject({ kind: "failed" });
+        expect(await backend.stat("/minato")).toBeUndefined();
+        vi.resetModules(); // アプリを起こし直す
+      }
+      const fresh = await import("../src/platform/workImport");
+      expect(await fresh.restoreAsides(backend), how).toEqual([ROOT]);
       expect(await read("本文/書き下ろし.txt")).toBe("端末だけの話\n");
       // もう一度取り直すと、書き下ろしは残る
-      expect(await take(), how).toEqual({ kind: "imported", root: ROOT, kept: ["本文/書き下ろし.txt"] });
+      expect(await fresh.importWork(takeInput), how).toEqual({ kind: "imported", root: ROOT, kept: ["本文/書き下ろし.txt"] });
       expect(await read("本文/書き下ろし.txt")).toBe("端末だけの話\n");
       expect((await backend.readdir("/")).filter((name) => name.startsWith(ASIDE_PREFIX)), how).toEqual([]);
     }
-  }, 30_000);
+  }, 60_000);
+  test("取り寄せがしくじっても、前の物の片づけで残した分は返す", async () => {
+    const { backend, take } = await setup("master", ALL.slice(0, 7));
+    await backend.writeFile(`${DIR}/本文/第01話.txt`, utf8("端末で書いた\n"));
+    const rename = backend.renameDirectory.bind(backend);
+    backend.renameDirectory = async (from, to) => (from.includes(ASIDE_PREFIX) ? Promise.reject(new Error("止まる（作り物）")) : rename(from, to));
+    await take();
+    backend.renameDirectory = rename;
+    expect(await take()).toEqual({ kind: "exists", root: ROOT, kept: [expect.stringMatching(/^本文\/第01話\.conflict-/)] });
+  });
   test("取り直したあとに退けた物が残っていても、照らしてから消す。同じ写しは増やさない", async () => {
     const { backend, take, read } = await setup("master", ALL.slice(0, 7));
     await backend.writeFile(`${DIR}/本文/第01話.txt`, utf8("端末で書いた\n"));

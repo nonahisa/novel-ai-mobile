@@ -654,6 +654,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       }
       if (picked === "remove") {
         const backend = new CapacitorGitFsBackend();
+        if (!(await Promise.race([asidesSettled, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000))]))) return tell("前に途中で止まった取り直しを片づけています。少し待ってから、もう一度押してください");
         const check = await checkRemovable(store, createGitFs(backend), workRoot);
         // 見分けられない作品（unknown）は編集部の作品とみなさない（作者の作品を、送っていないまま外さない）
         if (!check.ok && check.unsentOnly && (await isEditorWork(store, workRoot)) === true) return void exportThenRemove(workRoot);
@@ -661,6 +662,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         const title = await readWorkLayout(store, workRoot).then((layout) => layout.title).catch(() => workRoot);
         // 作者のデータを消すので、確かめの窓に残す（設計書 4.6）
         if (!(await askChoice(`「${title}」をこの端末から外します。端末の中のフォルダーは消え、元に戻せません。GitHub の置き場は消しません（取り寄せ直せます）`, "外す", "やめる"))) return;
+        // 窓を出しているあいだに、保存や受信で中身が変わっていたら外さない
+        const again = await checkRemovable(store, createGitFs(backend), workRoot);
+        if (!again.ok) return tell(again.reason);
         try {
           await removeFromDevice(backend, workRoot, editor);
         } catch (error) {
@@ -2846,6 +2850,8 @@ function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions
  */
 let workListCache: { store: FileStore; cache: WorkListCache } | undefined;
 let asidesRestored: Promise<unknown> | undefined;
+/** 裏の片づけが済んだか（登録の解除は、これを待つ：片づけの途中で外すと、移したばかりの字が作品ごと消える） */
+let asidesSettled: Promise<boolean> = Promise.resolve(true);
 /** 残した物の知らせ。話は名前を並べ、話のほか（退避へ入れた物）は数だけ */
 function keptText(head: string, kept: readonly string[]): string {
   const saved = kept.filter((path) => path.split("/").includes(".novelai-recovery"));
@@ -2859,7 +2865,9 @@ function keptText(head: string, kept: readonly string[]): string {
 }
 /** 取り直しの途中で止まって残った物を、一覧を待たせずに片づけ、残した物を知らせる（打てるあいだは窓を出さず、話を離れるまで待つ） */
 function settleLeftAsides(): void {
-  void settleAsides(new CapacitorGitFsBackend()).then(async (kept) => {
+  const run = settleAsides(new CapacitorGitFsBackend());
+  asidesSettled = run.then(() => true, () => true);
+  void run.then(async (kept) => {
     if (kept.length === 0) return;
     for (const root of new Set(kept.map((one) => one.root))) touchWorkList(root);
     while (document.querySelector('#msHost:not([aria-busy="true"])')) await new Promise((resolve) => window.addEventListener("hashchange", () => setTimeout(resolve, 500), { once: true }));
@@ -2871,7 +2879,7 @@ function workListOf(store: FileStore, options: ScanOptions): WorkListCache {
     const cache = createWorkListCache({
       // 取り直しの途中で止まって退けたままの作品が在れば、先に元の名前へ戻す（起こすごとに1度。引継ぎ書 377章）
       findRoots: async () => {
-        await (asidesRestored ??= store instanceof CapacitorFileStore ? restoreAsides(new CapacitorGitFsBackend()).then(settleLeftAsides, () => undefined) : Promise.resolve());
+        await (asidesRestored ??= store instanceof CapacitorFileStore ? Promise.race([restoreAsides(new CapacitorGitFsBackend()).then(settleLeftAsides, () => undefined), new Promise((resolve) => setTimeout(resolve, 5_000))]) : Promise.resolve());
         return findWorkRoots(store);
       },
       scan: (root) => scanWorkItem(store, root, options),
@@ -3054,7 +3062,7 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
         : ({ kind: "failed", reason: "sign_in_again" } as const);
       running = false;
       // 残した物は、画面を離れていても知らせる（別の名前になっているので、言わないと気づけない）
-      if (result.kind === "imported" && result.kept) void tell(keptText("取り直しました", result.kept));
+      if ("kept" in result && result.kept) void tell(keptText(result.kind === "imported" ? "取り寄せました" : "前に途中で止まった取り直しを片づけました", result.kept));
       if (result.kind === "imported") touchWorkList(result.root);
       if (!stillHere()) return;
       if (result.kind === "imported") {

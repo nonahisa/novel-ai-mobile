@@ -2299,6 +2299,8 @@ async function isEditorRepo(root: string): Promise<boolean> {
  * （一覧・受信・送信が重なっても、訊く窓は1つ）。調べに失敗したら投げる。次の機会にもう一度
  */
 const rescues = new Map<string, Promise<RescueResult>>();
+/** ［あとで］と答えた物。次にアプリを起こすまで訊かない（一覧や受信のたびに同じ窓を出さない） */
+const rescueLater = new Set<string>();
 const fileTitle = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.(txt|md|json)$/i, "");
 function rescueOnce(store: FileStore, root: string): Promise<RescueResult> {
   const repo = root.split("/")[0]!;
@@ -2306,8 +2308,12 @@ function rescueOnce(store: FileStore, root: string): Promise<RescueResult> {
   const known = rescues.get(repo);
   if (known) return known;
   // 話を開いて打てるあいだは窓を出さない（打っている途中に割り込まない）。次に調べたときに訊く
-  const ask = async (path: string, text: string) =>
-    document.querySelector('#msHost:not([aria-busy="true"])') ? undefined : askOrLater(rescueQuestion(fileTitle(path), text), "戻す", "戻さない");
+  const ask = async (path: string, text: string) => {
+    if (rescueLater.has(path) || document.querySelector('#msHost:not([aria-busy="true"])')) return undefined;
+    const answer = await askOrLater(rescueQuestion(fileTitle(path), text), "戻す", "戻さない");
+    if (answer === undefined) rescueLater.add(path);
+    return answer;
+  };
   const run = rescueLostFiles(store, createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), repo, { ask }).then(
     (result) => {
       if (result.again) rescues.delete(repo);

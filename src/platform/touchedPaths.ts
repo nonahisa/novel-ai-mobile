@@ -11,7 +11,8 @@ import type { createGitFs } from "./gitFs";
  * - 置き場はリポジトリの `.git/novelai-touched.json`（端末の中だけ。送らない）。道はリポジトリの中の道
  * - **書く前に控える**（控えたあとで書けなくても、余るだけ。書いたあとで控えられないと見落とす）
  * - 送れたら、送った作品の控えを消す
- * - 読めない・壊れた控えは空とみなす（数えるのを止めない）
+ * - 読めない・壊れた控えは、数えるときは空とみなす（数えるのを止めない）。**書き足すときに在るのに読めなければ、書かない**
+ *   （ほかの話の控えを、最後の1件で上書きしない）
  */
 
 type GitFs = ReturnType<typeof createGitFs>;
@@ -43,6 +44,8 @@ export async function noteTouched(fs: GitFs, dir: string, path: string): Promise
     return;
   }
   const paths = await readTouched(fs, dir);
+  // 空と読めたのに控えのファイルが在る：読めなかったのかもしれないので、もう一度読んで確かめる
+  if (paths.length === 0 && (await fs.promises.stat(`${dir}/.git/${FILE}`).then(() => true, () => false))) await fs.promises.readFile(`${dir}/.git/${FILE}`, "utf8");
   if (paths.includes(path)) return;
   await writeTouched(fs, dir, [...paths, path]);
 }

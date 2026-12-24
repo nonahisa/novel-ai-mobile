@@ -3,7 +3,10 @@ import { toStorePath } from "./paths";
 import { FileNotFoundError, type FileStore } from "./fileStore";
 import { removeTree } from "./git";
 import { createGitFs, type GitFsBackend } from "./gitFs";
-import { readWorkSync } from "./workSync";
+import git from "isomorphic-git";
+import { IGNORED_PATHS } from "./newWork";
+import { isRecoveryPath } from "./workPush";
+import { readWorkSync, workRepo } from "./workSync";
 import { scanWorkFolder } from "./workScan";
 
 /**
@@ -46,9 +49,29 @@ export async function checkRemovable(store: FileStore, fs: GitFs, root: string, 
   } catch {
     return { ok: false, reason: "作品を読めないので外せません" };
   }
+  try {
+    const kept = await neverSent(fs, workRepo(root, base).dir);
+    if (kept.length > 0) {
+      const names = `${kept.slice(0, 3).join("、")}${kept.length > 3 ? ` ほか${kept.length - 3}件` : ""}`;
+      return { ok: false, reason: `GitHub へ送らない決まり（.gitignore）のファイルがあるので外せません。外すと戻せません（${names}）` };
+    }
+  } catch {
+    return { ok: false, reason: "送っていないファイルが無いかを調べられないので外せません。もう一度押してください" };
+  }
   // 書きかけなど、ほかの理由を先に見る（これだけが理由のときだけ、書き出しの道がある）
   if (state.otherCount > 0) return { ok: false, unsentOnly: true, reason: `送っていない変更が ${state.otherCount} つあるので外せません。先に送ってください` };
   return { ok: true };
+}
+
+/** `.gitignore` で外してあり、GitHub に無いファイル。作り直せる作業用の物（`IGNORED_PATHS`）と退避は数えない */
+async function neverSent(fs: GitFs, dir: string): Promise<string[]> {
+  // `ignored` を付けると、`.git` の中まで並ぶ
+  const remade = (path: string) => path === ".git" || path.startsWith(".git/") || isRecoveryPath(path) || IGNORED_PATHS.some((known) => (known.endsWith("/") ? path.startsWith(known) : path === known));
+  const filter = (path: string) => !remade(path);
+  const isNew = ([, head, workdir]: readonly [string, number, number, number]) => head === 0 && workdir !== 0;
+  // まだ送っていないだけの新しいファイルは、送れば残るので数えない（`readWorkSync` の数えに入っている）
+  const sendable = new Set((await git.statusMatrix({ fs, dir, filter })).filter(isNew).map(([path]) => path));
+  return (await git.statusMatrix({ fs, dir, ignored: true, filter })).filter(isNew).map(([path]) => path).filter((path) => !sendable.has(path));
 }
 
 /** 外している途中の作品の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない） */

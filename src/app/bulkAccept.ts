@@ -1,3 +1,4 @@
+import { noteFailure } from "../platform/failureLog";
 import { applyBulk, undoBulkEpisode, type BulkEpisode, type BulkLeftReason, type UndoEpisode } from "../platform/applyBulk";
 import type { FileStore } from "../platform/fileStore";
 import { askChoice, tell } from "./dialog";
@@ -181,7 +182,15 @@ function openProgress(total: number): { show: (done: number) => void; stopped: (
 export async function acceptBulk(deps: BulkDeps, group: BulkGroup): Promise<boolean> {
   const total = new Set(group.items.map((item) => item.path)).size;
   if (!(await askChoice(`「${group.group}」を、${total}話・${group.items.length}件直します。`, "直す", "やめる"))) return false;
-  const undecided = new Set(await deps.undecidedConflicts(group.root).catch(() => [] as string[]));
+  let undecided: Set<string>;
+  try {
+    undecided = new Set(await deps.undecidedConflicts(group.root));
+  } catch (error) {
+    // 競合の残った話に当てない
+    noteFailure("まとめて採る（競合の調べ）", error);
+    await tell("競合が残っていないかを調べられなかったので、直しませんでした。もう一度押してください");
+    return false;
+  }
   const record: BulkRecord = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, root: group.root, group: group.group, startedAt: new Date().toISOString(), total, done: 0, finished: false, items: [], files: [] };
   const byId = new Map(group.items.map((item) => [item.id, item]));
   const episodes: BulkEpisode[] = [];

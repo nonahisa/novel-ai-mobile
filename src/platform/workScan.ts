@@ -75,6 +75,8 @@ export interface ScannedWork {
   episodes: EpisodeFile[];
   /** 話数（合本は中の話の数で数える）・字数の合計（競合の印のある話は入れない）・競合の印のある話の数 */
   stats: { episodeCount: number; totals: CharCounts; conflictedCount: number };
+  /** 在るのに読めなかった話・フォルダーの数（一覧は止めずに0字で並べる。字数の記録は、1つでもあれば書かない） */
+  unreadable?: number;
   /** 章立て（無ければ空） */
   chapters: Chapter[];
   /** 章立てを読めなかった理由。読めたか無ければ undefined */
@@ -238,7 +240,8 @@ export async function scanWorkFolder(store: FileStore, root: string, options: Sc
   let updatedAt: number | undefined;
   // 置き場の場所は場所の文字列から戻さずに持ち回る（名前に `%` がある原稿を取り違えないため）
   const targetPath = targetLoc === rootLoc ? root : layout.manuscript;
-  for (const file of await readTree(store, targetLoc, targetPath, accept)) {
+  const missed = { count: 0 };
+  for (const file of await readTree(store, targetLoc, targetPath, accept, missed)) {
     const filePath = file.location;
     const fileName = basename(filePath);
     const ext = extname(fileName).toLowerCase();
@@ -342,6 +345,7 @@ export async function scanWorkFolder(store: FileStore, root: string, options: Sc
     chapters,
     locks,
     manuscriptAtRoot: targetLoc === rootLoc,
+    ...(missed.count > 0 ? { unreadable: missed.count } : {}),
     ...(chapterError !== undefined ? { chapterError } : {}),
     ...(lastWrittenAt !== undefined ? { lastWrittenAt } : {}),
     ...(updatedAt !== undefined ? { updatedAt } : {}),
@@ -435,13 +439,16 @@ async function readTree(
   dirLoc: string,
   dirPath: string,
   accept: ReturnType<typeof acceptManuscriptEntry>,
+  /** 在るのに読めなかった数を足す所 */
+  missed: { count: number },
   depth = 0
 ): Promise<TreeFile[]> {
   if (depth > MANUSCRIPT_TREE_DEPTH) return [];
   let entries;
   try {
     entries = await store.listEntries(dirPath);
-  } catch {
+  } catch (error) {
+    if (!(error instanceof FileNotFoundError)) missed.count += 1;
     return [];
   }
   // 並びは名前の一覧のまま。読むのは並べて（端末の置き場は1ファイルごとにアプリの中の口を往復するので、
@@ -456,7 +463,7 @@ async function readTree(
       if (!accept(name, "file", location)) continue;
       slots.push(new Promise<TreeFile>((done) => files.push({ location, path, ...(mtimeMs !== undefined ? { mtimeMs } : {}), done })));
     } else if (kind === "directory" && accept(name, "directory", location)) {
-      slots.push(readTree(store, location, path, accept, depth + 1));
+      slots.push(readTree(store, location, path, accept, missed, depth + 1));
     }
   }
   let next = 0;
@@ -466,6 +473,7 @@ async function readTree(
       try {
         file.done({ location: file.location, bytes: await store.readFile(file.path), ...(file.mtimeMs !== undefined ? { mtimeMs: file.mtimeMs } : {}) });
       } catch {
+        missed.count += 1;
         file.done({ location: file.location, ...(file.mtimeMs !== undefined ? { mtimeMs: file.mtimeMs } : {}) });
       }
     }

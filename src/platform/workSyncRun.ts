@@ -416,13 +416,24 @@ export function pushMessage(paths: readonly string[]): string {
 export async function listConflicts(
   fs: GitFs,
   root: string,
-  base = ""
+  base = "",
+  /** 調べに失敗したら投げる（本文や資料に書く前の守り。「競合なし」とみなして書かない）。省けば空（画面に出すだけの所） */
+  strict = false
 ): Promise<Array<{ path: string; decision?: "ours" | "both" | "theirs" | "merge" }>> {
+  const dir = workRepo(root, base).dir;
   try {
-    const dir = workRepo(root, base).dir;
+    // git で持っていない・まだ取ってきていない作品には、競合が無い
+    const branch = (await git.currentBranch({ fs, dir })) ?? "main";
+    await git.resolveRef({ fs, dir, ref: "HEAD" });
+    await git.resolveRef({ fs, dir, ref: `refs/remotes/origin/${branch}` });
+  } catch {
+    return [];
+  }
+  try {
     const plan = await planIncoming({ fs, dir, touched: await readTouched(fs, dir) });
     return plan.conflicts.map((entry) => (entry.decision ? { path: entry.path, decision: entry.decision } : { path: entry.path }));
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return [];
   }
 }

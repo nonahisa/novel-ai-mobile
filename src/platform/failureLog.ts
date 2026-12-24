@@ -125,7 +125,8 @@ export function createFailureLog(io: FailureLogIo, clock: () => Date = () => new
       const record = formatFailureRecord(now, context, entries);
       queue = queue.then(async () => {
         try {
-          const before = await readSafe();
+          // 在るのに読めなければ、書かずに終わる（下の catch。前の記録を、この1件で上書きしない）
+          const before = (await io.read()) ?? "";
           await io.write(pruneFailureLog(before + record, now));
         } catch {
           // 書けなくても画面は止めない

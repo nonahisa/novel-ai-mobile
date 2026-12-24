@@ -101,19 +101,24 @@ export async function writeWorkMemoMarkers(store: FileStore, root: string, ids: 
 }
 
 /** いまの作品の種類（設定に書かれていなければ、形式が「脚本」なら台本、ほかは小説。本体の `readWorkKind`） */
-export async function readWorkKindOf(store: FileStore, root: string): Promise<{ kind: WorkKindKey; configured: boolean }> {
+/** `uncertain`：設定を読めない・知らない種類が書いてある（書き換えると、書いてある種類を消す） */
+export async function readWorkKindOf(store: FileStore, root: string): Promise<{ kind: WorkKindKey; configured: boolean; uncertain?: true }> {
   let configured: WorkKindKey | undefined;
+  let uncertain = false;
   try {
     const bytes = await store.readFile(joinStorePath(root, AIWRITER_DIR, CONFIG_FILE));
-    configured = parseWorkKind((JSON.parse(new TextDecoder().decode(bytes)) as { kind?: unknown }).kind);
-  } catch {
+    const written = (JSON.parse(new TextDecoder().decode(bytes)) as { kind?: unknown }).kind;
+    configured = parseWorkKind(written);
+    uncertain = configured === undefined && written !== undefined && written !== null && written !== "";
+  } catch (error) {
+    uncertain = !(error instanceof FileNotFoundError);
     // 読めなくても種類のせいで止めない（本体と同じく小説として振る舞う）
     configured = undefined;
   }
   if (configured) return { kind: configured, configured: true };
   const layout = await readWorkLayout(store, root).catch(() => undefined);
   const format = layout ? await readFormat(store, layout.settings) : undefined;
-  return { kind: resolveWorkKind(undefined, format), configured: false };
+  return { kind: resolveWorkKind(undefined, format), configured: false, ...(uncertain ? { uncertain } : {}) };
 }
 
 /** 作品の種類を書く（本体の `writeWorkKind`） */
@@ -187,7 +192,7 @@ export async function writePlotBasics(store: FileStore, root: string, format: st
   // 書き換える前に、形式が「脚本」だった作品の種類を書き留める（設定に種類が書かれていれば何もしない）
   if (matchWorkFormat(parsePlotMarkdown(current).sections.format) === "script") {
     const kind = await readWorkKindOf(store, root);
-    if (!kind.configured) await writeWorkKind(store, root, "script").catch(() => undefined);
+    if (!kind.configured && !kind.uncertain) await writeWorkKind(store, root, "script").catch(() => undefined);
   }
   const updates: Partial<PlotSections> = { format, ...(genres ? { genre: genres } : {}) };
   const next = updatePlotMarkdown(current, updates, { workTitle: layout.title });

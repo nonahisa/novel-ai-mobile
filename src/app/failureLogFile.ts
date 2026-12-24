@@ -1,5 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
+import { saysMissing } from "../platform/capacitorFileStore";
 import { createFailureLog, noteFailure, setFailureLog, type FailureLog } from "../platform/failureLog";
 
 /**
@@ -19,8 +20,9 @@ export function startFailureLog(): FailureLog {
       try {
         const got = await Filesystem.readFile({ path: FAILURE_LOG_PATH, directory: directory(), encoding: Encoding.UTF8 });
         return typeof got.data === "string" ? got.data : undefined;
-      } catch {
-        return undefined; // まだ無い
+      } catch (error) {
+        if (saysMissing(error)) return undefined; // まだ無い
+        throw error; // 在るのに読めない（7日分の記録を、最後の1件で上書きしない）
       }
     },
     async write(text) {

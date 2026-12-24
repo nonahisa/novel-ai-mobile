@@ -132,10 +132,11 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.e
 async function moveFile(store: FileStore, from: string, to: string): Promise<void> {
   const bytes = await store.readFile(from);
   await store.writeFile(to, bytes, { mode: "create" });
-  const copied = await store.readFile(to);
-  if (!sameBytes(copied, bytes)) {
+  // 読み直せないときも、新しいほうを片づける（同じ話が2つ残り、もう一度押しても「既にあります」で進めなくなる）
+  const copied = await store.readFile(to).catch(() => undefined);
+  if (!copied || !sameBytes(copied, bytes)) {
     await store.deleteFile(to).catch(() => undefined);
-    throw new Error("新しい名前のファイルの中身が元と違ったので、名前を変えませんでした");
+    throw new Error("新しい名前のファイルの中身を確かめられなかったので、名前を変えませんでした");
   }
   try {
     await store.deleteFile(from);

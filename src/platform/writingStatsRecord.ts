@@ -127,7 +127,19 @@ function dayKey(at: Date): string {
 }
 
 export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorder {
-  const scan = deps.scan ?? ((root: string) => scanWorkFolder(deps.store, root));
+  const unreadableStories = new Set<string>();
+  /** 読めなかった話を0字として測ると、1話分がまるごと「書いた字・消した字」になる。1つでもあれば投げて、記録に書かずに終わらせる */
+  const scan = async (root: string): Promise<ScannedWork> => {
+    const work = await (deps.scan ?? ((at: string) => scanWorkFolder(deps.store, at)))(root);
+    if (work.unreadable) {
+      // 黙って数えなくなると気づけないので、作品ごとに1度だけ障害の記録に残す
+      if (!unreadableStories.has(root)) noteFailure("字数の記録（本文の読み込み）", `読めない話 ${work.unreadable}`, { 種別: "読めない話があるので書かなかった" });
+      unreadableStories.add(root);
+      throw new Error(`読めない話があるので、字数を記録しませんでした（${work.unreadable}）`);
+    }
+    unreadableStories.delete(root);
+    return work;
+  };
   const now = deps.now ?? (() => new Date());
   const tails = new Map<string, Promise<unknown>>();
   /** その日にもう起点を置いた話（開き直しで置き直さない。本体の `OpenDayGate`） */

@@ -1,3 +1,4 @@
+import { keepUnknownFields } from "./unknownFields";
 import { SYNOPSIS_SCHEMA_VERSION, decodeByteFallback, dedupeSynopsisEpisodes, emptySynopsisSet, parseSynopsisSet, type ChapterSynopsisSet } from "../shared";
 import { FileExistsError, FileNotFoundError, dirname, joinStorePath, type FileStore } from "./fileStore";
 import { readTextFile, writeTextFilePreservingFormat, type TextFileContent, type WriteTextFailureReason } from "./textFile";
@@ -54,13 +55,15 @@ export async function loadSynopses(store: FileStore, settingsDir: string): Promi
   return { set: deduped.removed === 0 ? parsed : { ...parsed, episodes: deduped.episodes }, content };
 }
 
-export function synopsesText(set: ChapterSynopsisSet): string {
-  return `${JSON.stringify({ schemaVersion: SYNOPSIS_SCHEMA_VERSION, episodes: set.episodes }, null, 2)}\n`;
+/** `before` は元のファイルの字（在れば、知らない欄を残す） */
+export function synopsesText(set: ChapterSynopsisSet, before?: string): string {
+  const body = keepUnknownFields(before && decodeByteFallback(before), { schemaVersion: SYNOPSIS_SCHEMA_VERSION, episodes: set.episodes }, "episodes", (episode) => episode.fileName);
+  return `${JSON.stringify(body, null, 2)}\n`;
 }
 
 export async function saveSynopses(store: FileStore, settingsDir: string, set: ChapterSynopsisSet, loaded: LoadedSynopses): Promise<SaveSynopsesResult> {
   const path = synopsesPath(settingsDir);
-  const text = synopsesText(set);
+  const text = synopsesText(set, loaded.content?.text);
   // モバイル版の知らない新しい形なら書かない（2026-11-21 作者の答え「台帳の形が変わったときだけ止める」）
   const newer = ledgerShapeProblem("各話あらすじ", loaded.content?.text, SYNOPSIS_SCHEMA_VERSION);
   if (newer) return { ok: false, reason: "newer_shape", detail: newer };

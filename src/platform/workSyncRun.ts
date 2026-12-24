@@ -472,7 +472,9 @@ export async function listConflicts(
     const branch = (await git.currentBranch({ fs, dir })) ?? "main";
     await git.resolveRef({ fs, dir, ref: "HEAD" });
     await git.resolveRef({ fs, dir, ref: `refs/remotes/origin/${branch}` });
-  } catch {
+  } catch (error) {
+    // 「無い」と分かったときだけ「競合なし」。読めなかっただけなら、書く前の守りでは投げる
+    if (strict && (error as { code?: string }).code !== "NotFoundError") throw error;
     return [];
   }
   try {

@@ -7,6 +7,7 @@ import { noteTouched, readTouched } from "../src/platform/touchedPaths";
 import { checkRemovable } from "../src/platform/workRemove";
 import { scanWorkFolder } from "../src/platform/workScan";
 import { readWorkKindOf, writePlotBasics } from "../src/platform/workSettings";
+import { listConflicts } from "../src/platform/workSyncRun";
 import { createWritingRecorder } from "../src/platform/writingStatsRecord";
 import { placeMisattributed } from "../src/platform/materialEnrich";
 import { renameEpisodeWithLedgers } from "../src/platform/episodeRename";
@@ -75,6 +76,24 @@ describe("登録の解除", () => {
     expect(unsent).toMatchObject({ ok: false, unsentOnly: true });
     const cache = await work(".aiwriter/cache/\n.novelai-recovery/\n", { ".aiwriter/cache/a.json": "{}", "本文/.novelai-recovery/第1話.bak": "前" });
     expect(await checkRemovable(store, cache, "作品", "/works")).toEqual({ ok: true });
+  });
+});
+
+describe("競合の調べ", () => {
+  it("git の記録を読めない回は「競合なし」と言わずに投げる（書く前の守り）。まだ受信していない作品は「なし」", async () => {
+    const backend = new MemoryGitFsBackend(1_000);
+    const fs = createGitFs(backend);
+    await fs.promises.mkdir("/作品");
+    await git.init({ fs, dir: "/作品", defaultBranch: "main" });
+    await fs.promises.writeFile("/作品/a.txt", utf8("一"));
+    await git.add({ fs, dir: "/作品", filepath: "a.txt" });
+    await git.commit({ fs, dir: "/作品", message: "はじめ", author });
+    expect(await listConflicts(fs, "作品", "", true)).toEqual([]);
+    await fs.promises.mkdir("/端末だけ");
+    expect(await listConflicts(fs, "端末だけ", "", true)).toEqual([]);
+    backend.readFile = async () => Promise.reject(BROKEN);
+    await expect(listConflicts(fs, "作品", "", true)).rejects.toThrow();
+    expect(await listConflicts(fs, "作品")).toEqual([]);
   });
 });
 

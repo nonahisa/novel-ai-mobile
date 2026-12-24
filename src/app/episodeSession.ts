@@ -144,8 +144,9 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   const restored = decision === "restore" || (decision === "ask" && (options.confirmRestore ? await options.confirmRestore() : true));
   if (restored) autoSave.edit(kept!.text);
   else if (kept !== undefined) await journal.clear();
-  const session = wrap(path, autoSave, journal, restored, options.visibility, options.background);
-  drafts.set(session, { journal, base, ownBase });
+  const draft: SessionDraft = { journal, base, ownBase, owned: !inherited, carry: (text) => text };
+  const session = wrap(path, autoSave, ownedJournal(draft), restored, options.visibility, options.background);
+  drafts.set(session, draft);
   return { ok: true, session };
 }
 
@@ -153,8 +154,41 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
 interface DraftBase {
   text: () => string;
 }
+interface SessionDraft {
+  journal: DraftJournal;
+  base: DraftBase;
+  ownBase: () => string;
+  /** 控えに触れてよいか。引き継いで開いた係は、{@link takeOver} までは書かず・消さない（裏へ回った知らせで、前の係の控えを消さない） */
+  owned: boolean;
+  /** 控えに書く字の作り方（{@link rebaseDraft}） */
+  carry: (text: string) => string;
+}
 /** 係ごとの控え（引き継ぐときに使う） */
-const drafts = new WeakMap<EpisodeSession, { journal: DraftJournal; base: DraftBase; ownBase: () => string }>();
+const drafts = new WeakMap<EpisodeSession, SessionDraft>();
+
+function ownedJournal(draft: SessionDraft): DraftJournal {
+  const { journal } = draft;
+  return {
+    note: (text) => (draft.owned ? journal.note(draft.carry(text)) : undefined),
+    flush: async () => (draft.owned ? journal.flush() : undefined),
+    read: () => journal.read(),
+    readEntry: () => journal.readEntry(),
+    clear: async () => (draft.owned ? journal.clear() : undefined),
+  };
+}
+
+/**
+ * 外の変更と合わせて書いた直後に呼ぶ：控えのもとを、いま書いた本文に替え、控えの字は `carry`（書きかけを、書いた本文へ合わせた物）にする。
+ * 係を入れ替える前にアプリが止まっても、次に開いたとき、古い書きかけで外の変更を消さない
+ */
+export function rebaseDraft(session: EpisodeSession, written: string, carry: (text: string) => string): Promise<void> {
+  const draft = drafts.get(session);
+  if (!draft) return Promise.resolve();
+  draft.base.text = () => written;
+  draft.carry = carry;
+  draft.journal.note(carry(session.text()));
+  return draft.journal.flush();
+}
 
 /**
  * `continueFrom` で開いた係へ、控えごと入れ替える。このあと、呼ぶ側はすぐ、いまの字を `next.edit` へ渡す（打ち足しが無ければ `discardDraft`）。
@@ -163,7 +197,9 @@ const drafts = new WeakMap<EpisodeSession, { journal: DraftJournal; base: DraftB
 export function takeOver(next: EpisodeSession, before: EpisodeSession): void {
   before.dispose();
   const draft = drafts.get(next);
-  if (draft) draft.base.text = draft.ownBase;
+  if (!draft) return;
+  draft.base.text = draft.ownBase;
+  draft.owned = true;
 }
 
 /** 控えに書かず・消さない控え（読むのはそのまま） */

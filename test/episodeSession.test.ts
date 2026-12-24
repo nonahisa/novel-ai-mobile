@@ -2,7 +2,7 @@ import iconv from "iconv-lite";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { VisibilitySource } from "../src/app/autoSave";
 import { decodeJournal, encodeJournal, journalPathFor, secondJournalPathFor } from "../src/app/draftJournal";
-import { openEpisode, takeOver } from "../src/app/episodeSession";
+import { openEpisode, rebaseDraft, takeOver } from "../src/app/episodeSession";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { RECOVERY_DIRECTORY_NAME } from "../src/platform/textFile";
 
@@ -494,6 +494,27 @@ describe("外の変更と合わせて書いたあとの開き直し（控えを�
     next.edit("合わせた本文。続き。\n");
     expect(await next.flush()).toBe("保存済み");
     expect(textOf((await store.readFile(FILE)))).toBe("合わせた本文。続き。\n");
+    expect(await journalText(store)).toBeUndefined();
+  });
+  test("書いた直後に止まっても、合わせた本文と打ち足しが、訊かずに戻る（古い書きかけで外の変更を消さない）", async () => {
+    for (const typed of ["", "続き。\n"]) {
+      const { store, before } = await setup();
+      const carry = (live: string) => live.replace("書きかけ。\n", MERGED);
+      await rebaseDraft(before, MERGED, carry);
+      if (typed) before.edit(`書きかけ。\n${typed}`);
+      before.dispose();
+      await vi.advanceTimersByTimeAsync(0);
+      const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: async () => Promise.reject(new Error("訊かない")) });
+      expect(again.ok && again.session.text()).toBe(`${MERGED}${typed}`);
+    }
+  });
+  test("入れ替える前の新しい係は、裏へ回っても、前の係の控えを消さない", async () => {
+    const { store, before, open } = await setup();
+    const next = await open();
+    await next.flush();
+    expect(await journalText(store)).toBe("書きかけ。\n");
+    takeOver(next, before);
+    await next.flush();
     expect(await journalText(store)).toBeUndefined();
   });
   test("打ち足しが無ければ控えを消す。次に開いても訊かない", async () => {

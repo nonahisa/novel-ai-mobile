@@ -18,7 +18,7 @@ import type { FileStore } from "../platform/fileStore";
 import type { AutoSaveStatus } from "./autoSave";
 import { failureMessage } from "./autoSave";
 import { askChoice, askText, chooseFrom, tell, tellWithLink } from "./dialog";
-import { openEpisode, takeOver, type BackgroundSource, type EpisodeSession, type OpenEpisodeOptions } from "./episodeSession";
+import { openEpisode, rebaseDraft, takeOver, type BackgroundSource, type EpisodeSession, type OpenEpisodeOptions } from "./episodeSession";
 import { escapeHtml, renderAppBar } from "./menuScreen";
 import { mountEpisodePlotStrip, renderEpisodePlotBody } from "./episodePlotStrip";
 import { manuscriptEpisodePlotChapter, readEpisodePlotView, type EpisodePlotView } from "../platform/episodePlotView";
@@ -2227,15 +2227,18 @@ export function mountEpisodeScreen(
     void tell("打ち足した字を残しました。外で変わった本文は、この話の退避（.novelai-recovery）にあります");
     return live;
   };
+  /** `from` から `live` までに打ち足した分を、`merged` に合わせる。合わせられなければ undefined */
+  const carryText = (from: string, live: string, merged: string): string | undefined => {
+    if (live === from) return merged;
+    const planned = planExternalMerge({ base: from, ours: live, theirs: merged });
+    if (planned.kind !== "merge") return undefined;
+    const done = finishMerge(planned, regionChoices(planned).map((choice) => choice.ours?.option ?? 0), from);
+    return done.ok ? done.text : undefined;
+  };
   const carryTyped = (from: string, merged: string): string => {
     pane?.settleHeld?.();
     const live = pane?.value() ?? from;
-    if (live === from) return merged;
-    const planned = planExternalMerge({ base: from, ours: live, theirs: merged });
-    if (planned.kind !== "merge") return keepLive(live);
-    const picks = regionChoices(planned).map((choice) => choice.ours?.option ?? 0);
-    const done = finishMerge(planned, picks, from);
-    return done.ok ? done.text : keepLive(live);
+    return carryText(from, live, merged) ?? keepLive(live);
   };
   /** 変換が終わるまで待つ（変換していなければすぐ） */
   const composingNow = () => pane?.composing?.() ?? false;
@@ -2399,6 +2402,8 @@ export function mountEpisodeScreen(
       // 入れ替わった本文を退避に残して書く（ハッシュを照らし、文字コード・改行の形を保つ）
       const written = await writeTextFilePreservingFormat(store, path, done.text, external, external.hash);
       if (!written.ok) return void tell(failureMessage({ reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) }));
+      // 書けたらすぐ、控えも合わせた本文を元にした物へ（ここで止まっても、次に開いたとき、古い書きかけで外の変更を消さない）
+      await rebaseDraft(current, done.text, (live) => carryText(ours, live, done.text) ?? live);
       if (destroyed) return;
       /*
         開き直す。**入れ替えるまで、前の係（保存は止まったまま）が控えを書き続ける**ので、この間に打った字は、いつ止まっても控えに残る。

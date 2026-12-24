@@ -1,5 +1,5 @@
 import git from "isomorphic-git";
-import { sanitizeFileName } from "../shared";
+import { EDITING_HOME_FOLDER, sanitizeFileName } from "../shared";
 import { noteFailure } from "./failureLog";
 import { joinStorePath, type FileStore } from "./fileStore";
 import { removeTree } from "./git";
@@ -15,10 +15,26 @@ import { importWork, type CloneFn } from "./workImport";
  * あとから GitHub に置くときも、つなぐのはその作品だけ（1作品＝1リポジトリ。Windows版と決めた）。隣の作品には触れない。
  */
 
-/** 題から作るフォルダーの名前（端末の1つの名前は 255 バイトまで。`.` で始まると作品一覧が隠す） */
+/** アプリが置き場の直下で別の用に使う名前（編集部の置き場・動作確認ページの取得〈丸ごと消す〉・縦書きの試し） */
+const RESERVED = new Set([EDITING_HOME_FOLDER, "確認_git", "試し"]);
+
+/**
+ * 題から作るフォルダーの名前。`.` で始まると作品一覧が隠す。端末の1つの名前は 255 バイトまで（iOS は濁点を分けて数えるので、その形で測る）。
+ * 「%」は道の符号に読めてしまうので替える
+ */
 export function localFolderName(title: string): string {
-  const cleaned = sanitizeFileName(title.replace(/[\u0000-\u001f\u007f]/g, " ")).trim().replace(/^\.+/, "");
-  return ([...cleaned].slice(0, 60).join("").replace(/[.\s]+$/, "") || "作品").normalize("NFC");
+  const cleaned = sanitizeFileName(title.replace(/[\u0000-\u001f\u007f]/g, " "))
+    .replace(/%/g, "％")
+    .trim()
+    .replace(/^\.+/, "")
+    .normalize("NFC");
+  let name = "";
+  for (const char of [...cleaned].slice(0, 60)) {
+    if (new TextEncoder().encode((name + char).normalize("NFD")).length > 200) break;
+    name += char;
+  }
+  name = name.replace(/[.\s]+$/, "") || "作品";
+  return RESERVED.has(name) ? `${name}（作品）` : name;
 }
 
 export type LocalWorkResult = { kind: "created"; root: string } | { kind: "local_exists" };
@@ -27,10 +43,23 @@ export type LocalWorkResult = { kind: "created"; root: string } | { kind: "local
 export async function createLocalWork(input: { backend: GitFsBackend; store: FileStore; title: string; base?: string; now?: Date }): Promise<LocalWorkResult> {
   const title = input.title.trim();
   const root = localFolderName(title);
-  if (await input.backend.stat(`${input.base ?? ""}/${root}`)) return { kind: "local_exists" };
-  await scaffoldNewWork(input.store, root, title, input.now);
+  const { backend, store } = input;
+  const base = input.base ?? "";
+  if (await backend.stat(`${base}/${root}`)) return { kind: "local_exists" };
+  if (!backend.renameDirectory) throw new Error("名前を替えられない置き場です");
+  // 隠しフォルダーで形を作り終えてから、名前を替えて出す（途中で止まって、話の無い作品が残らないように）
+  const making = `${MAKING_PREFIX}${crypto.randomUUID()}`;
+  try {
+    await scaffoldNewWork(store, making, title, input.now);
+    await backend.renameDirectory(`${base}/${making}`, `${base}/${root}`);
+  } finally {
+    await removeTree(backend, `${base}/${making}`).catch(() => undefined);
+  }
   return { kind: "created", root };
 }
+
+/** 作りかけの作品の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない） */
+const MAKING_PREFIX = ".novelai-making-";
 
 /** つなぐ途中の `.git` を組み立てる場所の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない） */
 export const LINKING_PREFIX = ".novelai-linking-";
@@ -40,6 +69,8 @@ export type LinkResult =
   | { kind: "bad_name"; problem: string }
   /** もうつないである */
   | { kind: "already" }
+  /** ほかの作品をつないでいる最中（何も作っていない） */
+  | { kind: "busy" }
   /** 作品1つのフォルダーではない（書庫・書庫の中の作品）。何も作っていない */
   | { kind: "not_single" }
   | { kind: "repo_exists" }
@@ -47,12 +78,25 @@ export type LinkResult =
   | { kind: "half"; repo: string }
   | { kind: "failed"; reason: ApiFailureKind };
 
+let linking = false;
+
 /**
  * この端末だけの作品を、GitHub の新しい非公開のリポジトリにつなぐ。**作品の中の在るファイルには触れない**（送るのは、作者が［送信］を押したとき）。
  *
- * `.git` は別の隠しフォルダーに取り寄せて仕上げ、名前の変更1手で作品の中へ置く。途中で止まっても、作品は「この端末だけ」のまま残る
+ * `.git` は別の隠しフォルダーに取り寄せて仕上げ、名前を替えて作品の中へ置く。途中で止まっても、作品は「この端末だけ」のまま残る。
+ * つなぐのは一度に1つだけ（2本走ると、組み立て途中の物を互いに片づける）
  */
-export async function linkWorkToGithub(input: {
+export async function linkWorkToGithub(input: LinkInput): Promise<LinkResult> {
+  if (linking) return { kind: "busy" };
+  linking = true;
+  try {
+    return await link(input);
+  } finally {
+    linking = false;
+  }
+}
+
+interface LinkInput {
   backend: GitFsBackend;
   store: FileStore;
   root: string;
@@ -62,7 +106,9 @@ export async function linkWorkToGithub(input: {
   base?: string;
   createRepo?: typeof createPrivateRepo;
   clone?: CloneFn;
-}): Promise<LinkResult> {
+}
+
+async function link(input: LinkInput): Promise<LinkResult> {
   const { backend, store, root } = input;
   const base = input.base ?? "";
   const dir = `${base}/${root}`;
@@ -90,7 +136,15 @@ export async function linkWorkToGithub(input: {
     const imported = await importWork({ backend, repo: created.repo, token: input.token, base: workshop, ...(input.clone ? { clone: input.clone } : {}) });
     if (imported.kind !== "imported") return { kind: "half", repo };
     const taken = `${workshop}/${imported.root}`;
-    await git.resolveRef({ fs: createGitFs(backend), dir: taken, ref: "HEAD" });
+    // 欠けた物を置かない（置くと「状態を読めません」になり、画面からつなぎ直せない）
+    const fs = createGitFs(backend);
+    const head = await git.resolveRef({ fs, dir: taken, ref: "HEAD" });
+    const { commit } = await git.readCommit({ fs, dir: taken, oid: head });
+    await git.readTree({ fs, dir: taken, oid: commit.tree });
+    if (!(await git.getConfig({ fs, dir: taken, path: "remote.origin.url" }))) throw new Error("送り先が書かれていません");
+    // 作品に前からある .gitignore には触れずに、作業用の物を送らない決まりを効かせる
+    await backend.mkdir(`${taken}/.git/info`).catch(() => undefined);
+    await backend.writeFile(`${taken}/.git/info/exclude`, new TextEncoder().encode(newWorkGitignore()));
     // リポジトリの初めの版の物（README）が作品に無いと「消した」に見えるので、無い物だけを足す
     for (const file of await backend.readdir(taken)) {
       if (file === ".git" || (await backend.stat(`${taken}/${file}`))?.type !== "file") continue;
@@ -99,7 +153,13 @@ export async function linkWorkToGithub(input: {
     // 作り直せる作業用の物を送らない決まり
     await putIfMissing(backend, store, `${dir}/.gitignore`, joinStorePath(root, ".gitignore"), new TextEncoder().encode(newWorkGitignore()));
     if (await backend.stat(`${dir}/.git`)) return { kind: "already" };
-    await backend.renameDirectory(`${taken}/.git`, `${dir}/.git`);
+    try {
+      await backend.renameDirectory(`${taken}/.git`, `${dir}/.git`);
+    } catch (error) {
+      // 写してから消す端末で写しかけたら、いま置きかけた物だけを片づける（直前に、無いのを見ている）
+      await removeTree(backend, `${dir}/.git`).catch(() => undefined);
+      throw error;
+    }
     return { kind: "linked", repo };
   } catch (error) {
     noteFailure("クラウドに置く（つなぐ）", error, { 作品: root });
@@ -116,11 +176,13 @@ async function putIfMissing(backend: GitFsBackend, store: FileStore, path: strin
 export function linkResultText(result: LinkResult): string {
   switch (result.kind) {
     case "linked":
-      return "GitHub につなぎました。まだ送信していません。［GitHub へ送信］を押すと、本文が GitHub に置かれます";
+      return "GitHub につなぎました。まだ送信していません。［GitHub へ送信］か［全体同期］を押すと、本文が GitHub に置かれます";
     case "bad_name":
       return result.problem;
     case "already":
       return "この作品は、もう GitHub とつないであります。";
+    case "busy":
+      return "ほかの作品をつないでいます。終わってから、もう一度押してください。";
     case "not_single":
       return "作品1つのフォルダーではないので、つなげません。";
     case "repo_exists":

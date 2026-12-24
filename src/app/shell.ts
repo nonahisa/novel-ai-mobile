@@ -2513,7 +2513,9 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
         })
         .then((result) => {
           running = false;
-          return result === undefined || !stillHere() ? undefined : paint(result);
+          if (result === undefined) return;
+          // 画面を離れていても、結果は知らせる（リポジトリだけできたことがある）
+          return stillHere() ? paint(result) : tell(`${root}：${result}`);
         });
       return;
     }
@@ -3079,7 +3081,7 @@ async function linkToCloud(store: FileStore, root: string, onBusy: (busy: boolea
   const repoName = await askText("GitHub のリポジトリの名前（英数字）", { okLabel: "次へ", validate: (value) => repoNameProblem(value) });
   if (repoName === undefined) return undefined;
   const go = await askChoice(
-    `「${title}」を GitHub に置きます。非公開のリポジトリ「${repoName.trim()}」を作ります。\n\n本文は変わりません。送るのは、［GitHub へ送信］を押したときです。`,
+    `「${title}」を GitHub に置きます。非公開のリポジトリ「${repoName.trim()}」を作ります。\n\n本文は変わりません。送るのは、［GitHub へ送信］か［全体同期］を押したときです。`,
     "つなぐ",
     "やめる"
   );

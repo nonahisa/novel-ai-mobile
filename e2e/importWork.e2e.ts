@@ -146,7 +146,7 @@ test.describe("GitHub から取り寄せる", () => {
     await expect(page.locator(".gh-state")).toContainText("サインイン済み", { timeout: 10_000 });
     await page.evaluate(() => (location.hash = "#/import"));
     await expect(page.locator(".import-list .ep")).toHaveCount(2);
-    await expect(page.locator(".import-list .ep", { hasText: "灯台守_確認用" })).toContainText("取り寄せ済み");
+    await expect(page.locator(".import-list .ep", { hasText: "灯台守_確認用" })).toContainText("同じ名前の作品があります");
     expect(asked[0]).toContain(`Bearer ${TOKEN}`);
     expect(asked[0].split(" ")[0]).not.toContain(TOKEN);
 

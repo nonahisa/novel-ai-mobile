@@ -62,6 +62,10 @@ test("題からフォルダーの名前を作る：使えない字を替え、�
   expect(localFolderName("港/灯：序章?")).toBe("港／灯：序章？");
   expect(localFolderName("...")).toBe("作品");
   expect([...localFolderName("あ".repeat(200))]).toHaveLength(60);
+  expect(new TextEncoder().encode(localFolderName("が".repeat(60)).normalize("NFD")).length).toBeLessThanOrEqual(200);
+  expect(localFolderName("50%20の恋")).toBe("50％20の恋");
+  // アプリが別の用に使う名前とは重ねない
+  for (const name of ["編集部", "確認_git", "試し"]) expect(localFolderName(name)).toBe(`${name}（作品）`);
 });
 test("この端末だけの作品は git を持たず、同じ名前があれば作らない。登録の解除も断る", async () => {
   const { backend, store } = await setup();
@@ -104,4 +108,32 @@ test("書庫・書庫の中の作品はつながない。GitHub に何も作ら�
   for (const name of ["甲", "乙"]) for (const dir of [`/書庫/${name}`, `/書庫/${name}/.aiwriter`]) await backend.mkdir(dir);
   for (const root of ["書庫", "書庫/甲", "無い作品"]) expect(await link({ ...count, root }), root).toEqual({ kind: "not_single" });
   expect(made).toBe(0);
+});
+test("つなぐのは一度に1つ。前からある .gitignore には触れず、作業用の物は送らない", async () => {
+  const { backend, link } = await setup();
+  await backend.writeFile(`/${TITLE}/.gitignore`, utf8("メモ/\n"));
+  await backend.mkdir(`/${TITLE}/.aiwriter/logs`);
+  await backend.writeFile(`/${TITLE}/.aiwriter/logs/a.log`, utf8("記録\n"));
+  const [first, second] = await Promise.all([link(), link()]);
+  expect([first.kind, second.kind]).toEqual(["linked", "busy"]);
+  expect((await contents(backend))[`/${TITLE}/.gitignore`]).toBe("メモ/\n");
+  const rows = await git.statusMatrix({ fs: createGitFs(backend), dir: `/${TITLE}` });
+  expect(rows.map(([path]) => path).filter((path) => path.includes("logs"))).toEqual([]);
+});
+test("取り寄せた物が欠けていたら、置かない。写しかけた .git も残さない", async () => {
+  const noOrigin = await setup();
+  const bare: CloneFn = async (input) => {
+    await clone(input);
+    await git.deleteRemote({ fs: input.fs, dir: input.dir, remote: "origin" });
+  };
+  expect((await noOrigin.link({ clone: bare })).kind).toBe("half");
+  expect(await noOrigin.backend.stat(`/${TITLE}/.git`)).toBeUndefined();
+  const torn = await setup();
+  torn.backend.renameDirectory = async (_from, to) => {
+    await torn.backend.mkdir(to);
+    await torn.backend.writeFile(`${to}/HEAD`, utf8("ref: refs/heads/main\n"));
+    throw new Error("写しかけで止まった（作り物）");
+  };
+  expect((await torn.link()).kind).toBe("half");
+  expect(await torn.backend.stat(`/${TITLE}/.git`)).toBeUndefined();
 });

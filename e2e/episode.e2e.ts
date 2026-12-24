@@ -90,7 +90,7 @@ test.describe("原稿エディター（C）の土台", () => {
     const drafts = await listFakeFiles(page, ".novelai-drafts/");
     expect(drafts).toHaveLength(1);
     // 頭の1行はもとの本文のハッシュ（開き直したとき、本文が変わったかを見る）
-    expect(await readFakeFile(page, drafts[0]!)).toMatch(/^#novelai-draft base=[0-9a-f]{64}\nこちらの書きかけ。\n$/);
+    expect(await readFakeFile(page, drafts[0]!)).toMatch(/^#novelai-draft base=[0-9a-f]{64} blob=[0-9a-f]{40}\nこちらの書きかけ。\n$/);
     // 戻ろうとすると訊く（書きかけは控えにある）
     await page.locator(".appbar-back").click();
     await expect(page.locator(".dialog-message")).toContainText("書きかけは端末に残っています");

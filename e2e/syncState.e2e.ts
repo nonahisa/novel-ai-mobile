@@ -18,12 +18,14 @@ async function workAsRepo(
   edits: Record<string, string> = {},
   remote?: string,
   /** 取ってきたことにする、あちらの版の書き換え（`refs/remotes/origin/main` に置く。道は作品の中） */
-  theirs?: Record<string, string>
+  theirs?: Record<string, string>,
+  /** 記録する前に足す物（道は置き場の根から） */
+  extra: Record<string, string> = {}
 ): Promise<Record<string, FakeFile>> {
   const tmp = nodeFs.mkdtempSync(path.join(os.tmpdir(), "novelai-sync-"));
   const dir = path.join(tmp, WORK);
   try {
-    const own = Object.entries(FAKE_WORKS).filter(([p]) => p.startsWith(`${WORK}/`));
+    const own = Object.entries({ ...FAKE_WORKS, ...extra }).filter(([p]) => p.startsWith(`${WORK}/`));
     for (const [p, text] of own) {
       const file = path.join(tmp, p);
       nodeFs.mkdirSync(path.dirname(file), { recursive: true });
@@ -202,6 +204,31 @@ test.describe("書庫ごとにまとめた作品一覧", () => {
 });
 
 test.describe("同期の画面（G）", () => {
+  // 引継ぎ書 377章：アプリで消した控えに無い物は、送る前に訊く。名前の変更は、アプリの操作なので控えが付く
+  test("話の名前を変えると、旧い名前に「アプリで消した」控えが付く", async ({ page }) => {
+    const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    await page.route("https://api.anthropic.com/v1/models**", (route) => route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ data: [{ id: "claude-a" }] }) }));
+    await page.route("https://api.anthropic.com/v1/messages", (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ headers: CORS });
+      const answer = { synopsis: "霧の朝。", subtitles: [{ text: "霧の朝", kind: "情景", reason: "冒頭" }], confidence: "high", emotion: { intensity: 2, valence: 0, dominant: "静", reason: "朝" } };
+      return route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ content: [{ type: "text", text: JSON.stringify(answer) }], stop_reason: "end_turn" }) });
+    });
+    await openWithWorks(page, "#/ai", await workAsRepo({}, undefined, undefined, { [`${WORK}/本文/第5話.txt`]: "霧の朝、姉の手紙を読み返した。\n" }));
+    await page.locator('[data-ai-set="claude"]').click();
+    await page.locator("#dialogInput").fill("sk-ant-tukurimono-deleted");
+    await page.locator('[data-answer="yes"]').click();
+    await page.locator("[data-ai-default]").click();
+    await page.locator('[data-choice="claude"]').click();
+    await page.locator('[data-choice="claude-a"]').click();
+    await page.evaluate(([work, story]) => (location.hash = `#/synopsis/${encodeURIComponent(work!)}/${encodeURIComponent(story!)}`), [WORK, "本文/第5話.txt"]);
+    await page.locator("#typoRun").click();
+    await page.locator('[data-answer="yes"]').click();
+    await page.locator(".synopsis-subtitle", { hasText: "霧の朝" }).click();
+    await page.locator('[data-answer="yes"]').click();
+    await expect(page.locator(".synopsis-renamed")).toHaveText("ファイル名を「第5話_霧の朝.txt」にしました");
+    await expect.poll(async () => Object.keys(JSON.parse((await readFakeFile(page, `${WORK}/.git/novelai-deleted.json`)) ?? "{}"))).toEqual(["本文/第5話.txt"]);
+  });
+
   test("GitHub から追加している途中で止まった作品：札と同期の画面でそう言い、送受の押し口は出さず、取り直しへ案内する", async ({ page }) => {
     const files = await workAsRepo();
     delete files[`${WORK}/.git/index`];

@@ -78,8 +78,124 @@ export function finishMerge(plan: ExternalMergePlan, picks: readonly number[], b
   return text === undefined ? { ok: false, reason: "選びが足りません" } : { ok: true, text };
 }
 
+/**
+ * **外の本文が、書いている途中で切れた物かもしれないか**（引継ぎ書 378章。Windows版の設計書 5.4 と同じ決まり）。
+ * - `tail`：元の本文の頭と同じで、後ろだけ無い（減った量は問わない。末尾の改行だけの違いは除く）
+ * - `shrunk`：3割以上かつ500字以上減った
+ */
+export function suspiciousShrink(base: string, theirs: string): "tail" | "shrunk" | undefined {
+  const before = lf(base).replace(/\n+$/, "");
+  const after = lf(theirs).replace(/\n+$/, "");
+  const lost = before.length - after.length;
+  if (lost <= 0) return undefined;
+  if (before.startsWith(after)) return "tail";
+  return lost >= 500 && lost >= before.length * 0.3 ? "shrunk" : undefined;
+}
+
+/** 減った所を選ぶ画面の1つ：`tail` は無くなった所だけ、`shrunk` は両方の全文を並べる */
+function shrinkChoice(kind: "tail" | "shrunk", { base, ours, theirs }: ExternalMergeInput): RegionChoice {
+  if (kind === "shrunk") return { ours: { option: 0, lines: lf(ours).split("\n") }, theirs: { option: 1, lines: lf(theirs).split("\n") } };
+  const lost = lf(base).slice(lf(theirs).replace(/\n+$/, "").length).replace(/^\n+|\n+$/g, "");
+  return { ours: { option: 0, lines: lost.split("\n") }, theirs: { option: 1, lines: [] } };
+}
+
+const SHRINK_TITLE = "外の本文が、前より減っています。書いている途中で切れたのかもしれません";
+
+/** 3つの本文を合わせる。減り方が怪しければ、重ならなくても訊く。やめた・合わせられないなら undefined */
+async function mergeThree(input: ExternalMergeInput, choose: typeof chooseMergeRegions): Promise<{ kind: "text"; text: string; asked: boolean } | { kind: "cancelled" | "unmergeable" }> {
+  const shrink = suspiciousShrink(input.base, input.theirs);
+  let asked = false;
+  if (shrink) {
+    const answer = await choose([shrinkChoice(shrink, input)], SHRINK_TITLE);
+    if (!answer) return { kind: "cancelled" };
+    if (answer[0] === "ours") return { kind: "text", text: lf(input.ours), asked: true };
+    asked = true;
+  }
+  const planned = planExternalMerge(input);
+  if (planned.kind !== "merge") return { kind: "unmergeable" };
+  const choices = regionChoices(planned);
+  let picks: number[] = [];
+  if (choices.length > 0) {
+    const chosen = await choose(choices);
+    // やめたら止めたまま（書きかけは控えに残る）
+    if (!chosen) return { kind: "cancelled" };
+    asked = true;
+    picks = chosen.map((which, index) => (which === "ours" ? choices[index]!.ours!.option : choices[index]!.theirs!.option));
+  }
+  const done = finishMerge(planned, picks, input.base);
+  return done.ok ? { kind: "text", text: done.text, asked } : { kind: "unmergeable" };
+}
+
+interface ExternalText {
+  text: string;
+  hash: string;
+  hasConflictMarkers: boolean;
+}
+
+export interface ResolveExternalDeps<E extends ExternalText, W extends { ok: boolean }> {
+  /** 最後に保存した本文 */
+  base: string;
+  /** いまの書きかけ（変換が終わるのを待ってから読む） */
+  ours: () => Promise<string>;
+  /** いまファイルにある字（読めなければ投げる） */
+  read: () => Promise<E>;
+  write: (text: string, external: E) => Promise<W>;
+  /** 書けなかったのは、また外で変わったためか */
+  changedAgain: (result: W) => boolean;
+  /** 話を離れた・別の話になった */
+  gone: () => boolean;
+  sleep?: (ms: number) => Promise<void>;
+  choose?: typeof chooseMergeRegions;
+}
+
+/** 2度読む間（相手が書いている途中の半分の本文を「消された」と読まない） */
+const REREAD_MS = 200;
+/** 減り方が怪しいとき、読み直して待つ長さと間 */
+const SHRINK_WAIT_MS = 10_000;
+const SHRINK_STEP_MS = 1_000;
+const ROUNDS = 4;
+
+/**
+ * 外で変わった本文と合わせて書く。**書く直前にまた外で変わったら、読むところからやり直す**（前は知らせたきり、合わせが二度と始まらなかった。
+ * 引継ぎ書 378章）。何度やっても変わり続けるなら `busy`（呼ぶ側が、少しおいてからもう一度呼ぶ）
+ */
+export async function resolveExternal<E extends ExternalText, W extends { ok: boolean }>(
+  deps: ResolveExternalDeps<E, W>
+): Promise<{ kind: "written"; result: W; ours: string; asked: boolean } | { kind: "failed"; result: W } | { kind: "gone" | "cancelled" | "unmergeable" | "busy" }> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const choose = deps.choose ?? chooseMergeRegions;
+  for (let round = 0; round < ROUNDS; round++) {
+    let external = await deps.read();
+    for (let waited = 0; ; ) {
+      const step = suspiciousShrink(deps.base, external.text) ? SHRINK_STEP_MS : REREAD_MS;
+      await sleep(step);
+      if (deps.gone()) return { kind: "gone" };
+      waited += step;
+      const again = await deps.read();
+      const same = again.hash === external.hash;
+      external = again;
+      if (waited >= SHRINK_WAIT_MS) break;
+      if (same && !suspiciousShrink(deps.base, external.text)) break;
+    }
+    if (external.hasConflictMarkers) return { kind: "unmergeable" };
+    const ours = await deps.ours();
+    if (deps.gone()) return { kind: "gone" };
+    const merged = await mergeThree({ base: deps.base, ours, theirs: external.text }, choose);
+    if (deps.gone()) return { kind: "gone" };
+    if (merged.kind !== "text") return { kind: merged.kind };
+    const result = await deps.write(merged.text, external);
+    if (result.ok) return { kind: "written", result, ours, asked: merged.asked };
+    if (!deps.changedAgain(result)) return { kind: "failed", result };
+  }
+  return { kind: "busy" };
+}
+
 /** 重なった所を選ぶ画面の中身。`picked` は重なった所ごとに選んだもの */
-export function renderMergeChoices(choices: readonly RegionChoice[], picked: readonly ("ours" | "theirs" | undefined)[]): string {
+export function renderMergeChoices(
+  choices: readonly RegionChoice[],
+  picked: readonly ("ours" | "theirs" | undefined)[],
+  title = `外の変更と、書きかけが重なった所：${choices.length}`
+): string {
   const side = (index: number, which: "ours" | "theirs", label: string, lines: string[] | undefined) => {
     if (!lines) return "";
     const body = lines.length === 0 ? `<span class="flag warn">消した</span>` : lines.map((line) => `<span class="cf-line">${escapeHtml(line) || "&#8203;"}</span>`).join("");
@@ -93,7 +209,7 @@ export function renderMergeChoices(choices: readonly RegionChoice[], picked: rea
     .join("");
   const ready = choices.length > 0 && picked.length === choices.length && picked.every((pick) => pick !== undefined);
   return (
-    `<p class="merge-title">${escapeHtml(`外の変更と、書きかけが重なった所：${choices.length}`)}</p>${rows}` +
+    `<p class="merge-title">${escapeHtml(title)}</p>${rows}` +
     `<div class="dialog-actions merge-actions"><button type="button" data-merge-cancel>やめる</button><button type="button" class="primary" data-merge-save${ready ? "" : " disabled"}>合わせて保存</button></div>`
   );
 }
@@ -102,7 +218,7 @@ export function renderMergeChoices(choices: readonly RegionChoice[], picked: rea
  * 重なった所を選ぶ画面（原稿の上に全面で重ねる）。選び終えて［合わせて保存］なら選んだものを、［やめる］・端末の［戻る］
  * （`data-answer="no"`）なら undefined を返す
  */
-export function chooseMergeRegions(choices: readonly RegionChoice[]): Promise<("ours" | "theirs")[] | undefined> {
+export function chooseMergeRegions(choices: readonly RegionChoice[], title?: string): Promise<("ours" | "theirs")[] | undefined> {
   return new Promise((resolve) => {
     const picked: ("ours" | "theirs" | undefined)[] = choices.map(() => undefined);
     const backdrop = document.createElement("div");
@@ -113,7 +229,7 @@ export function chooseMergeRegions(choices: readonly RegionChoice[]): Promise<("
     sheet.setAttribute("aria-modal", "true");
     backdrop.appendChild(sheet);
     const paint = () => {
-      sheet.innerHTML = renderMergeChoices(choices, picked);
+      sheet.innerHTML = renderMergeChoices(choices, picked, title);
       sheet.querySelector<HTMLElement>("[data-merge-cancel]")!.dataset.answer = "no";
     };
     const close = (value: ("ours" | "theirs")[] | undefined) => {
@@ -147,15 +263,6 @@ export async function mergeRestoredDraft(
   { base, draft, file }: { base: string; draft: string; file: string },
   choose: typeof chooseMergeRegions = chooseMergeRegions
 ): Promise<string | undefined> {
-  const planned = planExternalMerge({ base, ours: draft, theirs: file });
-  if (planned.kind !== "merge") return undefined;
-  const choices = regionChoices(planned);
-  let picks: number[] = [];
-  if (choices.length > 0) {
-    const chosen = await choose(choices);
-    if (!chosen) return undefined;
-    picks = chosen.map((which, index) => (which === "ours" ? choices[index]!.ours!.option : choices[index]!.theirs!.option));
-  }
-  const done = finishMerge(planned, picks, base);
-  return done.ok ? done.text : undefined;
+  const merged = await mergeThree({ base, ours: draft, theirs: file }, choose);
+  return merged.kind === "text" ? merged.text : undefined;
 }

@@ -33,7 +33,7 @@ import { editContextSupport } from "./editContextModel";
 import { mountEditContextPane } from "./editContextPane";
 import { redactSinkLog } from "./sinkLogRedact";
 import { mountImeSinkPane, readSinkTrial } from "./imeSinkPane";
-import { chooseMergeRegions, finishMerge, mergeRestoredDraft, planExternalMerge, regionChoices } from "./externalMerge";
+import { finishMerge, mergeRestoredDraft, planExternalMerge, regionChoices, resolveExternal } from "./externalMerge";
 import { noteFailure } from "../platform/failureLog";
 import { readTextFile, writeTextFilePreservingFormat } from "../platform/textFile";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
@@ -2445,35 +2445,39 @@ export function mountEpisodeScreen(
     if (merging || !current) return;
     merging = true;
     try {
-      // 変換中は始めない。読むのは待ったあと（外の本文も書きかけも、待つ前の物は使わない）
       await settled();
       if (destroyed || session !== current) return;
-      let external: Awaited<ReturnType<typeof readTextFile>>;
-      try {
-        external = await readTextFile(store, path);
-      } catch {
-        return void tell(EXTERNAL_CHANGE_MESSAGE);
+      const done = await resolveExternal({
+        base: current.baseText(),
+        // 変換中の字を混ぜない。待つあいだに打った字は、開き直すときに `carryTyped` が合わせる
+        ours: async () => {
+          await settled();
+          return current.text();
+        },
+        read: () => readTextFile(store, path),
+        // 入れ替わった本文を退避に残して書く（ハッシュを照らし、文字コード・改行の形を保つ）
+        write: async (text, external) => {
+          await settled();
+          return writeTextFilePreservingFormat(store, path, text, external, external.hash);
+        },
+        changedAgain: (result) => !result.ok && result.reason === "modified_externally",
+        gone: () => destroyed || session !== current,
+      }).catch(() => undefined);
+      if (!done || done.kind === "unmergeable") return void tell(EXTERNAL_CHANGE_MESSAGE);
+      if (done.kind === "gone" || done.kind === "cancelled") return;
+      if (done.kind === "busy") {
+        // 外で書き続けられている：少しおいてから、もう一度
+        window.setTimeout(() => {
+          if (!destroyed && session === current && current.status() === "外で変わりました") void mergeExternal();
+        }, 10_000);
+        return;
       }
-      const base = current.baseText();
-      const ours = current.text();
-      const planned = external.hasConflictMarkers ? undefined : planExternalMerge({ base, ours, theirs: external.text });
-      if (!planned || planned.kind !== "merge") return void tell(EXTERNAL_CHANGE_MESSAGE);
-      const choices = regionChoices(planned);
-      let picks: number[] = [];
-      if (choices.length > 0) {
-        const chosen = await chooseMergeRegions(choices);
-        // やめたら止めたまま（書きかけは控えに残る）
-        if (!chosen || destroyed || session !== current) return;
-        picks = chosen.map((which, index) => (which === "ours" ? choices[index]!.ours!.option : choices[index]!.theirs!.option));
-        // 選んだあとに、また変換が始まっていたら待つ（待つあいだに打った字は、開き直すときに `carryTyped` が合わせる）
-        await settled();
-        if (destroyed || session !== current) return;
+      if (done.kind === "failed") {
+        const { result } = done;
+        return void (result.ok ? undefined : tell(failureMessage({ reason: result.reason, ...(result.detail !== undefined ? { detail: result.detail } : {}) })));
       }
-      const done = finishMerge(planned, picks, base);
-      if (!done.ok) return void tell(EXTERNAL_CHANGE_MESSAGE);
-      // 入れ替わった本文を退避に残して書く（ハッシュを照らし、文字コード・改行の形を保つ）
-      const written = await writeTextFilePreservingFormat(store, path, done.text, external, external.hash);
-      if (!written.ok) return void tell(failureMessage({ reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) }));
+      if (done.kind !== "written" || !done.result.ok) return;
+      const { result: written, ours } = done;
       // 書けたらすぐ、控えも合わせた本文を元にした物へ（ここで止まっても、次に開いたとき、古い書きかけで外の変更を消さない）
       const file = decodeBytes(written.bytes).text;
       await rebaseDraft(current, written.bytes, (live) => carryText(ours, live, file));
@@ -2499,7 +2503,7 @@ export function mountEpisodeScreen(
         adopt(next.session, ours);
         break;
       }
-      options.toast(choices.length > 0 ? "選んだとおりに合わせて保存しました" : "外の変更と合わせて保存しました");
+      options.toast(done.asked ? "選んだとおりに合わせて保存しました" : "外の変更と合わせて保存しました");
     } finally {
       merging = false;
     }

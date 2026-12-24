@@ -202,6 +202,19 @@ test.describe("書庫ごとにまとめた作品一覧", () => {
 });
 
 test.describe("同期の画面（G）", () => {
+  test("GitHub から追加している途中で止まった作品：札と同期の画面でそう言い、送受の押し口は出さず、取り直しへ案内する", async ({ page }) => {
+    const files = await workAsRepo();
+    delete files[`${WORK}/.git/index`];
+    await openWithWorks(page, "#/works", files);
+    const flag = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]");
+    await expect(flag).toHaveText("追加の途中で停止");
+    await flag.click();
+    await expect(page.locator(".half-import")).toContainText("この端末で書き足した分は残します");
+    await expect(page.locator("[data-sync-run]")).toHaveCount(0);
+    await page.locator("#syncSlot a", { hasText: "GitHub から追加" }).click();
+    await expect(page).toHaveURL(/#\/import$/);
+  });
+
   test("話の一覧の印を押すと開き、送っていない話を並べる。GitHub の置き場が分からなければ［送る］は灰色、話を押すと開く", async ({ page }) => {
     await openWithWorks(page, "#/works", await workAsRepo({ [`${WORK}/本文/第1話 手紙.txt`]: "書き足した。\n" }));
     await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();

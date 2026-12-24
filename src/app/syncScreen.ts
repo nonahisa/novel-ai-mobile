@@ -95,6 +95,14 @@ export function renderSyncScreen(
     const parts = path.split("/");
     return parts.length >= 3 && parts[0] === root ? `${root}/${parts[1]}` : undefined;
   };
+  // GitHub から追加している途中で止まった作品：受信も送信もせず、取り直しへ（引継ぎ書 377章）
+  if (state === "half") {
+    return (
+      `<div class="gh-panel"><p class="gh-state"><span class="flag shu">追加の途中で停止</span></p>` +
+      `<p class="half-import">GitHub から追加している途中で止まった作品です。もう一度追加すると、続きから使えます。この端末で書き足した分は残します。</p>` +
+      `<a class="primary" href="#/import">GitHub から追加</a><p class="sync-result" id="syncResult" role="status"></p></div>`
+    );
+  }
   const actions = actionButtons(state ? access : "noRemote");
   if (!state) return `${actions}<div class="ep-list"><div class="work-empty" aria-hidden="true"></div></div>`;
   // git で持っているのに数えられない：［受信］［送信］は押せる（作者が選ぶ）。送っていない話の一覧は出せない（引継ぎ書 250章）

@@ -6,7 +6,8 @@ import { mountUpdateScreen, runAutoUpdateCheck, type UpdateDeps } from "./update
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { createTrialLog } from "./trialLogFile";
 import { SHARED_VERSION } from "../shared";
-import { CapacitorFileStore, onStoreChange } from "../platform/capacitorFileStore";
+import { CapacitorFileStore, onStoreChange, setDeletionRecorder } from "../platform/capacitorFileStore";
+import { createDeletedRecorder } from "../platform/deletedPaths";
 import { createWorkListCache, type WorkListCache } from "../platform/workListCache";
 import type { FileStore } from "../platform/fileStore";
 import { readTextFile, setBodyWriteGuard, type TextFileContent } from "../platform/textFile";
@@ -85,7 +86,7 @@ import { renderWritingStats, todayLineHtml, type WorkWriting } from "./writingSt
 import { lastCommitTime, lastCommitTimeCached } from "../platform/git";
 import { dayLabel, libraryWorkUnsent, revisedEpisodeLabel, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary } from "./workListView";
 import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
-import { latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
+import { countedState, latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
 import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
@@ -114,7 +115,8 @@ import { markAiOff, pressAiOff, readAiBlocks, type AiAction, type AiBlock } from
 import type { AssignableFeature } from "../shared";
 import { MINCHO_FONT, downloadFont, readVerifiedFont, useFont } from "../platform/fontDownload";
 import { FONT_FAILURE, renderDisplayScreen, renderFontRow, renderLicenses, renderLineSection, type FontView } from "./displayScreen";
-import { importWork, importedRoots, listGithubRepos, progressLabel, type GithubRepo, type ImportResult } from "../platform/workImport";
+import { isHalfImported } from "../platform/halfImport";
+import { importWork, importedRoots, listGithubRepos, restoreAsides, settleAsides, progressLabel, type GithubRepo, type ImportResult } from "../platform/workImport";
 import { importResultText, renderImportView, type ImportView } from "./importScreen";
 import { DeviceSecretVault, GITHUB_TOKEN_SECRET, MemorySecretVault, type SecretVault } from "../platform/secretVault";
 import {
@@ -646,6 +648,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       }
       if (picked === "remove") {
         const backend = new CapacitorGitFsBackend();
+        if (!(await Promise.race([asidesSettled, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000))]))) return tell("前に途中で止まった取り直しを片づけています。少し待ってから、もう一度押してください");
         const check = await checkRemovable(store, createGitFs(backend), workRoot);
         // 見分けられない作品（unknown）は編集部の作品とみなさない（作者の作品を、送っていないまま外さない）
         if (!check.ok && check.unsentOnly && (await isEditorWork(store, workRoot)) === true) return void exportThenRemove(workRoot);
@@ -653,6 +656,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         const title = await readWorkLayout(store, workRoot).then((layout) => layout.title).catch(() => workRoot);
         // 作者のデータを消すので、確かめの窓に残す（設計書 4.6）
         if (!(await askChoice(`「${title}」をこの端末から外します。端末の中のフォルダーは消え、元に戻せません。GitHub の置き場は消しません（取り寄せ直せます）`, "外す", "やめる"))) return;
+        // 窓を出しているあいだに、保存や受信で中身が変わっていたら外さない
+        const again = await checkRemovable(store, createGitFs(backend), workRoot);
+        if (!again.ok) return tell(again.reason);
         try {
           await removeFromDevice(backend, workRoot, editor);
         } catch (error) {
@@ -1325,6 +1331,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const resumeHash = episodeHash(resumeEntry.root, resumeEntry.path);
     if (parseRoute(resumeHash).kind === "episode") history.replaceState(null, "", resumeHash);
   }
+  // アプリの操作で消した物を控える（控えに無い物が無くなっていたら、送る前に訊く。引継ぎ書 377章）
+  if (store instanceof CapacitorFileStore) setDeletionRecorder(createDeletedRecorder(() => createGitFs(new CapacitorGitFsBackend())));
   window.addEventListener("hashchange", render);
   render();
   // GitHub のサインインを待っている途中でアプリが作り直されたら（端末のメモリーが足りず、ほかのアプリにいるあいだに止められる）、
@@ -1981,7 +1989,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           // 消した話は、同期の画面で「消した」の印を見てから送る
           unsent: async (root) => {
             const state = await syncStateOf(store, root);
-            return state === "unreadable" ? "unknown" : { deleted: (state?.unsent ?? []).filter((file) => file.deleted).length, state };
+            return state === "unreadable" || state === "half" ? "unknown" : { deleted: (state?.unsent ?? []).filter((file) => file.deleted).length, state };
           },
           // ほかの画面へ移っても続ける（2026-12-05 作者の答え「同期中もほかの画面へ移れる」）。止めるのは［中止］と、
           // 作品を消す・取り寄せるなどの書き換え中（leaveGuard）だけ
@@ -2128,6 +2136,7 @@ async function syncStateOf(store: FileStore, root: string): Promise<WorkSyncView
   if (!(store instanceof CapacitorFileStore)) return undefined;
   try {
     // 1回の読み取りのあいだだけ見たものを覚える置き場（読み終えたら捨てる。`createGitFs` の `snapshot`）
+    if (await isHalfImported(createGitFs(new CapacitorGitFsBackend()), workRepo(root).dir)) return "half";
     const state = await readWorkSync(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), root);
     if (state) return state;
     // 版を読めなかった。git で持っていなければ札を出さない。`.git` が在るのに読めなければ「状態を読めません」
@@ -2471,7 +2480,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
       if (answer === false) restoring = found;
       return answer === true;
     };
-    const outcome = await sendRepo(root, token, state === "unreadable" ? undefined : state, fs, confirm);
+    const outcome = await sendRepo(root, token, countedState(state), fs, confirm);
     if (restoring) {
       // 2件以上なら、自分で消した物も混ざりうるので選んでもらう
       const lost = [...restoring.stories, ...restoring.others];
@@ -2606,12 +2615,12 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
       const counting = performance.now();
       const [state, undecided] = await Promise.all([syncStateOf(store, library), undecidedCountOf(store, library)]);
       worksTiming(
-        `作品一覧：書庫の札を数える ${Math.round(performance.now() - counting)}ms（${state === "unreadable" ? "数えられない" : state ? `送っていない話 ${state.unsent.length}・ほかの変更 ${state.otherCount}` : "git で持っていない"}・競合 ${undecided}）`
+        `作品一覧：書庫の札を数える ${Math.round(performance.now() - counting)}ms（${typeof state === "string" ? "数えられない" : state ? `送っていない話 ${state.unsent.length}・ほかの変更 ${state.otherCount}` : "git で持っていない"}・競合 ${undecided}）`
       );
       if (!stillHere()) return;
       const head = section.querySelector<HTMLElement>(".library-head")!;
       replaceChecking(head, flagButtonHtml(state, library, undecided));
-      const counted = state === "unreadable" ? undefined : state;
+      const counted = countedState(state);
       // 送っていない話が無ければ、書庫の最後の版の日（2026-12-06 作者の答え A。作品の行は今のまま出さない：書庫は1つの
       // リポジトリなので、最後の版がほかの作品のものかもしれない。引継ぎ書 206章）。git で持っていない書庫・端末の外では出さない
       const lastVersion = counted && latestUnsentTime(counted) === undefined && store instanceof CapacitorFileStore ? await lastCommitTimeCached(`/${library}`).catch(() => undefined) : undefined;
@@ -2633,7 +2642,7 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
       const [state, undecided] = await Promise.all([syncStateOf(store, card.dataset.work!), undecidedCountOf(store, card.dataset.work!)]);
       if (!stillHere()) return;
       replaceChecking(card, flagButtonHtml(state, card.dataset.work!, undecided, true));
-      setLastWritten(card.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(state === "unreadable" ? undefined : state));
+      setLastWritten(card.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(countedState(state)));
     }
   }
 }
@@ -2776,10 +2785,39 @@ function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions
  * 置き場に書いた所を知らせてもらい、二度目からは書いた作品と増えた作品だけを読み直す。札（送っていない話）は覚えない
  */
 let workListCache: { store: FileStore; cache: WorkListCache } | undefined;
+let asidesRestored: Promise<unknown> | undefined;
+/** 裏の片づけが済んだか（登録の解除は、これを待つ：片づけの途中で外すと、移したばかりの字が作品ごと消える） */
+let asidesSettled: Promise<boolean> = Promise.resolve(true);
+/** 残した物の知らせ。話は名前を並べ、話のほか（退避へ入れた物）は数だけ */
+function keptText(head: string, kept: readonly string[]): string {
+  const saved = kept.filter((path) => path.split("/").includes(".novelai-recovery"));
+  const named = kept.filter((path) => !saved.includes(path));
+  return [
+    `${head}。この端末にしか無かった物を残しました。中を見て、要る分を元の話へ写してください`,
+    ...named.slice(0, 8).map((path) => `・${path.slice(path.lastIndexOf("/") + 1)}`),
+    ...(named.length > 8 ? [`ほか ${named.length - 8}件`] : []),
+    ...(saved.length > 0 ? [`話のほかのファイル ${saved.length}件は、退避に残しました`] : []),
+  ].join("\n");
+}
+/** 取り直しの途中で止まって残った物を、一覧を待たせずに片づけ、残した物を知らせる（打てるあいだは窓を出さず、話を離れるまで待つ） */
+function settleLeftAsides(): void {
+  const run = settleAsides(new CapacitorGitFsBackend());
+  asidesSettled = run.then(() => true, () => true);
+  void run.then(async (kept) => {
+    if (kept.length === 0) return;
+    for (const root of new Set(kept.map((one) => one.root))) touchWorkList(root);
+    while (document.querySelector('#msHost:not([aria-busy="true"])')) await new Promise((resolve) => window.addEventListener("hashchange", () => setTimeout(resolve, 500), { once: true }));
+    await tell(keptText(`「${[...new Set(kept.map((one) => one.root))].join("」「")}」の取り直しが、前に途中で止まっていました`, kept.map((one) => one.path)));
+  });
+}
 function workListOf(store: FileStore, options: ScanOptions): WorkListCache {
   if (workListCache?.store !== store) {
     const cache = createWorkListCache({
-      findRoots: () => findWorkRoots(store),
+      // 取り直しの途中で止まって退けたままの作品が在れば、先に元の名前へ戻す（起こすごとに1度。引継ぎ書 377章）
+      findRoots: async () => {
+        await (asidesRestored ??= store instanceof CapacitorFileStore ? Promise.race([restoreAsides(new CapacitorGitFsBackend()).then(settleLeftAsides, () => undefined), new Promise((resolve) => setTimeout(resolve, 5_000))]) : Promise.resolve());
+        return findWorkRoots(store);
+      },
       scan: (root) => scanWorkItem(store, root, options),
     });
     onStoreChange((path) => cache.touch(path));
@@ -2959,6 +2997,9 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
           })
         : ({ kind: "failed", reason: "sign_in_again" } as const);
       running = false;
+      // 残した物は、画面を離れていても知らせる（別の名前になっているので、言わないと気づけない）
+      if ("kept" in result && result.kept) void tell(keptText(result.kind === "imported" ? "取り寄せました" : "前に途中で止まった取り直しを片づけました", result.kept));
+      if (result.kind === "imported") touchWorkList(result.root);
       if (!stillHere()) return;
       if (result.kind === "imported") {
         location.hash = workHash(result.root);

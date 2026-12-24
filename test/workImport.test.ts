@@ -49,7 +49,9 @@ describe("取り寄せる", () => {
       await fs.promises.writeFile(`${dir}/本文.txt`, "一\n");
     };
     expect(await importWork({ backend, repo: repo("toudai", { defaultBranch: "draft" }), token: "tkn", base: "", clone })).toEqual({ kind: "imported", root: "toudai" });
-    expect(seen).toEqual([{ dir: "/toudai", url: "https://github.com/sakka/toudai.git", ref: "draft", token: "tkn" }]);
+    // 隠しフォルダーで仕上げてから、名前を替えて出す
+    expect(new TextDecoder().decode(await backend.readFile("/toudai/本文.txt"))).toBe("一\n");
+    expect(seen).toEqual([{ dir: expect.stringMatching(/^\/\.novelai-importing-/), url: "https://github.com/sakka/toudai.git", ref: "draft", token: "tkn" }]);
   });
 
   test("同じ名前のフォルダーが在れば取り寄せない（手元の作品を上書きしない）。`.` で始まる名前は置かない", async () => {

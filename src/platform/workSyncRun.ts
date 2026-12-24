@@ -4,6 +4,8 @@ import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import type { FileStore } from "./fileStore";
 import { nextAction, type ApiFailureKind, type ApiFetch, type CommitIdentity } from "./githubCommitApi";
+import { forgetDeleted } from "./deletedPaths";
+import { isHalfImported } from "./halfImport";
 import { massDeletionCount, type MassDeletion } from "./massDelete";
 import { collectChanges, pushWork } from "./workPush";
 import { changesOutsideLedger, LEDGER_DIRECTORY } from "../shared";
@@ -85,6 +87,8 @@ export type SyncOutcome =
   | { kind: "conflict_markers"; paths: string[] }
   /** 前の保存の途中で無くなったファイルが無いかを調べられなかった（`rescueLost.ts`）。何も動かしていない */
   | { kind: "unchecked_loss" }
+  /** GitHub から追加している途中で止まった作品（`halfImport.ts`）。何もしていない */
+  | { kind: "half_import" }
   | { kind: "failed"; reason: ApiFailureKind };
 
 /** 作者に出す1行（説明の文を並べない。次の操作が分かる短さ） */
@@ -114,6 +118,8 @@ export function outcomeText(outcome: SyncOutcome): string {
       return `${massDeletionCount(outcome.found)}、この端末から無くなっているので、送信を止めました。GitHub からは消していません。自分で消したのなら、同期の画面の［GitHub へ送信］から同期できます`;
     case "conflict_markers":
       return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
+    case "half_import":
+      return "GitHub から追加している途中で止まった作品なので、同期していません。［作品］の［＋］→［GitHub から追加］で、もう一度追加してください";
     case "unchecked_loss":
       return "この端末から無くなったファイルが無いかを調べられなかったので、同期していません。もう一度押してください";
     case "failed":
@@ -165,6 +171,7 @@ export async function fetchWork(
   const { dir } = workRepo(deps.root, deps.base);
   const target = await readRepoTarget(deps.fs, dir);
   if (!target) return { kind: "no_remote" };
+  if (await isHalfImported(deps.fs, dir)) return { kind: "half_import" };
   let theirs: string;
   let started = Date.now();
   const lap = (stage: string) => {
@@ -287,6 +294,7 @@ export async function sendWork(
   const { dir, prefix } = workRepo(deps.root, deps.base);
   const target = await readRepoTarget(deps.fs, dir);
   if (!target) return { kind: "no_remote" };
+  if (await isHalfImported(deps.fs, dir)) return { kind: "half_import" };
   const result = await pushWork({
     fs: deps.fs,
     dir,
@@ -307,6 +315,7 @@ export async function sendWork(
     case "pushed":
       // 手元の枝が送った版になったら、送った作品の控えは要らない（書庫のほかの作品の控えは残す）
       if (result.adopted) await forgetTouched(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);
+      if (result.adopted) await forgetDeleted(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);
       return { kind: "pushed", adopted: result.adopted };
     case "nothing_to_push":
       return { kind: "nothing_to_push" };
@@ -366,6 +375,7 @@ async function sendLedgerOnce(
   if (outside.length > 0) return { kind: "outside_ledger", files: outside };
   const target = await readRepoTarget(deps.fs, dir);
   if (!target) return { kind: "no_remote" };
+  if (await isHalfImported(deps.fs, dir)) return { kind: "half_import" };
   const inLedger = (path: string) => inWork(path) && changesOutsideLedger([relative(path)]).length === 0;
   const result = await pushWork({
     fs: deps.fs,
@@ -384,6 +394,7 @@ async function sendLedgerOnce(
     case "pushed":
       // 手元の枝が送った版になったら、送った台帳の控えは要らない（sendWork と同じ）
       if (result.adopted) await forgetTouched(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);
+      if (result.adopted) await forgetDeleted(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);
       return { kind: "pushed", adopted: result.adopted };
     case "nothing_to_push":
       return { kind: "nothing_to_push" };
@@ -469,6 +480,7 @@ export async function chooseConflict(
   deps: ConflictDeps & { material: ConflictMaterial; choice: ConflictChoice; now?: Date }
 ): Promise<{ applied: ApplyChoiceResult; outcome?: SyncOutcome }> {
   const dir = workRepo(deps.root, deps.base).dir;
+  if (await isHalfImported(deps.fs, dir)) return { applied: { ok: false, reason: "not_offered" } };
   const io = { fs: deps.fs, dir, touched: await readTouched(deps.fs, dir), store: deps.store, storeDir: deps.storeDir ?? deps.root.split("/")[0]! };
   const applied = await applyConflictChoice({ ...io, material: deps.material, choice: deps.choice, now: deps.now });
   if (!applied.ok) return { applied };

@@ -897,6 +897,10 @@ a.menu-item {
   color: var(--surface);
   font-weight: 700;
 }
+.local-export {
+  color: var(--muted);
+  font-size: 13px;
+}
 /* 置き場を選ぶ窓の、［この端末だけ］の注意（`placeDialog.ts`） */
 .dialog-caution {
   flex: none;

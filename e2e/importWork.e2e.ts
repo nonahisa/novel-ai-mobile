@@ -211,6 +211,11 @@ test.describe("新しく作る", () => {
     await card.locator("[data-sync]").click();
     const link = page.locator("[data-link-cloud]");
     await expect(link).toHaveText("クラウドに置く");
+    // まるごとの書き出し。置けたのを確かめてから、日付が付く
+    await expect(page.locator(".local-export")).toHaveText("最後に書き出した日：なし");
+    await page.locator("[data-export-zip]").click();
+    await expect(page.locator("#syncResult")).toContainText(/書き出しました（Documents › 小説執筆 の 港の灯_確認用_\d{8}-\d{6}\.zip）。話は1話、ファイルは3件/);
+    await expect(page.locator(".local-export")).toHaveText("最後に書き出した日：今日");
     // サインインしていなければ、知らせてからサインインの画面へ
     await link.click();
     await expect(page.locator(".dialog-message")).toHaveText("先に GitHub にサインインしてください");

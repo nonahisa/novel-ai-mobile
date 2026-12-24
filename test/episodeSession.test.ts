@@ -508,6 +508,26 @@ describe("外の変更と合わせて書いたあとの開き直し（控えを�
       expect(again.ok && again.session.text()).toBe(`${MERGED}${typed}`);
     }
   });
+  test("打ち足しを合わせられない回に止まったら、訊かずに戻さない（外の変更を黙って消さない）。次に合わせられたら、また訊かずに戻る", async () => {
+    for (const recovered of [false, true]) {
+      const { store, before } = await setup();
+      let able = true;
+      await rebaseDraft(before, MERGED, (live) => (able ? live.replace("書きかけ。\n", MERGED) : undefined));
+      able = false;
+      before.edit("書きかけ。\n合わせられない。\n");
+      if (recovered) {
+        await vi.advanceTimersByTimeAsync(3000);
+        able = true;
+        before.edit("書きかけ。\n続き。\n");
+      }
+      before.dispose();
+      await vi.advanceTimersByTimeAsync(0);
+      const asked = vi.fn(async () => false);
+      const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: asked });
+      expect(asked).toHaveBeenCalledTimes(recovered ? 0 : 1);
+      expect(again.ok && again.session.text()).toBe(recovered ? `${MERGED}続き。\n` : MERGED);
+    }
+  });
   test("入れ替える前の新しい係は、裏へ回っても、前の係の控えを消さない", async () => {
     const { store, before, open } = await setup();
     const next = await open();
@@ -560,6 +580,14 @@ describe("保存で末尾の改行がそろえられた話を、落ちて開き�
       const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: never });
       expect(again.ok && again.session.text()).toBe(`${typed}三`);
     }
+  });
+  test("末尾で改行を1つだけ打って落ちても、その改行を捨てない", async () => {
+    const { store, session } = await saved("一。\n", "一。\n二。\n");
+    session.edit("一。\n二。\n\n");
+    session.dispose();
+    await vi.advanceTimersByTimeAsync(0);
+    const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: never });
+    expect(again.ok && again.session.text()).toBe("一。\n二。\n\n");
   });
   test("保存したあと、控えを消す前に落ちた回は、消し忘れとみなして訊かない", async () => {
     const { store } = await saved("一。\n", "一。\n二");

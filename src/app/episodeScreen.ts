@@ -1,3 +1,4 @@
+import { decodeBytes } from "../shared";
 import { stillComposing, whenSettled } from "./compositionSettle";
 import { PHONE_SHORT_SIDE, watchLandscapeKeyboard } from "./landscapeKeyboard";
 import { materialsHash } from "./materialsScreen";
@@ -2403,7 +2404,8 @@ export function mountEpisodeScreen(
       const written = await writeTextFilePreservingFormat(store, path, done.text, external, external.hash);
       if (!written.ok) return void tell(failureMessage({ reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) }));
       // 書けたらすぐ、控えも合わせた本文を元にした物へ（ここで止まっても、次に開いたとき、古い書きかけで外の変更を消さない）
-      await rebaseDraft(current, done.text, (live) => carryText(ours, live, done.text) ?? live);
+      const file = decodeBytes(written.bytes).text;
+      await rebaseDraft(current, file, (live) => carryText(ours, live, file));
       if (destroyed) return;
       /*
         開き直す。**入れ替えるまで、前の係（保存は止まったまま）が控えを書き続ける**ので、この間に打った字は、いつ止まっても控えに残る。

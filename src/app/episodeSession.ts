@@ -179,15 +179,20 @@ function ownedJournal(draft: SessionDraft): DraftJournal {
 }
 
 /**
- * 外の変更と合わせて書いた直後に呼ぶ：控えのもとを、いま書いた本文に替え、控えの字は `carry`（書きかけを、書いた本文へ合わせた物）にする。
+ * 外の変更と合わせて書いた直後に呼ぶ：控えのもとを、いま書いた本文に替え、控えの字は `carry`（書きかけを、書いた本文へ合わせた物）にする。`written` は、書いたファイルの字。
+ * `carry` が合わせられない（undefined）あいだは、書きかけを、もとも前のまま控える（次に開いたとき、訊かずに戻して外の変更を消さない）。
  * 係を入れ替える前にアプリが止まっても、次に開いたとき、古い書きかけで外の変更を消さない
  */
-export function rebaseDraft(session: EpisodeSession, written: string, carry: (text: string) => string): Promise<void> {
+export function rebaseDraft(session: EpisodeSession, written: string, carry: (text: string) => string | undefined): Promise<void> {
   const draft = drafts.get(session);
   if (!draft) return Promise.resolve();
-  draft.base.text = () => written;
-  draft.carry = carry;
-  draft.journal.note(carry(session.text()));
+  const before = draft.base.text;
+  draft.carry = (text) => {
+    const carried = carry(text);
+    draft.base.text = carried === undefined ? before : () => written;
+    return carried ?? text;
+  };
+  draft.journal.note(draft.carry(session.text()));
   return draft.journal.flush();
 }
 

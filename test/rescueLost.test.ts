@@ -126,8 +126,9 @@ describe("似ているだけなら、中身を見せて訊く", () => {
 
 describe("無くなった話と取り違えない", () => {
   it("保存の途中で止まって残った一時ファイル（元は無事）のあとで名前を変えた話を、旧い名前で戻さない・訊かない", async () => {
-    const { lose, put, read, rescue } = await setup();
+    const { fs, lose, put, read, rescue } = await setup();
     await lose("本文/第2話.txt", START["本文/第2話.txt"]!.slice(0, 20)); // 途中で切れた中身
+    await noteTouched(fs, DIR, "本文/第2話 灯台.txt"); // アプリの名前替えは、新しい名前も控えに書く
     await put("作品/本文/第2話 灯台.txt", START["本文/第2話.txt"]!);
     const ask = vi.fn(yes);
     expect(await rescue({ ask })).toEqual({ restored: [], unsure: [] });
@@ -240,6 +241,26 @@ describe("取りこぼさない（2回目のレビュー）", () => {
       expect(ask).not.toHaveBeenCalled();
     }
   });
+  it("［両方残す］の別ファイルが前の版と同じ中身でも、名前替えとみなして黙って捨てない（控えが在れば戻し、無ければ訊く）", async () => {
+    for (const journal of [true, false]) {
+      const { put, lose, full } = await setup();
+      const saved = story("弟", "　こちらの文。\n");
+      await put("作品/本文/第2話.conflict-2026-12-24-0800.txt", START["本文/第2話.txt"]!);
+      await lose("本文/第2話.txt", saved);
+      if (journal) await put(journalPathFor("作品/本文/第2話.txt"), saved);
+      const ask = vi.fn(yes);
+      expect((await full({ ask })).restored).toEqual(["作品/本文/第2話.txt"]);
+      expect(ask).toHaveBeenCalledTimes(journal ? 0 : 1);
+    }
+  });
+  it("空きが無く、済んだ印も書けないときも、書けなかった物を返す", async () => {
+    const { store, fs, lose, full } = await setup();
+    await lose("本文/第2話.txt", story("弟", "　書き足した。\n"));
+    const full28 = async () => Promise.reject(new Error("空きが無い（作り物）"));
+    store.writeFile = full28;
+    fs.promises.writeFile = full28;
+    expect(await full({ ask: yes })).toMatchObject({ restored: [], failed: ["作品/本文/第2話.txt"], again: true });
+  });
   it("済んだ印が壊れていたら、投げずに調べ直す", async () => {
     for (const broken of ["", "null", '{"unsure":[', "{}", '{"unsure":[]}']) {
       const { fs, lose, full } = await setup();
@@ -339,6 +360,15 @@ it("戻さなかった話は、1話だけでも、消した話として黙って
   expect(asked).toBe(0);
   expect((await push({ askDeleted, confirmMassDelete: async () => true })).kind).toBe("failed");
   expect(asked).toBeGreaterThan(0);
+});
+
+it("戻さなかった話と同じ中身の別ファイルが在っても、名前替えとみなして黙って送らない", async () => {
+  const { fs, put, lose, rescue } = await setup();
+  await put("作品/本文/第2話.conflict-2026-12-24-0800.txt", START["本文/第2話.txt"]!);
+  await lose("本文/第2話.txt", story("弟", "　こちらの文。\n"));
+  const askDeleted = (await rescue({ ask: async () => false })).unsure.map((path) => path.slice(REPO.length + 1));
+  const result = await pushWork({ fs, dir: DIR, owner: "o", repo: "r", branch: "main", token: "t", message: "m", author, askDeleted, fetcher: async () => Promise.reject(new TypeError("送りに行った")) });
+  expect(result).toEqual({ kind: "mass_delete", found: { stories: ["本文/第2話.txt"], others: [] } });
 });
 
 it("似ている度合いは、行の重なりで数える", () => {

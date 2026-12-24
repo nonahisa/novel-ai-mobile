@@ -22,7 +22,7 @@ import { readTouched } from "./touchedPaths";
  *   同じ中身の新しい名前が在れば、名前を替えただけなので数えない
  * - **黙って戻すのは、書きかけの控え（道のハッシュが名前）の字か、そのもとの本文と同じときだけ**。前の版か退避（`.bak`）と似ているだけの物は、
  *   中身の頭を見せて作者に訊く（`ask`）。無くなった話も、持ち主の分からない一時ファイルも1つずつなら、似ていなくても訊く
- * - いま在る別のファイルと、同じかそれ以上に似ている一時ファイルは、そのファイルの物とみなして使わない
+ * - いま在る別のファイルのほうによく似ている一時ファイルは、そのファイルの物とみなして使わない
  * - 読めない一時ファイル・もっと新しくて持ち主の分からない一時ファイルが在るフォルダーでは戻さない（古いほうで戻さない）
  * - **戻し方**：無いときだけ置く（在る物には触れない）。置けたのを確かめてから、使った一時ファイルを消す
  * - 戻さなかった物は `unsure` で返す（一時ファイルは消さない）。印の中に残し、送るときは、消した話に数えて黙って送らずに訊く（`workPush.ts`）
@@ -244,7 +244,8 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
     for (let at = 0; at < wanted.length; at += READ_PARALLEL) {
       others.push(...(await Promise.all(wanted.slice(at, at + READ_PARALLEL).map(async (name) => ({ name, text: (await textIfAny(store, joinStorePath(folder, name))) ?? "" })))));
     }
-    const fresh = new Set(others.filter(({ name }) => !inHead.has(`${folder}/${name}`.normalize("NFC"))).map(({ text }) => text));
+    // 名前を替えた先：前の版に無く、アプリが書いた控えに在る名前（［両方残す］の別ファイルは、控えに無いので当たらない）
+    const fresh = new Set(others.filter(({ name }) => !inHead.has(`${folder}/${name}`.normalize("NFC")) && known.has(`${folder}/${name}`.normalize("NFC"))).map(({ text }) => text));
     const evidence: { path: string; drafts: { text: string; base?: string }[]; before: string[] }[] = [];
     for (const path of lost) {
       const drafts = (await Promise.all(journalPathsFor(path).map((file) => textIfAny(store, file)))).filter((text): text is string => text !== undefined).map(decodeJournal);
@@ -254,7 +255,8 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
       const original = inHead.get(path);
       if (original !== undefined) {
         const text = decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath: original })).blob).text;
-        if (text.trim() !== "" && fresh.has(text)) continue; // 名前を替えただけ
+        const drafted = contents.some((temp) => drafts.some((draft) => draft.text === temp.text || draft.base === sha256Text(temp.text)));
+        if (!drafted && text.trim() !== "" && fresh.has(text)) continue; // 名前を替えただけ
         before.push(text);
       }
       evidence.push({ path, drafts, before });
@@ -273,7 +275,7 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
         .filter(({ score }) => score >= ALIKE)
         .sort((a, b) => b.score - a.score);
       const rival = Math.max(0, ...others.map(({ name, text }) => resemblance(name, text, temp.text)));
-      if (rival >= ALIKE && rival >= (ranked[0]?.score ?? 0)) temp.owner = ""; // いま在るファイルの物
+      if (rival >= ALIKE && rival > (ranked[0]?.score ?? 0)) temp.owner = ""; // いま在るファイルの物
       else if (ranked[0] && ranked[0].score !== ranked[1]?.score) temp.owner = ranked[0].path;
     }
     // 1対1なら、全部書き直した話・書き始めたばかりの話かもしれない（中身を見せて訊く）
@@ -319,6 +321,11 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
     }
     await store.deleteFile(file).catch(() => undefined);
   }
-  await fs.promises.writeFile(`${dir}/.git/${DONE_FILE}`, JSON.stringify({ done: finished, unsure, declined: [...declined] } satisfies Progress));
+  try {
+    await fs.promises.writeFile(`${dir}/.git/${DONE_FILE}`, JSON.stringify({ done: finished, unsure, declined: [...declined] } satisfies Progress));
+  } catch (error) {
+    // 空きが無くて戻せなかった回は、そのことを知らせるのが先（印は次の機会に書く）
+    if (failed.length === 0) throw error;
+  }
   return { restored, unsure, ...(failed.length > 0 ? { failed } : {}), ...(finished ? { untold } : { again: true }) };
 }

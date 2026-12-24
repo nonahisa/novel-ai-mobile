@@ -34,6 +34,19 @@ describe("設定資料の合わせ", () => {
     const base = { id: "foreshadow_001", status: "open", source: "ai", resolvedChapter: null };
     asks({ status: "intentional" }, { status: "resolved", resolvedChapter: 5, ...LATER }, base);
   });
+  it("登場話数から話を外した・話の番号を付け直した側があれば、両方の和で戻さずに選んでもらう", () => {
+    const base = { appearedChapters: [1, 2, 3] };
+    // 第2話の前に1話足して付け直した／第2話を外した。もう片側は第5話を足した
+    asks({ appearedChapters: [1, 3, 4] }, { appearedChapters: [1, 2, 3, 5], ...LATER }, base);
+    asks({ appearedChapters: [1, 3] }, { appearedChapters: [1, 2, 3, 5], ...LATER }, base);
+    // もう片側は話数に触れていない：外したまま合わさる（向きを替えても）
+    const [cut, other] = [text({ appearedChapters: [1, 3] }), text({ ...base, summary: "灯台を継いだ", ...LATER })];
+    for (const merged of [merge(cut, other, text(base)), merge(other, cut, text(base))]) expect(JSON.parse(merged!)).toMatchObject({ appearedChapters: [1, 3], summary: "灯台を継いだ" });
+  });
+  it("伏線の話数の欄を両側が変えていたら、別の欄でも選んでもらう（番号の付け直しと回収が重なると、新旧の番号が混ざる）", () => {
+    const base = { id: "foreshadow_001", status: "open", plantedChapter: 3, resolvedChapter: null };
+    asks({ plantedChapter: 4 }, { status: "resolved", resolvedChapter: 5, ...LATER }, base);
+  });
   it("1件1ファイルでない台帳（年表など）・違う番号の資料は合わせない", () => {
     const line = (over: Over) => JSON.stringify({ schemaVersion: "1", timepoints: ["春", "夏"], episodes: [], ...over });
     expect(mergeSettingsTexts({ path: "設定/timeline.json", base: line({}), ours: line({ timepoints: ["春"] }), theirs: line({ episodes: [{ at: "夏" }] }) })).toBeUndefined();

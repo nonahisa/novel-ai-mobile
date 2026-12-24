@@ -830,6 +830,17 @@ a.menu-item {
   color: var(--shu);
   font-weight: 700;
 }
+.sync-restore {
+  margin-block-start: 12px;
+  text-align: center;
+}
+/* 受信・送信より目立たせない（自分で消した話のときは押さない） */
+.sync-restore button {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font-weight: 400;
+}
 /* 字の長いボタンを2段に積む窓（`dialog.ts` の stacked）。低い画面では文だけを送り、ボタンは見えたままにする */
 .dialog-stacked {
   display: flex;

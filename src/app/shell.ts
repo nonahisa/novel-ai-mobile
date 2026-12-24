@@ -97,7 +97,7 @@ import { createAutoFetch } from "./autoFetch";
 import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
 import { syncAllWorks } from "./syncAll";
 import { checkLocations, locationCheckText } from "../platform/locationCheck";
-import { MASS_DELETE_KEEP, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
+import { MASS_DELETE_KEEP, MASS_DELETE_RESTORE, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
@@ -132,6 +132,7 @@ import {
   sendWork,
   type SyncOutcome,
 } from "../platform/workSyncRun";
+import { listDeleted, planRestore, restoreDeleted } from "../platform/restoreDeleted";
 import { rescueLostFiles, rescueQuestion, type RescueResult } from "../platform/rescueLost";
 import { noteFailure } from "../platform/failureLog";
 import { mountIssueReportScreen } from "./issueReportScreen";
@@ -2385,6 +2386,39 @@ async function sendRepo(
   return outcome;
 }
 
+/** 残っている中身を読めない・書けないので、1度戻すのを控えた物（2度目は、前の中身で戻してよいかを訊く） */
+const restoreStuck = new Set<string>();
+/** 無くなった物を戻し、結果の1行を返す（`restoreDeleted.ts`）。`paths` はリポジトリの中の道 */
+async function restoreInto(store: FileStore, root: string, paths: readonly string[]): Promise<string> {
+  const repo = root.split("/")[0]!;
+  /*
+    **前に同期した中身で戻す前に、端末に残っている新しい中身を先に見せる**（［あとで］と答えた物も、もう一度訊く）。先に古い中身で
+    戻すと、話が「在る」ようになって、残っていた新しい字は二度と訊かれない。また［あとで］・書けない・読めないなら、その話は戻さない
+  */
+  await rescues.get(repo)?.catch(() => undefined); // 走っている調べと並べて訊かない
+  for (const path of [...rescueLater]) if (path.startsWith(`${repo}/`)) rescueLater.delete(path);
+  rescues.delete(repo);
+  const plan = planRestore(repo, paths, await rescueOnce(store, root), rescueLater);
+  let stuck = plan.stuck;
+  const wanted = [...plan.wanted];
+  if (stuck.length > 0 && stuck.every((path) => restoreStuck.has(`${repo}/${path}`))) {
+    // 2度目も読めない・書けない：残っている中身は消さずに、GitHub の中身で戻してよいかを訊く
+    const names = stuck.slice(0, 8).map((path) => `・${fileTitle(path)}`).join("\n");
+    if (await askChoice(`端末に残っている中身を、読めないか書けません。もっと新しい字が残っているかもしれませんが、前に同期したときの中身で戻しますか？\n${names}`, "前の中身で戻す", "やめる", { stacked: true })) {
+      wanted.push(...stuck);
+      stuck = [];
+    }
+  }
+  for (const path of stuck) restoreStuck.add(`${repo}/${path}`);
+  const result = await restoreDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root }, wanted);
+  const restored = [...plan.back, ...result.restored];
+  const failed = result.failed;
+  // 戻した分を「書いた字」に数えない・一覧を数え直す（受信のあとと同じ）
+  if (restored.length > 0) await afterIntegrated(store, root.split("/")[0]!)({ kind: "fetched" });
+  if (failed.length > 0) noteFailure("無くなった話を戻す", "戻せなかった", { 作品: root, 数: String(failed.length) });
+  return [`${restored.length}件を戻しました`, ...(failed.length > 0 ? [`${failed.length}件は戻せませんでした`] : []), ...(plan.later.length > 0 ? [`${plan.later.length}件は［あとで］なので戻していません`] : []), ...(stuck.length > 0 ? [`${stuck.length}件は、端末に残っている中身を読めないか書けないので、戻していません。もう一度押してください`] : []), "まだ送信していません"].join("。");
+}
+
 /**
  * 同期の画面（G）。数え終えるまでは空の枠。［取ってくる］［送る］を押すと、済むまで両方を押せなくし、
  * 結果を1行出して、送っていない話を数え直す（引継ぎ書 59章）
@@ -2429,11 +2463,46 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     // 1回の［取ってくる］［送る］ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     const fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true });
     if (kind === "fetch") return told(kind, await fetchAfterRescue({ fs, root, token, store }).then(afterIntegrated(store, root)));
-    // ［消していない］が先（焦点・背景・端末の［戻る］も送らない側）
-    const confirm = (found: MassDeletion) => (stillHere() ? askChoice(massDeletionQuestion(found), MASS_DELETE_SEND, MASS_DELETE_KEEP, { stacked: true }) : Promise.resolve(false));
-    return told(kind, await sendRepo(root, token, state === "unreadable" ? undefined : state, fs, confirm));
+    // ［消していない］が先（焦点・背景・端末の［戻る］も送らない側）。［GitHub から戻す］なら、送らずに止めて戻す
+    let restoring: MassDeletion | undefined;
+    const confirm = async (found: MassDeletion): Promise<boolean> => {
+      if (!stillHere()) return false;
+      const answer = await askOrLater(massDeletionQuestion(found), MASS_DELETE_SEND, MASS_DELETE_RESTORE, MASS_DELETE_KEEP);
+      if (answer === false) restoring = found;
+      return answer === true;
+    };
+    const outcome = await sendRepo(root, token, state === "unreadable" ? undefined : state, fs, confirm);
+    if (restoring) {
+      // 2件以上なら、自分で消した物も混ざりうるので選んでもらう
+      const lost = [...restoring.stories, ...restoring.others];
+      return (lost.length === 1 ? await restoreInto(store, root, lost) : await pickAndRestore(lost)) ?? told(kind, outcome);
+    }
+    return told(kind, outcome);
+  };
+  /** ［無くなった話を戻す］：無くなった物を並べ、選んだ物だけを戻す。やめれば undefined */
+  const pickAndRestore = async (found?: readonly string[]): Promise<string | undefined> => {
+    const lost = found ?? (await listDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root }));
+    if (lost.length === 0) return "無くなった話はありません";
+    const base = root.includes("/") ? root.slice(root.indexOf("/") + 1).length + 1 : 0;
+    const options = lost.map((path) => ({ id: path, label: path.slice(base).replace(/\.(txt|md)$/i, ""), checked: true }));
+    const picked = await chooseMany("この端末から無くなった物です。選んだ物を、前に同期したときの中身で戻します。いま在る話には触れません。", options, "戻す", "やめる");
+    return picked && picked.length > 0 ? restoreInto(store, root, picked) : undefined;
   };
   slot.addEventListener("click", (event) => {
+    const pick = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-restore-deleted]");
+    if (pick && !running) {
+      running = true;
+      void pickAndRestore()
+        .catch((error: unknown) => {
+          noteFailure("無くなった話を戻す", error);
+          return "無くなった話を調べられませんでした。もう一度押してください";
+        })
+        .then((result) => {
+          running = false;
+          return result === undefined ? undefined : paint(result);
+        });
+      return;
+    }
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-sync-run]");
     if (!target || running) return;
     running = true;

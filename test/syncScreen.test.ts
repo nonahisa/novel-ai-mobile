@@ -21,6 +21,9 @@ describe("同期の画面", () => {
     expect(visibleText(html)).toContain("送っていない話：2");
     expect(visibleText(html)).toContain("ほかの変更：1");
     expect(visibleText(html)).toContain(DELETED_STORY_LABEL);
+    // 無くなった話があるときだけ、戻す押し所が出る
+    expect(html).toContain("data-restore-deleted");
+    expect(renderSyncScreen("灯台守_確認用", { unsent: [{ path: "灯台守_確認用/本文/第1話.txt", deleted: false }], otherCount: 1 })).not.toContain("data-restore-deleted");
   });
 
   test("送っていなければ「同期済み」だけ。git で持っていなければ空の形", () => {

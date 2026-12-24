@@ -1,3 +1,4 @@
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { GIT_WAIT_MS, findDraftBase, wasSavedBefore } from "../platform/draftBase";
 import type { createGitFs } from "../platform/gitFs";
 import { decodeBytes } from "../shared";
@@ -21,7 +22,7 @@ import type { FileStore } from "../platform/fileStore";
 import type { AutoSaveStatus } from "./autoSave";
 import { failureMessage } from "./autoSave";
 import { askChoice, askText, chooseFrom, tell, tellWithLink } from "./dialog";
-import { openEpisode, rebaseDraft, takeOver, type BackgroundSource, type EpisodeSession, type OpenEpisodeOptions } from "./episodeSession";
+import { openEpisode, openedFormat, rebaseDraft, takeOver, type BackgroundSource, type EpisodeSession, type OpenEpisodeOptions } from "./episodeSession";
 import { escapeHtml, renderAppBar } from "./menuScreen";
 import { mountEpisodePlotStrip, renderEpisodePlotBody } from "./episodePlotStrip";
 import { manuscriptEpisodePlotChapter, readEpisodePlotView, type EpisodePlotView } from "../platform/episodePlotView";
@@ -35,7 +36,7 @@ import { redactSinkLog } from "./sinkLogRedact";
 import { mountImeSinkPane, readSinkTrial } from "./imeSinkPane";
 import { finishMerge, mergeRestoredDraft, planExternalMerge, regionChoices, resolveExternal } from "./externalMerge";
 import { noteFailure } from "../platform/failureLog";
-import { readTextFile, writeTextFilePreservingFormat } from "../platform/textFile";
+import { isCutUtf8, readTextFile, writeTextFilePreservingFormat } from "../platform/textFile";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
 import { episodeNameOf, toStorePath } from "../platform/paths";
 import { findTermOccurrences } from "./termOccurrences";
@@ -2440,6 +2441,17 @@ export function mountEpisodeScreen(
    * 重ならない所は自動で、重なる所は作者が選んで合わせ、保存して開き直す。合わせられなければ今までどおり止めたまま
    */
   let merging = false;
+  /** 合わせられない訳を、もう知らせた係 */
+  let externalTold: EpisodeSession | undefined;
+  /** 合わせを止めたあと、外の本文が `stopped` から変わるのを待って、もう一度始める */
+  const watchExternal = (current: EpisodeSession, stopped: string | undefined): void => {
+    window.setTimeout(async () => {
+      if (destroyed || session !== current || current.status() !== "外で変わりました") return;
+      const now = await store.readFile(path).then(hashBytes, () => undefined);
+      if (stopped !== undefined && (now === undefined || now === stopped)) return watchExternal(current, stopped);
+      void mergeExternal();
+    }, 10_000);
+  };
   const mergeExternal = async () => {
     const current = session;
     if (merging || !current) return;
@@ -2454,23 +2466,31 @@ export function mountEpisodeScreen(
           await settled();
           return current.text();
         },
-        read: () => readTextFile(store, path),
+        read: async () => {
+          const bytes = await store.readFile(path);
+          const content = decodeBytes(bytes);
+          return { ...content, cut: isCutUtf8(bytes, content.encoding) };
+        },
         // 入れ替わった本文を退避に残して書く（ハッシュを照らし、文字コード・改行の形を保つ）
-        write: async (text, external) => {
+        write: async (text, external, keepOurs) => {
           await settled();
-          return writeTextFilePreservingFormat(store, path, text, external, external.hash);
+          // 待つあいだに話を離れていたら書かない
+          if (destroyed || session !== current) return { ok: false as const, reason: "modified_externally" as const };
+          return writeTextFilePreservingFormat(store, path, text, (keepOurs && openedFormat(current)) || external, external.hash);
         },
         changedAgain: (result) => !result.ok && result.reason === "modified_externally",
         gone: () => destroyed || session !== current,
       }).catch(() => undefined);
-      if (!done || done.kind === "unmergeable") return void tell(EXTERNAL_CHANGE_MESSAGE);
-      if (done.kind === "gone" || done.kind === "cancelled") return;
-      if (done.kind === "busy") {
-        // 外で書き続けられている：少しおいてから、もう一度
-        window.setTimeout(() => {
-          if (!destroyed && session === current && current.status() === "外で変わりました") void mergeExternal();
-        }, 10_000);
-        return;
+      if (done?.kind === "gone") return;
+      if (!done || done.kind === "unmergeable" || done.kind === "unreadable" || done.kind === "cancelled" || done.kind === "busy") {
+        // 止めたままにしない：外の本文がまた変わったら（書き続けられている・読めなかったなら、少しおいて）もう一度始める
+        const stopped = done && "hash" in done ? done.hash : undefined;
+        watchExternal(current, stopped);
+        // 同じ訳を、回るたびに出さない
+        const told = done?.kind === "busy" || done?.kind === "cancelled" || externalTold === current;
+        if (told) return;
+        externalTold = current;
+        return void tell(EXTERNAL_CHANGE_MESSAGE);
       }
       if (done.kind === "failed") {
         const { result } = done;

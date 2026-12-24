@@ -1,3 +1,4 @@
+import { isCutUtf8, type TextFileContent } from "../platform/textFile";
 import { sha1Bytes } from "novel-ai-assistant/src/core/hash";
 import type { FileStore } from "../platform/fileStore";
 import { decodeBytes } from "../shared";
@@ -164,7 +165,8 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   const left = () => options.stillWanted?.() === false;
   const gone: OpenEpisodeResult = { ok: false, reason: "unreadable", detail: "開く前に離れました" };
   let merged: string | undefined;
-  if (decision === "ask" && kept?.base && options.findBase && options.mergeRestore) {
+  // 字の途中で切れて文字コードを取り違えた本文とは、合わせない
+  if (decision === "ask" && kept?.base && options.findBase && options.mergeRestore && !isCutUtf8(openedBytes, opened.encoding)) {
     const original = await options.findBase(kept.base, kept.blob).catch(() => undefined);
     // 末尾の改行だけを打った書きかけは、保存した版と見分けられないので、消し忘れを疑わずに合わせる
     const bare = (text: string) => text.replace(/\n+$/, "");
@@ -185,8 +187,14 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   const draft: SessionDraft = { journal, base, ownBase, owned: !inherited, carry: (text) => text };
   const session = wrap(path, autoSave, ownedJournal(draft), restored, options.visibility, options.background);
   drafts.set(session, draft);
+  formats.set(session, { encoding: opened.encoding, eol: opened.eol, hasTrailingNewline: opened.hasTrailingNewline });
   return { ok: true, session };
 }
+
+type FileFormat = Pick<TextFileContent, "encoding" | "eol" | "hasTrailingNewline">;
+const formats = new WeakMap<EpisodeSession, FileFormat>();
+/** 開いたときの、文字コード・改行・末尾の改行 */
+export const openedFormat = (session: EpisodeSession): FileFormat | undefined => formats.get(session);
 
 /** 控えのもとになった本文（係を入れ替えると替わる） */
 interface DraftBase {

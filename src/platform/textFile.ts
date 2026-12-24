@@ -83,6 +83,14 @@ export function setBodyWriteGuard(guard: BodyWriteGuard | undefined): void {
   bodyWriteGuard = guard;
 }
 
+/**
+ * UTF-8 の本文が、字の途中で切れた物か（書いている途中）。1字でも UTF-8 として読めないと、部品は全文を Shift_JIS とみなすので、
+ * 文字コードが Shift_JIS と出たのに、UTF-8 で読むと終わりのほかは全部読める、で見分ける
+ */
+export function isCutUtf8(bytes: Uint8Array, encoding: TextFileContent["encoding"]): boolean {
+  return encoding === "shift_jis" && /^[^\ufffd]+\ufffd+$/.test(new TextDecoder().decode(bytes));
+}
+
 export async function readTextFile(store: FileStore, filePath: string): Promise<TextFileContent> {
   return decodeBytes(await store.readFile(filePath));
 }

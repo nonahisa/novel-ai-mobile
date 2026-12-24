@@ -227,7 +227,8 @@ async function takeWork(input: ImportInput, kept: string[]): Promise<ImportOutco
       return { kind: "imported", root };
     }
     const seen = new Map<string, string>();
-    kept.push(...(await carryLocalEdits(backend, dir, `${base}/${making}`, seen)));
+    // 入れ替えが済むまで「残した」に数えない（しくじれば、写した先ごと片づける）
+    const carried = await carryLocalEdits(backend, dir, `${base}/${making}`, seen);
     // 半端な物を隠し名へ退けてから出す。出せなければ元へ戻す（戻せなければ、次に起こしたとき・取り寄せるときに戻す）
     const aside = `${base}/${asideName}`;
     if (!(await moveInTurn(backend, dir, aside))) throw new Error("前の物を退けられませんでした");
@@ -237,6 +238,7 @@ async function takeWork(input: ImportInput, kept: string[]): Promise<ImportOutco
       await moveInTurn(backend, aside, dir).catch(() => undefined);
       throw error;
     }
+    kept.push(...carried);
     // 写しているあいだに保存された字も移してから消す。移せなければ残す（次の取り寄せで、もう一度照らす）
     try {
       kept.push(...(await carryLocalEdits(backend, aside, dir, seen)));

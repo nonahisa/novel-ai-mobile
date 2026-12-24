@@ -80,35 +80,45 @@ export function finishMerge(plan: ExternalMergePlan, picks: readonly number[], b
 
 /**
  * **外の本文が、書いている途中で切れた物かもしれないか**（引継ぎ書 378章。Windows版の設計書 5.4 と同じ決まり）。
- * - `tail`：元の本文の頭と同じで、後ろだけ無い（減った量は問わない。末尾の改行だけの違いは除く）
+ * - `tail`：元の本文の頭と同じで、後ろだけ無い（減った量は問わない。末尾の改行だけの違いは除く。字の途中で切れた終わりの「�」は外して比べる）
  * - `shrunk`：3割以上かつ500字以上減った
  */
 export function suspiciousShrink(base: string, theirs: string): "tail" | "shrunk" | undefined {
   const before = lf(base).replace(/\n+$/, "");
-  const after = lf(theirs).replace(/\n+$/, "");
+  const after = lf(theirs).replace(/[\n\ufffd]+$/, "");
   const lost = before.length - after.length;
   if (lost <= 0) return undefined;
   if (before.startsWith(after)) return "tail";
   return lost >= 500 && lost >= before.length * 0.3 ? "shrunk" : undefined;
 }
 
-/** 減った所を選ぶ画面の1つ：`tail` は無くなった所だけ、`shrunk` は両方の全文を並べる */
-function shrinkChoice(kind: "tail" | "shrunk", { base, ours, theirs }: ExternalMergeInput): RegionChoice {
-  if (kind === "shrunk") return { ours: { option: 0, lines: lf(ours).split("\n") }, theirs: { option: 1, lines: lf(theirs).split("\n") } };
-  const lost = lf(base).slice(lf(theirs).replace(/\n+$/, "").length).replace(/^\n+|\n+$/g, "");
+/** 減った所を選ぶ画面の1つ：後ろだけ無いなら、書きかけのうち、あちらに無い後ろだけ。そう切り分けられなければ、両方の全文を並べる */
+function shrinkChoice(kind: "tail" | "shrunk", { ours, theirs }: ExternalMergeInput): RegionChoice {
+  const mine = lf(ours);
+  const head = lf(theirs).replace(/[\n\ufffd]+$/, "");
+  if (kind === "shrunk" || !mine.startsWith(head)) return { ours: { option: 0, lines: mine.split("\n") }, theirs: { option: 1, lines: lf(theirs).split("\n") } };
+  const lost = mine.slice(head.length).replace(/^\n+|\n+$/g, "");
   return { ours: { option: 0, lines: lost.split("\n") }, theirs: { option: 1, lines: [] } };
 }
 
 const SHRINK_TITLE = "外の本文が、前より減っています。書いている途中で切れたのかもしれません";
 
-/** 3つの本文を合わせる。減り方が怪しければ、重ならなくても訊く。やめた・合わせられないなら undefined */
-async function mergeThree(input: ExternalMergeInput, choose: typeof chooseMergeRegions): Promise<{ kind: "text"; text: string; asked: boolean } | { kind: "cancelled" | "unmergeable" }> {
-  const shrink = suspiciousShrink(input.base, input.theirs);
+/**
+ * 3つの本文を合わせる。減り方が怪しければ、重ならなくても訊く（書きかけと同じなら訊かない）。`keepOurs` は、減ったほうを捨てて書きかけのままに
+ * したか。減り方を訊いてやめたら、`mergeAnyway` のときはふつうの合わせへ進む
+ */
+async function mergeThree(
+  input: ExternalMergeInput,
+  choose: typeof chooseMergeRegions,
+  mergeAnyway = false
+): Promise<{ kind: "text"; text: string; asked: boolean; keepOurs?: boolean } | { kind: "cancelled" | "unmergeable" }> {
+  const bare = (text: string) => lf(text).replace(/\n+$/, "");
+  const shrink = bare(input.ours) === bare(input.theirs) ? undefined : suspiciousShrink(input.base, input.theirs);
   let asked = false;
   if (shrink) {
     const answer = await choose([shrinkChoice(shrink, input)], SHRINK_TITLE);
-    if (!answer) return { kind: "cancelled" };
-    if (answer[0] === "ours") return { kind: "text", text: lf(input.ours), asked: true };
+    if (!answer && !mergeAnyway) return { kind: "cancelled" };
+    if (answer?.[0] === "ours") return { kind: "text", text: lf(input.ours), asked: true, keepOurs: true };
     asked = true;
   }
   const planned = planExternalMerge(input);
@@ -130,6 +140,8 @@ interface ExternalText {
   text: string;
   hash: string;
   hasConflictMarkers: boolean;
+  /** 字の途中で切れていて、文字コードを取り違えている（`isCutUtf8`） */
+  cut?: boolean;
 }
 
 export interface ResolveExternalDeps<E extends ExternalText, W extends { ok: boolean }> {
@@ -137,9 +149,10 @@ export interface ResolveExternalDeps<E extends ExternalText, W extends { ok: boo
   base: string;
   /** いまの書きかけ（変換が終わるのを待ってから読む） */
   ours: () => Promise<string>;
-  /** いまファイルにある字（読めなければ投げる） */
+  /** いまファイルにある字（読めなければ投げる。消してから作る道具もあるので、少しおいて読み直す） */
   read: () => Promise<E>;
-  write: (text: string, external: E) => Promise<W>;
+  /** `keepOurs`：減ったほうを捨てて書きかけのままにする（切れたファイルの形でなく、開いたときの形で書く） */
+  write: (text: string, external: E, keepOurs: boolean) => Promise<W>;
   /** 書けなかったのは、また外で変わったためか */
   changedAgain: (result: W) => boolean;
   /** 話を離れた・別の話になった */
@@ -161,29 +174,34 @@ const ROUNDS = 4;
  */
 export async function resolveExternal<E extends ExternalText, W extends { ok: boolean }>(
   deps: ResolveExternalDeps<E, W>
-): Promise<{ kind: "written"; result: W; ours: string; asked: boolean } | { kind: "failed"; result: W } | { kind: "gone" | "cancelled" | "unmergeable" | "busy" }> {
+): Promise<{ kind: "written"; result: W; ours: string; asked: boolean } | { kind: "failed"; result: W } | { kind: "gone" | "busy" } | { kind: "cancelled" | "unmergeable"; hash: string } | { kind: "unreadable" }> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const choose = deps.choose ?? chooseMergeRegions;
   for (let round = 0; round < ROUNDS; round++) {
-    let external = await deps.read();
-    for (let waited = 0; ; ) {
-      const step = suspiciousShrink(deps.base, external.text) ? SHRINK_STEP_MS : REREAD_MS;
+    const read = () => deps.read().catch(() => undefined);
+    const doubtful = (now: E | undefined) => !now || now.cut === true || suspiciousShrink(deps.base, now.text) !== undefined;
+    let external = await read();
+    let same = false;
+    for (let waited = 0; waited < SHRINK_WAIT_MS && (!same || doubtful(external)); ) {
+      const step = doubtful(external) ? SHRINK_STEP_MS : REREAD_MS;
       await sleep(step);
       if (deps.gone()) return { kind: "gone" };
       waited += step;
-      const again = await deps.read();
-      const same = again.hash === external.hash;
+      const again = await read();
+      same = again !== undefined && again.hash === external?.hash;
       external = again;
-      if (waited >= SHRINK_WAIT_MS) break;
-      if (same && !suspiciousShrink(deps.base, external.text)) break;
     }
-    if (external.hasConflictMarkers) return { kind: "unmergeable" };
+    if (!external) return { kind: "unreadable" };
+    // 書き続けられている：半分の本文は使わない
+    if (!same) return { kind: "busy" };
+    if (external.hasConflictMarkers || external.cut) return { kind: "unmergeable", hash: external.hash };
     const ours = await deps.ours();
     if (deps.gone()) return { kind: "gone" };
     const merged = await mergeThree({ base: deps.base, ours, theirs: external.text }, choose);
     if (deps.gone()) return { kind: "gone" };
-    if (merged.kind !== "text") return { kind: merged.kind };
-    const result = await deps.write(merged.text, external);
+    if (merged.kind !== "text") return { kind: merged.kind, hash: external.hash };
+    const result = await deps.write(merged.text, external, merged.keepOurs === true);
+    if (deps.gone() && !result.ok) return { kind: "gone" };
     if (result.ok) return { kind: "written", result, ours, asked: merged.asked };
     if (!deps.changedAgain(result)) return { kind: "failed", result };
   }
@@ -263,6 +281,7 @@ export async function mergeRestoredDraft(
   { base, draft, file }: { base: string; draft: string; file: string },
   choose: typeof chooseMergeRegions = chooseMergeRegions
 ): Promise<string | undefined> {
-  const merged = await mergeThree({ base, ours: draft, theirs: file }, choose);
+  // 減り方を訊いてやめたら、前と同じくふつうに合わせる（両方が残る。「合わせられない」と言って、片方を捨てる窓へ進めない）
+  const merged = await mergeThree({ base, ours: draft, theirs: file }, choose, true);
   return merged.kind === "text" ? merged.text : undefined;
 }

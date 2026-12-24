@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
+import { FAKE_WORKS, listFakeFiles, openWithWorks, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **右傍線は、変換中に用語を探し直さない**（2026-11-30 作者の答え「1：変換中は用語を探し直さない」。統合の設計書 6.34.5。
@@ -33,15 +33,19 @@ const sisterMarked = (page: Page) =>
     return span ? span.closest("[class*='term'], .term, [data-term]") !== null || /term/.test(span.className) : false;
   });
 
+/** 「届いた。」のあとを押して、受け口に焦点を入れる（字は描き直しで入れ替わるので、1度で見つけて測る） */
+async function tapAfterArrived(page: Page): Promise<void> {
+  const point = await page.locator("#msEditor").evaluate((el) => {
+    const r = el.querySelector('[data-i="9"]')!.getBoundingClientRect();
+    return el.classList.contains("vertical") ? { x: r.x + r.width / 2, y: r.y + r.height * 0.2 } : { x: r.x + r.width * 0.2, y: r.y + r.height / 2 };
+  });
+  await page.mouse.click(point.x, point.y);
+}
+
 for (const build of ["sink", "ec"] as const) {
   test(`${build === "sink" ? "受け口" : "EditContext"}の作り：変換中は用語を探し直さず、用語の色はずれずに残る。確定すると探し直す`, async ({ page }) => {
     await openRight(page, build);
-    // 「届いた。」のあとを押して、受け口に焦点を入れる
-    const point = await page.locator("#msEditor").evaluate((el) => {
-      const r = el.querySelector('[data-i="9"]')!.getBoundingClientRect();
-      return el.classList.contains("vertical") ? { x: r.x + r.width / 2, y: r.y + r.height * 0.2 } : { x: r.x + r.width * 0.2, y: r.y + r.height / 2 };
-    });
-    await page.mouse.click(point.x, point.y);
+    await tapAfterArrived(page);
     await expect.poll(() => sisterMarked(page)).toBe(true);
     const before = await scans(page);
     expect(before).toBeGreaterThan(0);
@@ -57,5 +61,23 @@ for (const build of ["sink", "ec"] as const) {
     await expect(page.locator("#msEditor")).toContainText("愛鵜");
     await expect.poll(() => scans(page)).toBeGreaterThan(before);
     expect(await sisterMarked(page)).toBe(true);
+  });
+}
+
+// 引継ぎ書 373章：右傍線の面の変換中の字は、確定するまで本文に無い
+for (const build of ["sink", "ec"] as const) {
+  test(`${build === "sink" ? "受け口" : "EditContext"}の作り：変換中に話の一覧へ戻っても、打っていた字が保存される`, async ({ page }) => {
+    await openRight(page, build);
+    await tapAfterArrived(page);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.imeSetComposition", { text: "あいう", selectionStart: 3, selectionEnd: 3 });
+    await expect(page.locator("#msEditor")).toContainText("あいう");
+    await page.evaluate(() => (location.hash = "#/works"));
+    await expect(page.locator(".work-card").first()).toBeVisible();
+    await cdp.detach();
+    const stories = (await listFakeFiles(page, "")).filter((path) => path.includes("/本文/") && !path.includes("recovery"));
+    const texts = await Promise.all(stories.map((path) => readFakeFile(page, path)));
+    // 1度だけ入る
+    expect(texts.map((text) => (text ?? "").split("あいう").length - 1).reduce((sum, count) => sum + count, 0)).toBe(1);
   });
 }

@@ -30,8 +30,11 @@ import {
   renderSinkHtml,
   shiftPastHeld,
   shiftRangePastHeld,
+  settleTaken,
   sinkDisplayState,
+  takeComposition,
   type SinkState,
+  type TakenComposition,
 } from "./imeSinkModel";
 
 /**
@@ -256,10 +259,12 @@ export function mountImeSinkPane(
     pendingSpace = undefined;
     log("空白キーでの動きが始まったので、直前の空白1字は入れない");
   };
+  /** 確定の合図を待たずに本文へ移した字。遅れて来る合図で、2度入れない */
+  let taken: TakenComposition | undefined;
   /** 受け口の中身を読んで、まだ当てていないことを本文に当て、受け口を空にする（変換していないときだけ） */
   const commit = () => {
     composeEnding = false;
-    if (state.composing) return;
+    if (state.composing || taken) return;
     const { backspaces, forwards, inserted } = readSinkValue(sink.value, consumed, lines);
     resetSink();
     flushSpace();
@@ -283,7 +288,10 @@ export function mountImeSinkPane(
     changed();
   };
 
+  // 焦点が入り直したら、前の変換はもう終わっている（合図が来なかったときに、次の字を止めない）
+  sink.addEventListener("focus", () => (taken = undefined));
   sink.addEventListener("compositionstart", () => {
+    taken = undefined;
     flushSpace();
     // 打ち始めたら写している動きを終える。残すと、変換中の字を ⌫ で消したあとの受け口の位置（端へ飛んで縮めた 1 など）を
     // 写し、原稿のカーソルが8字前へ跳んだ（2026-12-03 Mac の 0.2.48 の記録 44 → 36。引継ぎ書 246章）
@@ -303,6 +311,7 @@ export function mountImeSinkPane(
   });
   sink.addEventListener("compositionupdate", (e) => {
     if (trial !== "hold") log(`変換中の字「${e.data ?? ""}」（受け口の中身 ${sink.value.length}字・選び ${sink.selectionStart}-${sink.selectionEnd}）`);
+    if (taken) return;
     state = { ...state, compText: e.data ?? "" };
     render();
   });
@@ -310,7 +319,8 @@ export function mountImeSinkPane(
     // 確定の字は、その場で data から本文へ移す。受け口を空にするのは、次の変換が始まっていないときだけ
     // （端末によって compositionend と input の順が違うので、少し待ってから受け口の残りを読む）
     const data = e.data ?? "";
-    state = commitSinkValue({ ...state, composing: false, compText: "" }, data);
+    state = taken ? settleTaken(state, taken, data) : commitSinkValue({ ...state, composing: false, compText: "" }, data);
+    taken = undefined;
     consumed += data.length;
     if (data) log(`確定「${data}」（受け口）`);
     // 描き直しの中で、待たせていたカーソル送りもする（変換が終わったので）
@@ -619,6 +629,13 @@ export function mountImeSinkPane(
     },
     isComposing: () => state.composing,
     settleHeld: flushSpace,
+    takeComposition() {
+      const done = takeComposition(state);
+      if (!done) return;
+      ({ state, taken } = done);
+      log(`確定「${taken.text}」（合図を待たない）`);
+      changed();
+    },
     setTextAt(next: string, caret: number) {
       resetSink();
       rebasePending(next);

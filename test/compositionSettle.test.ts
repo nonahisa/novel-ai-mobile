@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { whenSettled } from "../src/app/compositionSettle";
+import { stillComposing, trackCommitting, waitCommitted, whenSettled } from "../src/app/compositionSettle";
 
 /** 変換が終わるまで待つ（引継ぎ書 367章） */
 class Doc extends EventTarget {
@@ -16,7 +16,7 @@ function setup(composing = true) {
   const host = new Host();
   const doc = new Doc();
   const state = { composing, gone: false, done: false };
-  void whenSettled(host as unknown as Node, () => state.composing, () => state.gone, doc as unknown as Document).then(() => (state.done = true));
+  void whenSettled(host as unknown as Node, () => state.composing, () => state.gone, () => false, doc as unknown as Document).then(() => (state.done = true));
   return { host, doc, state };
 }
 
@@ -60,8 +60,49 @@ test("印だけが残ったまま焦点が外れている・裏に回ってい�
     if (how === "焦点") doc.activeElement = undefined;
     else doc.visibilityState = "hidden";
     let done = false;
-    void whenSettled(new Host() as unknown as Node, () => true, () => false, doc as unknown as Document).then(() => (done = true));
+    void whenSettled(new Host() as unknown as Node, () => true, () => false, () => false, doc as unknown as Document).then(() => (done = true));
     await vi.advanceTimersByTimeAsync(0);
     expect(done, how).toBe(true);
   }
+});
+test("確定の直後に待ち始めても、確定した字が本文へ入りきるまで済まない。焦点が外れても同じ", async () => {
+  for (const focused of [true, false]) {
+    const host = new Host() as unknown as HTMLElement;
+    const doc = new Doc() as unknown as Document;
+    if (!focused) (doc as unknown as Doc).activeElement = undefined;
+    const committing = trackCommitting(host);
+    host.dispatchEvent(new Event("compositionend"));
+    expect(stillComposing(host, () => false, committing, doc)).toBe(true);
+    let done = false;
+    void whenSettled(host, () => false, () => false, committing, doc).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(20);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(done).toBe(true);
+    expect(stillComposing(host, () => false, committing, doc)).toBe(false);
+  }
+});
+test("話を離れるとき：合図が焦点より遅れて来ても待つ。来なければ 0.4秒で「まだ変換中」と答える。変換していなければすぐ", async () => {
+  const host = new Host() as unknown as HTMLElement;
+  const committing = trackCommitting(host);
+  let composing = true;
+  let answer: boolean | undefined;
+  void waitCommitted(() => composing, committing).then((value) => (answer = value));
+  await vi.advanceTimersByTimeAsync(30);
+  expect(answer).toBeUndefined();
+  composing = false;
+  host.dispatchEvent(new Event("compositionend"));
+  await vi.advanceTimersByTimeAsync(30);
+  expect(answer).toBeUndefined(); // 字が入りきるまで
+  await vi.advanceTimersByTimeAsync(60);
+  expect(answer).toBe(true);
+
+  let late: boolean | undefined;
+  void waitCommitted(() => true, () => false).then((value) => (late = value));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(late).toBe(false);
+  let idle = false;
+  void waitCommitted(() => false, () => false).then(() => (idle = true));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(idle).toBe(true);
 });

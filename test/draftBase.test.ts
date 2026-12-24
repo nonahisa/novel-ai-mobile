@@ -55,6 +55,20 @@ test("末尾の空行がいくつ在っても、git の側で見分ける。改�
     expect(await wasSavedBefore({ store, fs, path: STORY }, draft), JSON.stringify(draft)).toBe(same);
   }
 });
+test("末尾に改行の無い話（保存で改行を全部外す）・BOM 付きの話も、git の側で見分ける。退避を読めなければ訊く側", async () => {
+  const { backend, fs, store } = await setup();
+  await backend.writeFile(`/${STORY}`, utf8("一\n二"));
+  await git.add({ fs, dir: "/作品", filepath: "本文/第1話.txt" });
+  expect(await wasSavedBefore({ store, fs, path: STORY }, "一\n二\n\n\n")).toBe(true);
+  await backend.writeFile(`/${STORY}`, new Uint8Array([0xef, 0xbb, 0xbf, ...utf8("三\n")]));
+  await git.add({ fs, dir: "/作品", filepath: "本文/第1話.txt" });
+  expect(await wasSavedBefore({ store, fs, path: STORY }, "三\n")).toBe(true);
+  const original = await readTextFile(store, STORY);
+  await writeTextFilePreservingFormat(store, STORY, "四\n", original, original.hash);
+  const readFile = store.readFile.bind(store);
+  store.readFile = async (path) => (path.endsWith(".bak") ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+  expect(await wasSavedBefore({ store, fs, path: STORY }, "別の字\n")).toBe(true);
+});
 test("git を待ちきれない・読めないときは「保存していない」と言わない（合わせずに訊く）。待ちは全体で1つ", async () => {
   for (const broken of [async () => new Promise<never>(() => undefined), async () => Promise.reject(new Error("読めない（作り物）"))]) {
     const { backend, fs, store } = await setup();

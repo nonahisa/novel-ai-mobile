@@ -164,7 +164,7 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
     const original = await options.findBase(kept.base, kept.blob).catch(() => undefined);
     // 末尾の改行だけを打った書きかけは、保存した版と見分けられないので、消し忘れを疑わずに合わせる
     const bare = (text: string) => text.replace(/\n+$/, "");
-    const stale = original !== undefined && bare(original) !== bare(kept.text) && ((await options.alreadySaved?.(kept.text).catch(() => false)) ?? false);
+    const stale = original !== undefined && bare(original) !== bare(kept.text) && ((await options.alreadySaved?.(kept.text).catch(() => true)) ?? false);
     if (left()) return gone;
     if (original !== undefined && !stale) merged = await options.mergeRestore({ base: original, draft: kept.text, file: opened.text });
   }

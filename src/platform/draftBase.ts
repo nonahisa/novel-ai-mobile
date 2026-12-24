@@ -47,19 +47,19 @@ async function fromGit({ fs, base = "", path, until = Date.now() + GIT_WAIT_MS }
   return Promise.race([read, late]).finally(() => clearTimeout(timer));
 }
 
-/** 退避の字（新しい順。読めない物は飛ばす） */
-async function* recoveries({ store, path }: Place): AsyncGenerator<string> {
+/** 退避の字（新しい順。読めない物は undefined） */
+async function* recoveries({ store, path }: Place): AsyncGenerator<string | undefined> {
   const folder = joinStorePath(dirname(path), RECOVERY_DIRECTORY_NAME);
   const key = sha256Text(normalizeStorePath(path));
   const names = await store.listFiles(folder).catch(() => [] as string[]);
   for (const name of names.filter((one) => one.startsWith(`${key}-`) && one.endsWith(".bak")).sort().reverse()) {
     const bytes = await store.readFile(joinStorePath(folder, name)).catch(() => undefined);
-    if (bytes) yield decodeBytes(bytes).text;
+    yield bytes && decodeBytes(bytes).text;
   }
 }
 
 export async function findDraftBase({ hash, blob, ...place }: DraftBaseQuery): Promise<string | undefined> {
-  for await (const text of recoveries(place)) if (sha256Text(text) === hash) return text;
+  for await (const text of recoveries(place)) if (text !== undefined && sha256Text(text) === hash) return text;
   const bytes = blob ? await fromGit(place, blob) : undefined;
   if (!bytes || bytes === "unsure") return undefined;
   const { text } = decodeBytes(bytes);
@@ -73,11 +73,13 @@ export async function findDraftBase({ hash, blob, ...place }: DraftBaseQuery): P
 export async function wasSavedBefore(place: Place, draft: string): Promise<boolean> {
   // 保存は末尾の改行をそろえるので、改行1つまでの違いは同じとみなす
   const lf = draft.replace(/\r\n?/g, "\n");
-  const forms = [...new Set([lf, `${lf}\n`, lf.replace(/\n$/, "")])];
-  for await (const text of recoveries(place)) if (forms.includes(text.replace(/\r\n?/g, "\n"))) return true;
+  // 末尾に改行の無い話は、改行を全部外して書く
+  const forms = [...new Set([lf, `${lf}\n`, lf.replace(/\n$/, ""), lf.replace(/\n+$/, "")])];
+  for await (const text of recoveries(place)) if (text === undefined || forms.includes(text.replace(/\r\n?/g, "\n"))) return true;
   const limited = { ...place, until: place.until ?? Date.now() + GIT_WAIT_MS };
   for (const text of forms) {
-    for (const form of new Set([text, text.replace(/\n/g, "\r\n")])) {
+    const crlf = text.replace(/\n/g, "\r\n");
+    for (const form of new Set([text, crlf, `\uFEFF${text}`, `\uFEFF${crlf}`])) {
       const { oid } = await git.hashBlob({ object: new TextEncoder().encode(form) });
       // 待ちきれない・読めないなら、保存していないとは言えない（合わせずに訊く側へ）
       if ((await fromGit(limited, oid)) !== undefined) return true;

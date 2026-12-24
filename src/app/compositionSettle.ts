@@ -1,3 +1,6 @@
+/** 確定の知らせから、右傍線の受け口が残りの字を本文へ入れ終えるまで（`imeSinkPane.ts` は次の番で入れる） */
+const COMMIT_MS = 50;
+
 /**
  * **変換が終わるまで待つ**（引継ぎ書 367章。2026-12-24 作者の答え「入れる」）。外の変更と合わせる前・合わせた本文を欄へ入れる前に使う。
  * 左傍線の欄では変換中のかなも欄の中身なので、待たないと、確定前のかなが合わせた本文に入って保存され、欄の書き換えで変換も途切れる。
@@ -5,8 +8,14 @@
  * 変換していなければすぐ済む。`compositionend` が来ない端末に備え、欄から焦点が外れた・アプリが裏に回った・話を離れたときも済んだとみなす。
  * 時間では切らない（長く考えている変換を途切れさせない）
  */
-export function whenSettled(host: EventTarget, composing: () => boolean, gone: () => boolean, doc: Document = document): Promise<void> {
-  if (!composing()) return Promise.resolve();
+/** 欄が見えていて、焦点が中にあり、変換中か（焦点が外れた・裏に回ったのに印だけ残った端末では、終わったとみなす） */
+export function stillComposing(host: Node, composing: () => boolean, doc: Document = document): boolean {
+  return composing() && doc.visibilityState !== "hidden" && host.contains(doc.activeElement);
+}
+
+export function whenSettled(host: Node, composing: () => boolean, gone: () => boolean, doc: Document = document): Promise<void> {
+  const busy = () => stillComposing(host, composing, doc);
+  if (!busy()) return Promise.resolve();
   return new Promise((resolve) => {
     const finish = () => {
       clearInterval(timer);
@@ -16,11 +25,11 @@ export function whenSettled(host: EventTarget, composing: () => boolean, gone: (
       resolve();
     };
     // 欄の聞き手が確定した字を本文へ入れたあとに見る。続けて次の変換が始まっていたら待ち続ける
-    const onEnd = () => void setTimeout(() => !composing() && finish(), 0);
+    const onEnd = () => void setTimeout(() => !busy() && finish(), COMMIT_MS);
     const onHidden = () => {
       if (doc.visibilityState === "hidden") finish();
     };
-    const timer = setInterval(() => (gone() || !composing()) && finish(), 500);
+    const timer = setInterval(() => (gone() || !busy()) && finish(), 500);
     host.addEventListener("compositionend", onEnd, true);
     host.addEventListener("focusout", finish, true);
     doc.addEventListener("visibilitychange", onHidden);

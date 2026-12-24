@@ -59,7 +59,11 @@ export function mergeSettingsTexts(input: { path: string; base: string; ours: st
   if (changed(ours) && changed(theirs) && CHAPTER_KEYS.some((key) => !same(ours[key], theirs[key]))) return undefined;
   for (const key of new Set([...Object.keys(base), ...Object.keys(ours), ...Object.keys(theirs)])) {
     if (key === "updatedAt" || same(ours[key], theirs[key])) continue;
-    if (key === "appearedChapters" && onlyAdded(base[key], ours[key]) && onlyAdded(base[key], theirs[key])) continue;
+    if (key === "appearedChapters" && onlyAdded(base[key], ours[key]) && onlyAdded(base[key], theirs[key])) {
+      // 統合の部品は和にする。部品の側が変わっても気づけるよう、両側の話が全部入ったかを確かめる
+      if (onlyAdded(ours[key], merged[key]) && onlyAdded(theirs[key], merged[key])) continue;
+      return undefined;
+    }
     const [byOurs, byTheirs] = [!same(base[key], ours[key]), !same(base[key], theirs[key])];
     if (byOurs && byTheirs) return undefined;
     if (!same(merged[key], byOurs ? ours[key] : theirs[key])) return undefined;

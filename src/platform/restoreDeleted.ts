@@ -3,6 +3,7 @@ import git from "isomorphic-git";
 import { FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 import { gitCache } from "./gitCache";
 import type { createGitFs } from "./gitFs";
+import type { RescueResult } from "./rescueLost";
 import { readTouched } from "./touchedPaths";
 import { isRecoveryPath } from "./workPush";
 
@@ -82,6 +83,29 @@ async function missing(store: FileStore, path: string): Promise<boolean> {
     if (error instanceof FileNotFoundError) return true;
     throw error;
   }
+}
+
+/** 端末に残った新しい中身の調べ（`rescueLost.ts`）のあとで、前に同期した中身で戻してよい物を分ける。道はリポジトリの中の道 */
+export interface RestorePlan {
+  /** 残っていた中身で、もう戻った */
+  back: string[];
+  /** ［あとで］と答えた。戻さない */
+  later: string[];
+  /** 残っている中身を、書けない・読めなかった。古い中身で戻すと、残っている新しい字が二度と訊かれなくなるので、戻さない */
+  stuck: string[];
+  /** 前に同期した中身で戻す */
+  wanted: string[];
+}
+export function planRestore(repo: string, paths: readonly string[], rescued: RescueResult, postponed: ReadonlySet<string>): RestorePlan {
+  const plan: RestorePlan = { back: [], later: [], stuck: [], wanted: [] };
+  for (const path of paths) {
+    const full = `${repo}/${path}`.normalize("NFC");
+    if (rescued.restored.includes(full)) plan.back.push(path);
+    else if (postponed.has(full)) plan.later.push(path);
+    else if (rescued.failed?.includes(full) || (rescued.again && rescued.unsure.includes(full))) plan.stuck.push(path);
+    else plan.wanted.push(path);
+  }
+  return plan;
 }
 
 export interface RestoreResult {

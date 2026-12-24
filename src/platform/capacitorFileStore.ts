@@ -30,6 +30,11 @@ export function onStoreChange(listener: (path: string) => void): () => void {
   changeListeners.add(listener);
   return () => changeListeners.delete(listener);
 }
+/** 消し終えた物を知らせる先（`deletedPaths.ts` の控え。置き場の根からの道） */
+let deletionRecorder: ((path: string) => Promise<void>) | undefined;
+export function setDeletionRecorder(record: ((path: string) => Promise<void>) | undefined): void {
+  deletionRecorder = record;
+}
 function notifyChange(path: string): void {
   for (const listener of changeListeners) {
     try {
@@ -124,6 +129,7 @@ export class CapacitorFileStore implements FileStore {
     } finally {
       notifyChange(path);
     }
+    await deletionRecorder?.(normalizeStorePath(path)).catch(() => undefined);
   }
 
   async createDirectory(path: string): Promise<void> {

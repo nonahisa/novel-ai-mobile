@@ -622,6 +622,15 @@ describe("指摘対象外の記録がぶつかったら、語で足し合わせ�
     expect((await collectChanges(fs, DIR, [])).map((change) => change.path)).toEqual([FILE]);
   });
 
+  test("設定フォルダーの名前が「設定」でない作品でも、足し合わせる", async () => {
+    const { fs, theirs, io } = await setup();
+    const file = "資料/keep_words.json";
+    await theirs({ [file]: words("はよ") });
+    await writeWork(fs, file, words("ほな"));
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated", kept: [file] });
+    expect(wordsIn(textOf(await readWork(fs, file)))).toEqual(["ほな", "はよ"]);
+  });
+
   test("並びだけが違うときは、あちらの並びになり、送る物を作らない（2台で別々に合わせても、記録が増え続けない）", async () => {
     const { fs, theirs, io } = await setup();
     await theirs({ [FILE]: words("はよ", "ほな") });

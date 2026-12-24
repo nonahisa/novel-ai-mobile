@@ -71,7 +71,7 @@ describe("手で書いた、まれな形", () => {
     expect(await readKeepWords(store, SETTINGS)).toMatchObject([{ word: "はよ" }]);
   });
   it("読めない訳に、部品の英語を出さない", async () => {
-    for (const broken of ["", '{"words":[null]}', "{壊れ"]) {
+    for (const broken of ["", "{壊れ"]) {
       const store = new MemoryFileStore();
       put(store, broken);
       const list = await readKeepWordList(store, SETTINGS);
@@ -80,6 +80,15 @@ describe("手で書いた、まれな形", () => {
       expect(await text(store)).toBe(broken);
     }
   });
+});
+
+it("形の違う件が混ざっていても、ほかの語は読める。足す・外すときも、その件を落とさない", async () => {
+  const store = new MemoryFileStore();
+  put(store, '{"words":[null,{"note":"語が無い"},"はよ"]}');
+  expect(await readKeepWordList(store, SETTINGS)).toMatchObject({ kind: "words", words: [{ word: "はよ" }] });
+  expect((await addKeepWord(store, SETTINGS, "ほな", "")).kind).toBe("changed");
+  expect((await removeKeepWord(store, SETTINGS, "はよ")).kind).toBe("changed");
+  expect(JSON.parse((await text(store))!).words).toEqual([null, { note: "語が無い" }, expect.objectContaining({ word: "ほな" })]);
 });
 
 describe("一覧の描き方", () => {

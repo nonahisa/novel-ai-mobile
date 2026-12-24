@@ -434,6 +434,27 @@ export class MemoryGitFsBackend implements GitFsBackend {
     this.dirs.add(key);
   }
 
+  async renameDirectory(from: string, to: string): Promise<void> {
+    const source = normalizeGitPath(from);
+    const target = normalizeGitPath(to);
+    if (!this.dirs.has(source) || !this.dirs.has(parentOf(target))) throw fsError("ENOENT", from);
+    if (this.dirs.has(target) || this.files.has(target)) throw fsError("EEXIST", to);
+    const moved = (key: string) => (key === source || key.startsWith(`${source}/`) ? target + key.slice(source.length) : undefined);
+    for (const key of [...this.dirs]) {
+      const next = moved(key);
+      if (next === undefined) continue;
+      this.dirs.delete(key);
+      this.dirs.add(next);
+    }
+    for (const [key, bytes] of [...this.files]) {
+      const next = moved(key);
+      if (next === undefined) continue;
+      this.files.delete(key);
+      this.files.set(next, bytes);
+      this.times.set(next, this.times.get(key) ?? 0);
+    }
+  }
+
   async rmdir(path: string): Promise<void> {
     const key = normalizeGitPath(path);
     if (!this.dirs.has(key)) throw fsError("ENOENT", path);

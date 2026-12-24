@@ -149,6 +149,24 @@ describe("打って保存する", () => {
     expect(await journalText(store)).toBe("姉から手紙が届いた。妹へ。\n");
   });
 
+  test("裏に回ったときの変換中の字は、控えにだけ書く。止められたら次に戻り、戻って来たら控えを片づける", async () => {
+    const FILE_TEXT = "姉から手紙が届いた。\n";
+    const { store, session } = await setup(FILE_TEXT);
+    const drafts = async () => (await store.listDirectory(".novelai-drafts").catch(() => [])).length;
+    await session.keepDraft("姉からあいう手紙が届いた。\n");
+    expect(new TextDecoder().decode(await store.readFile(FILE))).toBe(FILE_TEXT);
+    expect(await drafts()).toBe(1);
+    // ここで止められて開き直すと、変換中だった字が戻る
+    const again = await openEpisode(store, FILE, { visibility: new FakeVisibility() });
+    expect(again.ok && [again.session.restored, again.session.text()]).toEqual([true, "姉からあいう手紙が届いた。\n"]);
+    if (again.ok) again.session.dispose();
+    // 止められずに戻って来た
+    session.resumeDraft();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await drafts()).toBe(0);
+    session.dispose();
+  });
+
   test("保存した字へ打ち戻したら、控えを消す", async () => {
     const { store, session } = await open();
     session.edit("姉から手紙が届いた。あ\n");

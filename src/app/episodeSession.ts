@@ -47,6 +47,10 @@ export interface EpisodeSession {
   status(): AutoSaveStatus;
   /** 画面で打ったとき */
   edit(text: string): void;
+  /** 裏に回ったとき：まだ本文に無い変換中の字を挟んだ本文を、控えにだけ書く（そのまま端末に止められても残る） */
+  keepDraft(text: string): Promise<void>;
+  /** 戻って来たとき：控えを、いまの書きかけに合わせ直す */
+  resumeDraft(): void;
   /** いま保存する（話を移るとき）。控えも書くか消す */
   flush(): Promise<AutoSaveStatus>;
   onStatusChange(listener: (status: AutoSaveStatus) => void): () => void;
@@ -296,6 +300,8 @@ function wrap(
     return status;
   };
   const detachBackground = background?.(() => void flush());
+  /** 控えに、変換中の字を挟んだ本文を書いているか */
+  let kept = false;
 
   return {
     path,
@@ -304,7 +310,22 @@ function wrap(
     baseText: () => autoSave.savedText(),
     discardDraft: () => journal.clear(),
     status: () => autoSave.status(),
+    async keepDraft(text) {
+      kept = true;
+      // 保存が済むと控えを消すので、そのあとに書く
+      await flush();
+      if (!kept) return;
+      journal.note(text);
+      await journal.flush();
+    },
+    resumeDraft() {
+      if (!kept) return;
+      kept = false;
+      if (autoSave.status() === "保存済み") void journal.clear();
+      else journal.note(autoSave.draft());
+    },
     edit(text) {
+      kept = false;
       autoSave.edit(text);
       if (autoSave.status() === "保存済み") void journal.clear();
       else journal.note(text);

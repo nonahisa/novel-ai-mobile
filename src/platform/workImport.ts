@@ -171,6 +171,8 @@ export async function importWork(input: {
   const base = input.base ?? "";
   const dir = `${base}/${root}`;
   const fs = createGitFs(backend);
+  // 前に退けたままの物を先に片づける（この作品の物なら、元の名前へ戻してから見る）
+  const kept = await settleAsides(backend, base);
   let half = false;
   try {
     if (await backend.stat(dir)) {
@@ -196,7 +198,6 @@ export async function importWork(input: {
   active.add(making);
   active.add(asideName);
   try {
-    const kept = await settleAsides(backend, base);
     for (const left of await backend.readdir(base || "/").catch(() => [] as string[])) {
       if (left.startsWith(IMPORTING_PREFIX) && !active.has(left)) await removeTree(backend, `${base}/${left}`).catch(() => undefined);
     }
@@ -208,27 +209,25 @@ export async function importWork(input: {
       token: input.token,
       ...(input.onProgress ? { onProgress: input.onProgress } : {}),
     });
-    if (!backend.renameDirectory) throw new Error("名前を替えられない置き場です");
     if (!half) {
-      if (await backend.stat(dir)) return { kind: "exists", root };
-      await backend.renameDirectory(`${base}/${making}`, dir);
+      if (!(await moveInTurn(backend, `${base}/${making}`, dir))) return { kind: "exists", root };
       return { kind: "imported", root, ...(kept.length > 0 ? { kept } : {}) };
     }
     const seen = new Map<string, string>();
     kept.push(...(await carryLocalEdits(backend, dir, `${base}/${making}`, seen)));
     // 半端な物を隠し名へ退けてから出す。出せなければ元へ戻す（戻せなければ、次に起こしたとき・取り寄せるときに戻す）
     const aside = `${base}/${asideName}`;
-    await backend.renameDirectory(dir, aside);
+    if (!(await moveInTurn(backend, dir, aside))) throw new Error("前の物を退けられませんでした");
     try {
-      await backend.renameDirectory(`${base}/${making}`, dir);
+      if (!(await moveInTurn(backend, `${base}/${making}`, dir))) throw new Error("同じ名前の物が置かれたので、入れ替えていません");
     } catch (error) {
-      await backend.renameDirectory(aside, dir).catch(() => undefined);
+      await moveInTurn(backend, aside, dir).catch(() => undefined);
       throw error;
     }
     // 写しているあいだに保存された字も移してから消す。移せなければ残す（次の取り寄せで、もう一度照らす）
     try {
       kept.push(...(await carryLocalEdits(backend, aside, dir, seen)));
-      await removeTree(backend, aside);
+      await discard(backend, base, aside);
     } catch (error) {
       noteFailure("GitHub から追加（前の物の片づけ）", error, { 作品: root });
     }
@@ -257,16 +256,37 @@ const asideRoot = (name: string): string => name.slice(ASIDE_PREFIX.length + 37)
 /** いま使っている物（触らない） */
 const active = new Set<string>();
 
+let moves: Promise<unknown> = Promise.resolve();
+/**
+ * フォルダーの名前を替える。置き先が在れば替えずに false。端末の部品は、置き先を消してから替えることがあるので（`atomicReplace.ts`）、
+ * 必ず先に見る。見てから替えるまでに、ほかの入れ替えが割り込まないよう、1つずつ並べる（端末の約束が返らないこともあるので、待つのは10秒まで）
+ */
+function moveInTurn(backend: GitFsBackend, from: string, to: string): Promise<boolean> {
+  const step = async () => {
+    if (!backend.renameDirectory) throw new Error("名前を替えられない置き場です");
+    if (await backend.stat(to)) return false;
+    await backend.renameDirectory(from, to);
+    return true;
+  };
+  const run = Promise.race([moves, new Promise((resolve) => setTimeout(resolve, 10_000))]).then(step);
+  moves = run.catch(() => undefined);
+  return run;
+}
+
+/** 照らし終えた物を捨てる。先に作りかけの名前へ替える（消している途中で止まっても、欠けた作品として戻さない） */
+async function discard(backend: GitFsBackend, base: string, path: string): Promise<void> {
+  const trash = `${base}/${IMPORTING_PREFIX}${crypto.randomUUID()}`;
+  if (await moveInTurn(backend, path, trash)) await removeTree(backend, trash).catch(() => undefined);
+}
+
 /** 退けたまま止まった作品を、元の名前へ戻す（アプリを起こしたとき・取り寄せの前）。戻した作品の名前を返す */
 export async function restoreAsides(backend: GitFsBackend, base = ""): Promise<string[]> {
   const restored: string[] = [];
   for (const name of await backend.readdir(base || "/").catch(() => [] as string[])) {
     const root = name.startsWith(ASIDE_PREFIX) && !active.has(name) ? asideRoot(name) : "";
-    if (!root || !backend.renameDirectory) continue;
+    if (!root) continue;
     try {
-      if (await backend.stat(`${base}/${root}`)) continue;
-      await backend.renameDirectory(`${base}/${name}`, `${base}/${root}`);
-      restored.push(root);
+      if (await moveInTurn(backend, `${base}/${name}`, `${base}/${root}`)) restored.push(root);
     } catch (error) {
       noteFailure("退けた作品を戻す", error, { 作品: root });
     }
@@ -286,7 +306,7 @@ async function settleAsides(backend: GitFsBackend, base: string): Promise<string
       const origin = await originOf(backend, `${base}/${name}`);
       if (!root || !origin || origin !== (await originOf(backend, `${base}/${root}`))) continue;
       kept.push(...(await carryLocalEdits(backend, `${base}/${name}`, `${base}/${root}`)));
-      await removeTree(backend, `${base}/${name}`);
+      await discard(backend, base, `${base}/${name}`);
     } catch (error) {
       noteFailure("退けた作品の片づけ", error, { 作品: root });
     }

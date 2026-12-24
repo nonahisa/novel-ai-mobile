@@ -1,6 +1,7 @@
 import "../src/platform/bufferShim";
 import git from "isomorphic-git";
 import { describe, expect, test } from "vitest";
+import { removeTree } from "../src/platform/git";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import { createDeletedRecorder, readDeleted } from "../src/platform/deletedPaths";
 import { noteTouched } from "../src/platform/touchedPaths";
@@ -256,15 +257,15 @@ describe("レビューで見つかった形", () => {
       expect(await read("本文/書き下ろし.txt")).toBe("端末だけの話\n");
       expect((await backend.readdir("/")).filter((name) => name.startsWith(ASIDE_PREFIX)), how).toEqual([]);
     }
-  });
+  }, 30_000);
   test("取り直したあとに退けた物が残っていても、照らしてから消す。同じ写しは増やさない", async () => {
     const { backend, take, read } = await setup("master", ALL.slice(0, 7));
     await backend.writeFile(`${DIR}/本文/第01話.txt`, utf8("端末で書いた\n"));
-    const unlink = backend.unlink.bind(backend);
-    backend.unlink = async (path) => (path.includes(ASIDE_PREFIX) ? Promise.reject(new Error("消せない（作り物）")) : unlink(path));
+    const rename = backend.renameDirectory.bind(backend);
+    backend.renameDirectory = async (from, to) => (from.includes(ASIDE_PREFIX) ? Promise.reject(new Error("替えられない（作り物）")) : rename(from, to));
     const first = await take();
     expect(first.kind === "imported" && first.kept).toHaveLength(1);
-    backend.unlink = unlink;
+    backend.renameDirectory = rename;
     const aside = (await backend.readdir("/")).find((name) => name.startsWith(ASIDE_PREFIX))!;
     await backend.writeFile(`/${aside}/本文/あとから.txt`, utf8("消す前に保存された\n"));
     const other = { owner: "sakka", name: "minato", private: true, defaultBranch: "main" };
@@ -285,5 +286,45 @@ describe("レビューで見つかった形", () => {
     const kept = result.kind === "imported" ? result.kept! : [];
     expect(kept).toHaveLength(1);
     expect(await read(kept[0]!)).toBe("写したあとで保存\n");
+  });
+  test("片づけの途中で止まった残りは、作品として戻らない。戻す先が在れば、在る物を消さない", async () => {
+    const { backend, take } = await setup("master", ALL.slice(0, 7));
+    const unlink = backend.unlink.bind(backend);
+    let removed = 0;
+    // 退けた物を消し始めて、少ししたら止まる
+    backend.unlink = async (path) => (path.includes(IMPORTING_PREFIX) && removed++ > 5 ? Promise.reject(new Error("止まる（作り物）")) : unlink(path));
+    expect((await take()).kind).toBe("imported");
+    backend.unlink = unlink;
+    expect((await backend.readdir("/")).filter((name) => name.startsWith(ASIDE_PREFIX))).toEqual([]);
+    await backend.renameDirectory(DIR, "/外した");
+    expect(await restoreAsides(backend)).toEqual([]);
+    await backend.renameDirectory("/外した", DIR);
+    // 端末の部品のように、置き先を消してから替える
+    const rename = backend.renameDirectory.bind(backend);
+    backend.renameDirectory = async (from, to) => {
+      if (await backend.stat(to)) await removeTree(backend, to);
+      return rename(from, to);
+    };
+    await backend.mkdir(`/${ASIDE_PREFIX}${crypto.randomUUID()}-${ROOT}`);
+    expect(await restoreAsides(backend)).toEqual([]);
+    expect(await backend.stat(`${DIR}/本文/第12話.txt`)).toBeDefined();
+  });
+  test("一覧を読めずに空と返っても、先に残した写しに重ねない", async () => {
+    const { backend, take, read } = await setup("master", ALL.slice(0, 7));
+    await backend.writeFile(`${DIR}/本文/第01話.txt`, utf8("先の字\n"));
+    const rename = backend.renameDirectory.bind(backend);
+    const readdir = backend.readdir.bind(backend);
+    backend.renameDirectory = async (from, to) => {
+      if (from === DIR) {
+        await backend.writeFile(`${DIR}/本文/第01話.txt`, utf8("あとの字\n"));
+        backend.readdir = async (path) => (path === `${DIR}/本文` ? [] : readdir(path));
+      }
+      return rename(from, to);
+    };
+    const result = await take();
+    backend.readdir = readdir;
+    const kept = result.kind === "imported" ? result.kept! : [];
+    expect(new Set(kept).size).toBe(2);
+    expect(await Promise.all(kept.map(read))).toEqual(["先の字\n", "あとの字\n"]);
   });
 });

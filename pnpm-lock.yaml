@@ -801,7 +801,7 @@ packages:
     hasBin: true
 
   novel-ai-assistant@https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/967d9a8d41771db9156070afb60bb56b0e12c555:
-    resolution: {gitHosted: true, tarball: https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/967d9a8d41771db9156070afb60bb56b0e12c555}
+    resolution: {gitHosted: true, integrity: sha512-gekZ9zwp559FEu2/ahh7qFR2UIDnR3twSJjluqpT4g2+gG09+6k/GDVs1+Hx+JpxyWx8WCahIdPA0Xh1Zm+TWw==, tarball: https://codeload.github.com/nonahisa/novel-ai-assistant/tar.gz/967d9a8d41771db9156070afb60bb56b0e12c555}
     version: 1.32.3
     engines: {vscode: ^1.90.0}
 

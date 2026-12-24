@@ -1,3 +1,4 @@
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import "./bufferShim";
 import git from "isomorphic-git";
 import {
@@ -296,8 +297,8 @@ const cloneUrl = (ref: GithubRepoRef) => `https://github.com/${ref.owner}/${ref.
 async function writeSite(store: FileStore, workRoot: string, record: Record<string, unknown>, site: { remoteUrl: string; editorLogin?: string; formerEditorLogin?: string }): Promise<void> {
   const path = joinStorePath(workRoot, EDITING_SITE_PATH);
   const bytes = new TextEncoder().encode(editingSiteFileText(withEditingSite(record, site)));
-  const existed = (await readIfAny(store, path)) !== undefined;
-  if (existed) return store.writeFile(path, bytes, { mode: "overwrite" });
+  const before = await readIfAny(store, path);
+  if (before) return store.writeFile(path, bytes, { mode: "overwrite", expectedHash: hashBytes(before) });
   await store.createDirectory(path.slice(0, path.lastIndexOf("/"))).catch(() => undefined);
   await store.writeFile(path, bytes, { mode: "create" });
 }

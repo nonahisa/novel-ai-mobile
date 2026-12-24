@@ -5,7 +5,7 @@ import git from "isomorphic-git";
 import { sideFileName } from "novel-ai-assistant/src/core/conflictFile";
 import { decodeBytes, type TextFileContent } from "novel-ai-assistant/src/core/textDecode";
 import { hashBytes } from "novel-ai-assistant/src/core/hash";
-import { FileChangedError, FileExistsError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
+import { FileChangedError, FileExistsError, FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 import type { createGitFs } from "./gitFs";
 import { gitHttp } from "./gitHttp";
 import { POSTING_FILE, mergeProposalJsonl } from "../shared";
@@ -353,11 +353,18 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   const incoming = plan.entries.filter((entry) => entry.kind === "theirs_only");
   for (const entry of [...incoming.filter((item) => !late(item.path)), ...incoming.filter((item) => late(item.path))]) {
     // 書く直前にもう一度読む（分けたあとに打った字を潰さない）。照らしたバイト列のハッシュを添え、置き場が置く直前にも照らす
-    if ((await worktreeOid(fs, dir, entry.path)) !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
     const storePath = joinStorePath(storeDir, entry.path);
     let expectedHash: string | undefined;
-    if (entry.base !== null) {
-      const now = await store.readFile(storePath);
+    if (entry.base === null) {
+      if ((await worktreeOid(fs, dir, entry.path)) !== null) return { kind: "changed_meanwhile", path: entry.path };
+    } else {
+      let now: Uint8Array;
+      try {
+        now = await store.readFile(storePath);
+      } catch (error) {
+        if (error instanceof FileNotFoundError) return { kind: "changed_meanwhile", path: entry.path };
+        throw error;
+      }
       if ((await git.hashBlob({ object: now })).oid !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
       expectedHash = hashBytes(now);
     }
@@ -375,7 +382,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
         }
       }
     } catch (error) {
-      if (error instanceof FileChangedError) return { kind: "changed_meanwhile", path: entry.path };
+      if (error instanceof FileChangedError || error instanceof FileNotFoundError) return { kind: "changed_meanwhile", path: entry.path };
       throw error;
     }
     taken.push(entry.path);

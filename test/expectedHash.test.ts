@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { planChapter, saveChapter } from "../src/app/newChapter";
 import { replaceViaTemp, type ReplaceOps } from "../src/platform/atomicReplace";
+import { mergeCopyLedgers } from "../src/platform/editorCopy";
 import { appendLedger } from "../src/platform/editorLedger";
+import { renameEpisodeWithLedgers } from "../src/platform/episodeRename";
 import { FileChangedError, type WriteOptions } from "../src/platform/fileStore";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
@@ -81,13 +83,37 @@ describe("使う側", () => {
       expect(textOf(store.peek(STORY))).toBe("外で書いた字\n");
     }
   });
-  it("台帳の書き足し・章立ては、投げて、外で足された行を潰さない", async () => {
+  it("話の名前替え：写したあとに書かれた字を、旧い名前ごと消さない。新しいほうを片づけて止まる", async () => {
+    const store = new RacyStore();
+    store.putExternally("作品/.aiwriter/config.json", utf8("{}"));
+    store.putExternally(STORY, utf8("前\n"));
+    store.race = { path: STORY, text: "外で書いた字\n" };
+    const outcome = await renameEpisodeWithLedgers({ store, root: "作品", path: STORY, subtitle: "灯台" }).catch(() => ({ ok: false }));
+    expect(outcome.ok).toBe(false);
+    expect(await store.listFiles("作品/本文")).toEqual(["第1話.txt"]);
+    expect(textOf(store.peek(STORY))).toBe("外で書いた字\n");
+  });
+  it("編集部の写しを混ぜる：そのあいだに足された作者の行を潰さない", async () => {
+    const store = new RacyStore();
+    const ledger = "作品/.aiwriter/proposals/proposals.jsonl";
+    store.putExternally(ledger, utf8('{"id":"1"}\n'));
+    store.race = { path: ledger, text: '{"id":"1"}\n{"id":"作者の採否"}\n' };
+    await expect(mergeCopyLedgers(store, "作品", { proposals: '{"id":"2"}\n', locks: "", history: "" }, "editor")).rejects.toBeInstanceOf(FileChangedError);
+    expect(textOf(store.peek(ledger))).toContain("作者の採否");
+  });
+  it("台帳の書き足しは、1度だけ読み直して両方の行を残す。続けて変わったら投げる。章立ては投げて止まる", async () => {
     const store = new RacyStore();
     const ledger = "作品/.aiwriter/proposals.jsonl";
     store.putExternally(ledger, utf8('{"id":1}\n'));
     store.race = { path: ledger, text: '{"id":1}\n{"id":2}\n' };
-    await expect(appendLedger(store, "作品", ".aiwriter/proposals.jsonl", [{ id: 3 }])).rejects.toBeInstanceOf(FileChangedError);
-    expect(textOf(store.peek(ledger))).toBe('{"id":1}\n{"id":2}\n');
+    await appendLedger(store, "作品", ".aiwriter/proposals.jsonl", [{ id: 3 }]);
+    expect(textOf(store.peek(ledger))).toBe('{"id":1}\n{"id":2}\n{"id":3}\n');
+    const write = store.writeFile.bind(store);
+    let n = 3;
+    store.writeFile = async (path, bytes, options) => (store.putExternally(ledger, utf8(`{"id":${++n}}\n`)), write(path, bytes, options));
+    await expect(appendLedger(store, "作品", ".aiwriter/proposals.jsonl", [{ id: 9 }])).rejects.toBeInstanceOf(FileChangedError);
+    expect(textOf(store.peek(ledger))).toBe('{"id":5}\n');
+    store.writeFile = write;
 
     store.putExternally("作品/.aiwriter/config.json", utf8("{}"));
     store.putExternally(STORY, utf8("一\n"));

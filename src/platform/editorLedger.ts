@@ -11,7 +11,7 @@ import {
   type FileLock,
 } from "../shared";
 import { hashBytes } from "novel-ai-assistant/src/core/hash";
-import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
+import { FileChangedError, FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 
 /**
  * **編集部の台帳（`.aiwriter/` の下の 1行1件の `.jsonl`）へ足す**（設計書 13.4・13.5。段 4-3〜）。
@@ -27,7 +27,7 @@ import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 export const LOCKS_PATH = `${LEDGER_DIRECTORY}/${LOCK_DIRECTORY}/${LOCK_FILE}`;
 
 /** 台帳のうしろへ行を足す。無ければ作る（フォルダーも） */
-export async function appendLedger(store: FileStore, workRoot: string, relative: string, records: readonly unknown[]): Promise<void> {
+export async function appendLedger(store: FileStore, workRoot: string, relative: string, records: readonly unknown[], again = true): Promise<void> {
   if (records.length === 0) return;
   const path = joinStorePath(workRoot, relative);
   let existing: Uint8Array | undefined;
@@ -37,7 +37,13 @@ export async function appendLedger(store: FileStore, workRoot: string, relative:
     if (!(error instanceof FileNotFoundError)) throw error;
   }
   if (existing) {
-    await store.writeFile(path, appendJsonlBytes(existing, records), { mode: "overwrite", expectedHash: hashBytes(existing) });
+    try {
+      await store.writeFile(path, appendJsonlBytes(existing, records), { mode: "overwrite", expectedHash: hashBytes(existing) });
+    } catch (error) {
+      // 読んでから書くまでに行が足された：行を足すだけなので、1度だけ読み直してやり直す
+      if (!again || !(error instanceof FileChangedError)) throw error;
+      return appendLedger(store, workRoot, relative, records, false);
+    }
     return;
   }
   const folder = path.slice(0, path.lastIndexOf("/"));

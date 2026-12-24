@@ -1,3 +1,4 @@
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import {
   BOOK_DIR,
   BOOK_FILE,
@@ -139,7 +140,8 @@ async function moveFile(store: FileStore, from: string, to: string): Promise<voi
     throw new Error("新しい名前のファイルの中身を確かめられなかったので、名前を変えませんでした");
   }
   try {
-    await store.deleteFile(from);
+    // 写したあとに書かれた字を、旧い名前ごと消さない（違えば投げて、下で新しいほうを片づける）
+    await store.deleteFile(from, { expectedHash: hashBytes(bytes) });
   } catch (error) {
     await store.deleteFile(to).catch(() => undefined);
     throw error;

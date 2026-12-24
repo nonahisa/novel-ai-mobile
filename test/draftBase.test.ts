@@ -47,11 +47,28 @@ test("控えの字が、前に同期した版か退避に在るか（末尾の�
   expect(await wasSavedBefore({ store, path: STORY }, "もと\n二行\n")).toBe(true);
   expect(await wasSavedBefore({ store, path: STORY }, "別の字\n")).toBe(false);
 });
+test("末尾の空行がいくつ在っても、git の側で見分ける。改行1つまでの違いは同じ、2つ違えば別", async () => {
+  const { backend, fs, store } = await setup();
+  await backend.writeFile(`/${STORY}`, utf8("一\n\n\n"));
+  await git.add({ fs, dir: "/作品", filepath: "本文/第1話.txt" });
+  for (const [draft, same] of [["一\n\n\n", true], ["一\n\n", true], ["一\n\n\n\n", true], ["一", false]] as const) {
+    expect(await wasSavedBefore({ store, fs, path: STORY }, draft), JSON.stringify(draft)).toBe(same);
+  }
+});
+test("git を待ちきれない・読めないときは「保存していない」と言わない（合わせずに訊く）。待ちは全体で1つ", async () => {
+  for (const broken of [async () => new Promise<never>(() => undefined), async () => Promise.reject(new Error("読めない（作り物）"))]) {
+    const { backend, fs, store } = await setup();
+    backend.readFile = broken;
+    const started = Date.now();
+    expect(await wasSavedBefore({ store, fs, path: STORY, until: Date.now() + 40 }, "別の字\n")).toBe(true);
+    expect(Date.now() - started).toBeLessThan(400);
+  }
+});
 test("git の読みが遅ければ、待ちすぎずに undefined（今までどおり訊く）", async () => {
   const { fs, store, oid, hash, backend } = await setup();
   await backend.writeFile(`/${STORY}`, utf8("あちら\n"));
   backend.readFile = async () => new Promise(() => undefined);
-  expect(await findDraftBase({ store, fs, path: STORY, hash, blob: oid, waitMs: 20 })).toBeUndefined();
+  expect(await findDraftBase({ store, fs, path: STORY, hash, blob: oid, until: Date.now() + 20 })).toBeUndefined();
 });
 test("ハッシュの合わない物は返さない。どこにも無ければ undefined", async () => {
   const { fs, store, oid } = await setup();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <title>GitHub 無しの作品の案</title>
-<!-- GitHub とつながずに作品を作り、あとからつなぐ画面の案（2026-12-24）。絵だけで、押せない。色と形はアプリの本物の CSS を読む。中身は作り物 -->
+<!-- GitHub とつながずに作品を作り、あとからつなぐ画面の案（2026-12-24。作者の答え「クラウドに置く／この端末だけ → Google ドライブ／GitHub」）。絵だけで、押せない。色と形はアプリの本物の CSS を読む。中身は作り物 -->
 <link rel="stylesheet" href="../../src/style.css" />
 <link rel="stylesheet" href="../../src/looks.css" />
 <style>
@@ -30,19 +30,18 @@
 </head>
 <body>
 <div class="row" id="make">
-  <div><h3>作り方 案A：題だけ。つなぐのは、いつでもあとから</h3><div class="dev"><header class="appbar"><span class="appbar-title">作品</span></header>
-    <div class="veil"><div class="dialog"><p class="dialog-message">作品の題</p><input value="灯台守の手紙" /><p class="only">この端末だけに置きます。アプリを消したり端末をなくしたりすると、戻せません。</p><div class="dialog-actions"><button>やめる</button><button class="primary">作る</button></div></div></div></div></div>
-  <div><h3>作り方 案B：作るときに、置き場を選ぶ</h3><div class="dev"><header class="appbar"><span class="appbar-title">作品</span></header>
-    <div class="veil"><div class="dialog dialog-stacked"><p class="dialog-message">「灯台守の手紙」の置き場</p><div class="dialog-actions"><button class="primary">GitHub にも置く</button><button>この端末だけに置く</button><button>やめる</button></div><p class="only" style="margin-bottom:0">この端末だけだと、アプリを消したり端末をなくしたりしたときに戻せません。</p></div></div></div></div>
-  <div><h3>［作る］のあと（A・B とも）：すぐ1話目</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">001</span></header><div class="text"></div></div></div>
+  <div><h3>① 題を入れる</h3><div class="dev"><header class="appbar"><span class="appbar-title">作品</span></header><div class="veil"><div class="dialog"><p class="dialog-message">作品の題</p><input value="灯台守の手紙" /><div class="dialog-actions" style="margin-top:14px"><button>やめる</button><button class="primary">次へ</button></div></div></div></div></div>
+  <div><h3>② 置き場を選ぶ</h3><div class="dev"><header class="appbar"><span class="appbar-title">作品</span></header><div class="veil"><div class="dialog dialog-stacked"><p class="dialog-message">「灯台守の手紙」の置き場</p><div class="dialog-actions"><button class="primary">クラウドに置く</button><button>この端末だけ</button><button>やめる</button></div><p class="only" style="margin-bottom:0">［この端末だけ］は、控えがこの端末にしか残りません。アプリを消したり端末をなくしたりすると、戻せません。</p></div></div></div></div>
+  <div><h3>③ クラウドなら、どこに（ドライブが出来たあと）</h3><div class="dev"><header class="appbar"><span class="appbar-title">作品</span></header><div class="veil"><div class="dialog dialog-stacked"><p class="dialog-message">どのクラウドに置きますか</p><div class="dialog-actions"><button>Google ドライブ</button><button>GitHub</button><button>戻る</button></div></div></div></div></div>
+</div>
+<div class="row" id="wait">
+  <div><h3>ドライブがまだの間 案ア：②から GitHub と書き、③は出さない</h3><div class="dev"><header class="appbar"><span class="appbar-title">作品</span></header><div class="veil"><div class="dialog dialog-stacked"><p class="dialog-message">「灯台守の手紙」の置き場</p><div class="dialog-actions"><button class="primary">クラウド（GitHub）に置く</button><button>この端末だけ</button><button>やめる</button></div><p class="only" style="margin-bottom:0">［この端末だけ］は、控えがこの端末にしか残りません。アプリを消したり端末をなくしたりすると、戻せません。</p></div></div></div></div>
+  <div><h3>ドライブがまだの間 案イ：③を出し、ドライブは「準備中」</h3><div class="dev"><header class="appbar"><span class="appbar-title">作品</span></header><div class="veil"><div class="dialog dialog-stacked"><p class="dialog-message">どのクラウドに置きますか</p><div class="dialog-actions"><button disabled style="opacity:.45">Google ドライブ（準備中）</button><button>GitHub</button><button>戻る</button></div></div></div></div></div>
 </div>
 <div class="row" id="after">
-  <div><h3>作品の一覧：札で分かるように</h3><div class="dev"><header class="appbar"><span class="appbar-title">作品</span></header>
-    <div class="cards"><div class="card"><b>灯台守の手紙</b><p>3話・5,120字</p><span class="flag warn">この端末だけ</span></div><div class="card"><b>霧の港</b><p>24話・61,300字</p><span class="flag ok">同期　送り済み</span></div></div><button class="fab">＋</button></div></div>
-  <div><h3>［この端末だけ］を押すと</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">同期・灯台守の手紙</span></header>
-    <div class="page"><p><span class="flag warn">この端末だけ</span></p><button class="primary">GitHub とつなぐ</button><button class="ghost">書き出す（ZIP）</button><p style="font-size:13px;color:var(--muted)">最後に書き出した日：なし</p></div></div></div>
-  <div><h3>［GitHub とつなぐ］を押すと</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">同期・灯台守の手紙</span></header>
-    <div class="veil"><div class="dialog"><p class="dialog-message">GitHub に非公開のリポジトリ「toudaimori」を作って、つなぎます。
+  <div><h3>作ったあと：一覧の札</h3><div class="dev"><header class="appbar"><span class="appbar-title">作品</span></header><div class="cards"><div class="card"><b>灯台守の手紙</b><p>3話・5,120字</p><span class="flag warn">この端末だけ</span></div><div class="card"><b>霧の港</b><p>24話・61,300字</p><span class="flag ok">同期　送り済み</span></div></div><button class="fab">＋</button></div></div>
+  <div><h3>［この端末だけ］を押すと</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">同期・灯台守の手紙</span></header><div class="page"><p><span class="flag warn">この端末だけ</span></p><button class="primary">クラウドに置く</button><button class="ghost">書き出す（ZIP）</button><p style="font-size:13px;color:var(--muted)">最後に書き出した日：なし</p></div></div></div>
+  <div><h3>あとからつなぐ前の確かめ</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">同期・灯台守の手紙</span></header><div class="veil"><div class="dialog"><p class="dialog-message">「灯台守の手紙」を GitHub に置きます。非公開のリポジトリ「toudaimori」を作ります。
 本文は変わりません。送るのは、［GitHub へ送信］を押したときです。</p><div class="dialog-actions"><button>やめる</button><button class="primary">つなぐ</button></div></div></div></div></div>
 </div>
 </body></html>

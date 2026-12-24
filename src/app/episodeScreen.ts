@@ -1,4 +1,4 @@
-import { findDraftBase, wasSavedBefore } from "../platform/draftBase";
+import { GIT_WAIT_MS, findDraftBase, wasSavedBefore } from "../platform/draftBase";
 import type { createGitFs } from "../platform/gitFs";
 import { decodeBytes } from "../shared";
 import { stillComposing, whenSettled } from "./compositionSettle";
@@ -2285,34 +2285,37 @@ export function mountEpisodeScreen(
   };
   const draftGit = options.gitFs ? { fs: options.gitFs() } : {};
   /** 話を開くときの頼み方（はじめと、合わせたあとの開き直しで同じ） */
-  const sessionOptions = (): OpenEpisodeOptions => ({
-    confirmRestore,
-    stillWanted: () => !destroyed && options.stillHere(),
-    findBase: (hash, blob) => findDraftBase({ store, ...draftGit, path, hash, ...(blob ? { blob } : {}) }),
-    alreadySaved: (draft) => wasSavedBefore({ store, ...draftGit, path }, draft),
-    mergeRestore: async (input) => {
-      const merged = await mergeRestoredDraft(input);
-      if (merged !== undefined) restoredNotice = "書きかけと、ほかで変わった分を合わせました";
-      return merged;
-    },
-    // 校閲中は書きかけの控えに触れない（戻さず・消さず・訊かない。外れてから開いたときに今までどおり）
-    ...(reviewLock ? { holdDraft: true } : {}),
-    background: appBackground,
-    onJournalError: (kind, error) => {
-      noteFailure(`書きかけの控え（${{ read: "読む", write: "書く", clear: "消す" }[kind]}）`, error);
-      // 消せなくても字は失わない（次に開いたとき、同じなら消える・違えば訊く）
-      if (kind === "clear") return;
-      // 書けない知らせは、話を開いているあいだに1度だけ（打つたびに出さない）
-      if (kind === "write" && journalWarned) return;
-      if (kind === "write") journalWarned = true;
-      void tell(
-        kind === "read"
-          ? "この話の、前の書きかけの控えを読めませんでした。控えはそのまま残しています。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
-          : "書きかけの控えを書けません（端末の空きが足りないのかもしれません）。\n打った字は、保存されるまで残らないことがあります"
-      );
-    },
-    ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
-  });
+  const sessionOptions = (): OpenEpisodeOptions => {
+    const until = Date.now() + GIT_WAIT_MS;
+    return {
+      confirmRestore,
+      stillWanted: () => !destroyed && options.stillHere(),
+      findBase: (hash, blob) => findDraftBase({ store, ...draftGit, path, until, hash, ...(blob ? { blob } : {}) }),
+      alreadySaved: (draft) => wasSavedBefore({ store, ...draftGit, path, until }, draft),
+      mergeRestore: async (input) => {
+        const merged = await mergeRestoredDraft(input);
+        if (merged !== undefined) restoredNotice = "書きかけと、ほかで変わった分を合わせました";
+        return merged;
+      },
+      // 校閲中は書きかけの控えに触れない（戻さず・消さず・訊かない。外れてから開いたときに今までどおり）
+      ...(reviewLock ? { holdDraft: true } : {}),
+      background: appBackground,
+      onJournalError: (kind, error) => {
+        noteFailure(`書きかけの控え（${{ read: "読む", write: "書く", clear: "消す" }[kind]}）`, error);
+        // 消せなくても字は失わない（次に開いたとき、同じなら消える・違えば訊く）
+        if (kind === "clear") return;
+        // 書けない知らせは、話を開いているあいだに1度だけ（打つたびに出さない）
+        if (kind === "write" && journalWarned) return;
+        if (kind === "write") journalWarned = true;
+        void tell(
+          kind === "read"
+            ? "この話の、前の書きかけの控えを読めませんでした。控えはそのまま残しています。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
+            : "書きかけの控えを書けません（端末の空きが足りないのかもしれません）。\n打った字は、保存されるまで残らないことがあります"
+        );
+      },
+      ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
+    };
+  };
   /**
    * 開いた係を画面につなぐ。`from` は、外の変更と合わせて書いたあとの開き直しのとき、合わせる元にした書きかけ（そのあとに打ち足した字を、
    * 合わせた本文へもう一度合わせる）

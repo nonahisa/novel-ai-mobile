@@ -40,7 +40,7 @@ const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/") +
  * `allBefore` は前の版にあった道（送る範囲の中）、`allDeleted` は消したことになる道（**名前を替えただけの物は、呼ぶ側で除く**）。
  * 多すぎなければ undefined。多すぎるときは、多すぎるフォルダーの分だけでなく、消える物を全部返す（作者が全部見て決める）
  */
-export function massDeletion(allBefore: readonly string[], allDeleted: readonly string[]): MassDeletion | undefined {
+export function massDeletion(allBefore: readonly string[], allDeleted: readonly string[], suspicious: ReadonlySet<string> = new Set()): MassDeletion | undefined {
   const before = allBefore.filter((path) => !isWaiting(path));
   const deleted = allDeleted.filter((path) => !isWaiting(path));
   const count = (paths: readonly string[]) => {
@@ -52,7 +52,8 @@ export function massDeletion(allBefore: readonly string[], allDeleted: readonly 
     return counts;
   };
   const had = count(before);
-  const tooMany = [...count(deleted)].some(([key, gone]) => gone * 2 >= (had.get(key) ?? gone) && (key.startsWith("話") || gone >= 2));
+  // 保存の途中で止まって無くなったのかもしれない物（`rescueLost.ts`）は、1つでも訊く
+  const tooMany = deleted.some((path) => suspicious.has(path.normalize("NFC"))) || [...count(deleted)].some(([key, gone]) => gone * 2 >= (had.get(key) ?? gone) && (key.startsWith("話") || gone >= 2));
   if (!tooMany) return undefined;
   return { stories: deleted.filter(isStory), others: deleted.filter((path) => !isStory(path)) };
 }

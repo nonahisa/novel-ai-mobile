@@ -130,6 +130,8 @@ export interface WorkPushInput extends RepoRef {
    * （作者が見ていない全体同期などで、端末の読み違いを GitHub へ広げない）
    */
   confirmMassDelete?: (found: MassDeletion) => Promise<boolean>;
+  /** 消えていたら、数が少なくても確かめる道（リポジトリの中の道。保存の途中で無くなったのかもしれない物。`rescueLost.ts`） */
+  askDeleted?: readonly string[];
   /** 送れた版を手元へ取り込む（省けば git の取得）。テストで替える */
   adopt?: (commit: string) => Promise<void>;
   fetcher?: ApiFetch;
@@ -192,13 +194,15 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
   const deleted = changes.flatMap((change) => ("deleted" in change ? [change.path] : []));
   if (deleted.length === 0) return undefined;
   const added = new Set(changes.flatMap((change) => ("deleted" in change ? [] : [change.oid])));
+  const asked = new Set((input.askDeleted ?? []).map((path) => path.normalize("NFC")));
   const gone: string[] = [];
   for (const path of deleted) {
     const oid = added.size > 0 ? await headBlobOid(fs, dir, head, path) : undefined;
-    if (!oid || !added.has(oid)) gone.push(path);
+    // 無くなったのかもしれない物は、同じ中身の別ファイル（［両方残す］の写しなど）が在っても、名前替えとみなさない
+    if (!oid || !added.has(oid) || asked.has(path.normalize("NFC"))) gone.push(path);
   }
   const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => !isRecoveryPath(path) && (!filter || filter(path)));
-  return massDeletion(before, gone);
+  return massDeletion(before, gone, asked);
 }
 
 /** 索引の中身の名前が、前の版と違う道（原稿は読まない。大きい書庫で1件ずつそろえ直すと、分の単位で止まって見える） */

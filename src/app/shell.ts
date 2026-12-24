@@ -42,7 +42,7 @@ import {
   saveFailureMessage,
   type TrialPrefs,
 } from "./tategakiDraft";
-import { askChoice, askText, chooseFrom, chooseMany, tell } from "./dialog";
+import { askChoice, askOrLater, askText, chooseFrom, chooseMany, tell } from "./dialog";
 import { checkEpisodeName, createEpisode, manuscriptFileNames, suggestEpisodeName } from "./newEpisode";
 import { planChapter, saveChapter } from "./newChapter";
 import { applyBodyFont, applyBodySize, DEFAULT_BODY_SIZE, parseBodyFont, readBodyFont, readBodySize, renderBodyFontSection, renderBodySizeSection, steppedBodySize, updateBodySizeSection, writeBodyFont, writeBodySize } from "./bodyFont";
@@ -132,6 +132,7 @@ import {
   sendWork,
   type SyncOutcome,
 } from "../platform/workSyncRun";
+import { rescueLostFiles, rescueQuestion, type RescueResult } from "../platform/rescueLost";
 import { noteFailure } from "../platform/failureLog";
 import { mountIssueReportScreen } from "./issueReportScreen";
 import { mountAloudSettings } from "./aloudSettings";
@@ -1045,6 +1046,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
               vault: secretVault(),
               undecidedConflicts: () => undecidedConflictPaths(store, episodeRoot),
             },
+            rescue: () => rescueOnce(store, episodeRoot).then(({ restored }) => restored.includes(route.path.normalize("NFC")), () => false),
             keepWord: (id) => keepProposalWord({ ...keepWordDeps(store, toast, () => busyRepos()), storage: globalThis.localStorage }, id),
             // 上のバーの［校正］：窓で選んだら、まとめ実行の画面へ（離れるときに書きかけは保存される。引継ぎ書 332章）
             runSuite: () => {
@@ -1362,7 +1364,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // 1回の取得ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     fetchOne: (root, token) =>
       timed(`自動の受信：${root}`, () =>
-        fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store, fastForwardOnly: true, timing: stageTiming(`自動の受信：${root}`) }).then(afterIntegrated(store, root))
+        fetchAfterRescue({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store, fastForwardOnly: true, timing: stageTiming(`自動の受信：${root}`) }).then(afterIntegrated(store, root))
       ),
     canRun: () => {
       const kind = parseRoute(location.hash).kind;
@@ -1457,7 +1459,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         listRepos: gitRepos,
         token: githubToken,
         fetchOne: (root, token) =>
-          fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store }).then(afterIntegrated(store, root)),
+          fetchAfterRescue({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store }).then(afterIntegrated(store, root)),
         canRun: () => !leaveGuard && onWorkList(),
       })
         .then((result) => {
@@ -1673,7 +1675,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           return repos.filter((_, index) => kinds[index] === true);
         },
         token: githubToken,
-        fetchOne: (root, token) => fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store }).then(afterIntegrated(store, root)),
+        fetchOne: (root, token) => fetchAfterRescue({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store }).then(afterIntegrated(store, root)),
         canRun: () => !leaveGuard,
       });
       for (const failure of result.failures) noteFailure("編集者メニューの受け取り", failure.text, { 種別: failure.kind, 作品: failure.root });
@@ -1730,7 +1732,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   };
   /** 編集部の作品の受信（早送りに限らない。台帳の .jsonl は両側の行を残す。編集者メニューの受け取りと同じ形） */
   const receiveEditorWork = (workRoot: string, token: string): Promise<SyncOutcome> =>
-    fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root: workRoot, token, store }).then(afterIntegrated(store, workRoot));
+    fetchAfterRescue({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root: workRoot, token, store }).then(afterIntegrated(store, workRoot));
   /**
    * 台帳だけを送る（2. で範囲を知らせる・6. で返す）。送れたかを返す。
    * 送ったあと手元へ取り込めなければ、その場で受信する（2. と 6. のあいだに受信が無くても 6. が止まらない。引継ぎ書 287章の不具合1）
@@ -1971,7 +1973,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           token: githubToken,
           fetchOne: (root, token) =>
             timed(`全体同期の受信：${root}`, () =>
-              fetchWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store, timing: stageTiming(`全体同期の受信：${root}`) }).then(afterIntegrated(store, root))
+              fetchAfterRescue({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, store, timing: stageTiming(`全体同期の受信：${root}`) }).then(afterIntegrated(store, root))
             ),
           // 受信のあとに数えた送っていない話を、版の見出しにそのまま使う（数え直すと書庫ぜんぶをもう一度たどる）
           sendOne: (root, token, state) => timed(`全体同期の送信：${root}`, () => sendRepo(root, token, state)),
@@ -2292,6 +2294,64 @@ async function isEditorRepo(root: string): Promise<boolean> {
  * 作品（`作品` か `書庫` か `書庫/作品`）を GitHub へ送る。同期の画面の［GitHub へ送信］と全体同期で同じ送り方。
  * 版の見出しは送っていない話の名前（`state` が無ければ数え直す）
  */
+/**
+ * 保存の途中で止まって無くなったファイルを戻す（`rescueLost.ts`）。同じリポジトリの調べは、アプリを起こすたび1つにまとめる
+ * （一覧・受信・送信が重なっても、訊く窓は1つ）。調べに失敗したら投げる。次の機会にもう一度
+ */
+const rescues = new Map<string, Promise<RescueResult>>();
+/** ［あとで］と答えた物。次にアプリを起こすまで訊かない（一覧や受信のたびに同じ窓を出さない） */
+const rescueLater = new Set<string>();
+const fileTitle = (path: string) => path.slice(path.lastIndexOf("/") + 1).replace(/\.(txt|md|json)$/i, "");
+function rescueOnce(store: FileStore, root: string): Promise<RescueResult> {
+  const repo = root.split("/")[0]!;
+  if (!(store instanceof CapacitorFileStore)) return Promise.resolve({ restored: [], unsure: [] });
+  const known = rescues.get(repo);
+  if (known) return known;
+  // 話を開いて打てるあいだは窓を出さない（打っている途中に割り込まない）。次に調べたときに訊く
+  const ask = async (path: string, text: string) => {
+    if (rescueLater.has(path) || document.querySelector('#msHost:not([aria-busy="true"])')) return undefined;
+    const answer = await askOrLater(rescueQuestion(fileTitle(path), text), "戻す", "戻さない");
+    if (answer === undefined) rescueLater.add(path);
+    return answer;
+  };
+  const run = rescueLostFiles(store, createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), repo, { ask }).then(
+    (result) => {
+      if (result.again) rescues.delete(repo);
+      const names = (paths: readonly string[]) => `${paths.slice(0, 8).map((path) => `・${fileTitle(path)}`).join("\n")}${paths.length > 8 ? `\nほか ${paths.length - 8}件` : ""}`;
+      if (result.untold && result.untold.length > 0) {
+        void tell(`次のファイルが、この端末から無くなっています。前の保存が途中で止まったせいかもしれません。残っていた中身がどのファイルの物か決められないので、戻していません。自分で消したのなら、このままで構いません\n${names(result.untold)}`);
+      }
+      if (result.failed && result.failed.length > 0) {
+        noteFailure("無くなったファイルを戻す", "書けなかった", { 作品: repo, 数: String(result.failed.length) });
+        void tell(`無くなっていたファイルを戻せませんでした（空きが足りないのかもしれません）。中身は端末に残っていて、次に開いたときにもう一度戻します\n${names(result.failed)}`);
+      }
+      if (result.unsure.length > 0) noteFailure("無くなったファイルを戻す", "戻さなかったファイルが在る", { 作品: repo, 数: String(result.unsure.length) });
+      if (result.restored.length > 0) {
+        touchWorkList(repo);
+        noteFailure("無くなったファイルを戻す", "戻した", { 作品: repo, 数: String(result.restored.length) });
+        void tell(`前の保存が途中で止まって無くなっていたファイルを、元の場所に戻しました。中を見て確かめてください\n${names(result.restored)}`);
+      }
+      return result;
+    },
+    (error: unknown) => {
+      rescues.delete(repo);
+      noteFailure("無くなったファイルを戻す", error, { 作品: repo });
+      throw error;
+    }
+  );
+  rescues.set(repo, run);
+  return run;
+}
+/** 無くなったファイルを戻してから受信する（先に受信すると「こちらが消した」と見える）。調べられなければ受信しない */
+const fetchAfterRescue = async (deps: Parameters<typeof fetchWork>[0]): Promise<SyncOutcome> => {
+  try {
+    await rescueOnce(deps.store, deps.root);
+  } catch {
+    return { kind: "unchecked_loss" };
+  }
+  return fetchWork(deps);
+};
+
 async function sendRepo(
   root: string,
   token: string,
@@ -2308,9 +2368,18 @@ async function sendRepo(
     writeGithubUser(globalThis.localStorage, user);
   }
   if (!user) return { kind: "failed", reason: "offline" };
+  // 無くなったファイルを戻してから数える。戻せなかった物は、消した話に数えて黙って送らずに訊く
+  let rescued: RescueResult;
+  try {
+    rescued = await rescueOnce(new CapacitorFileStore(), root);
+  } catch {
+    return { kind: "unchecked_loss" };
+  }
+  if (rescued.restored.length > 0) state = undefined;
+  const askDeleted = rescued.unsure.map((path) => path.slice(path.indexOf("/") + 1));
   const unsent = (state ?? (await readWorkSync(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), root).catch(() => undefined)))?.unsent ?? [];
   const message = pushMessage(unsent.map((file) => file.path));
-  const outcome = await sendWork({ fs, root, token, author: githubIdentity(user.login, user.id), message, ...(confirmMassDelete ? { confirmMassDelete } : {}) });
+  const outcome = await sendWork({ fs, root, token, author: githubIdentity(user.login, user.id), message, ...(askDeleted.length > 0 ? { askDeleted } : {}), ...(confirmMassDelete ? { confirmMassDelete } : {}) });
   // 送ると最後の版の日（一覧の「最後に書いた日」）が変わる
   if (outcome.kind === "pushed") touchWorkList(root);
   return outcome;
@@ -2359,7 +2428,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     if (!token) return told(kind, { kind: "failed", reason: "sign_in_again" });
     // 1回の［取ってくる］［送る］ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     const fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true });
-    if (kind === "fetch") return told(kind, await fetchWork({ fs, root, token, store }).then(afterIntegrated(store, root)));
+    if (kind === "fetch") return told(kind, await fetchAfterRescue({ fs, root, token, store }).then(afterIntegrated(store, root)));
     // ［消していない］が先（焦点・背景・端末の［戻る］も送らない側）
     const confirm = (found: MassDeletion) => (stillHere() ? askChoice(massDeletionQuestion(found), MASS_DELETE_SEND, MASS_DELETE_KEEP, { stacked: true }) : Promise.resolve(false));
     return told(kind, await sendRepo(root, token, state === "unreadable" ? undefined : state, fs, confirm));
@@ -2686,6 +2755,8 @@ function worksTiming(line: string): void {
 }
 
 /** 話の一覧。題と字数は読み終えてから上のバーへ入れる（読む間はフォルダーの名前） */
+/** 戻した話を足して、話の一覧を読み直した作品（1度だけ） */
+const rescueShown = new Set<string>();
 function mountEpisodeList(screen: HTMLElement, store: FileStore, root: string, options: ScanOptions, stillHere: () => boolean, afterShown?: (slot: HTMLElement) => void): void {
   screen.innerHTML = `${renderAppBar(root, { back: true, subId: "workSummary" })}<div id="episodeSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#episodeSlot")!;
@@ -2694,6 +2765,13 @@ function mountEpisodeList(screen: HTMLElement, store: FileStore, root: string, o
     slot.innerHTML = html;
     slot.removeAttribute("aria-busy");
   };
+  // 無くなっていた話を戻したら、一覧を読み直す
+  void rescueOnce(store, root).then((rescued) => {
+    if (stillHere() && !rescueShown.has(root) && rescued.restored.some((path) => path.startsWith(`${root}/`))) {
+      rescueShown.add(root);
+      mountEpisodeList(screen, store, root, options, stillHere, afterShown);
+    }
+  }, () => undefined);
   scanWorkFolder(store, root, options).then(
     (work) => {
       if (!stillHere()) return;

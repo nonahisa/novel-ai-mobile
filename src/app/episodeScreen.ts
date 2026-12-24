@@ -857,6 +857,8 @@ export function mountEpisodeScreen(
     runSuite?: () => void;
     /** 横の板の指摘の［対象外］（その番号の指摘の、直す字を指摘対象外に足す。`keepWordScreen.ts`） */
     keepWord?: (id: string) => Promise<void>;
+    /** 話のファイルを読めなかったとき：前の保存の途中で無くなった物なら戻す（戻せたら true。`rescueLost.ts`） */
+    rescue?: () => Promise<boolean>;
     /** AI が使えない訳（使えない機能だけ）。［…］の AI の3つを灰色にし、押すと訳を出す（`aiReach.ts`） */
     aiBlocks?: (actions: readonly AiAction[]) => Promise<Map<AiAction, AiBlock>>;
     /** AIに相談（字を選んだときの帯と、上のバーの［…］から。`consultPanel.ts`） */
@@ -2236,7 +2238,17 @@ export function mountEpisodeScreen(
     const done = finishMerge(planned, picks, from);
     return done.ok ? done.text : keepLive(live);
   };
-  const startSession = async () => {
+  let rescueTried = false;
+  const showUnreadable = (result: { reason: string; detail?: string }): void => {
+    if (destroyed) return;
+    host.removeAttribute("aria-busy");
+    pane?.destroy();
+    pane = undefined;
+    host.innerHTML = `<p class="flag shu long work-warn">${escapeHtml(
+      result.reason === "conflict_markers" ? "⚠ 競合が残っているので開けません" : `⚠ 読めませんでした：${result.detail ?? ""}`
+    )}</p>`;
+  };
+  const startSession = async (): Promise<void> => {
     readOnly = (await options.editorWork?.catch(() => true)) ?? false;
     reviewLock = !readOnly && options.workRoot ? await reviewLockNoticeFor(store, options.workRoot, relPath) : undefined;
     if (destroyed || !options.stillHere()) return;
@@ -2267,15 +2279,12 @@ export function mountEpisodeScreen(
         if (result.ok) result.session.dispose();
         return;
       }
-      host.removeAttribute("aria-busy");
-      if (!result.ok) {
-        pane?.destroy();
-        pane = undefined;
-        host.innerHTML = `<p class="flag shu long work-warn">${escapeHtml(
-          result.reason === "conflict_markers" ? "⚠ 競合が残っているので開けません" : `⚠ 読めませんでした：${result.detail ?? ""}`
-        )}</p>`;
-        return;
+      if (!result.ok && result.reason === "unreadable" && options.rescue && !rescueTried) {
+        rescueTried = true;
+        return options.rescue().then((restored) => (restored ? startSession() : showUnreadable(result)));
       }
+      host.removeAttribute("aria-busy");
+      if (!result.ok) return showUnreadable(result);
       session = result.session;
       // 編集部の作品は、いままでの欄を読むだけで開く（打つ・貼る・取り消しができない。設計書 13.1）
       if ((readOnly || reviewLock) && !pane) {

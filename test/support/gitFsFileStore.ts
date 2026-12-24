@@ -58,8 +58,8 @@ export class GitFsFileStore implements FileStore {
     if ((await this.backend.stat(key))?.type !== "dir") throw new FileNotFoundError(path);
     const entries: StoreEntry[] = [];
     for (const name of await this.backend.readdir(key)) {
-      const type = (await this.backend.stat(`${key === "/" ? "" : key}/${name}`))?.type;
-      if (type) entries.push([name, type === "dir" ? "directory" : "file"]);
+      const stat = await this.backend.stat(`${key === "/" ? "" : key}/${name}`);
+      if (stat) entries.push(stat.type === "dir" ? [name, "directory"] : [name, "file", stat.mtimeMs]);
     }
     return entries;
   }

@@ -2,6 +2,8 @@ import "../src/platform/bufferShim";
 import git from "isomorphic-git";
 import { describe, expect, test } from "vitest";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
+import { createDeletedRecorder, readDeleted } from "../src/platform/deletedPaths";
+import { noteTouched } from "../src/platform/touchedPaths";
 import { isHalfImported } from "../src/platform/halfImport";
 import { IMPORTING_PREFIX, importWork, importedRoots, type CloneFn } from "../src/platform/workImport";
 import { fetchWork, githubIdentity, outcomeText, sendWork } from "../src/platform/workSyncRun";
@@ -45,7 +47,7 @@ async function setup(branch: string, placed?: readonly string[]) {
   await place(gh, fs, DIR, branch, placed);
   const deps = { fs, root: ROOT, base: "", token: "tkn" };
   const send = (confirmMassDelete?: () => Promise<boolean>) =>
-    sendWork({ ...deps, author: githubIdentity("sakka", 1), message: "送る", fetcher: gh.fetch, apiBase: "https://api.test", ...(confirmMassDelete ? { confirmMassDelete } : {}) });
+    sendWork({ ...deps, author: githubIdentity("sakka", 1), message: "送る", fetcher: gh.fetch, apiBase: "https://api.test", adopt: async () => gh.serveFetch(fs as never, DIR, 1), ...(confirmMassDelete ? { confirmMassDelete } : {}) });
   const clone: CloneFn = async ({ fs: target, dir }) => place(gh, target as typeof fs, dir, branch);
   const repo = { owner: "sakka", name: ROOT, private: true, defaultBranch: branch };
   const read = async (path: string) => new TextDecoder().decode(await backend.readFile(`${DIR}/${path}`));
@@ -157,8 +159,38 @@ test("置き終えた作品で、索引に無い物が端末にも無ければ�
   expect(Object.keys(await gh.files())).toHaveLength(ALL.length);
   // 作者が消したと答えたら送る
   expect((await send(async () => true)).kind).toBe("pushed");
-  // ふつうに1話だけ消したときは、今までどおり訊かずに送る
-  const plain = await setup("main");
-  await plain.backend.unlink(`${DIR}/本文/第12話.txt`);
-  expect((await plain.send()).kind).toBe("pushed");
+});
+
+test("無くなった物は、アプリで消した控えが無ければ1つでも訊く。控えが在れば訊かずに送り、送ったら控えを片づける", async () => {
+  for (const branch of ["main", "master"]) {
+    for (const [name, lost] of [["1話", ["本文/第12話.txt"]], ["設定だけ", ["設定/plot.md"]], ["半分以上", ALL.slice(5)]] as const) {
+      const label = `${branch}・${name}`;
+      const { gh, fs, backend, send } = await setup(branch);
+      for (const path of lost) await backend.unlink(`${DIR}/${path}`);
+      for (let press = 0; press < 3; press++) expect((await send()).kind, label).toBe("mass_delete");
+      expect(Object.keys(await gh.files()), label).toHaveLength(ALL.length);
+      if (name === "半分以上") continue; // 控えが在っても、多すぎるときは訊く
+      for (const path of lost) await backend.writeFile(`${DIR}/${path}`, utf8(FILES[path]!));
+      const record = createDeletedRecorder(fs);
+      for (const path of lost) {
+        await backend.unlink(`${DIR}/${path}`);
+        await record(`${ROOT}/${path}`);
+      }
+      expect((await send()).kind, label).toBe("pushed");
+      expect(Object.keys(await gh.files()), label).toHaveLength(ALL.length - lost.length);
+    }
+  }
+}, 30_000);
+test("消した控えは、作り直して送った物には効かない（あとで勝手に無くなったら訊く）", async () => {
+  const { fs, backend, send } = await setup("main");
+  const path = "本文/第12話.txt";
+  await backend.unlink(`${DIR}/${path}`);
+  await createDeletedRecorder(fs)(`${ROOT}/${path}`);
+  await backend.writeFile(`${DIR}/${path}`, utf8("書き直した\n"));
+  await noteTouched(fs, DIR, path);
+  const kept = await readDeleted(fs, DIR);
+  expect((await send()).kind).toBe("pushed");
+  await fs.promises.writeFile(`${DIR}/.git/novelai-deleted.json`, JSON.stringify(kept)); // 片づけられなかったことにする
+  await backend.unlink(`${DIR}/${path}`);
+  expect((await send()).kind).toBe("mass_delete");
 });

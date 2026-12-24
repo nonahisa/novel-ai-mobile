@@ -12,6 +12,7 @@ import {
 } from "./githubCommitApi";
 import { gitHttp } from "./gitHttp";
 import { noteFailure } from "./failureLog";
+import { withoutRecord } from "./deletedPaths";
 import { massDeletion, type MassDeletion } from "./massDelete";
 import { RECOVERY_DIRECTORY_NAME } from "./textFile";
 import type { createGitFs } from "./gitFs";
@@ -203,6 +204,8 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
     if (!oid || !added.has(oid) || asked.has(path.normalize("NFC"))) gone.push(path);
   }
   const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => !isRecoveryPath(path) && (!filter || filter(path)));
+  // アプリが消した控えの無い物は、どうして無くなったのか分からない：1つでも訊く
+  for (const path of await withoutRecord(fs, dir, head, gone)) asked.add(path.normalize("NFC"));
   return massDeletion(before, gone, asked);
 }
 

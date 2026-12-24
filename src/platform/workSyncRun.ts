@@ -4,6 +4,7 @@ import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import type { FileStore } from "./fileStore";
 import { nextAction, type ApiFailureKind, type ApiFetch, type CommitIdentity } from "./githubCommitApi";
+import { forgetDeleted } from "./deletedPaths";
 import { isHalfImported } from "./halfImport";
 import type { RemoteRelation } from "./fetchIncremental";
 import { isRewound } from "./rewoundRemote";
@@ -350,6 +351,7 @@ export async function sendWork(
     case "pushed":
       // 手元の枝が送った版になったら、送った作品の控えは要らない（書庫のほかの作品の控えは残す）
       if (result.adopted) await forgetTouched(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);
+      if (result.adopted) await forgetDeleted(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);
       return { kind: "pushed", adopted: result.adopted };
     case "nothing_to_push":
       return { kind: "nothing_to_push" };
@@ -431,6 +433,7 @@ async function sendLedgerOnce(
     case "pushed":
       // 手元の枝が送った版になったら、送った台帳の控えは要らない（sendWork と同じ）
       if (result.adopted) await forgetTouched(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);
+      if (result.adopted) await forgetDeleted(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);
       return { kind: "pushed", adopted: result.adopted };
     case "nothing_to_push":
       return { kind: "nothing_to_push" };

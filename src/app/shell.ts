@@ -6,7 +6,8 @@ import { mountUpdateScreen, runAutoUpdateCheck, type UpdateDeps } from "./update
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { createTrialLog } from "./trialLogFile";
 import { SHARED_VERSION } from "../shared";
-import { CapacitorFileStore, onStoreChange } from "../platform/capacitorFileStore";
+import { CapacitorFileStore, onStoreChange, setDeletionRecorder } from "../platform/capacitorFileStore";
+import { createDeletedRecorder } from "../platform/deletedPaths";
 import { createWorkListCache, type WorkListCache } from "../platform/workListCache";
 import type { FileStore } from "../platform/fileStore";
 import { readTextFile, setBodyWriteGuard, type TextFileContent } from "../platform/textFile";
@@ -1334,6 +1335,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const resumeHash = episodeHash(resumeEntry.root, resumeEntry.path);
     if (parseRoute(resumeHash).kind === "episode") history.replaceState(null, "", resumeHash);
   }
+  // アプリの操作で消した物を控える（控えに無い物が無くなっていたら、送る前に訊く。引継ぎ書 377章）
+  if (store instanceof CapacitorFileStore) setDeletionRecorder(createDeletedRecorder(createGitFs(new CapacitorGitFsBackend())));
   window.addEventListener("hashchange", render);
   render();
   // GitHub のサインインを待っている途中でアプリが作り直されたら（端末のメモリーが足りず、ほかのアプリにいるあいだに止められる）、

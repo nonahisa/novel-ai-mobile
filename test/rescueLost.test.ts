@@ -354,7 +354,7 @@ it("戻さなかった話は、1話だけでも、消した話として黙って
   let asked = 0;
   const push = (extra: object) =>
     pushWork({ fs, dir: DIR, owner: "o", repo: "r", branch: "main", token: "t", message: "m", author, fetcher: async () => (asked++, Promise.reject(new TypeError("Failed to fetch"))), ...extra });
-  expect((await push({})).kind).toBe("failed"); // 渡さなければ、3話のうち1話なので、訊かずに送りに行く
+  expect((await push({})).kind).toBe("mass_delete"); // 渡さなくても、アプリで消した控えが無いので訊く（引継ぎ書 377章）
   asked = 0;
   expect(await push({ askDeleted })).toEqual({ kind: "mass_delete", found: { stories: ["本文/第2話.txt"], others: [] } });
   expect(asked).toBe(0);

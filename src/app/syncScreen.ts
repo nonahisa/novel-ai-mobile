@@ -118,5 +118,7 @@ export function renderSyncScreen(
       return `<button class="ep" data-episode="${escapeHtml(file.path)}" data-root="${escapeHtml(workRoot)}"><span class="no"></span><span class="name">${escapeHtml(name)}</span><span class="chars"></span></button>`;
     })
     .join("");
-  return `${actions}${conflictHtml}<div class="ep-list sync-list"><h2 class="chap">${escapeHtml(`送っていない話：${state.unsent.length}`)}${others}</h2>${rows}</div>`;
+  // 無くなった話があるときだけ（自分で消したのなら、押さずに送ればよい）
+  const restore = state.unsent.some((file) => file.deleted) ? `<div class="sync-restore"><button type="button" class="ghost" data-restore-deleted>無くなった話を戻す</button></div>` : "";
+  return `${actions}${conflictHtml}<div class="ep-list sync-list"><h2 class="chap">${escapeHtml(`送っていない話：${state.unsent.length}`)}${others}</h2>${rows}</div>${restore}`;
 }

@@ -97,7 +97,7 @@ import { createAutoFetch } from "./autoFetch";
 import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
 import { syncAllWorks } from "./syncAll";
 import { checkLocations, locationCheckText } from "../platform/locationCheck";
-import { MASS_DELETE_KEEP, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
+import { MASS_DELETE_KEEP, MASS_DELETE_RESTORE, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
@@ -132,6 +132,7 @@ import {
   sendWork,
   type SyncOutcome,
 } from "../platform/workSyncRun";
+import { listDeleted, restoreDeleted } from "../platform/restoreDeleted";
 import { rescueLostFiles, rescueQuestion, type RescueResult } from "../platform/rescueLost";
 import { noteFailure } from "../platform/failureLog";
 import { mountIssueReportScreen } from "./issueReportScreen";
@@ -2385,6 +2386,15 @@ async function sendRepo(
   return outcome;
 }
 
+/** 無くなった物を戻し、結果の1行を返す（`restoreDeleted.ts`）。`paths` はリポジトリの中の道 */
+async function restoreInto(store: FileStore, root: string, paths: readonly string[]): Promise<string> {
+  const { restored, failed } = await restoreDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root }, paths);
+  // 戻した分を「書いた字」に数えない・一覧を数え直す（受信のあとと同じ）
+  if (restored.length > 0) await afterIntegrated(store, root.split("/")[0]!)({ kind: "fetched" });
+  if (failed.length > 0) noteFailure("無くなった話を戻す", "戻せなかった", { 作品: root, 数: String(failed.length) });
+  return `${restored.length}件を戻しました${failed.length > 0 ? `。${failed.length}件は戻せませんでした` : ""}。まだ送信していません`;
+}
+
 /**
  * 同期の画面（G）。数え終えるまでは空の枠。［取ってくる］［送る］を押すと、済むまで両方を押せなくし、
  * 結果を1行出して、送っていない話を数え直す（引継ぎ書 59章）
@@ -2429,11 +2439,42 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     // 1回の［取ってくる］［送る］ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     const fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true });
     if (kind === "fetch") return told(kind, await fetchAfterRescue({ fs, root, token, store }).then(afterIntegrated(store, root)));
-    // ［消していない］が先（焦点・背景・端末の［戻る］も送らない側）
-    const confirm = (found: MassDeletion) => (stillHere() ? askChoice(massDeletionQuestion(found), MASS_DELETE_SEND, MASS_DELETE_KEEP, { stacked: true }) : Promise.resolve(false));
-    return told(kind, await sendRepo(root, token, state === "unreadable" ? undefined : state, fs, confirm));
+    // ［消していない］が先（焦点・背景・端末の［戻る］も送らない側）。［GitHub から戻す］なら、送らずに止めて戻す
+    let restoring: MassDeletion | undefined;
+    const confirm = async (found: MassDeletion): Promise<boolean> => {
+      if (!stillHere()) return false;
+      const answer = await askOrLater(massDeletionQuestion(found), MASS_DELETE_SEND, MASS_DELETE_RESTORE, MASS_DELETE_KEEP);
+      if (answer === false) restoring = found;
+      return answer === true;
+    };
+    const outcome = await sendRepo(root, token, state === "unreadable" ? undefined : state, fs, confirm);
+    if (restoring) return restoreInto(store, root, [...restoring.stories, ...restoring.others]);
+    return told(kind, outcome);
+  };
+  /** ［無くなった話を戻す］：無くなった物を並べ、選んだ物だけを戻す。やめれば undefined */
+  const pickAndRestore = async (): Promise<string | undefined> => {
+    const lost = await listDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root });
+    if (lost.length === 0) return "無くなった話はありません";
+    const base = root.includes("/") ? root.slice(root.indexOf("/") + 1).length + 1 : 0;
+    const options = lost.map((path) => ({ id: path, label: path.slice(base).replace(/\.(txt|md)$/i, ""), checked: true }));
+    const picked = await chooseMany("この端末から無くなった物です。選んだ物を、前に同期したときの中身で戻します。いま在る話には触れません。", options, "戻す", "やめる");
+    return picked && picked.length > 0 ? restoreInto(store, root, picked) : undefined;
   };
   slot.addEventListener("click", (event) => {
+    const pick = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-restore-deleted]");
+    if (pick && !running) {
+      running = true;
+      void pickAndRestore()
+        .catch((error: unknown) => {
+          noteFailure("無くなった話を戻す", error);
+          return "無くなった話を調べられませんでした。もう一度押してください";
+        })
+        .then((result) => {
+          running = false;
+          return result === undefined ? undefined : paint(result);
+        });
+      return;
+    }
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-sync-run]");
     if (!target || running) return;
     running = true;

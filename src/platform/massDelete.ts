@@ -71,6 +71,8 @@ export function massDeletionCount({ stories, others }: MassDeletion): string {
 /** 窓のボタン（2026-12-24 作者の選択）。［消していない］が、送らずに止める側 */
 export const MASS_DELETE_KEEP = "消していない（同期をやめる）";
 export const MASS_DELETE_SEND = "自分で消した（同期する）";
+/** 無くなった物を、前に同期した中身で戻す（2026-12-24 作者の答え「窓と同期の画面の両方」。`restoreDeleted.ts`） */
+export const MASS_DELETE_RESTORE = "GitHub から戻す";
 
 /**
  * 送る前の確かめの窓の文。何が起きているか・このまま同期するとどうなるかを先に言い、題を見せる（題は8つまで）。

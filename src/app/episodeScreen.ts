@@ -1,3 +1,4 @@
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { GIT_WAIT_MS, findDraftBase, wasSavedBefore } from "../platform/draftBase";
 import type { createGitFs } from "../platform/gitFs";
 import { decodeBytes } from "../shared";
@@ -21,7 +22,7 @@ import type { FileStore } from "../platform/fileStore";
 import type { AutoSaveStatus } from "./autoSave";
 import { failureMessage } from "./autoSave";
 import { askChoice, askText, chooseFrom, tell, tellWithLink } from "./dialog";
-import { openEpisode, rebaseDraft, takeOver, type BackgroundSource, type EpisodeSession, type OpenEpisodeOptions } from "./episodeSession";
+import { openEpisode, openedFormat, rebaseDraft, takeOver, type BackgroundSource, type EpisodeSession, type OpenEpisodeOptions } from "./episodeSession";
 import { escapeHtml, renderAppBar } from "./menuScreen";
 import { mountEpisodePlotStrip, renderEpisodePlotBody } from "./episodePlotStrip";
 import { manuscriptEpisodePlotChapter, readEpisodePlotView, type EpisodePlotView } from "../platform/episodePlotView";
@@ -33,9 +34,9 @@ import { editContextSupport } from "./editContextModel";
 import { mountEditContextPane } from "./editContextPane";
 import { redactSinkLog } from "./sinkLogRedact";
 import { mountImeSinkPane, readSinkTrial } from "./imeSinkPane";
-import { chooseMergeRegions, finishMerge, mergeRestoredDraft, planExternalMerge, regionChoices } from "./externalMerge";
+import { finishMerge, mergeRestoredDraft, planExternalMerge, regionChoices, resolveExternal } from "./externalMerge";
 import { noteFailure } from "../platform/failureLog";
-import { readTextFile, writeTextFilePreservingFormat } from "../platform/textFile";
+import { isCutUtf8, readTextFile, writeTextFilePreservingFormat } from "../platform/textFile";
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
 import { episodeNameOf, toStorePath } from "../platform/paths";
 import { findTermOccurrences } from "./termOccurrences";
@@ -2440,40 +2441,74 @@ export function mountEpisodeScreen(
    * 重ならない所は自動で、重なる所は作者が選んで合わせ、保存して開き直す。合わせられなければ今までどおり止めたまま
    */
   let merging = false;
+  /** 合わせられない訳を、もう知らせた係 */
+  let externalTold: EpisodeSession | undefined;
+  /** 書けずに止まったあと：書きかけが変わっても、もう一度始める */
+  let retryOnEdit = false;
+  /** 合わせを止めたあと、外の本文が `stopped` から変わるのを待って、もう一度始める */
+  const watchExternal = (current: EpisodeSession, stopped: string | undefined, draft = current.text()): void => {
+    window.setTimeout(async () => {
+      if (destroyed || session !== current || current.status() !== "外で変わりました") return;
+      const now = await store.readFile(path).then(hashBytes, () => undefined);
+      if (stopped !== undefined && (now === undefined || now === stopped) && !(retryOnEdit && current.text() !== draft)) return watchExternal(current, stopped, draft);
+      void mergeExternal();
+    }, 10_000);
+  };
   const mergeExternal = async () => {
     const current = session;
     if (merging || !current) return;
     merging = true;
     try {
-      // 変換中は始めない。読むのは待ったあと（外の本文も書きかけも、待つ前の物は使わない）
       await settled();
       if (destroyed || session !== current) return;
-      let external: Awaited<ReturnType<typeof readTextFile>>;
-      try {
-        external = await readTextFile(store, path);
-      } catch {
+      const done = await resolveExternal({
+        base: current.baseText(),
+        // 変換中の字を混ぜない。待つあいだに打った字は、開き直すときに `carryTyped` が合わせる
+        ours: async () => {
+          await settled();
+          return current.text();
+        },
+        read: async () => {
+          const bytes = await store.readFile(path);
+          const content = decodeBytes(bytes);
+          return { ...content, cut: isCutUtf8(bytes, content.encoding) };
+        },
+        // 入れ替わった本文を退避に残して書く（ハッシュを照らし、文字コード・改行の形を保つ）
+        write: async (text, external, keepOurs) => {
+          await settled();
+          // 待つあいだに話を離れていたら書かない
+          if (destroyed || session !== current) return { ok: false as const, reason: "modified_externally" as const };
+          const own = keepOurs ? openedFormat(current) : undefined;
+          // 文字コードが違うときは、いまのファイルのバイトを使い回さない（先頭の印〈BOM〉が違うと、頭の字が崩れる）
+          return writeTextFilePreservingFormat(store, path, text, own ?? external, external.hash, own && own.encoding !== external.encoding ? { whole: true } : {});
+        },
+        changedAgain: (result) => !result.ok && result.reason === "modified_externally",
+        gone: () => destroyed || session !== current,
+      }).catch(() => undefined);
+      if (done?.kind === "gone") return;
+      if (!done || done.kind === "unmergeable" || done.kind === "unreadable" || done.kind === "cancelled" || done.kind === "busy") {
+        // 止めたままにしない：外の本文がまた変わったら（書き続けられている・読めなかったなら、少しおいて）もう一度始める
+        const stopped = done && "hash" in done ? done.hash : undefined;
+        retryOnEdit = false;
+        watchExternal(current, stopped);
+        // 同じ訳を、回るたびに出さない
+        const told = done?.kind === "busy" || done?.kind === "cancelled" || externalTold === current;
+        if (told) return;
+        externalTold = current;
         return void tell(EXTERNAL_CHANGE_MESSAGE);
       }
-      const base = current.baseText();
-      const ours = current.text();
-      const planned = external.hasConflictMarkers ? undefined : planExternalMerge({ base, ours, theirs: external.text });
-      if (!planned || planned.kind !== "merge") return void tell(EXTERNAL_CHANGE_MESSAGE);
-      const choices = regionChoices(planned);
-      let picks: number[] = [];
-      if (choices.length > 0) {
-        const chosen = await chooseMergeRegions(choices);
-        // やめたら止めたまま（書きかけは控えに残る）
-        if (!chosen || destroyed || session !== current) return;
-        picks = chosen.map((which, index) => (which === "ours" ? choices[index]!.ours!.option : choices[index]!.theirs!.option));
-        // 選んだあとに、また変換が始まっていたら待つ（待つあいだに打った字は、開き直すときに `carryTyped` が合わせる）
-        await settled();
-        if (destroyed || session !== current) return;
+      if (done.kind === "failed") {
+        const { result } = done;
+        // 空き不足などの一時の失敗でも、合わせを止めたままにしない。窓で訊いて選んだあとなら、外の本文か書きかけが変わるまで始めない
+        // （書けない字があると、同じ窓が何度も出る）
+        retryOnEdit = true;
+        watchExternal(current, done.asked ? done.hash : undefined);
+        if (externalTold === current) return;
+        externalTold = current;
+        return void (result.ok ? undefined : tell(failureMessage({ reason: result.reason, ...(result.detail !== undefined ? { detail: result.detail } : {}) })));
       }
-      const done = finishMerge(planned, picks, base);
-      if (!done.ok) return void tell(EXTERNAL_CHANGE_MESSAGE);
-      // 入れ替わった本文を退避に残して書く（ハッシュを照らし、文字コード・改行の形を保つ）
-      const written = await writeTextFilePreservingFormat(store, path, done.text, external, external.hash);
-      if (!written.ok) return void tell(failureMessage({ reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) }));
+      if (done.kind !== "written" || !done.result.ok) return;
+      const { result: written, ours } = done;
       // 書けたらすぐ、控えも合わせた本文を元にした物へ（ここで止まっても、次に開いたとき、古い書きかけで外の変更を消さない）
       const file = decodeBytes(written.bytes).text;
       await rebaseDraft(current, written.bytes, (live) => carryText(ours, live, file));
@@ -2499,7 +2534,7 @@ export function mountEpisodeScreen(
         adopt(next.session, ours);
         break;
       }
-      options.toast(choices.length > 0 ? "選んだとおりに合わせて保存しました" : "外の変更と合わせて保存しました");
+      options.toast(done.asked ? "選んだとおりに合わせて保存しました" : "外の変更と合わせて保存しました");
     } finally {
       merging = false;
     }

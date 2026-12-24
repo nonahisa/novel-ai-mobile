@@ -93,18 +93,21 @@ export async function readCopyLedgers(ref: GithubRepoRef, token: string, fetcher
   return { ok: true, ledgers: { proposals: proposals.text, locks: locks.text, history: history.text } };
 }
 
-async function readText(store: FileStore, path: string): Promise<string> {
+/** `hash` は、在ったときの中身のハッシュ（無ければ undefined） */
+async function readText(store: FileStore, path: string): Promise<{ text: string; hash?: string }> {
   try {
-    return decodeBytes(await store.readFile(path)).text;
+    const { text, hash } = decodeBytes(await store.readFile(path));
+    return { text, hash };
   } catch (error) {
-    if (error instanceof FileNotFoundError) return "";
+    if (error instanceof FileNotFoundError) return { text: "" };
     throw error;
   }
 }
 
-async function writeText(store: FileStore, path: string, text: string, existed: boolean): Promise<void> {
+async function writeText(store: FileStore, path: string, text: string, expectedHash: string | undefined): Promise<void> {
   const bytes = new TextEncoder().encode(text);
-  if (existed) return store.writeFile(path, bytes, { mode: "overwrite" });
+  // 読んだあとに足された行（作者の採否など）を潰さない
+  if (expectedHash !== undefined) return store.writeFile(path, bytes, { mode: "overwrite", expectedHash });
   await store.createDirectory(path.slice(0, path.lastIndexOf("/"))).catch(() => undefined);
   await store.writeFile(path, bytes, { mode: "create" });
 }
@@ -117,7 +120,7 @@ export function newProposalCount(authorProposals: string, copyProposals: string)
 
 /** 作者の台帳の提案（話の一覧の件数を出すとき、写しと見比べる） */
 export async function readAuthorProposals(store: FileStore, workRoot: string): Promise<string> {
-  return readText(store, joinStorePath(workRoot, EDITOR_PROPOSALS_PATH));
+  return (await readText(store, joinStorePath(workRoot, EDITOR_PROPOSALS_PATH))).text;
 }
 
 /**
@@ -137,17 +140,17 @@ export async function mergeCopyLedgers(
   ] as const) {
     const path = joinStorePath(workRoot, relative);
     const current = await readText(store, path);
-    const merged = mergeProposalJsonl(current, incoming);
+    const merged = mergeProposalJsonl(current.text, incoming);
     if (merged.added === 0) continue;
-    await writeText(store, path, merged.text, current !== "");
+    await writeText(store, path, merged.text, current.hash);
     added[key] = merged.added;
   }
   const historyPath = joinStorePath(workRoot, EDIT_HISTORY_PATH);
-  const history = await readText(store, historyPath);
+  const { text: history, hash: historyHash } = await readText(store, historyPath);
   const lines = pickIncomingEditorLines(history, ledgers.history, editorLogin);
   if (lines.length > 0) {
     const lead = history.length > 0 && !history.endsWith("\n") ? "\n" : "";
-    await writeText(store, historyPath, `${history}${lead}${lines.join("\n")}\n`, history !== "");
+    await writeText(store, historyPath, `${history}${lead}${lines.join("\n")}\n`, historyHash);
     added.history = lines.length;
   }
   return added;

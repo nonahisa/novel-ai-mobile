@@ -1,5 +1,6 @@
 import { noteFailure } from "../platform/failureLog";
 import type { FileStore } from "../platform/fileStore";
+import { decodeBytes } from "../shared";
 import {
   writeTextFilePreservingFormat,
   type TextFileContent,
@@ -82,6 +83,8 @@ export interface AutoSave {
   draft(): string;
   /** 最後に保存した字（まだ保存していなければ、開いたときの字）。保存のあいだに打った字は入らない */
   savedText(): string;
+  /** 最後に保存したファイルの字（末尾の改行などをそろえたあと。まだ保存していなければ、開いたときの字） */
+  savedFileText(): string;
   /** 最後の保存が失敗した理由（済めば消える） */
   lastFailure(): AutoSaveFailure | undefined;
   /** 書きかけを渡す。打つのを止めて2秒で保存する */
@@ -118,6 +121,8 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
   let failure: AutoSaveFailure | undefined;
   let handle: unknown;
   let queue: Promise<void> = Promise.resolve();
+  /** 最後に保存したファイルの字（末尾の改行などをそろえて書いた、そのままの字。要るときだけ読み解く） */
+  let savedFileText = (): string => opened.text;
   const listeners = new Set<(status: AutoSaveStatus) => void>();
   const failureListeners = new Set<(failure: AutoSaveFailure) => void>();
   /** 最後に知らせた失敗の種類（同じ種類なら、保存が済むまで2度は知らせない。detail は書き足した字の所で変わるので見ない） */
@@ -172,6 +177,9 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
       });
       if (result.ok) {
         savedText = text;
+        const { bytes } = result;
+        let decoded: string | undefined;
+        savedFileText = () => (decoded ??= decodeBytes(bytes).text);
         hash = result.hash;
         recovered = true;
         failure = undefined;
@@ -219,6 +227,7 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
     status,
     draft: () => draft,
     savedText: () => savedText,
+    savedFileText: () => savedFileText(),
     lastFailure: () => failure,
     edit(text: string): void {
       draft = text;

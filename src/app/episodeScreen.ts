@@ -1,3 +1,5 @@
+import { decodeBytes } from "../shared";
+import { stillComposing, whenSettled } from "./compositionSettle";
 import { PHONE_SHORT_SIDE, watchLandscapeKeyboard } from "./landscapeKeyboard";
 import { materialsHash } from "./materialsScreen";
 import { lockScrollChain } from "./scrollChainLock";
@@ -17,7 +19,7 @@ import type { FileStore } from "../platform/fileStore";
 import type { AutoSaveStatus } from "./autoSave";
 import { failureMessage } from "./autoSave";
 import { askChoice, askText, chooseFrom, tell, tellWithLink } from "./dialog";
-import { openEpisode, type BackgroundSource, type EpisodeSession } from "./episodeSession";
+import { openEpisode, rebaseDraft, takeOver, type BackgroundSource, type EpisodeSession, type OpenEpisodeOptions } from "./episodeSession";
 import { escapeHtml, renderAppBar } from "./menuScreen";
 import { mountEpisodePlotStrip, renderEpisodePlotBody } from "./episodePlotStrip";
 import { manuscriptEpisodePlotChapter, readEpisodePlotView, type EpisodePlotView } from "../platform/episodePlotView";
@@ -2218,8 +2220,6 @@ export function mountEpisodeScreen(
   const confirmRestore = async () => !(await askChoice(RESTORE_QUESTION, "戻さない", "書きかけを戻す"));
   /** 話を開く（はじめと、外の変更と合わせて保存したあとの開き直し） */
   let journalWarned = false;
-  /** 外の変更と合わせたときの、合わせる元にした書きかけ。開き直すまでに打ち足した分を見分ける（`mergeExternal`） */
-  let mergedFrom: string | undefined;
   /**
    * 合わせる計算をしてから開き直すまでに打った字を、合わせた本文へもう一度合わせる（2026-12-23。前は、書き終えるまでに打った字が画面からも
    * 控えからも消えていた）。重なる所は、いま打っているほうを残す（合わせた本文は、もうファイルにある）
@@ -2228,16 +2228,22 @@ export function mountEpisodeScreen(
     void tell("打ち足した字を残しました。外で変わった本文は、この話の退避（.novelai-recovery）にあります");
     return live;
   };
+  /** `from` から `live` までに打ち足した分を、`merged` に合わせる。合わせられなければ undefined */
+  const carryText = (from: string, live: string, merged: string): string | undefined => {
+    if (live === from) return merged;
+    const planned = planExternalMerge({ base: from, ours: live, theirs: merged });
+    if (planned.kind !== "merge") return undefined;
+    const done = finishMerge(planned, regionChoices(planned).map((choice) => choice.ours?.option ?? 0), from);
+    return done.ok ? done.text : undefined;
+  };
   const carryTyped = (from: string, merged: string): string => {
     pane?.settleHeld?.();
     const live = pane?.value() ?? from;
-    if (live === from) return merged;
-    const planned = planExternalMerge({ base: from, ours: live, theirs: merged });
-    if (planned.kind !== "merge") return keepLive(live);
-    const picks = regionChoices(planned).map((choice) => choice.ours?.option ?? 0);
-    const done = finishMerge(planned, picks, from);
-    return done.ok ? done.text : keepLive(live);
+    return carryText(from, live, merged) ?? keepLive(live);
   };
+  /** 変換が終わるまで待つ（変換していなければすぐ） */
+  const composingNow = () => pane?.composing?.() ?? false;
+  const settled = () => whenSettled(host, composingNow, () => destroyed);
   let rescueTried = false;
   const showUnreadable = (result: { reason: string; detail?: string }): void => {
     if (destroyed) return;
@@ -2255,99 +2261,107 @@ export function mountEpisodeScreen(
     const lockBanner = screen.querySelector<HTMLElement>("#reviewLockBanner")!;
     lockBanner.textContent = reviewLock?.banner ?? "";
     lockBanner.hidden = reviewLock === undefined;
-    return openEpisode(store, path, {
-      confirmRestore,
-      // 校閲中は書きかけの控えに触れない（戻さず・消さず・訊かない。外れてから開いたときに今までどおり）
-      ...(reviewLock ? { holdDraft: true } : {}),
-      background: appBackground,
-      onJournalError: (kind, error) => {
-        noteFailure(`書きかけの控え（${{ read: "読む", write: "書く", clear: "消す" }[kind]}）`, error);
-        // 消せなくても字は失わない（次に開いたとき、同じなら消える・違えば訊く）
-        if (kind === "clear") return;
-        // 書けない知らせは、話を開いているあいだに1度だけ（打つたびに出さない）
-        if (kind === "write" && journalWarned) return;
-        if (kind === "write") journalWarned = true;
-        void tell(
-          kind === "read"
-            ? "この話の、前の書きかけの控えを読めませんでした。控えはそのまま残しています。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
-            : "書きかけの控えを書けません（端末の空きが足りないのかもしれません）。\n打った字は、保存されるまで残らないことがあります"
-        );
-      },
-      ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
-    }).then((result) => {
-      if (destroyed || !options.stillHere()) {
-        if (result.ok) result.session.dispose();
-        return;
-      }
-      if (!result.ok && result.reason === "unreadable" && options.rescue && !rescueTried) {
-        rescueTried = true;
-        return options.rescue().then((restored) => (restored ? startSession() : showUnreadable(result)));
-      }
-      host.removeAttribute("aria-busy");
-      if (!result.ok) return showUnreadable(result);
-      session = result.session;
-      // 編集部の作品は、いままでの欄を読むだけで開く（打つ・貼る・取り消しができない。設計書 13.1）
-      if ((readOnly || reviewLock) && !pane) {
-        pane = mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
-        host.querySelector("textarea")?.setAttribute("readonly", "");
-      }
-      // 見たまま（段2の後半。隠しの仕切り `novelai.debug.seeing` が on のときだけ。会員に見える設定は置かない。引継ぎ書 212章）
-      pane ??= wantsSeeingPane(globalThis.localStorage)
-        ? mountSeeingPane(host, shownOrientation(), {
-            onChange: onEdit,
-            onHistoryKey: (which) => void runTool(which, pane!),
-            onGuard: (message) => options.toast(message),
-            mode: notationModeFor(path),
-            // iPad は縦書き・横書きともカーソルの印をずれた所に描くので、こちらで描く（試しの画面と同じ。試しは novelai.debug.ownCaret）
-            ownCaret: Capacitor.getPlatform() === "ios" || globalThis.localStorage?.getItem("novelai.debug.ownCaret") === "on",
-          })
-        : wantsOwnKeyboard(globalThis.localStorage) || readCompositionLine() === "right"
-          ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), wantsOwnKeyboard(globalThis.localStorage))
-          : mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
-      // 前に縦書きの入力が崩れた端末なら、開いたときに一度だけ知らせる（勝手に横へは開かない。設計書 5.3）
-      if (!remindedVerticalBroken && readCompositionLine() !== "right" && orientation === "vertical" && rememberedBroken(window.localStorage, navigator.userAgent)) {
-        remindedVerticalBroken = true;
-        options.toast(VERTICAL_INPUT_REMINDER);
-      }
-      shown = mergedFrom === undefined ? session.text() : carryTyped(mergedFrom, session.text());
-      mergedFrom = undefined;
-      if (shown !== session.text()) session.edit(shown);
-      pane.setText(shown);
-      // 板を開いたまま話を開くと、本文より先に板を描いて付箋が0件のまま残る（2026-12-09 iPad 0.9.1）。本文を入れたあとに描き直す
-      paintBoard();
-      if (options.initialCaret !== undefined && options.initialCaret <= shown.length) {
-        pane.placeCaret(options.initialCaret);
-        caretTouched = true;
-      } else if (options.workRoot && pane.restoreCaret) {
-        // 前に開いたときのカーソルの所へ（焦点は当てない。キーボードは出さず、見える所まで送るだけ。引継ぎ書 331章）
-        const offset = restoreOffset(readEpisodeCaret(globalThis.localStorage, options.workRoot, path), shown.length);
-        const restoring = pane;
-        if (offset !== undefined && offset > 0)
-          requestAnimationFrame(() => {
-            if (pane !== restoring || destroyed) return;
-            restoring.restoreCaret?.(offset);
-            caretTouched = true;
-            logPane(`開いた 前の所${offset}`);
-          });
-        else requestAnimationFrame(() => logPane("開いた"));
-      } else requestAnimationFrame(() => logPane("開いた"));
-      applyWorkTerms();
-      markConsultBand();
-      void loadPlot();
-      history.clear();
-      strip.hidden = readOnly || reviewLock !== undefined;
-      if (readOnly) aloudFlag.hidden = true;
-      refreshTools();
-      showState(session.status());
-      session.onStatusChange((status) => {
-        showState(status);
-        if (status === "外で変わりました") void mergeExternal();
-        if (status === "保存済み") options.onSaved?.();
-      });
-      options.onOpened?.();
-      session.onFailure((failure) => void tell(failureMessage(failure)));
-      if (session.restored) options.toast("保存していない書きかけを戻しました");
+    const result = await openEpisode(store, path, sessionOptions());
+    if (destroyed || !options.stillHere()) {
+      if (result.ok) result.session.dispose();
+      return;
+    }
+    if (!result.ok && result.reason === "unreadable" && options.rescue && !rescueTried) {
+      rescueTried = true;
+      return options.rescue().then((restored) => (restored ? startSession() : showUnreadable(result)));
+    }
+    host.removeAttribute("aria-busy");
+    if (!result.ok) return showUnreadable(result);
+    adopt(result.session);
+  };
+  /** 話を開くときの頼み方（はじめと、合わせたあとの開き直しで同じ） */
+  const sessionOptions = (): OpenEpisodeOptions => ({
+    confirmRestore,
+    // 校閲中は書きかけの控えに触れない（戻さず・消さず・訊かない。外れてから開いたときに今までどおり）
+    ...(reviewLock ? { holdDraft: true } : {}),
+    background: appBackground,
+    onJournalError: (kind, error) => {
+      noteFailure(`書きかけの控え（${{ read: "読む", write: "書く", clear: "消す" }[kind]}）`, error);
+      // 消せなくても字は失わない（次に開いたとき、同じなら消える・違えば訊く）
+      if (kind === "clear") return;
+      // 書けない知らせは、話を開いているあいだに1度だけ（打つたびに出さない）
+      if (kind === "write" && journalWarned) return;
+      if (kind === "write") journalWarned = true;
+      void tell(
+        kind === "read"
+          ? "この話の、前の書きかけの控えを読めませんでした。控えはそのまま残しています。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
+          : "書きかけの控えを書けません（端末の空きが足りないのかもしれません）。\n打った字は、保存されるまで残らないことがあります"
+      );
+    },
+    ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
+  });
+  /**
+   * 開いた係を画面につなぐ。`from` は、外の変更と合わせて書いたあとの開き直しのとき、合わせる元にした書きかけ（そのあとに打ち足した字を、
+   * 合わせた本文へもう一度合わせる）
+   */
+  const adopt = (opened: EpisodeSession, from?: string): void => {
+    session = opened;
+    // 編集部の作品は、いままでの欄を読むだけで開く（打つ・貼る・取り消しができない。設計書 13.1）
+    if ((readOnly || reviewLock) && !pane) {
+      pane = mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
+      host.querySelector("textarea")?.setAttribute("readonly", "");
+    }
+    // 見たまま（段2の後半。隠しの仕切り `novelai.debug.seeing` が on のときだけ。会員に見える設定は置かない。引継ぎ書 212章）
+    pane ??= wantsSeeingPane(globalThis.localStorage)
+      ? mountSeeingPane(host, shownOrientation(), {
+          onChange: onEdit,
+          onHistoryKey: (which) => void runTool(which, pane!),
+          onGuard: (message) => options.toast(message),
+          mode: notationModeFor(path),
+          // iPad は縦書き・横書きともカーソルの印をずれた所に描くので、こちらで描く（試しの画面と同じ。試しは novelai.debug.ownCaret）
+          ownCaret: Capacitor.getPlatform() === "ios" || globalThis.localStorage?.getItem("novelai.debug.ownCaret") === "on",
+        })
+      : wantsOwnKeyboard(globalThis.localStorage) || readCompositionLine() === "right"
+        ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), wantsOwnKeyboard(globalThis.localStorage))
+        : mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
+    // 前に縦書きの入力が崩れた端末なら、開いたときに一度だけ知らせる（勝手に横へは開かない。設計書 5.3）
+    if (!remindedVerticalBroken && readCompositionLine() !== "right" && orientation === "vertical" && rememberedBroken(window.localStorage, navigator.userAgent)) {
+      remindedVerticalBroken = true;
+      options.toast(VERTICAL_INPUT_REMINDER);
+    }
+    shown = from === undefined ? session.text() : carryTyped(from, session.text());
+    if (shown !== session.text()) session.edit(shown);
+    else if (from !== undefined) void session.discardDraft(); // 合わせた本文は、もうファイルにある
+    pane.setText(shown);
+    // 板を開いたまま話を開くと、本文より先に板を描いて付箋が0件のまま残る（2026-12-09 iPad 0.9.1）。本文を入れたあとに描き直す
+    paintBoard();
+    if (options.initialCaret !== undefined && options.initialCaret <= shown.length) {
+      pane.placeCaret(options.initialCaret);
+      caretTouched = true;
+    } else if (options.workRoot && pane.restoreCaret) {
+      // 前に開いたときのカーソルの所へ（焦点は当てない。キーボードは出さず、見える所まで送るだけ。引継ぎ書 331章）
+      const offset = restoreOffset(readEpisodeCaret(globalThis.localStorage, options.workRoot, path), shown.length);
+      const restoring = pane;
+      if (offset !== undefined && offset > 0)
+        requestAnimationFrame(() => {
+          if (pane !== restoring || destroyed) return;
+          restoring.restoreCaret?.(offset);
+          caretTouched = true;
+          logPane(`開いた 前の所${offset}`);
+        });
+      else requestAnimationFrame(() => logPane("開いた"));
+    } else requestAnimationFrame(() => logPane("開いた"));
+    applyWorkTerms();
+    markConsultBand();
+    void loadPlot();
+    history.clear();
+    strip.hidden = readOnly || reviewLock !== undefined;
+    if (readOnly) aloudFlag.hidden = true;
+    refreshTools();
+    showState(session.status());
+    session.onStatusChange((status) => {
+      showState(status);
+      if (status === "外で変わりました") void mergeExternal();
+      if (status === "保存済み") options.onSaved?.();
     });
+    options.onOpened?.();
+    session.onFailure((failure) => void tell(failureMessage(failure)));
+    if (session.restored) options.toast("保存していない書きかけを戻しました");
   };
 
   /**
@@ -2360,6 +2374,9 @@ export function mountEpisodeScreen(
     if (merging || !current) return;
     merging = true;
     try {
+      // 変換中は始めない。読むのは待ったあと（外の本文も書きかけも、待つ前の物は使わない）
+      await settled();
+      if (destroyed || session !== current) return;
       let external: Awaited<ReturnType<typeof readTextFile>>;
       try {
         external = await readTextFile(store, path);
@@ -2377,19 +2394,40 @@ export function mountEpisodeScreen(
         // やめたら止めたまま（書きかけは控えに残る）
         if (!chosen || destroyed || session !== current) return;
         picks = chosen.map((which, index) => (which === "ours" ? choices[index]!.ours!.option : choices[index]!.theirs!.option));
+        // 選んだあとに、また変換が始まっていたら待つ（待つあいだに打った字は、開き直すときに `carryTyped` が合わせる）
+        await settled();
+        if (destroyed || session !== current) return;
       }
       const done = finishMerge(planned, picks, base);
       if (!done.ok) return void tell(EXTERNAL_CHANGE_MESSAGE);
       // 入れ替わった本文を退避に残して書く（ハッシュを照らし、文字コード・改行の形を保つ）
       const written = await writeTextFilePreservingFormat(store, path, done.text, external, external.hash);
       if (!written.ok) return void tell(failureMessage({ reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) }));
+      // 書けたらすぐ、控えも合わせた本文を元にした物へ（ここで止まっても、次に開いたとき、古い書きかけで外の変更を消さない）
+      const file = decodeBytes(written.bytes).text;
+      await rebaseDraft(current, file, (live) => carryText(ours, live, file));
       if (destroyed) return;
-      // 控えを消してから開き直す（合わせた本文がこれからの元になる）
-      session = undefined;
-      mergedFrom = ours;
-      await current.discardDraft();
-      current.dispose();
-      await startSession();
+      /*
+        開き直す。**入れ替えるまで、前の係（保存は止まったまま）が控えを書き続ける**ので、この間に打った字は、いつ止まっても控えに残る。
+        開いたときに変換が始まっていたら、その係は使わずに、終わるのを待って開き直す（変換中の欄を書き換えない）
+      */
+      for (;;) {
+        await settled();
+        if (destroyed) return;
+        const next = await openEpisode(store, path, { ...sessionOptions(), continueFrom: current });
+        if (destroyed || !options.stillHere()) {
+          if (next.ok) next.session.dispose();
+          return;
+        }
+        if (!next.ok) return void tell("外の変更と合わせて保存しましたが、開き直せませんでした。話の一覧へ戻って、もう一度開いてください");
+        if (stillComposing(host, composingNow)) {
+          next.session.dispose();
+          continue;
+        }
+        takeOver(next.session, current);
+        adopt(next.session, ours);
+        break;
+      }
       options.toast(choices.length > 0 ? "選んだとおりに合わせて保存しました" : "外の変更と合わせて保存しました");
     } finally {
       merging = false;

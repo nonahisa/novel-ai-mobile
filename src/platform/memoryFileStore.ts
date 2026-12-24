@@ -1,11 +1,13 @@
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import {
+  FileChangedError,
   FileExistsError,
   FileNotFoundError,
   dirname,
   normalizeStorePath,
   type FileStore,
   type StoreEntry,
-  type WriteMode,
+  type WriteOptions,
 } from "./fileStore";
 
 /**
@@ -43,10 +45,12 @@ export class MemoryFileStore implements FileStore {
     return bytes.slice();
   }
 
-  async writeFile(path: string, bytes: Uint8Array, options: { mode: WriteMode }): Promise<void> {
+  async writeFile(path: string, bytes: Uint8Array, options: WriteOptions): Promise<void> {
     const key = normalizeStorePath(path);
     if (options.mode === "overwrite") {
-      if (!this.files.has(key)) throw new FileNotFoundError(path);
+      const before = this.files.get(key);
+      if (!before) throw new FileNotFoundError(path);
+      if (options.expectedHash !== undefined && hashBytes(before) !== options.expectedHash) throw new FileChangedError(path);
       this.files.set(key, bytes.slice());
       return;
     }
@@ -55,9 +59,12 @@ export class MemoryFileStore implements FileStore {
     this.files.set(key, bytes.slice());
   }
 
-  async deleteFile(path: string): Promise<void> {
+  async deleteFile(path: string, options: { expectedHash?: string } = {}): Promise<void> {
     const key = normalizeStorePath(path);
-    if (!this.files.delete(key)) throw new FileNotFoundError(path);
+    const before = this.files.get(key);
+    if (!before) throw new FileNotFoundError(path);
+    if (options.expectedHash !== undefined && hashBytes(before) !== options.expectedHash) throw new FileChangedError(path);
+    this.files.delete(key);
   }
 
   async createDirectory(path: string): Promise<void> {

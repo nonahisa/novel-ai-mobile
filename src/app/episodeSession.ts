@@ -73,6 +73,11 @@ export interface OpenEpisodeOptions {
    * 書きかけは増えない）。外れてから開いたときに、今までどおり戻すかを決める
    */
   holdDraft?: boolean;
+  /**
+   * 開いている係の控えを、そのまま引き継ぐ（外の変更と合わせて書いたあとの開き直し）。控えは読まず・訊かず、{@link takeOver} で入れ替えるまで
+   * 前の係が書き続ける（開き直しているあいだに打った字も控えに残る。引継ぎ書 367章）
+   */
+  continueFrom?: EpisodeSession;
   /** 原稿を書く直前に呼ぶ（アプリが書いた話の控え） */
   beforeWrite?: (path: string) => Promise<void>;
 }
@@ -92,7 +97,8 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
   // 書きかけのもとになっている本文（開いたときは読んだ本文、保存が済むたびにその字）。自動保存の係に、最後に保存した字を直に聞く：
   // 「保存済み」の知らせで覚えると、保存のあいだに1字でも打つと知らせが来ず、保存前の字のまま残る（開き直すと、外で変わっていないのに
   // 書きかけを戻すかを訊いた。2026-12-24）
-  const base = { text: () => opened.text };
+  const inherited = options.continueFrom && drafts.get(options.continueFrom);
+  const base: DraftBase = inherited?.base ?? { text: () => opened.text };
   const journalAt = (file?: string): DraftJournal =>
     createDraftJournal(store, path, {
       base: () => base.text(),
@@ -100,9 +106,10 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
       ...(options.timer ? { timer: options.timer } : {}),
       onError: (error, kind) => options.onJournalError?.(kind, error),
     });
-  let journal = journalAt();
+  let journal = inherited?.journal ?? journalAt();
   let kept: JournalEntry | undefined;
-  if (options.holdDraft) journal = heldJournal(journal);
+  if (inherited) kept = undefined;
+  else if (options.holdDraft) journal = heldJournal(journal);
   else {
     // 読めないのが1回だけのことがあるので、少し待って1度だけ読み直す
     const read = (from: DraftJournal): Promise<{ entry?: JournalEntry; error?: unknown }> =>
@@ -130,12 +137,75 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
     ...(options.timer ? { timer: options.timer } : {}),
     ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
   });
-  base.text = () => autoSave.savedText();
+  // 控えのもとは、書いたファイルの字（打った字のままだと、末尾の改行をそろえて書いた話で、開き直すと「ほかで変わった」と訊く。2026-12-24）
+  const ownBase = () => autoSave.savedFileText();
+  // 引き継ぐときは、入れ替えるまで前の係の元のまま
+  if (!inherited) base.text = ownBase;
   const decision = restoreDecision(kept, opened.text);
   const restored = decision === "restore" || (decision === "ask" && (options.confirmRestore ? await options.confirmRestore() : true));
   if (restored) autoSave.edit(kept!.text);
   else if (kept !== undefined) await journal.clear();
-  return { ok: true, session: wrap(path, autoSave, journal, restored, options.visibility, options.background) };
+  const draft: SessionDraft = { journal, base, ownBase, owned: !inherited, carry: (text) => text };
+  const session = wrap(path, autoSave, ownedJournal(draft), restored, options.visibility, options.background);
+  drafts.set(session, draft);
+  return { ok: true, session };
+}
+
+/** 控えのもとになった本文（係を入れ替えると替わる） */
+interface DraftBase {
+  text: () => string;
+}
+interface SessionDraft {
+  journal: DraftJournal;
+  base: DraftBase;
+  ownBase: () => string;
+  /** 控えに触れてよいか。引き継いで開いた係は、{@link takeOver} までは書かず・消さない（裏へ回った知らせで、前の係の控えを消さない） */
+  owned: boolean;
+  /** 控えに書く字の作り方（{@link rebaseDraft}） */
+  carry: (text: string) => string;
+}
+/** 係ごとの控え（引き継ぐときに使う） */
+const drafts = new WeakMap<EpisodeSession, SessionDraft>();
+
+function ownedJournal(draft: SessionDraft): DraftJournal {
+  const { journal } = draft;
+  return {
+    note: (text) => (draft.owned ? journal.note(draft.carry(text)) : undefined),
+    flush: async () => (draft.owned ? journal.flush() : undefined),
+    read: () => journal.read(),
+    readEntry: () => journal.readEntry(),
+    clear: async () => (draft.owned ? journal.clear() : undefined),
+  };
+}
+
+/**
+ * 外の変更と合わせて書いた直後に呼ぶ：控えのもとを、いま書いた本文に替え、控えの字は `carry`（書きかけを、書いた本文へ合わせた物）にする。`written` は、書いたファイルの字。
+ * `carry` が合わせられない（undefined）あいだは、書きかけを、もとも前のまま控える（次に開いたとき、訊かずに戻して外の変更を消さない）。
+ * 係を入れ替える前にアプリが止まっても、次に開いたとき、古い書きかけで外の変更を消さない
+ */
+export function rebaseDraft(session: EpisodeSession, written: string, carry: (text: string) => string | undefined): Promise<void> {
+  const draft = drafts.get(session);
+  if (!draft) return Promise.resolve();
+  const before = draft.base.text;
+  draft.carry = (text) => {
+    const carried = carry(text);
+    draft.base.text = carried === undefined ? before : () => written;
+    return carried ?? text;
+  };
+  draft.journal.note(draft.carry(session.text()));
+  return draft.journal.flush();
+}
+
+/**
+ * `continueFrom` で開いた係へ、控えごと入れ替える。このあと、呼ぶ側はすぐ、いまの字を `next.edit` へ渡す（打ち足しが無ければ `discardDraft`）。
+ * 控えの書き込みは1つの列のままなので、前の係の書きかけの書き込みが、あとから新しい控えを上書きしない
+ */
+export function takeOver(next: EpisodeSession, before: EpisodeSession): void {
+  before.dispose();
+  const draft = drafts.get(next);
+  if (!draft) return;
+  draft.base.text = draft.ownBase;
+  draft.owned = true;
 }
 
 /** 控えに書かず・消さない控え（読むのはそのまま） */

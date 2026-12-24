@@ -2,7 +2,7 @@ import iconv from "iconv-lite";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { VisibilitySource } from "../src/app/autoSave";
 import { decodeJournal, encodeJournal, journalPathFor, secondJournalPathFor } from "../src/app/draftJournal";
-import { openEpisode } from "../src/app/episodeSession";
+import { openEpisode, rebaseDraft, takeOver } from "../src/app/episodeSession";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { RECOVERY_DIRECTORY_NAME } from "../src/platform/textFile";
 
@@ -451,5 +451,151 @@ describe("控えが在るのに読めないとき（引継ぎ書 363章）", () 
     }
     broken.clear();
     expect(await second(store)).toBe("あとで打った字。\n");
+  });
+});
+
+describe("外の変更と合わせて書いたあとの開き直し（控えを切らさずに引き継ぐ）", () => {
+  const MERGED = "合わせた本文。\n";
+  const setup = async () => {
+    const store = new MemoryFileStore();
+    store.putExternally(FILE, utf8("もとの本文。\n"));
+    const first = await openEpisode(store, FILE, { visibility: new FakeVisibility() });
+    if (!first.ok) throw new Error(first.reason);
+    const before = first.session;
+    before.edit("書きかけ。\n");
+    store.putExternally(FILE, utf8("外の本文。\n"));
+    expect(await before.flush()).toBe("外で変わりました");
+    store.putExternally(FILE, utf8(MERGED)); // 合わせて書いた
+    const open = async () => {
+      const next = await openEpisode(store, FILE, { visibility: new FakeVisibility(), continueFrom: before, confirmRestore: async () => Promise.reject(new Error("訊かない")) });
+      if (!next.ok) throw new Error(next.reason);
+      return next.session;
+    };
+    return { store, before, open };
+  };
+
+  test("開き直しているあいだに打った字も、入れ替える前に止まれば控えに残る", async () => {
+    const { store, before, open } = await setup();
+    const next = await open();
+    expect(next.text()).toBe(MERGED);
+    expect(next.restored).toBe(false);
+    before.edit("書きかけ。続き。\n");
+    // 変換が始まっていたので、開いた係は使わずに捨てる。前の係と控えはそのまま
+    next.dispose();
+    before.dispose();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await journalText(store)).toBe("書きかけ。続き。\n");
+  });
+  test("入れ替えたあとは、打ち足しが新しい係の控えと保存へ行く。前の係の書き込みが、あとから上書きしない", async () => {
+    const { store, before, open } = await setup();
+    before.edit("書きかけ。続き。\n"); // まだ控えに書いていない
+    const next = await open();
+    takeOver(next, before);
+    next.edit("合わせた本文。続き。\n");
+    expect(await next.flush()).toBe("保存済み");
+    expect(textOf((await store.readFile(FILE)))).toBe("合わせた本文。続き。\n");
+    expect(await journalText(store)).toBeUndefined();
+  });
+  test("書いた直後に止まっても、合わせた本文と打ち足しが、訊かずに戻る（古い書きかけで外の変更を消さない）", async () => {
+    for (const typed of ["", "続き。\n"]) {
+      const { store, before } = await setup();
+      const carry = (live: string) => live.replace("書きかけ。\n", MERGED);
+      await rebaseDraft(before, MERGED, carry);
+      if (typed) before.edit(`書きかけ。\n${typed}`);
+      before.dispose();
+      await vi.advanceTimersByTimeAsync(0);
+      const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: async () => Promise.reject(new Error("訊かない")) });
+      expect(again.ok && again.session.text()).toBe(`${MERGED}${typed}`);
+    }
+  });
+  test("打ち足しを合わせられない回に止まったら、訊かずに戻さない（外の変更を黙って消さない）。次に合わせられたら、また訊かずに戻る", async () => {
+    for (const recovered of [false, true]) {
+      const { store, before } = await setup();
+      let able = true;
+      await rebaseDraft(before, MERGED, (live) => (able ? live.replace("書きかけ。\n", MERGED) : undefined));
+      able = false;
+      before.edit("書きかけ。\n合わせられない。\n");
+      if (recovered) {
+        await vi.advanceTimersByTimeAsync(3000);
+        able = true;
+        before.edit("書きかけ。\n続き。\n");
+      }
+      before.dispose();
+      await vi.advanceTimersByTimeAsync(0);
+      const asked = vi.fn(async () => false);
+      const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: asked });
+      expect(asked).toHaveBeenCalledTimes(recovered ? 0 : 1);
+      expect(again.ok && again.session.text()).toBe(recovered ? `${MERGED}続き。\n` : MERGED);
+    }
+  });
+  test("入れ替える前の新しい係は、裏へ回っても、前の係の控えを消さない", async () => {
+    const { store, before, open } = await setup();
+    const next = await open();
+    await next.flush();
+    expect(await journalText(store)).toBe("書きかけ。\n");
+    takeOver(next, before);
+    await next.flush();
+    expect(await journalText(store)).toBeUndefined();
+  });
+  test("打ち足しが無ければ控えを消す。次に開いても訊かない", async () => {
+    const { store, before, open } = await setup();
+    const next = await open();
+    takeOver(next, before);
+    await next.discardDraft();
+    next.dispose();
+    const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: async () => Promise.reject(new Error("訊かない")) });
+    expect(again.ok && again.session.text()).toBe(MERGED);
+  });
+  test("入れ替えたあとの控えは、合わせた本文を元に持つ（落ちて開き直しても、外で変わったと訊かない）", async () => {
+    const { store, before, open } = await setup();
+    const next = await open();
+    takeOver(next, before);
+    next.edit("合わせた本文。続き。\n");
+    next.dispose(); // 保存の前に止まる
+    await vi.advanceTimersByTimeAsync(0);
+    const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: async () => Promise.reject(new Error("訊かない")) });
+    expect(again.ok && again.session.text()).toBe("合わせた本文。続き。\n");
+  });
+});
+
+describe("保存で末尾の改行がそろえられた話を、落ちて開き直す（Windows版からの共有。2026-12-24）", () => {
+  const never = async () => Promise.reject(new Error("訊かない"));
+  const saved = async (start: string, typed: string) => {
+    const store = new MemoryFileStore();
+    store.putExternally(FILE, utf8(start));
+    const first = await openEpisode(store, FILE, { visibility: new FakeVisibility() });
+    if (!first.ok) throw new Error(first.reason);
+    first.session.edit(typed);
+    expect(await first.session.flush()).toBe("保存済み");
+    return { store, session: first.session };
+  };
+
+  test("一度保存したあとに打ち続けて落ちても、外で変わったと訊かずに戻す（末尾の改行が在る話・無い話）", async () => {
+    for (const [start, typed, file] of [["一。\n", "一。\n二", "一。\n二\n"], ["一。", "一。二\n", "一。二"]] as const) {
+      const { store, session } = await saved(start, typed);
+      expect(textOf(await store.readFile(FILE))).toBe(file);
+      session.edit(`${typed}三`);
+      session.dispose(); // 保存の前に止まる
+      await vi.advanceTimersByTimeAsync(0);
+      const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: never });
+      expect(again.ok && again.session.text()).toBe(`${typed}三`);
+    }
+  });
+  test("末尾で改行を1つだけ打って落ちても、その改行を捨てない", async () => {
+    const { store, session } = await saved("一。\n", "一。\n二。\n");
+    session.edit("一。\n二。\n\n");
+    session.dispose();
+    await vi.advanceTimersByTimeAsync(0);
+    const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: never });
+    expect(again.ok && again.session.text()).toBe("一。\n二。\n\n");
+  });
+  test("保存したあと、控えを消す前に落ちた回は、消し忘れとみなして訊かない", async () => {
+    const { store } = await saved("一。\n", "一。\n二");
+    await store.createDirectory(".novelai-drafts");
+    store.putExternally(journalPathFor(FILE), utf8(encodeJournal("一。\n二", "一。\n")));
+    const again = await openEpisode(store, FILE, { visibility: new FakeVisibility(), confirmRestore: never });
+    expect(again.ok && again.session.text()).toBe("一。\n二\n");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await journalText(store)).toBeUndefined();
   });
 });

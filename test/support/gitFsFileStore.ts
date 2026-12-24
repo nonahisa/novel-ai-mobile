@@ -1,4 +1,5 @@
-import { FileExistsError, FileNotFoundError, dirname, normalizeStorePath, type FileStore, type StoreEntry, type WriteMode } from "../../src/platform/fileStore";
+import { hashBytes } from "novel-ai-assistant/src/core/hash";
+import { FileChangedError, FileExistsError, FileNotFoundError, dirname, normalizeStorePath, type FileStore, type StoreEntry, type WriteOptions } from "../../src/platform/fileStore";
 import type { GitFsBackend } from "../../src/platform/gitFs";
 
 /**
@@ -19,10 +20,11 @@ export class GitFsFileStore implements FileStore {
     return this.backend.readFile(this.key(path));
   }
 
-  async writeFile(path: string, bytes: Uint8Array, options: { mode: WriteMode }): Promise<void> {
+  async writeFile(path: string, bytes: Uint8Array, options: WriteOptions): Promise<void> {
     const stat = await this.backend.stat(this.key(path));
     if (options.mode === "overwrite") {
       if (stat?.type !== "file") throw new FileNotFoundError(path);
+      if (options.expectedHash !== undefined && hashBytes(await this.backend.readFile(this.key(path))) !== options.expectedHash) throw new FileChangedError(path);
     } else {
       if (stat) throw new FileExistsError(path);
       if ((await this.backend.stat(this.key(dirname(path))))?.type !== "dir") throw new FileNotFoundError(dirname(path));
@@ -30,8 +32,9 @@ export class GitFsFileStore implements FileStore {
     await this.backend.writeFile(this.key(path), bytes);
   }
 
-  async deleteFile(path: string): Promise<void> {
+  async deleteFile(path: string, options: { expectedHash?: string } = {}): Promise<void> {
     if ((await this.backend.stat(this.key(path)))?.type !== "file") throw new FileNotFoundError(path);
+    if (options.expectedHash !== undefined && hashBytes(await this.backend.readFile(this.key(path))) !== options.expectedHash) throw new FileChangedError(path);
     await this.backend.unlink(this.key(path));
   }
 

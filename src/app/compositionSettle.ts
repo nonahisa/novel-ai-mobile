@@ -23,6 +23,21 @@ export function stillComposing(host: Node, composing: () => boolean, committing:
   return committing() || (composing() && doc.visibilityState !== "hidden" && host.contains(doc.activeElement));
 }
 
+/** 話を離れるときに、確定の合図を待つ上限 */
+const LEAVE_WAIT_MS = 400;
+
+/**
+ * 話を離れるとき：変換の確定が本文へ入りきるまで待つ。焦点を外したあとに使うので、`whenSettled` と違って焦点は見ない
+ * （合図が焦点より遅れて来る端末で、待たずに保存していた）。上限を過ぎてもまだ変換中なら false
+ */
+export async function waitCommitted(composing: () => boolean, committing: () => boolean): Promise<boolean> {
+  for (let waited = 0; composing() || committing(); waited += 20) {
+    if (waited >= LEAVE_WAIT_MS) return !composing();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return true;
+}
+
 /**
  * **変換が終わるまで待つ**（引継ぎ書 367章。2026-12-24 作者の答え「入れる」）。外の変更と合わせる前・合わせた本文を欄へ入れる前に使う。
  * 左傍線の欄では変換中のかなも欄の中身なので、待たないと、確定前のかなが合わせた本文に入って保存され、欄の書き換えで変換も途切れる。

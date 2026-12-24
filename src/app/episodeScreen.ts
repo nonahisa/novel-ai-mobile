@@ -1,7 +1,7 @@
 import { GIT_WAIT_MS, findDraftBase, wasSavedBefore } from "../platform/draftBase";
 import type { createGitFs } from "../platform/gitFs";
 import { decodeBytes } from "../shared";
-import { stillComposing, trackCommitting, whenSettled } from "./compositionSettle";
+import { stillComposing, trackCommitting, waitCommitted, whenSettled } from "./compositionSettle";
 import { PHONE_SHORT_SIDE, watchLandscapeKeyboard } from "./landscapeKeyboard";
 import { materialsHash } from "./materialsScreen";
 import { lockScrollChain } from "./scrollChainLock";
@@ -204,6 +204,8 @@ interface WritingPane {
    * （保存が済んだあとに入ると、閉じた話へ渡って消える。引継ぎ書 308章）
    */
   settleHeld?(): void;
+  /** 変換中の字を、確定の合図を待たずに本文へ移す（話を離れるとき、合図が来ない端末で使う） */
+  takeComposition?(): void;
   /**
    * 変換中の字をその場で確定する（欄から焦点を外すと、端末の日本語入力が確定する）。確定した字はカーソルの所に入り、
    * カーソルはそのうしろ。焦点は `refocus` で戻す（2026-11-30 作者の答え「その場で確定して切り替える」）
@@ -701,6 +703,7 @@ function mountRightLinePane(
   return {
     composing: () => pane.isComposing(),
     settleHeld: () => pane.settleHeld?.(),
+    takeComposition: () => pane.takeComposition?.(),
     finishComposition() {
       if (element.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     },
@@ -2463,10 +2466,8 @@ export function mountEpisodeScreen(
     async beforeLeave() {
       if (!session) return true;
       // 変換中なら、その場で確定してから保存する。右傍線の面の変換中の字は、確定するまで本文に無い
-      if (composingNow()) {
-        pane?.finishComposition?.();
-        await settled();
-      }
+      if (composingNow()) pane?.finishComposition?.();
+      if (!(await waitCommitted(composingNow, committing))) pane?.takeComposition?.();
       pane?.settleHeld?.();
       const status = await session.flush();
       if (status === "保存済み") return true;

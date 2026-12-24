@@ -17,6 +17,8 @@ import {
   readSinkValue,
   renderSinkHtml,
   sinkDisplayState,
+  settleTaken,
+  takeComposition,
 } from "../src/app/imeSinkModel";
 
 /**
@@ -193,4 +195,19 @@ describe("少し待ってから入れる空白（打ったときの場所へ入�
     expect(rebaseHeld({ text: "　", start: 3, end: 5 }, TEXT, "姉から電報が届いた。灯台の階段")).toMatchObject({ start: 5, end: 5 });
     expect(rebaseHeld(held, TEXT, "短い")).toMatchObject({ start: 2, end: 2 });
   });
+});
+
+test("合図を待たずに本文へ移した変換中の字：遅れて来た確定が同じなら足さず、違えば置き換える。消した・書き換えたあとなら触れない", () => {
+  const before = { ...initialSinkState("海へ。"), selection: 1, anchor: 1, composing: true, compText: "あいう" };
+  const { state, taken } = takeComposition(before)!;
+  expect([state.text, state.selection, state.composing]).toEqual(["海あいうへ。", 4, false]);
+  expect(settleTaken(state, taken, "あいう")).toBe(state);
+  expect(settleTaken(state, taken, "")).toBe(state);
+  const kanji = settleTaken(state, taken, "愛鵜");
+  expect([kanji.text, kanji.selection, kanji.anchor]).toEqual(["海愛鵜へ。", 3, 3]);
+  const edited = { ...state, text: "海へ。", selection: 1, anchor: 1 };
+  expect(settleTaken(edited, taken, "愛鵜")).toBe(edited);
+  // 範囲を選んでいたら、その範囲と置き換わる
+  expect(takeComposition({ ...before, selection: 2, anchor: 0 })!.state.text).toBe("あいう。");
+  expect(takeComposition({ ...before, composing: false })).toBeUndefined();
 });

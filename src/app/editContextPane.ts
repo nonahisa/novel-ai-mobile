@@ -61,6 +61,8 @@ export interface EditContextPane {
   isComposing(): boolean;
   /** 少し待ってから入れる字があれば、いま入れる（受け口の空白1字。`imeSinkPane.ts`） */
   settleHeld?(): void;
+  /** 変換中の字を、確定の合図を待たずに本文へ移す（話を離れるとき） */
+  takeComposition?(): void;
   /** 本文を替え、カーソルを `caret` に置く（道具帯・取り消し） */
   setTextAt(text: string, caret: number): void;
   setOrientation(orientation: Orientation): void;

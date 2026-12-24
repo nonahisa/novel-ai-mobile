@@ -45,9 +45,10 @@ async function present(fs: GitFs, path: string): Promise<boolean> {
  * - 端末で書き足した話は、並べて別の名前で（本体の「両方残す」と同じ名前）。話のほかは、その場所の退避（`.novelai-recovery`）へ
  *
  * 1つでも読めなければ投げる（呼ぶ側は、元の物に触れずに止める）。`seen` を渡すと見た中身を覚え、2度目は、そのあとで変わった物だけを見る
- * （写しているあいだに保存された字のため）。同じ中身の写しがもう在れば、増やさない
+ * （写しているあいだに保存された字のため）。同じ中身の写しがもう在れば、増やさない（`seen` を渡さないときは、在る写しの道も返す：
+ * 前に残したまま、知らせる前に止まったのかもしれない）
  */
-export async function carryLocalEdits(backend: GitFsBackend, old: string, fresh: string, seen = new Map<string, string>(), now = new Date()): Promise<string[]> {
+export async function carryLocalEdits(backend: GitFsBackend, old: string, fresh: string, seen?: Map<string, string>, now = new Date()): Promise<string[]> {
   const before = await oldTree(backend, old);
   const kept: string[] = [];
   const walk = async (relative: string): Promise<void> => {
@@ -61,8 +62,8 @@ export async function carryLocalEdits(backend: GitFsBackend, old: string, fresh:
       }
       const bytes = await backend.readFile(`${old}/${path}`);
       const hash = hashBytes(bytes);
-      if (seen.get(path) === hash) continue;
-      seen.set(path, hash);
+      if (seen?.get(path) === hash) continue;
+      seen?.set(path, hash);
       const was = before.get(path.normalize("NFC"));
       if (was && startsWith(await was(), bytes)) continue;
       if (!(await backend.stat(`${fresh}/${path}`))) {
@@ -77,9 +78,12 @@ export async function carryLocalEdits(backend: GitFsBackend, old: string, fresh:
       const shelf = `${fresh}/${place}`.replace(/\/$/, "");
       const names = (await backend.stat(shelf)) ? await backend.readdir(shelf) : [];
       const stem = story ? `${name.slice(0, name.lastIndexOf("."))}.conflict-` : `${name}.`;
-      let already = false;
-      for (const one of names) if (one.startsWith(stem) && hashBytes(await backend.readFile(`${fresh}/${place}${one}`)) === hash) already = true;
-      if (already) continue;
+      let already: string | undefined;
+      for (const one of names) if (one.startsWith(stem) && hashBytes(await backend.readFile(`${fresh}/${place}${one}`)) === hash) already = `${place}${one}`;
+      if (already !== undefined) {
+        if (!seen) kept.push(already);
+        continue;
+      }
       // 一覧が空と返っても（端末は、開けなかったフォルダーを空と答えることがある）、在る写しには重ねない
       const taken = new Set(names);
       const next = () => (story ? sideFileName(name, now, taken) : `${name}.${now.getTime() + taken.size}.bak`);

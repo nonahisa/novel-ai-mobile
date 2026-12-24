@@ -6,7 +6,7 @@ import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import { createDeletedRecorder, readDeleted } from "../src/platform/deletedPaths";
 import { noteTouched } from "../src/platform/touchedPaths";
 import { isHalfImported } from "../src/platform/halfImport";
-import { ASIDE_PREFIX, IMPORTING_PREFIX, importWork, importedRoots, restoreAsides, type CloneFn } from "../src/platform/workImport";
+import { ASIDE_PREFIX, IMPORTING_PREFIX, importWork, importedRoots, restoreAsides, settleAsides, type CloneFn } from "../src/platform/workImport";
 import { fetchWork, githubIdentity, outcomeText, sendWork } from "../src/platform/workSyncRun";
 import { FakeGitHub } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
@@ -270,7 +270,8 @@ describe("レビューで見つかった形", () => {
     await backend.writeFile(`/${aside}/本文/あとから.txt`, utf8("消す前に保存された\n"));
     const other = { owner: "sakka", name: "minato", private: true, defaultBranch: "main" };
     const result = await importWork({ backend, repo: other, token: "tkn", clone: async ({ fs, dir }) => void (await fs.promises.mkdir(dir)) });
-    expect(result).toEqual({ kind: "imported", root: "minato", kept: ["本文/あとから.txt"] });
+    // 前に残した写しも、知らせる前に止まったのかもしれないので、もう一度返す
+    expect(result).toEqual({ kind: "imported", root: "minato", kept: expect.arrayContaining(["本文/あとから.txt", ...(first.kind === "imported" ? first.kept! : [])]) });
     expect(await read("本文/あとから.txt")).toBe("消す前に保存された\n");
     expect((await backend.readdir(`${DIR}/本文`)).filter((name) => name.includes(".conflict-"))).toHaveLength(1);
   });
@@ -326,5 +327,22 @@ describe("レビューで見つかった形", () => {
     const kept = result.kind === "imported" ? result.kept! : [];
     expect(new Set(kept).size).toBe(2);
     expect(await Promise.all(kept.map(read))).toEqual(["先の字\n", "あとの字\n"]);
+  });
+  test("起こしたとき：作品が在るなら、退けた物を照らして片づけ、残した物を返す。作品を外したあとに、古い物が戻らない", async () => {
+    const { backend, take, read } = await setup("master", ALL.slice(0, 7));
+    await backend.writeFile(`${DIR}/本文/第01話.txt`, utf8("端末で書いた\n"));
+    // 入れ替えたすぐあとでアプリが止まる（退けた物が残る）
+    const rename = backend.renameDirectory.bind(backend);
+    backend.renameDirectory = async (from, to) => (from.includes(ASIDE_PREFIX) ? Promise.reject(new Error("止まる（作り物）")) : rename(from, to));
+    await take();
+    backend.renameDirectory = rename;
+    expect(await restoreAsides(backend)).toEqual([]);
+    const kept = await settleAsides(backend);
+    expect(kept).toEqual([{ root: ROOT, path: expect.stringMatching(/^本文\/第01話\.conflict-/) }]);
+    expect(await read(kept[0]!.path)).toBe("端末で書いた\n");
+    expect((await backend.readdir("/")).filter((name) => name.startsWith(".novelai-"))).toEqual([]);
+    await removeTree(backend, DIR);
+    expect(await restoreAsides(backend)).toEqual([]);
+    expect(await settleAsides(backend)).toEqual([]);
   });
 });

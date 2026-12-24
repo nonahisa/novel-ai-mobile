@@ -121,7 +121,7 @@ import type { AssignableFeature } from "../shared";
 import { MINCHO_FONT, downloadFont, readVerifiedFont, useFont } from "../platform/fontDownload";
 import { FONT_FAILURE, renderDisplayScreen, renderFontRow, renderLicenses, renderLineSection, type FontView } from "./displayScreen";
 import { isHalfImported } from "../platform/halfImport";
-import { importWork, importedRoots, listGithubRepos, restoreAsides, progressLabel, type GithubRepo, type ImportResult } from "../platform/workImport";
+import { importWork, importedRoots, listGithubRepos, restoreAsides, settleAsides, progressLabel, type GithubRepo, type ImportResult } from "../platform/workImport";
 import { importResultText, renderImportView, type ImportView } from "./importScreen";
 import { DeviceSecretVault, GITHUB_TOKEN_SECRET, MemorySecretVault, type SecretVault } from "../platform/secretVault";
 import {
@@ -2846,12 +2846,32 @@ function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions
  */
 let workListCache: { store: FileStore; cache: WorkListCache } | undefined;
 let asidesRestored: Promise<unknown> | undefined;
+/** 残した物の知らせ。話は名前を並べ、話のほか（退避へ入れた物）は数だけ */
+function keptText(head: string, kept: readonly string[]): string {
+  const saved = kept.filter((path) => path.split("/").includes(".novelai-recovery"));
+  const named = kept.filter((path) => !saved.includes(path));
+  return [
+    `${head}。この端末にしか無かった物を残しました。中を見て、要る分を元の話へ写してください`,
+    ...named.slice(0, 8).map((path) => `・${path.slice(path.lastIndexOf("/") + 1)}`),
+    ...(named.length > 8 ? [`ほか ${named.length - 8}件`] : []),
+    ...(saved.length > 0 ? [`話のほかのファイル ${saved.length}件は、退避に残しました`] : []),
+  ].join("\n");
+}
+/** 取り直しの途中で止まって残った物を、一覧を待たせずに片づけ、残した物を知らせる（打てるあいだは窓を出さず、話を離れるまで待つ） */
+function settleLeftAsides(): void {
+  void settleAsides(new CapacitorGitFsBackend()).then(async (kept) => {
+    if (kept.length === 0) return;
+    for (const root of new Set(kept.map((one) => one.root))) touchWorkList(root);
+    while (document.querySelector('#msHost:not([aria-busy="true"])')) await new Promise((resolve) => window.addEventListener("hashchange", () => setTimeout(resolve, 500), { once: true }));
+    await tell(keptText(`「${[...new Set(kept.map((one) => one.root))].join("」「")}」の取り直しが、前に途中で止まっていました`, kept.map((one) => one.path)));
+  });
+}
 function workListOf(store: FileStore, options: ScanOptions): WorkListCache {
   if (workListCache?.store !== store) {
     const cache = createWorkListCache({
       // 取り直しの途中で止まって退けたままの作品が在れば、先に元の名前へ戻す（起こすごとに1度。引継ぎ書 377章）
       findRoots: async () => {
-        await (asidesRestored ??= store instanceof CapacitorFileStore ? restoreAsides(new CapacitorGitFsBackend()).catch(() => undefined) : Promise.resolve());
+        await (asidesRestored ??= store instanceof CapacitorFileStore ? restoreAsides(new CapacitorGitFsBackend()).then(settleLeftAsides, () => undefined) : Promise.resolve());
         return findWorkRoots(store);
       },
       scan: (root) => scanWorkItem(store, root, options),
@@ -3034,7 +3054,7 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
         : ({ kind: "failed", reason: "sign_in_again" } as const);
       running = false;
       // 残した物は、画面を離れていても知らせる（別の名前になっているので、言わないと気づけない）
-      if (result.kind === "imported" && result.kept) void tell(`取り直しました。この端末にしか無かった物を残しました（${result.kept.slice(0, 5).join("、")}${result.kept.length > 5 ? ` ほか${result.kept.length - 5}件` : ""}）。`);
+      if (result.kind === "imported" && result.kept) void tell(keptText("取り直しました", result.kept));
       if (result.kind === "imported") touchWorkList(result.root);
       if (!stillHere()) return;
       if (result.kind === "imported") {

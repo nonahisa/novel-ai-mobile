@@ -176,7 +176,7 @@ export async function importWork(input: {
   const dir = `${base}/${root}`;
   const fs = createGitFs(backend);
   // 前に退けたままの物を先に片づける（この作品の物なら、元の名前へ戻してから見る）
-  const kept = await settleAsides(backend, base);
+  const kept = (await settleAsides(backend, base)).map(({ path }) => path);
   let half = false;
   try {
     if (await backend.stat(dir)) {
@@ -298,21 +298,27 @@ export async function restoreAsides(backend: GitFsBackend, base = ""): Promise<s
   return restored;
 }
 
-/** 退けたまま残っている物を片づける：作品が無ければ戻し、在れば、端末にしか無い字を移してから消す。移した物の道を返す */
-async function settleAsides(backend: GitFsBackend, base: string): Promise<string[]> {
+/**
+ * 退けたまま残っている物を片づける：作品が無ければ戻し、在れば、端末にしか無い字を移してから消す。残した物を返す。
+ * アプリを起こしたときと、取り寄せの前に呼ぶ（残したままだと、あとで作品を端末から外したときに、古い半端な物が元の名前で戻る）
+ */
+export async function settleAsides(backend: GitFsBackend, base = ""): Promise<{ root: string; path: string }[]> {
   await restoreAsides(backend, base);
-  const kept: string[] = [];
+  const kept: { root: string; path: string }[] = [];
   for (const name of await backend.readdir(base || "/").catch(() => [] as string[])) {
     if (!name.startsWith(ASIDE_PREFIX) || active.has(name)) continue;
     const root = asideRoot(name);
+    active.add(name);
     try {
       // 別のリポジトリの作品には混ぜない
       const origin = await originOf(backend, `${base}/${name}`);
       if (!root || !origin || origin !== (await originOf(backend, `${base}/${root}`))) continue;
-      kept.push(...(await carryLocalEdits(backend, `${base}/${name}`, `${base}/${root}`)));
+      kept.push(...(await carryLocalEdits(backend, `${base}/${name}`, `${base}/${root}`)).map((path) => ({ root, path })));
       await discard(backend, base, `${base}/${name}`);
     } catch (error) {
       noteFailure("退けた作品の片づけ", error, { 作品: root });
+    } finally {
+      active.delete(name);
     }
   }
   return kept;

@@ -8,7 +8,7 @@ import {
   type WriteMode,
 } from "./fileStore";
 import { replaceViaTemp, type ReplaceOps } from "./atomicReplace";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 
 /**
  * 端末の置き場：アプリ専用の領域（`Directory.Data`）の下（設計書 2.3。docs/開発の手引き.md「先に潰すべき問題」b）。
@@ -39,6 +39,9 @@ function notifyChange(path: string): void {
   }
 }
 
+/** 自前の口（Android は `AtomicFilePlugin.java`、iOS は `AtomicFilePlugin.swift`）。道はアプリ専用の領域（`Directory.Data`）から */
+const AtomicFile = registerPlugin<{ replace(options: { from: string; to: string }): Promise<void> }>("AtomicFile");
+
 export class CapacitorFileStore implements FileStore {
   /**
    * iOS は一覧で名前を NFD（濁点を分けた形）で返す。版の木・台帳・控えと同じ NFC にそろえる（開くときは形を問わない。
@@ -47,7 +50,10 @@ export class CapacitorFileStore implements FileStore {
   private readonly listed: (name: string) => string =
     Capacitor.getPlatform() === "ios" ? (name) => name.normalize("NFC") : (name) => name;
 
-  constructor(private readonly root = "works", private readonly directory = Directory.Data) {}
+  /** 置き場はアプリ専用の領域だけ（1手で置き換える自前の口が、そこからの道しか受けない） */
+  private readonly directory = Directory.Data;
+
+  constructor(private readonly root = "works") {}
 
   async readFile(path: string): Promise<Uint8Array> {
     let data: string | Blob;
@@ -94,13 +100,15 @@ export class CapacitorFileStore implements FileStore {
         await Filesystem.writeFile({ ...where(path), data: bytesToBase64(bytes), recursive: false });
       },
       read: (path) => this.readFile(path),
-      rename: async (from, to) => {
-        await Filesystem.rename({ from: this.full(from), to: this.full(to), directory: this.directory, toDirectory: this.directory });
+      replace: async (from, to) => {
+        const paths = { from: this.full(from), to: this.full(to) };
+        // 端末の部品の rename は、置き先を消してから名前を変える2手（`atomicReplace.ts`）。自前の口で1手で置き換える
+        if (Capacitor.isNativePlatform()) return AtomicFile.replace(paths);
+        await Filesystem.rename({ ...paths, directory: this.directory, toDirectory: this.directory });
       },
       remove: async (path) => {
         await Filesystem.deleteFile(where(path));
       },
-      exists: async (path) => !(await this.missing(path)),
       mkdir: (path) => this.createDirectory(path),
     };
   }

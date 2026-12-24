@@ -1,9 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 端末の口：「無い」と「在るのに調べられない」を分ける（2026-12-23）。端末の部品は偽物 */
-const device = vi.hoisted(() => ({ files: new Map<string, string>(), statError: undefined as unknown, readError: undefined as unknown, dirError: undefined as unknown, emptyDir: false }));
+const device = vi.hoisted(() => ({ files: new Map<string, string>(), statError: undefined as unknown, readError: undefined as unknown, dirError: undefined as unknown, emptyDir: false, replaced: [] as { from: string; to: string }[], replaceError: undefined as unknown, touched: [] as string[] }));
 const missing = () => Object.assign(new Error("'stat' failed because file does not exist."), { code: "OS-PLUG-FILE-0008" });
-vi.mock("@capacitor/core", () => ({ Capacitor: { getPlatform: () => "ios" } }));
+vi.mock("@capacitor/core", () => ({
+  Capacitor: { getPlatform: () => "ios", isNativePlatform: () => true },
+  // 自前の口（`AtomicFilePlugin`）
+  registerPlugin: () => ({
+    replace: async (paths: { from: string; to: string }) => {
+      if (device.replaceError) throw device.replaceError;
+      device.replaced.push(paths);
+      device.files.set(paths.to, device.files.get(paths.from)!);
+      device.files.delete(paths.from);
+    },
+  }),
+}));
 vi.mock("@capacitor/filesystem", () => ({
   Directory: { Data: "DATA" },
   Filesystem: {
@@ -18,6 +29,13 @@ vi.mock("@capacitor/filesystem", () => ({
       return { data: device.files.get(path) };
     },
     writeFile: async ({ path, data }: { path: string; data: string }) => void device.files.set(path, data),
+    mkdir: async () => undefined,
+    // 端末の部品の名前の変更は、置き先を消してから替える2手。使ってはいけない
+    rename: async ({ to }: { to: string }) => void device.touched.push(`rename ${to}`),
+    deleteFile: async ({ path }: { path: string }) => {
+      device.touched.push(`delete ${path}`);
+      device.files.delete(path);
+    },
     readdir: async ({ path }: { path: string }) => {
       if (device.dirError) throw device.dirError;
       if (device.emptyDir) return { files: [] };
@@ -39,6 +57,24 @@ beforeEach(() => {
   device.files.set(`works/${RECORD}`, btoa("a"));
   device.statError = device.readError = device.dirError = undefined;
   device.emptyDir = false;
+  device.replaced = [];
+  device.touched = [];
+  device.replaceError = undefined;
+});
+
+describe("在るファイルの書き換え（引継ぎ書 360章）", () => {
+  it("端末では、自前の口で1手で置き換える。元の道を消さず、部品の名前の変更も使わない", async () => {
+    await store.writeFile(RECORD, new Uint8Array([98]), { mode: "overwrite" });
+    expect(device.files).toEqual(new Map([[`works/${RECORD}`, btoa("b")]]));
+    expect(device.replaced).toEqual([{ from: expect.stringMatching(/^works\/灯台守_確認用\/\.novelai-recovery\/\.tmp-/), to: `works/${RECORD}` }]);
+    expect(device.touched).toEqual([]);
+  });
+  it("置き換えられなければ、元のファイルに触れずに失敗を投げる（消すのは一時ファイルだけ）", async () => {
+    device.replaceError = new Error("置き換えられない（作り物）");
+    await expect(store.writeFile(RECORD, new Uint8Array([98]), { mode: "overwrite" })).rejects.toThrow("置き換えられない（作り物）");
+    expect(device.files).toEqual(new Map([[`works/${RECORD}`, btoa("a")]]));
+    expect(device.touched).toEqual([expect.stringMatching(/^delete works\/灯台守_確認用\/\.novelai-recovery\/\.tmp-/)]);
+  });
 });
 
 describe("端末の置き場", () => {

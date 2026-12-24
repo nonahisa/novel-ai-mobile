@@ -14,6 +14,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ReadAloudPlugin.class);
         // git の取得の答え（pack）を一時のファイルへ流して受ける口（GitHttpPlugin。引継ぎ書 327章）
         registerPlugin(GitHttpPlugin.class);
+        // 保存で、在るファイルを1手で置き換える口（AtomicFilePlugin。引継ぎ書 360章）
+        registerPlugin(AtomicFilePlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

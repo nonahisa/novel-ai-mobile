@@ -20,6 +20,7 @@
 		A1F0C0032FF0000100A1B2C3 /* MainViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C0042FF0000100A1B2C3 /* MainViewController.swift */; };
 		A1F0C0052FF0000100A1B2C3 /* ReadAloudPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C0062FF0000100A1B2C3 /* ReadAloudPlugin.swift */; };
 		A1F0C0072FF0000100A1B2C3 /* KeyboardFrameFixer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C0082FF0000100A1B2C3 /* KeyboardFrameFixer.swift */; };
+		A1F0C0092FF0000100A1B2C3 /* AtomicFilePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C00A2FF0000100A1B2C3 /* AtomicFilePlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,6 +38,7 @@
 		A1F0C0042FF0000100A1B2C3 /* MainViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
 		A1F0C0062FF0000100A1B2C3 /* ReadAloudPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadAloudPlugin.swift; sourceTree = "<group>"; };
 		A1F0C0082FF0000100A1B2C3 /* KeyboardFrameFixer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardFrameFixer.swift; sourceTree = "<group>"; };
+		A1F0C00A2FF0000100A1B2C3 /* AtomicFilePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtomicFilePlugin.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -77,6 +79,7 @@
 				A1F0C0022FF0000100A1B2C3 /* AiWorkPlugin.swift */,
 				A1F0C0062FF0000100A1B2C3 /* ReadAloudPlugin.swift */,
 				A1F0C0082FF0000100A1B2C3 /* KeyboardFrameFixer.swift */,
+				A1F0C00A2FF0000100A1B2C3 /* AtomicFilePlugin.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -176,6 +179,7 @@
 				A1F0C0032FF0000100A1B2C3 /* MainViewController.swift in Sources */,
 				A1F0C0052FF0000100A1B2C3 /* ReadAloudPlugin.swift in Sources */,
 				A1F0C0072FF0000100A1B2C3 /* KeyboardFrameFixer.swift in Sources */,
+				A1F0C0092FF0000100A1B2C3 /* AtomicFilePlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -316,14 +320,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 311;
+				CURRENT_PROJECT_VERSION = 312;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.62;
+				MARKETING_VERSION = 0.9.63;
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				PRODUCT_BUNDLE_IDENTIFIER = com.nonahisa.novelai;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -338,14 +342,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 311;
+				CURRENT_PROJECT_VERSION = 312;
 				INFOPLIST_FILE = App/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.62;
+				MARKETING_VERSION = 0.9.63;
 				PRODUCT_BUNDLE_IDENTIFIER = com.nonahisa.novelai;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";

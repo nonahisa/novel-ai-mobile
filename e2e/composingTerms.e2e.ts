@@ -33,15 +33,19 @@ const sisterMarked = (page: Page) =>
     return span ? span.closest("[class*='term'], .term, [data-term]") !== null || /term/.test(span.className) : false;
   });
 
+/** 「届いた。」のあとを押して、受け口に焦点を入れる（字は描き直しで入れ替わるので、1度で見つけて測る） */
+async function tapAfterArrived(page: Page): Promise<void> {
+  const point = await page.locator("#msEditor").evaluate((el) => {
+    const r = el.querySelector('[data-i="9"]')!.getBoundingClientRect();
+    return el.classList.contains("vertical") ? { x: r.x + r.width / 2, y: r.y + r.height * 0.2 } : { x: r.x + r.width * 0.2, y: r.y + r.height / 2 };
+  });
+  await page.mouse.click(point.x, point.y);
+}
+
 for (const build of ["sink", "ec"] as const) {
   test(`${build === "sink" ? "受け口" : "EditContext"}の作り：変換中は用語を探し直さず、用語の色はずれずに残る。確定すると探し直す`, async ({ page }) => {
     await openRight(page, build);
-    // 「届いた。」のあとを押して、受け口に焦点を入れる
-    const point = await page.locator("#msEditor").evaluate((el) => {
-      const r = el.querySelector('[data-i="9"]')!.getBoundingClientRect();
-      return el.classList.contains("vertical") ? { x: r.x + r.width / 2, y: r.y + r.height * 0.2 } : { x: r.x + r.width * 0.2, y: r.y + r.height / 2 };
-    });
-    await page.mouse.click(point.x, point.y);
+    await tapAfterArrived(page);
     await expect.poll(() => sisterMarked(page)).toBe(true);
     const before = await scans(page);
     expect(before).toBeGreaterThan(0);
@@ -64,8 +68,7 @@ for (const build of ["sink", "ec"] as const) {
 for (const build of ["sink", "ec"] as const) {
   test(`${build === "sink" ? "受け口" : "EditContext"}の作り：変換中に話の一覧へ戻っても、打っていた字が保存される`, async ({ page }) => {
     await openRight(page, build);
-    const point = await page.locator("#msEditor [data-i]").nth(2).boundingBox();
-    await page.mouse.click(point!.x + point!.width / 2, point!.y + point!.height / 2);
+    await tapAfterArrived(page);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Input.imeSetComposition", { text: "あいう", selectionStart: 3, selectionEnd: 3 });
     await expect(page.locator("#msEditor")).toContainText("あいう");

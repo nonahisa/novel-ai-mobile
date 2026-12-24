@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { unzipSync } from "fflate";
 import { expect, test } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
-import { crc32, listWorkFiles, workZipName, zipWork } from "../src/platform/workZip";
+import { crc32, listWorkFiles, missingStories, workZipName, zipWork } from "../src/platform/workZip";
 
 /** 作品をまるごと ZIP にする（引継ぎ書 376章）。作品は作り物だけ */
 const ROOT = "港の灯_確認用";
@@ -86,4 +86,9 @@ test("空と返ったフォルダーは読み直し、それでも空なら名�
 });
 test("濁点の多い長い題でも、端末の名前の長さに収まる", () => {
   expect(new TextEncoder().encode(workZipName("が".repeat(60), NOW).normalize("NFD")).length).toBeLessThanOrEqual(255);
+});
+test("話の一覧に在るのに入らない話を見つける（名前の濁点の書き方の違いは同じとみなす）", () => {
+  const files = ["本文/001.txt", "本文/港が.txt".normalize("NFD")];
+  expect(missingStories(ROOT, [`${ROOT}/本文/001.txt`, `${ROOT}/本文/港が.txt`], files)).toEqual([]);
+  expect(missingStories(ROOT, [`${ROOT}/本文/002.txt`], files)).toEqual([`${ROOT}/本文/002.txt`]);
 });

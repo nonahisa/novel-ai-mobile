@@ -22,7 +22,9 @@ export async function placeZipFile(name: string, chunks: AsyncIterable<Uint8Arra
   // 前に止まった書きかけと、iOS の一時の置き場に残った前の写しを片づける
   const { files } = await Filesystem.readdir(folder).catch(() => ({ files: [] }));
   for (const file of files) {
-    if (file.name.endsWith(".zip.part") || (ios && file.name.endsWith(".zip"))) await Filesystem.deleteFile({ path: `${folder.path}/${file.name}`, directory: folder.directory }).catch(() => undefined);
+    // 書き出しが付ける名前の形だけ。iOS の前の写しは、渡した先がまだ写しているかもしれないので、1日たった物だけ
+    const old = ios && /_\d{8}-\d{6}\.zip$/.test(file.name) && Number.isFinite(file.mtime) && Date.now() - Number(file.mtime) > 24 * 60 * 60_000;
+    if (/_\d{8}-\d{6}\.zip\.part$/.test(file.name) || old) await Filesystem.deleteFile({ path: `${folder.path}/${file.name}`, directory: folder.directory }).catch(() => undefined);
   }
   const written = crc32Of();
   let size = 0;
@@ -36,19 +38,12 @@ export async function placeZipFile(name: string, chunks: AsyncIterable<Uint8Arra
       written.add(part);
       size += part.length;
     }
-    const back = crc32Of();
-    let at = 0;
-    while (at < size) {
-      const { data } = await Filesystem.readFile({ ...place, offset: at, length: DEVICE_PART_BYTES });
-      const part = typeof data === "string" ? base64ToBytes(data) : new Uint8Array(await data.arrayBuffer());
-      if (part.length === 0) break;
-      back.add(part);
-      at += part.length;
-    }
-    if (at !== size || back.value() !== written.value()) throw new Error("書き出したファイルを読み戻すと、中身が違いました");
+    await check(place, size, written.value());
     await Filesystem.rename({ from: place.path, to: done.path, directory: folder.directory, toDirectory: folder.directory });
+    // 名前を替えられずに写す端末がある：写し終えた物も照らす
+    await check(done, size, written.value());
   } catch (error) {
-    await Filesystem.deleteFile(place).catch(() => undefined);
+    for (const left of [place, done]) await Filesystem.deleteFile(left).catch(() => undefined);
     throw error;
   }
   if (!ios) return { ok: true, where: `Documents › ${REPORT_FOLDER} の ${name}` };
@@ -62,6 +57,20 @@ export async function placeZipFile(name: string, chunks: AsyncIterable<Uint8Arra
     await Filesystem.deleteFile(done).catch(() => undefined);
     return { ok: false, cancelled: true };
   }
+}
+
+/** 置いた物を読み戻し、書いた物と違えば投げる */
+async function check(place: { path: string; directory: Directory }, size: number, expected: number): Promise<void> {
+  const back = crc32Of();
+  let at = 0;
+  while (at < size) {
+    const { data } = await Filesystem.readFile({ ...place, offset: at, length: DEVICE_PART_BYTES });
+    const part = typeof data === "string" ? base64ToBytes(data) : new Uint8Array(await data.arrayBuffer());
+    if (part.length === 0) break;
+    back.add(part);
+    at += part.length;
+  }
+  if (at !== size || back.value() !== expected) throw new Error("書き出したファイルを読み戻すと、中身が違いました");
 }
 
 /** 決まった大きさの切れに詰め直す */

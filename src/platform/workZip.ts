@@ -19,6 +19,12 @@ export interface WorkFiles {
   empty: string[];
 }
 
+/** 話の一覧に在るのに、ZIP に入れるファイルに無い話（`stories` は置き場の根からの道） */
+export function missingStories(root: string, stories: readonly string[], files: readonly string[]): string[] {
+  const have = new Set(files.map((path) => `${root}/${path}`.normalize("NFC")));
+  return stories.filter((path) => !have.has(path.normalize("NFC")));
+}
+
 /** 新規作成が空のまま作るフォルダー */
 const MADE_EMPTY = /(^|\/)icons$/;
 

@@ -319,6 +319,7 @@ test("電話の幅：同じ行の編集者の提案を採ったあと、AI の�
 
 // 2026-12-11 の CI：編集者の提案を採ったあと、一覧を描き直し終えるまでに押した［採る］が、黙って捨てられていた（引継ぎ書 307章）
 test("置き場の読みが遅くても、提案を採った直後に押した AI の指摘の［採る］が効く", async ({ page }) => {
+  test.slow();
   await page.setViewportSize({ width: 360, height: 760 });
   const at = new Date(Date.now() - 60_000).toISOString();
   const sameLine = JSON.stringify({ kind: "proposal", id: "e-slow", time: at, proposer: "henshu", file: "本文/第1話 手紙.txt", line: 1, original: "姉から手紙がが届いた。", target: "姉", suggestion: "兄", reason: "第2話では兄", category: "編集部の直し" });
@@ -347,9 +348,10 @@ test("置き場の読みが遅くても、提案を採った直後に押した A
   await expect(page.locator(".note-group .note-editor")).toBeVisible();
   await page.evaluate(() => ((globalThis as { __slow?: number }).__slow = 150));
   await pressOnNote(page, page.locator(".note-group .note-editor"), '[data-editor-decide="accepted"]');
-  await expect(page.locator("#toast")).toHaveText("採りました");
+  // 読みを1つずつ遅らせているので、CI ではどちらも9秒ほどかかる（10秒の待ちで、2026-12-25 の CI が2件落ちた）
+  await expect(page.locator("#toast")).toHaveText("採りました", { timeout: 25_000 });
   await pressOnNote(page, page.locator(".note-group .note-row.proposal").first(), "[data-accept]");
-  await expect(page.locator("#toast")).toHaveText("本文を直しました");
+  await expect(page.locator("#toast")).toHaveText("本文を直しました", { timeout: 25_000 });
   await page.evaluate(() => ((globalThis as { __slow?: number }).__slow = 0));
   expect(await readFakeFile(page, PATH)).toBe("兄から手紙が届いた。\n霧が出た。\n// 確認：灯台の高さ\n");
 });

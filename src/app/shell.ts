@@ -97,6 +97,7 @@ import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
 import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
 import { syncAllWorks } from "./syncAll";
+import { toastTime } from "./toastTime";
 import { checkLocations, locationCheckText } from "../platform/locationCheck";
 import { MASS_DELETE_KEEP, MASS_DELETE_RESTORE, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
@@ -554,7 +555,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     toastEl.textContent = text;
     toastEl.classList.add("shown");
     window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => toastEl.classList.remove("shown"), 2800);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove("shown"), toastTime(text));
   };
 
   /*
@@ -933,8 +934,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     leaveGuard = undefined;
     const previousHash = currentHash;
     currentHash = location.hash;
-    // 前の画面の知らせを次の画面へ持ち越さない
-    toastEl.classList.remove("shown");
+    // 前の画面の知らせを次の画面へ持ち越さない。同じ画面の描き直しでは消さない：全体同期・引き下げ・題の変更・登録の解除は、
+    // 結果を知らせてすぐ一覧を描き直すので、出した知らせが1度も見えなかった（2026-12-25 Mac の確かめ。引継ぎ書 383章）
+    if (currentHash !== previousHash) toastEl.classList.remove("shown");
     const route = parseRoute(location.hash);
     // いま受信・送信している作品の画面（話・話の一覧・同期・競合など）へは入らない（開いている話を取り込みで書き換えない。
     // 2026-12-05 作者の答え「同期中もほかの画面へ移れる」。引継ぎ書 264章）。前の画面のまま、ひとこと断る

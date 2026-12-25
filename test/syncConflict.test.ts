@@ -868,10 +868,32 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
     index.mockRestore();
     expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(from);
     expect(await posts(fs)).toEqual(moved);
-    // 止まっているあいだに、もう1つ印を足した
-    await writeWork(fs, LEDGER, ledgerText([...moved, at("本文/第4話.txt", "kakuyomu")]));
     expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
-    expect(await posts(fs)).toEqual([...moved, at("本文/第4話.txt", "kakuyomu")]);
+    expect(await posts(fs)).toEqual(moved);
+  });
+
+  test("止まっているあいだに印を足した・話の名前を替えたら、どちらの並びか決められないので動かさず、番号を外して、次の話では訊く", async () => {
+    const weak = (path: string, site = "kakuyomu") => at(path, site, { answeredAlone: true });
+    // 台帳を書いたあとに止まった
+    const after = await setupShifted();
+    await writeWork(after.fs, LEDGER, ledgerText([p1, at("本文/第2話.txt", "kakuyomu", { siteEpisodeId: "22" })]));
+    const index = vi.spyOn(git, "resetIndex").mockRejectedValue(new Error("止まる（作り物）"));
+    await expect(integrateIncoming(after.io)).rejects.toThrow("止まる");
+    index.mockRestore();
+    await writeWork(after.fs, LEDGER, ledgerText([{ ...p1, episodePath: "本文/2026-11-01_題.txt" }, at("本文/第3話.txt", "kakuyomu", { siteEpisodeId: "22" })]));
+    expect(await integrateIncoming(after.io)).toMatchObject({ kind: "integrated" });
+    expect(await posts(after.fs)).toEqual([{ ...p1, episodePath: "本文/2026-11-01_題.txt", answeredAlone: true }, weak("本文/第3話.txt")]);
+    // 話を書く途中で止まった（台帳はまだ）。第3話はもう「乙」になっている
+    const middle = await setupShifted();
+    const write = middle.store.writeFile.bind(middle.store);
+    middle.store.writeFile = async (path, bytes, options) => (path.endsWith("第4話.txt") ? Promise.reject(new FileChangedError(path)) : write(path, bytes, options));
+    expect((await integrateIncoming(middle.io)).kind).toBe("changed_meanwhile");
+    middle.store.writeFile = write;
+    await writeWork(middle.fs, LEDGER, ledgerText([p1, at("本文/第3話.txt", "kakuyomu")]));
+    expect(await integrateIncoming(middle.io)).toMatchObject({ kind: "integrated" });
+    expect(await posts(middle.fs)).toEqual([{ ...p1, answeredAlone: true }, weak("本文/第3話.txt")]);
+    // 終わったら控えは残らない
+    await expect(middle.fs.promises.readFile(`${DIR}/.git/novelai-taking.json`)).rejects.toThrow();
   });
 
   test("止まっているあいだに、あちらがもう1度動かしていても、そこからの分だけ動く", async () => {
@@ -890,16 +912,29 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
     expect(await posts(fs)).toEqual([p1, at("本文/第4話.txt", "kakuyomu")]);
   });
 
-  test("台帳の書き込みが断られた回は、まだ合わせていないとみなし、やり直しで動かす", async () => {
+  test("台帳の書き込みが断られた回は、まだ合わせていないとみなし、やり直しで動かす（印を足していなければ）", async () => {
     const { fs, store, io } = await setupShifted();
     await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第2話.txt", "kakuyomu")]));
     const write = store.writeFile.bind(store);
     store.writeFile = async (path, bytes, options) => (path.endsWith("投稿状態.json") ? Promise.reject(new FileChangedError(path)) : write(path, bytes, options));
     expect(await integrateIncoming(io)).toMatchObject({ kind: "changed_meanwhile", path: LEDGER });
     store.writeFile = write;
-    await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第2話.txt", "kakuyomu"), at("本文/第1話.txt", "narou")]));
     expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
-    expect(await posts(fs)).toEqual([p1, at("本文/第3話.txt", "kakuyomu"), at("本文/第1話.txt", "narou")]);
+    expect(await posts(fs)).toEqual([p1, at("本文/第3話.txt", "kakuyomu")]);
+  });
+
+  test("スマホで話に題を付けてから印を付け、あちらが前に差し込んだ：どの話か決められないので、次の話では訊く印にする", async () => {
+    const { fs, io, theirs } = await setupShifted();
+    void theirs;
+    await fs.promises.unlink(`${DIR}/本文/第2話.txt`);
+    await writeWork(fs, "本文/第2話_霧.txt", story("乙"));
+    await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第2話_霧.txt", "kakuyomu")]));
+    for (const { path } of (await planIncoming(io)).undecided) {
+      const material = (await readConflict({ ...io, path }))!;
+      expect((await applyConflictChoice({ ...io, material, choice: "ours" })).ok).toBe(true);
+    }
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await posts(fs)).toEqual([{ ...p1, answeredAlone: true }, at("本文/第2話_霧.txt", "kakuyomu", { answeredAlone: true })]);
   });
 
   test("設定フォルダーが2段・書庫の中の作品でも、印は話と一緒に動く", async () => {

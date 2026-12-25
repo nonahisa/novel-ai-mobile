@@ -50,7 +50,7 @@ const alone = (post: Json): Json => ({ ...post, answeredAlone: true });
 const unplaced = ({ siteEpisodeId: _id, postRef: _ref, bodyHash: _body, titleHash: _title, ...post }: Json): Json => alone(post);
 
 /** 話（作品の中の道）の、あちらでの道。`part` は1ファイルの中の1話か。分からなければ undefined、
- * その名前にはもう別の話が居る・ファイルが無いと分かるなら null（印をその名前に置かない） */
+ * その名前にはもう別の話が居ると分かるなら null（印をその名前に置かない） */
 export type FollowStory = (episodePath: string, part: boolean) => string | undefined | null;
 
 /** こちらだけが足した・変えた印と出し直しの印の話（作品の中の道） */
@@ -91,10 +91,13 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
   for (const post of mine) {
     if (has(was, post)) continue;
     // こちらで話の名前を替えた：前からの印が、新しい名前に付け替わっている
-    const before = mine.some((one) => has(was, one) && sameEvent(one, post)) ? undefined : eventIn(was, post);
-    if (before && eventIn(mine, post) === post && keyOf(before) !== keyOf(post)) {
+    // （まとめて付けた印は日時が同じなので、こちらから消えた名前が1つだけのときに限る）
+    const gone = was.filter((one) => sameEvent(one, post) && !mine.some((other) => keyOf(other) === keyOf(one)));
+    const came = mine.filter((one) => sameEvent(one, post) && !was.some((other) => keyOf(other) === keyOf(one)));
+    const before = gone.length === 1 && came.length === 1 && came[0] === post ? gone[0] : undefined;
+    if (before) {
       renamed.add(before);
-      const other = eventIn(posts, before);
+      const other = posts.find((one) => keyOf(one) === keyOf(before) && sameEvent(one, before)) ?? eventIn(posts, before);
       const index = other ? posts.indexOf(other) : -1;
       if (other && keyOf(other) === keyOf(before)) {
         const { episodePath: _path, chapter: _chapter, order: _order, ...kept } = other;
@@ -172,10 +175,4 @@ export function sameLedger(a: string, b: string): boolean {
     return x.length === y.length && x.every((entry) => has(y, entry));
   });
   return lists && same(loose(one), loose(other));
-}
-
-/** `merged`（前に合わせて書いた台帳）の印と出し直しの印が、`now` に全部入っているか */
-export function includesLedger(now: string, merged: string): boolean {
-  const [one, other] = [read(now), read(merged)];
-  return one !== undefined && other !== undefined && (["posts", "revisions"] as const).every((field) => listOf(other[field]).every((entry) => has(listOf(one[field]), entry)));
 }

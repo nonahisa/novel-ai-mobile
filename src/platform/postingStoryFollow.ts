@@ -1,10 +1,14 @@
+import { isPreviousVersionsPath } from "../shared";
+
 /**
- * **話が、あちらの版でどの名前になったかを、中身で追う**（引継ぎ書 380章）。差し込み・入れ替え・改名は本文を変えないので、分かれる前の版の
- * 中身が、あちらのどのファイルに在るかを見れば分かる。直しも一緒に入っていれば、行の重なりで見る。
+ * **話が、あちらの版でどの名前になったかを、中身で追う**（引継ぎ書 380章）。差し込み・入れ替え・改名は本文を変えないので、分かれる前の版と
+ * **1字も違わない中身が、同じフォルダーの話のファイルに1つだけ**在れば、そこへ動いたと言える。
  *
- * **取り違えるより、分からないと答える**（分からなければ、次に書き出すとき1度訊くだけで済む）。次の話は追わない：
- * - 同じ中身の話が2つ以上ある（空の下書き・ひな形だけの話）。1つ足した・消しただけで、隣の話を自分だと取り違える
- * - その話だけの行がほとんど無い。ほかの話にも在る行（ひな形・決まり文句）は、手がかりに数えない
+ * **それ以外は全部「分からない」**（次に書き出すとき1度訊くだけで済む。取り違えると、公開済みの話が2本出る・別の話の編集画面が開く）。
+ * 似ている度合いで追う形は、同じ前書きの話・直す前の写しへ移ったのでやめた。追わないのは：
+ * - 同じ中身の話が2つ以上ある（空の下書き・ひな形だけの話）・その話だけの行がほとんど無い
+ * - 分かれたあとにこの端末で書いた・名前を替えた・大きく書き上げた話で、あちらの話の並びも動いている
+ * - 動いたうえに、直しも入った
  */
 export interface StoryTrees {
   /** 作品の中の道（NFC）→ 中身の名前（git の blob）。原稿に限らず、作品のフォルダーの全部 */
@@ -12,96 +16,97 @@ export interface StoryTrees {
   theirs: ReadonlyMap<string, string>;
   /** 中身を読む（読めなければ undefined） */
   read: (oid: string) => Promise<string | undefined>;
-  /** この端末の、いまの中身。分かれたあとに書いた話（下書きから書き上げた）は、分かれる前の中身では追えない */
+  /** この端末の、いまの中身 */
   ours?: (path: string) => Promise<string | undefined>;
 }
 
 /** その話だけの行が、これより短ければ追わない（字数） */
 const ENOUGH = 40;
-/** 行の重なりが、これより多く残っていれば同じ話とみる。次に近い物とは、これだけ離れていること */
+/** 話の並びが動いていないとき、行がこれより多く残っていれば、その場で直しただけとみる */
 const CLOSE = 0.5;
-const APART = 0.3;
 /** ひな形の行かを見るために読む、ほかの話の数 */
 const NEIGHBORS = 12;
 
 const linesOf = (text: string): string[] => text.split(/\r\n?|\n/).map((line) => line.trim()).filter((line) => line !== "");
 const sizeOf = (lines: readonly string[]): number => lines.reduce((total, line) => total + line.length, 0);
 /** `before` の行のうち、`after` に残っている割合（字数で数える） */
-const kept = (before: readonly string[], after: ReadonlySet<string>): number => (before.length === 0 ? 0 : sizeOf(before.filter((line) => after.has(line))) / sizeOf(before));
+const kept = (before: readonly string[], after: readonly string[]): number => {
+  const still = new Set(after);
+  return before.length === 0 ? 0 : sizeOf(before.filter((line) => still.has(line))) / sizeOf(before);
+};
 const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/") + 1);
-const extensionOf = (path: string): string => path.slice(path.lastIndexOf("."));
+/** 話のファイルか（同期の写し・変換前の写しは、同じ中身でも話ではない） */
+const isStory = (path: string): boolean => /\.(txt|md)$/i.test(path) && !path.includes(".conflict-") && !isPreviousVersionsPath(path);
 
 /**
- * `paths`（こちらが印を付けた話）の行き先。undefined なら分からない。null なら、行き先は分からないが、その名前にはもう居ない（消した・大きく書き直して動かした）。
+ * `paths`（こちらが印を付けた話）の行き先。undefined なら分からない。null なら、行き先は分からないが、その名前には前からの別の話が居る。
  * 1ファイルの中の1話は、ファイルが変わっていれば追えない
  */
 export async function followStories(paths: readonly string[], { base, theirs, read, ours }: StoryTrees): Promise<(path: string, part: boolean) => string | undefined | null> {
   const to = new Map<string, string | null>();
   const still = new Set<string>();
-  const [inBase, inTheirs] = [base, theirs].map((tree) => {
-    const places = new Map<string, string[]>();
-    for (const [path, oid] of tree) places.set(oid, [...(places.get(oid) ?? []), path]);
-    return places;
-  }) as [Map<string, string[]>, Map<string, string[]>];
   const texts = new Map<string, Promise<string[]>>();
   const linesIn = (oid: string): Promise<string[]> => texts.get(oid) ?? texts.set(oid, read(oid).then((text) => linesOf(text ?? ""), () => [])).get(oid)!;
-  const stories = (path: string) => (other: string) => folderOf(other) === folderOf(path) && extensionOf(other) === extensionOf(path);
+
+  /** フォルダーごとの、話の並び */
+  const folders = new Map<string, { before: [string, string][]; after: [string, string][]; same: boolean; settled: boolean }>();
+  const folderAt = (folder: string) => {
+    const known = folders.get(folder);
+    if (known) return known;
+    const inFolder = (tree: ReadonlyMap<string, string>) => [...tree].filter(([path]) => folderOf(path) === folder && isStory(path));
+    const [before, after] = [inFolder(base), inFolder(theirs)];
+    const now = new Map(after);
+    const places = new Map(after.map(([path, oid]) => [oid, path]));
+    // 名前の顔ぶれが同じで、前からの中身が別の名前へ動いていない
+    const settled = before.length === after.length && before.every(([path, oid]) => now.has(path) && (now.get(path) === oid || !places.has(oid)));
+    const made = { before, after, settled, same: settled && before.every(([path, oid]) => now.get(path) === oid) };
+    folders.set(folder, made);
+    return made;
+  };
   /** 並びの近い話にも在る行を除いた、その話だけの行 */
-  const ownLines = async (path: string, oid: string): Promise<string[]> => {
-    const order = [...base.keys()].filter(stories(path)).sort();
-    const at = order.indexOf(path);
-    const near = order.filter((other) => other !== path).sort((a, b) => Math.abs(order.indexOf(a) - at) - Math.abs(order.indexOf(b) - at)).slice(0, NEIGHBORS);
-    const shared = new Set((await Promise.all(near.map((other) => linesIn(base.get(other)!)))).flat());
+  const ownLines = async (path: string, oid: string, before: readonly [string, string][]): Promise<string[]> => {
+    const order = [...before].sort(([a], [b]) => (a < b ? -1 : 1));
+    const at = order.findIndex(([name]) => name === path);
+    const near = order.map(([, other], index) => ({ other, far: Math.abs(index - at) })).filter(({ far }) => far > 0).sort((a, b) => a.far - b.far).slice(0, NEIGHBORS);
+    const shared = new Set((await Promise.all(near.map(({ other }) => linesIn(other)))).flat());
     return (await linesIn(oid)).filter((line) => !shared.has(line));
   };
 
   for (const path of paths) {
+    const { before, after, same, settled } = folderAt(folderOf(path));
+    if (same) {
+      still.add(path);
+      to.set(path, path);
+      continue;
+    }
     const oid = base.get(path);
     const now = theirs.get(path);
-    // この端末で書いた話で、あちらには無い
     if (oid === undefined) {
-      if (now === undefined) {
-        still.add(path);
-        to.set(path, path);
-      }
+      // この端末で書いた・名前を替えた話。あちらの並びも動いていれば、元の話がどこへ行ったか分からない
+      if (now === undefined && settled) to.set(path, path);
       continue;
     }
-    const moved = [...theirs].some(([other, one]) => stories(path)(other) && base.get(other) !== one) || [...base.keys()].some((other) => stories(path)(other) && !theirs.has(other));
-    if (!moved) {
+    const count = (list: readonly [string, string][]) => list.filter(([, one]) => one === oid).length;
+    if (count(before) !== 1 || count(after) > 1) continue;
+    if (now === oid) {
       still.add(path);
       to.set(path, path);
       continue;
     }
-    const twins = Math.max(inBase.get(oid)!.length, inTheirs.get(oid)?.length ?? 0) > 1;
-    if (now === oid && !twins) {
-      still.add(path);
-      to.set(path, path);
-      continue;
-    }
-    if (twins) continue;
-    const own = await ownLines(path, oid);
+    const own = await ownLines(path, oid, before);
     if (sizeOf(own) < ENOUGH) continue;
-    // 分かれたあとに書き上げた話：分かれる前の中身は、もうこの話の手がかりにならない
-    // （もうあちらの中身に置き換わっていれば、手元では直していなかった話）
+    if (settled) {
+      // その場で直しただけか
+      if (now !== undefined && kept(own, await linesIn(now)) > CLOSE) to.set(path, path);
+      continue;
+    }
+    // 分かれたあとに書き上げた話：分かれる前の中身は、もうこの話の手がかりにならない（あちらの中身に置き換わっていれば、手元では直していなかった話）
     const written = await ours?.(path).catch(() => undefined);
     const replaced = now !== undefined && written !== undefined && linesOf(written).join("\n") === (await linesIn(now)).join("\n");
-    if (written !== undefined && !replaced && kept(own, new Set(linesOf(written))) <= CLOSE) continue;
-    const exact = inTheirs.get(oid);
-    if (exact) {
-      to.set(path, exact[0]!);
-      continue;
-    }
-    // 中身も直っている：あちらで新しくできた中身のうち、いちばん近い物。ほかの話のほうが近いなら、その話の物
-    const fresh = [...theirs].filter(([other, one]) => stories(path)(other) && !inBase.has(one));
-    const rates = await Promise.all(fresh.map(async ([name, one]) => ({ name, rate: kept(own, new Set(await linesIn(one))) })));
-    rates.sort((a, b) => b.rate - a.rate);
-    const [best, next] = rates;
-    if (best && best.rate > CLOSE) {
-      if (!next || best.rate - next.rate >= APART) to.set(path, best.name);
-      continue;
-    }
-    // 近い話が見当たらず、その名前のファイルが無い・前からの別の話が来ている
-    if (now === undefined || inBase.has(now)) to.set(path, null);
+    if (written !== undefined && !replaced && kept(own, linesOf(written)) <= CLOSE) continue;
+    const place = after.find(([, one]) => one === oid);
+    if (place) to.set(path, place[0]);
+    else if (now !== undefined && before.some(([, one]) => one === now)) to.set(path, null);
   }
   return (path, part) => (part && !still.has(path) ? undefined : to.get(path));
 }

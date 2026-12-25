@@ -11,7 +11,7 @@ import type { createGitFs } from "./gitFs";
 import { gitHttp } from "./gitHttp";
 import { POSTING_FILE, isAppendOnlyPath, mergeProposalJsonl } from "../shared";
 import { KEEP_WORDS_FILE } from "./proofreadCheck";
-import { changedPostPaths, includesLedger, mergePostingLedgers, sameLedger } from "./postingLedgerMerge";
+import { changedPostPaths, mergePostingLedgers, sameLedger, type FollowStory } from "./postingLedgerMerge";
 import { followStories } from "./postingStoryFollow";
 import { isSettingsJsonPath, mergeSettingsTexts } from "./settingsMerge";
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
@@ -342,7 +342,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     } catch {
       return false;
     }
-    if (isPosting(entry.path)) await notePostingMerge(fs, dir, entry.path, { base: plan.base, theirs: plan.theirs, merged: entry.merged });
+    if (isPosting(entry.path)) await noteTaking(fs, dir, plan.base, { [entry.path]: { merged: entry.merged, theirs: plan.theirs } });
     // 台帳は、合わせるときに印の行が外れる。印の在るファイルを断ると、受信が止まり続けて画面から抜けられない
     return (await writeTextFilePreservingFormat(store, storePath, entry.merged, original, original.hash, { replaceMarked: isAppendOnlyPath(entry.path) })).ok;
   };
@@ -353,6 +353,10 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     if (!ok) return { kind: "changed_meanwhile", path: entry.path };
   }
 
+  // 途中で止まったときのために、始める前の投稿の記録を控える（前の回が途中で止まっていれば、そのときの物を残す）
+  const ledgers: TakingNote["ledgers"] = {};
+  for (const { path, ours } of plan.entries) if (isPosting(path) && ours !== null) ledgers[path] = { before: await store.readFile(joinStorePath(storeDir, path)).then((bytes) => decodeBytes(bytes).text, () => "") };
+  if (!(await readTaking(fs, dir, plan.base))) await noteTaking(fs, dir, plan.base, ledgers);
   const taken: string[] = [];
   // あとで書く物は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
   const incoming = plan.entries.filter((entry) => entry.kind === "theirs_only");
@@ -415,6 +419,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   await git.writeRef({ fs, dir, ref: `refs/remotes/origin/${branch}`, value: plan.theirs, force: true });
   lap(`索引のそろえ（${plan.entries.length}件）`);
   await clearChoices(fs, dir);
+  await fs.promises.unlink(`${dir}/${TAKING_NOTE}`).catch(() => undefined);
 
   const kept = plan.entries.filter((entry) => entry.kind === "ours_only" || entry.kind === "conflict").map((entry) => entry.path);
   const open = new Set((input.openStories ?? []).map((story) => normalizeStorePath(story.path)));
@@ -455,42 +460,50 @@ async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry, bas
   return undefined;
 }
 
-/** 投稿の記録を、どの版と合わせて書いたか（端末の中だけの控え。送らない） */
-const POSTING_MERGE_NOTE = ".git/novelai-posting-merge.json";
-interface PostingMergeNote {
-  /** 合わせたときの HEAD・あちらの版・書く中身 */
+/**
+ * 取り込みの途中の控え（端末の中だけ。送らない）。ファイルを書き始める前に作り、HEAD を進めたら消す。残っていれば、途中で止まった：
+ * 話のファイルはもう一部があちらの並びなのに、投稿の記録は前の並びのまま（か、記録だけ先に書けた）
+ */
+const TAKING_NOTE = ".git/novelai-taking.json";
+interface TakingNote {
+  /** 始めたときの HEAD */
   base: string;
-  theirs: string;
-  merged: string;
+  /** 台帳ごとの、始める前の中身・合わせて書いた中身と、合わせた相手の版 */
+  ledgers: Record<string, { before?: string; merged?: string; theirs?: string }>;
 }
 
-async function notePostingMerge(fs: GitFs, dir: string, path: string, note: PostingMergeNote): Promise<void> {
-  const notes = await readPostingMergeNotes(fs, dir);
-  await fs.promises.writeFile(`${dir}/${POSTING_MERGE_NOTE}`, new TextEncoder().encode(JSON.stringify({ ...notes, [path]: note })));
-}
-
-async function readPostingMergeNotes(fs: GitFs, dir: string): Promise<Record<string, PostingMergeNote>> {
+async function readTaking(fs: GitFs, dir: string, head: string): Promise<TakingNote | undefined> {
   try {
-    const value: unknown = JSON.parse(new TextDecoder().decode(new Uint8Array((await fs.promises.readFile(`${dir}/${POSTING_MERGE_NOTE}`)) as Uint8Array)));
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, PostingMergeNote>) : {};
+    const value = JSON.parse(new TextDecoder().decode(new Uint8Array((await fs.promises.readFile(`${dir}/${TAKING_NOTE}`)) as Uint8Array))) as TakingNote;
+    return value.base === head && typeof value.ledgers === "object" && value.ledgers !== null ? value : undefined;
   } catch {
-    return {};
+    return undefined;
   }
+}
+
+async function noteTaking(fs: GitFs, dir: string, head: string, ledgers: TakingNote["ledgers"]): Promise<void> {
+  const known = await readTaking(fs, dir, head);
+  const next: TakingNote = { base: head, ledgers: { ...known?.ledgers } };
+  for (const [path, one] of Object.entries(ledgers)) next.ledgers[path] = { ...one, ...(known?.ledgers[path]?.before !== undefined ? { before: known.ledgers[path]!.before! } : {}) };
+  await fs.promises.writeFile(`${dir}/${TAKING_NOTE}`, new TextEncoder().encode(JSON.stringify(next)));
 }
 
 /**
  * 投稿の記録を合わせる（`postingLedgerMerge.ts`）。印は、話の中身が動いた先へ移す（`postingStoryFollow.ts`）。何も書かない。
  *
- * 台帳を書いたあと、HEAD を進める前に止まると、手元の台帳だけがもう、あちらの並びになっている。もう一度ずらさないよう、
- * 書く前に控えた「どの版と合わせたか」を、分かれる前の版として使う
+ * 前の取り込みが途中で止まっていれば、控え（`TAKING_NOTE`）と照らす：台帳が始める前のままなら、ふつうに合わせる。合わせて書いた中身のままなら、
+ * もうあちらの並びなので、合わせた相手の版を「分かれる前」とみる（2度ずらさない）。どちらでもなければ（止まっているあいだに印を付けた・話の名前を
+ * 替えた）、どちらの並びで書かれたか決められないので、行き先は全部「分からない」
  */
 async function mergePosting(fs: GitFs, dir: string, entry: IncomingEntry, head: string, theirsCommit: string): Promise<string | undefined> {
   if (entry.ours === null || entry.theirs === null) return undefined;
   try {
     const { path } = entry;
-    const note = (await readPostingMergeNotes(fs, dir))[path];
     const ours = decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${path}`)) as Uint8Array));
-    const from = note && note.base === head && includesLedger(ours.text, note.merged) ? note.theirs : head;
+    const taking = await readTaking(fs, dir, head);
+    const note = taking?.ledgers[path];
+    const written = note?.merged !== undefined && note.theirs !== undefined && sameLedger(ours.text, note.merged);
+    const from = written ? note.theirs! : head;
     const [baseFiles, theirsFiles] = [await flattenCommit(fs, dir, from), await flattenCommit(fs, dir, theirsCommit)];
     const text = async (oid: string) => decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid })).blob).text;
     // 書き戻しはこちらの文字コードで行う。Shift_JIS だと書けない字で受信が止まり続けることがあるので、作者が選ぶ形にする
@@ -504,7 +517,8 @@ async function mergePosting(fs: GitFs, dir: string, entry: IncomingEntry, head: 
     const root = roots.find((one) => baseFiles.has(`${one}.aiwriter/config.json`) || theirsFiles.has(`${one}.aiwriter/config.json`)) ?? parts.slice(0, -1).map((part) => `${part}/`).join("");
     const inWork = (files: Map<string, string>) => new Map([...files].filter(([name]) => name.startsWith(root)).map(([name, oid]) => [name.slice(root.length).normalize("NFC"), oid]));
     const oursOf = async (story: string) => decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${root}${story}`)) as Uint8Array)).text;
-    const follow = await followStories(changedPostPaths(base, ours.text), { base: inWork(baseFiles), theirs: inWork(theirsFiles), read: text, ours: oursOf });
+    const untouched = !taking || written || sameLedger(ours.text, note?.before ?? base ?? "");
+    const follow: FollowStory = !untouched ? () => undefined : await followStories(changedPostPaths(base, ours.text), { base: inWork(baseFiles), theirs: inWork(theirsFiles), read: text, ours: oursOf });
     return mergePostingLedgers({ path, ...(base === undefined ? {} : { base }), ours: ours.text, theirs, follow });
   } catch {
     return undefined;

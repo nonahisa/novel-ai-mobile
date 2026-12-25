@@ -882,7 +882,7 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
     index.mockRestore();
     await writeWork(after.fs, LEDGER, ledgerText([{ ...p1, episodePath: "本文/2026-11-01_題.txt" }, at("本文/第3話.txt", "kakuyomu", { siteEpisodeId: "22" })]));
     expect(await integrateIncoming(after.io)).toMatchObject({ kind: "integrated" });
-    expect(await posts(after.fs)).toEqual([{ ...p1, episodePath: "本文/2026-11-01_題.txt", answeredAlone: true }, weak("本文/第3話.txt")]);
+    expect(await posts(after.fs)).toEqual([{ ...p1, answeredAlone: true }, { ...p1, episodePath: "本文/2026-11-01_題.txt", answeredAlone: true }, weak("本文/第3話.txt")]);
     // 話を書く途中で止まった（台帳はまだ）。第3話はもう「乙」になっている
     const middle = await setupShifted();
     const write = middle.store.writeFile.bind(middle.store);
@@ -910,6 +910,23 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
     }
     expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
     expect(await posts(fs)).toEqual([p1, at("本文/第4話.txt", "kakuyomu")]);
+  });
+
+  test("あちらだけが変えた記録を書いたあとで止まり、やり直す前にあちらが差し込みを取り消しても、番号は隣の話に付かない", async () => {
+    const { fs, theirs, io, commitAll } = await setup();
+    const marks = (names: string[]) => ledgerText(names.map((name, n) => at(`本文/${name}.txt`, "kakuyomu", { importedBaseline: true, siteEpisodeId: String(101 + n) })));
+    const from = await commitAll({ ...own, [LEDGER]: marks(["第1話", "第2話", "第3話"]) });
+    await theirs({ ...shifted, [LEDGER]: marks(["第1話", "第3話", "第4話"]) }, from);
+    const index = vi.spyOn(git, "resetIndex").mockRejectedValue(new Error("止まる（作り物）"));
+    await expect(integrateIncoming(io)).rejects.toThrow("止まる");
+    index.mockRestore();
+    await theirs({ ...own, "本文/第1話.txt": story("甲"), [LEDGER]: marks(["第1話", "第2話", "第3話"]) }, from);
+    for (const { path } of (await planIncoming(io)).undecided) {
+      const material = (await readConflict({ ...io, path }))!;
+      expect((await applyConflictChoice({ ...io, material, choice: "theirs" })).ok).toBe(true);
+    }
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect((await posts(fs)).map((one: { episodePath: string; siteEpisodeId?: string }) => [one.episodePath, one.siteEpisodeId])).toEqual([["本文/第1話.txt", "101"], ["本文/第2話.txt", "102"], ["本文/第3話.txt", "103"]]);
   });
 
   test("台帳の書き込みが断られた回は、まだ合わせていないとみなし、やり直しで動かす（印を足していなければ）", async () => {

@@ -61,8 +61,8 @@ const bodyOf = (side: Side, name: string, look: Look = "") =>
 const treeOf = (side: Side, look: Look) => new Map(side.stories.map((name, at) => [file(at + 1), bodyOf(side, name, look)]));
 
 /** すべての組み合わせを回す（`theirDepth`・`ourDepth`：操作の数）。`hidden` なら、話の行き先が分からないことにする */
-async function sweep(gaps: string[][], kinds: Op["kind"][], theirDepth: number, ourDepth: number, hidden: boolean, look: Look = "") {
-  const found = { checked: 0, asked: 0, numbers: [] as string[], silent: [] as string[], attached: [] as string[], differs: [] as string[] };
+async function sweep(gaps: string[][], kinds: Op["kind"][], theirDepth: number, ourDepth: number, hidden: boolean, look: Look = "", again: Op["kind"][] = []) {
+  const found = { checked: 0, asked: 0, numbers: [] as string[], silent: [] as string[], attached: [] as string[], secondSilent: [] as string[], secondAttached: [] as string[], differs: [] as string[] };
   const names = ["甲", "乙", "丙", "丁", "戊"];
   const all = (from: Side, some: Op[], depth: number, day: number): [string, Side][] => {
     let layer: [string, Side][] = [["", from]];
@@ -88,6 +88,23 @@ async function sweep(gaps: string[][], kinds: Op["kind"][], theirDepth: number, 
         found.checked++;
         const merged = mergePostingLedgers({ path: PATH, base: b, ours: ledger(ours.posts), theirs: ledger(theirs.posts), follow });
         if (merged === undefined) { found.asked++; continue; }
+        // 送らないまま、もう一度受信する
+        for (const op of ops(again)) {
+          const later = run(theirs, op, 40);
+          if (!later) continue;
+          const [t1, t2] = [ledger(theirs.posts), ledger(later.posts)];
+          const next = await followStories(changedPostPaths(t1, merged), { base: to, theirs: treeOf(later, look), read: async (oid) => oid });
+          const second = mergePostingLedgers({ path: PATH, base: t1, ours: merged, theirs: t2, follow: next });
+          const book = parsePostingLedger(JSON.parse(second!));
+          const list = later.stories.map((_, at) => ({ path: file(at + 1), chapter: at + 1, collected: false }));
+          const out = new Set([...ours.published, ...later.published]);
+          later.stories.forEach((name, at) => {
+            const target = { episodePath: file(at + 1) };
+            if (out.has(name) && !isPosted(book, target, SITE) && postingDoubt(book, target, SITE, list) === "none") found.secondSilent.push(`${label}→受信→${op.kind}${op.at + 1}｜${name}`);
+            const mark = book.posts.find((entry) => entry.episodePath === file(at + 1));
+            if (mark?.siteEpisodeId !== undefined && mark.siteEpisodeId !== about(name).siteEpisodeId) found.secondAttached.push(`${label}→受信→${op.kind}${op.at + 1}｜${name}`);
+          });
+        }
         const read = parsePostingLedger(JSON.parse(merged));
         const places = theirs.stories.map((_, at) => ({ path: file(at + 1), chapter: at + 1, collected: false }));
         const published = new Set([...ours.published, ...theirs.published]);
@@ -124,6 +141,10 @@ describe("総当たり", () => {
     const found = await sweep([["甲", "乙"], ["甲", "乙", "戊"]], ["insert", "swap", "remove", "post"], 3, 1, false);
     expect([found.asked, found.numbers.slice(0, 3), found.silent.slice(0, 3), found.attached.slice(0, 3), found.differs.slice(0, 5)]).toEqual([0, [], [], [], []]);
   }, 60_000);
+  test("送らないまま、もう一度受信しても、訊く守りは外れない・番号も別の話に付かない", async () => {
+    const found = await sweep([["甲", "乙"], ["甲", "乙", "戊"]], EVERY, 2, 1, false, "", ["remove", "edit", "swap", "insert"]);
+    expect([found.secondSilent.length, found.secondSilent.slice(0, 5), found.secondAttached.length, found.secondAttached.slice(0, 5)]).toEqual([0, [], 0, []]);
+  }, 120_000);
   test("同じ中身の話が並んでいる・ひな形がほとんどの話が並んでいる（空の下書きを足した・消した・直した）：別の話へ移さない・消えない・訊かずに出さない", async () => {
     for (const look of ["alike", "near"] as const) {
       const found = await sweep(GAPS, ["post", "insert", "remove", "edit"], 2, 1, false, look);
@@ -137,7 +158,7 @@ describe("総当たり", () => {
 });
 
 describe("話の行き先を中身で追う", () => {
-  const text = (name: string, edit = "") => [1, 2, 3, 4].map((n) => `${name}の${n}行目の、少し長い文です。${n === 2 ? edit : ""}`).join("\n");
+  const text = (name: string, edit = "") => [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `${name}の${n}行目の、少し長い文です。${n === 2 ? edit : ""}`).join("\n");
   const follow = async (path: string, base: Record<string, string>, theirs: Record<string, string>, part = false) =>
     (await followStories([path], { base: new Map(Object.entries(base)), theirs: new Map(Object.entries(theirs)), read: async (oid) => oid }))(path, part);
   test("動いていない・差し込みでずれた・改名した・その場で直しただけなら追う。動いたうえに直したら追わない", async () => {
@@ -147,6 +168,8 @@ describe("話の行き先を中身で追う", () => {
     expect(await follow("い.md", base, { "あ.md": text("甲"), "う.md": text("乙") })).toBe("う.md");
     expect(await follow("い.md", base, { "あ.md": text("甲"), "い.md": text("丙"), "う.md": text("乙", "直した。") })).toBeUndefined();
     expect(await follow("い.md", base, { "あ.md": text("甲"), "い.md": text("乙", "直した。") })).toBe("い.md");
+    // その場で少し直しただけなら、次の話が足されていても追う
+    expect(await follow("い.md", base, { "あ.md": text("甲"), "い.md": text("乙", "直した。"), "う.md": text("丙") })).toBe("い.md");
   });
   test("この端末で書いた話はそのまま。同じ名前が両側にできた・消えた・中身が空・同じ中身が2つ・大きく書き直したら、分からない", async () => {
     const base = { "あ.md": text("甲"), "い.md": text("乙"), "空.md": "" };
@@ -184,7 +207,7 @@ describe("話の行き先を中身で追う", () => {
   });
   test("同じ前書きの新しい話へは移さない（消した・直して動かした）", async () => {
     const preface = "この物語は、海辺の町に住む人たちの、ある冬の出来事を書いた物です。史実とは関わりがありません。登場する人の名前も、町の名前も、すべて作り物です。\n";
-    const base = { "1.md": text("甲"), "2.md": `${preface}丁の短い本文。\n` };
+    const base = { "1.md": text("甲"), "2.md": `${preface}丁の短い本文。港の灯が、ひとつずつ消えていく夜のことだった。\n` };
     expect(await follow("2.md", base, { "1.md": text("甲"), "2.md": `${preface}新しい話。\n`, "3.md": "大きく直した丁。\n" })).toBeUndefined();
     expect(await follow("2.md", base, { "1.md": `${preface}新しい話。\n`, "2.md": text("甲") })).toBeNull();
   });
@@ -233,7 +256,7 @@ describe("両方の印を残す", () => {
     const named = (extra: object = {}) => ({ ...post(1, 1, extra), episodePath: "本文/第1話_手紙.txt" });
     expect(merge(ledger([named(), post(2, 5)]), ledger([post(1, 1, { siteEpisodeId: "11" })])).posts).toEqual([named({ siteEpisodeId: "11" }), post(2, 5)]);
     // あちらでも動いていたら、どちらの名前か決められないので、次の話の根拠にしない
-    expect(merge(ledger([named()]), ledger([{ ...post(1, 1), episodePath: file(2) }])).posts).toEqual([post(2, 1, { answeredAlone: true })]);
+    expect(merge(ledger([named()]), ledger([{ ...post(1, 1), episodePath: file(2) }])).posts).toEqual([post(2, 1, { answeredAlone: true }), { ...named(), answeredAlone: true }]);
   });
   test("まとめて付けた印（日時が同じ）の話の名前を替えても、届いた番号は新しい名前へ。2つ替えたら決めない", () => {
     const marks = (names: string[], ids: (string | undefined)[] = []) => ledger(names.map((name, n) => ({ ...post(1, 1, { importedBaseline: true, ...(ids[n] ? { siteEpisodeId: ids[n] } : {}) }), episodePath: `本文/${name}.txt` })));
@@ -245,6 +268,19 @@ describe("両方の印を残す", () => {
     const two = named(merge(marks(["第1話", "第2話_題", "第3話_題"]), theirs, from, () => undefined));
     expect(two.filter(([path]: [string]) => !path.includes("_"))).toEqual([["本文/第1話.txt", "11", true], ["本文/第2話.txt", "22", true], ["本文/第3話.txt", "33", true]]);
     expect(two.filter(([path]: [string]) => path.includes("_")).every(([, id]: [string, string | undefined]) => id === undefined)).toBe(true);
+  });
+  test("同じ日時の印の話の名前を替え、あちらが前に差し込んでいたら、隣の話の番号を付けない", () => {
+    const mark = (name: string, id?: string) => ({ ...post(1, 1, { importedBaseline: true, ...(id ? { siteEpisodeId: id } : {}) }), episodePath: `本文/${name}.txt` });
+    const from = ledger([mark("第1話", "101"), mark("第2話", "102"), mark("第3話", "103")]);
+    // あちら：第2話の前へ差し込み。第3話は、前の第2話（102）
+    const theirs = ledger([mark("第1話", "101"), mark("第3話", "102"), mark("第4話", "103")]);
+    const ours = ledger([mark("第1話", "101"), mark("第2話", "102"), mark("第3話_題", "103")]);
+    for (const at of [undefined, "本文/第4話.txt"]) {
+      const merged = merge(ours, theirs, from, (path) => (path === "本文/第3話.txt" ? at : undefined));
+      const numbers = Object.fromEntries(merged.posts.map((one: Post) => [one.episodePath, one.siteEpisodeId]));
+      expect(numbers).toEqual({ "本文/第1話.txt": "101", "本文/第3話.txt": "102", "本文/第4話.txt": "103", "本文/第3話_題.txt": undefined });
+      expect(merged.posts.every((one: Post) => one.answeredAlone)).toBe(true);
+    }
   });
   test("出し直しの印も両方残し、話の行き先へ移す。片方で消えた物は戻さない。「まだ1話も」は、印の在るサイトの分を落とす", () => {
     const revised = (n: number, day: number) => ({ episodePath: file(n), site: SITE, revisedAt: `2026-12-${day}T00:00:00.000Z` });

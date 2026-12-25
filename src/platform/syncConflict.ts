@@ -383,6 +383,8 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
       } else {
         // あちらの中身をそのまま書く（取り込んだ版の木と作業の木を同じにするため。形を変えると「変わった話」になる）
         const { blob } = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: entry.theirs });
+        // 書いたあとで止まったとき、もうあちらの並びだと分かるように
+        if (isPosting(entry.path)) await noteTaking(fs, dir, plan.base, { [entry.path]: { merged: decodeBytes(blob).text, theirs: plan.theirs } });
         if (entry.base === null) {
           await store.createDirectory(dirname(storePath));
           await store.writeFile(storePath, blob, { mode: "create" });

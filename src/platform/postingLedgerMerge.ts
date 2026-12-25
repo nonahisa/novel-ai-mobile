@@ -53,12 +53,18 @@ const unplaced = ({ siteEpisodeId: _id, postRef: _ref, bodyHash: _body, titleHas
  * その名前にはもう別の話が居ると分かるなら null（印をその名前に置かない） */
 export type FollowStory = (episodePath: string, part: boolean) => string | undefined | null;
 
-/** こちらだけが足した・変えた印と出し直しの印の話（作品の中の道） */
+/** こちらだけが足した・変えた印と出し直しの印の話と、こちらで名前が無くなった印の話（作品の中の道） */
 export function changedPostPaths(baseText: string | undefined, oursText: string): string[] {
   const base = baseText === undefined ? EMPTY : read(baseText);
   const ours = read(oursText);
   if (!base || !ours) return [];
-  return [...new Set((["posts", "revisions"] as const).flatMap((field) => listOf(ours[field]).filter((one) => !has(listOf(base[field]), one)).map(pathOf)))];
+  const now = new Set(listOf(ours.posts).map(keyOf));
+  return [
+    ...new Set([
+      ...(["posts", "revisions"] as const).flatMap((field) => listOf(ours[field]).filter((one) => !has(listOf(base[field]), one)).map(pathOf)),
+      ...listOf(base.posts).filter((one) => !now.has(keyOf(one))).map(pathOf),
+    ]),
+  ];
 }
 
 export function mergePostingLedgers(input: { path: string; base?: string; ours: string; theirs: string; follow: FollowStory }): string | undefined {
@@ -79,17 +85,18 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
   /** 行き先の分からない印が付いたサイト */
   const doubtful = new Set<unknown>();
   const sameEvent = (a: Json, b: Json) => a.site === b.site && a.postedAt === b.postedAt && a.importedBaseline === b.importedBaseline;
-  /** `list` の中の、同じ1回の投稿の印（まとめて付けた印は日時が同じなので、1つに決まるときだけ） */
-  const eventIn = (list: readonly Json[], post: Json): Json | undefined => {
-    const found = list.filter((one) => sameEvent(one, post));
-    return found.length === 1 ? found[0] : undefined;
-  };
 
   const renamed = new Set<Json>();
   /** 行き先の分からない印（分かる印を全部置いてから、空いた名前にだけ置く） */
   const left: Json[] = [];
   for (const post of mine) {
     if (has(was, post)) continue;
+    // 前の受信で行き先が分からず弱めた印（まだ送っていない）。あちらの強い印に勝たせない：もう1度受信しただけで、訊く守りが外れた
+    const own = was.find((one) => keyOf(one) === keyOf(post) && sameEvent(one, post));
+    if (post.answeredAlone === true && (own ? own.answeredAlone !== true : post.importedBaseline !== true)) {
+      doubtful.add(post.site);
+      if (own && same(alone(own), post)) continue;
+    }
     // こちらで話の名前を替えた：前からの印が、新しい名前に付け替わっている
     // （まとめて付けた印は日時が同じなので、こちらから消えた名前が1つだけのときに限る）
     const gone = was.filter((one) => sameEvent(one, post) && !mine.some((other) => keyOf(other) === keyOf(one)));
@@ -97,16 +104,17 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
     const before = gone.length === 1 && came.length === 1 && came[0] === post ? gone[0] : undefined;
     if (before) {
       renamed.add(before);
-      const other = posts.find((one) => keyOf(one) === keyOf(before) && sameEvent(one, before)) ?? eventIn(posts, before);
-      const index = other ? posts.indexOf(other) : -1;
-      if (other && keyOf(other) === keyOf(before)) {
+      const index = posts.findIndex((one) => keyOf(one) === keyOf(before) && sameEvent(one, before));
+      const other = posts[index];
+      // あちらで、その話が動いていないと分かるときだけ（同じ日時の印は、差し込みで隣の話の物が同じ名前に来る）
+      if (other && input.follow(pathOf(before), isPart(before)) === pathOf(before)) {
         const { episodePath: _path, chapter: _chapter, order: _order, ...kept } = other;
         const { episodePath, chapter, order } = post;
         posts[index] = { episodePath, ...kept, ...(chapter === undefined ? {} : { chapter }), ...(order === undefined ? {} : { order }) };
       } else {
         // あちらでも動いていた・消えていた：どちらの名前が残るか決められない
         doubtful.add(post.site);
-        if (!other && at(keyOf(post)) < 0) posts.push(unplaced(post));
+        left.push(unplaced(post));
       }
       continue;
     }

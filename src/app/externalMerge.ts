@@ -121,12 +121,15 @@ function endsEarly(before: readonly string[], after: readonly string[]): boolean
  */
 function nothingLost(base: string, theirs: string): boolean {
   if (/\ufffd\n*$/.test(lf(theirs))) return false;
-  const there = lf(theirs).split("\n");
+  const filled = (text: string) => lf(text).split("\n").filter((line) => line.trim() !== "");
+  const there = filled(theirs);
+  const lines = filled(base);
   let at = 0;
-  for (const line of lf(base).split("\n")) {
-    if (line.trim() === "") continue;
-    at = there.indexOf(line, at) + 1;
-    if (at === 0) return false;
+  for (const [index, line] of lines.entries()) {
+    const found = there.indexOf(line, at);
+    // 最後の行の続きを書き足した形：外の最後の行の頭に、そのまま在ればよい
+    if (found < 0) return index === lines.length - 1 && at < there.length && there.at(-1)!.startsWith(line);
+    at = found + 1;
   }
   return true;
 }

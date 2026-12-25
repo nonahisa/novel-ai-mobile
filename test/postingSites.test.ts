@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
-import { readPostingSites } from "../src/platform/postingSites";
+import { parseCollectedFile } from "../src/shared";
+import { readPostingPage, readPostingSites } from "../src/platform/postingSites";
 
 /**
  * ［…］→ 書き出しのあとに、そのサイトの投稿ページを開く（本体の設計書 6.68.6。台帳は読むだけ）。
@@ -58,5 +59,51 @@ describe("投稿の台帳から、貼り付け先の並びと投稿ページを�
     const sites = await readPostingSites(await storeWith("{ 壊れた"), ROOT);
     expect(sites.registered).toEqual([]);
     expect(sites.pageUrl("kakuyomu")).toBeUndefined();
+  });
+});
+
+describe("写したあとに開く画面：公開済みの話に、新しい話の投稿ページを出さない（引継ぎ書 379章）", () => {
+  const NEW = "https://kakuyomu.jp/my/works/1177354054/episodes/new";
+  const post = (n: number, extra: Record<string, unknown> = {}) => ({ episodePath: `本文/第${n}話.txt`, site: "kakuyomu", postedAt: "2026-11-01T00:00:00.000Z", ...extra });
+  const read = async (n: number, posts: object[], extra: Record<string, unknown> = {}, text = "本文。\n") => {
+    const store = await storeWith(ledgerOf({ sites: [{ site: "kakuyomu", newEpisodeUrl: NEW }], posts, ...extra }));
+    for (let i = 1; i <= 5; i++) store.putExternally(`${ROOT}/本文/第${i}話.txt`, enc("本文。\n"));
+    return readPostingPage(store, ROOT, `${ROOT}/本文/第${n}話.txt`, "kakuyomu", text, 1);
+  };
+  it("すぐ前の話を確かに出していて、後ろに記録が無いときだけ、訊かずに新しい話のページ", async () => {
+    expect(await read(3, [post(1), post(2)])).toEqual({ kind: "new", url: NEW });
+    expect(await read(1, [], { nothingPostedYet: { answeredAt: "2026-11-01T00:00:00.000Z", sites: ["kakuyomu"] } })).toEqual({ kind: "new", url: NEW });
+  });
+  it("もう出した話は、直す画面（番号が分かれば話の編集画面）", async () => {
+    const page = await read(2, [post(1), post(2, { siteEpisodeId: "1177354099" })]);
+    expect(page).toMatchObject({ kind: "posted", page: { kind: "episode" } });
+    expect((await read(2, [post(1), post(2)]))!.kind).toBe("posted");
+    expect(JSON.stringify(await read(2, [post(1), post(2)]))).not.toContain("episodes/new");
+  });
+  it("記録が0件・後ろの話だけ記録がある・間が抜けている・「もう出している」の次は、開く前に訊く", async () => {
+    for (const posts of [[], [post(4)], [post(1)], [post(1), { ...post(2), importedBaseline: true, answeredAlone: true }]]) expect((await read(3, posts))!.kind).toBe("ask");
+  });
+  it("1ファイルに全話が入っていれば、カーソルの話で見る。行が分からなければ訊く", async () => {
+    const collected = [1, 2, 3].flatMap((n) => [`------------------------- エピソード${n}開始 -------------------------`, "【エピソードタイトル】", `第${n}話　話${n}`, "", "【本文】", `本文${n}。`, ""]).join("\n");
+    expect(parseCollectedFile(collected)).toHaveLength(3);
+    const file = "本文/全話.txt";
+    const record = (n: number) => ({ episodePath: file, chapter: n, order: n, site: "kakuyomu", postedAt: "2026-11-01T00:00:00.000Z" });
+    const store = await storeWith(ledgerOf({ sites: [{ site: "kakuyomu", newEpisodeUrl: NEW }], posts: [record(1)] }));
+    store.putExternally(`${ROOT}/${file}`, enc(collected));
+    const at = async (line?: number) => (await readPostingPage(store, ROOT, `${ROOT}/${file}`, "kakuyomu", collected, line))!.kind;
+    expect([await at(6), await at(13), await at(20), await at()]).toEqual(["posted", "new", "ask", "ask"]);
+  });
+  it("取ってきてまだ取り込んでいない版が在れば、訊く（調べられないときも）", async () => {
+    const store = await storeWith(ledgerOf({ sites: [{ site: "kakuyomu", newEpisodeUrl: NEW }], posts: [post(1), post(2)] }));
+    for (let i = 1; i <= 3; i++) store.putExternally(`${ROOT}/本文/第${i}話.txt`, enc("本文。\n"));
+    const kind = async (incoming?: () => Promise<boolean>) => (await readPostingPage(store, ROOT, `${ROOT}/本文/第3話.txt`, "kakuyomu", "本文。\n", 1, incoming))!.kind;
+    expect(await kind(async () => false)).toBe("new");
+    expect(await kind(async () => true)).toBe("ask");
+    expect(await kind(async () => Promise.reject(new Error("読めない")))).toBe("ask");
+  });
+  it("台帳が無い・壊れている・開ける URL が無ければ、何も出さない", async () => {
+    expect(await readPostingPage(await storeWith(), ROOT, `${ROOT}/本文/第1話.txt`, "kakuyomu", "あ")).toBeUndefined();
+    expect(await readPostingPage(await storeWith("{ 壊れた"), ROOT, `${ROOT}/本文/第1話.txt`, "kakuyomu", "あ")).toBeUndefined();
+    expect(await readPostingPage(await storeWith(ledgerOf({ sites: [{ site: "note" }] })), ROOT, `${ROOT}/本文/第1話.txt`, "note", "あ")).toBeUndefined();
   });
 });

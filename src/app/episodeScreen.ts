@@ -1,3 +1,5 @@
+import { hasIncoming } from "../platform/syncConflict";
+import { workRepo } from "../platform/workSync";
 import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { GIT_WAIT_MS, findDraftBase, wasSavedBefore } from "../platform/draftBase";
 import type { createGitFs } from "../platform/gitFs";
@@ -13,7 +15,7 @@ import { readingSpansForEpisode } from "../platform/readingDictionary";
 import { nameReadingSpansForWork } from "../platform/nameReadings";
 import { markPosted, markRevised, readPostingMark, readRevisionNeeds, type RevisionNeedsRead } from "../platform/postingMark";
 import { mountSeeingPane, wantsSeeingPane } from "./seeingPane";
-import { readPostingSites } from "../platform/postingSites";
+import { readPostingPage, readPostingSites, revisionPageLabel, type RevisionPage } from "../platform/postingSites";
 import { readAloudPrefs } from "./aloudSettings";
 import { aloudStartIndex, readingMemoEdit, readingPlanFor, resumeIndexAt, runAloud, type AloudPlan, type AloudRun } from "./readAloud";
 import { deviceSpeaker } from "../platform/speech";
@@ -2041,10 +2043,41 @@ export function mountEpisodeScreen(
       return options.toast(marked.message);
     }
     const site = chosen.site;
-    const pageUrl = posting?.pageUrl(site);
-    // 開ける投稿ページが無いときは、これまでどおり知らせだけ（本体も釦を出さないだけで、文言は変えない）
-    if (pageUrl && site) await tellWithLink(result.message, { label: `${postingSiteInfo(site).label}の投稿ページを開く`, url: pageUrl });
-    else options.toast(result.message);
+    // 取ってきて、まだ取り込んでいない版（競合を選ぶ前など）があれば、手元の記録だけで決めない
+    const { gitFs, workRoot } = options;
+    const incoming = gitFs && workRoot ? () => hasIncoming(gitFs(), workRepo(workRoot).dir) : undefined;
+    const page = site && options.workRoot ? await readPostingPage(store, options.workRoot, path, site, target.value(), line, incoming) : undefined;
+    if (destroyed) return;
+    /** 「もう出している」と答えた */
+    let already = false;
+    if (!page || !site) {
+      // 開ける投稿ページが無いときは、これまでどおり知らせだけ（本体も釦を出さないだけで、文言は変えない）
+      options.toast(result.message);
+    } else {
+      const label = postingSiteInfo(site).label;
+      const openPosted = async (message: string, revision: RevisionPage | undefined) =>
+        revision
+          ? tellWithLink(message, { label: revisionPageLabel(label, revision), url: revision.url })
+          : tell(`${message}\n${label}の、この話の編集画面を開いて貼り替えてください（こちらからは開けません）`);
+      const openNew = (message: string) => tellWithLink(message, { label: `${label}の投稿ページを開く`, url: page.kind === "posted" ? "" : page.url });
+      if (page.kind === "posted") await openPosted(result.message, page.page);
+      else if (page.kind === "new") await openNew(result.message);
+      else {
+        // 公開済みの話を新しい話のページへ貼ると、同じ話が2本公開される。記録から言えないときは、開く前に訊く
+        const answer = await chooseFrom(
+          [
+            { id: "posted", label: "もう出している" },
+            { id: "new", label: "まだ出していない" },
+          ],
+          "閉じる",
+          `${result.message}\nコピーした話を、${label}へもう出していますか（投稿の記録からは分かりませんでした）`
+        );
+        if (answer === undefined || destroyed) return;
+        already = answer === "posted";
+        if (already) await openPosted("この話を直す画面を開きます", page.revision);
+        else await openNew("新しい話の投稿ページを開きます");
+      }
+    }
     // 続けて投稿の印を訊く（2026-12-23 作者の答え）。登録したサイトへ話ぜんたいを写し、まだ印が無いときだけ
     if (destroyed || !site || !options.workRoot || !posting?.registered.includes(site) || selection.end > selection.start) return;
     if (!session || (await session.flush()) !== "保存済み") return;
@@ -2053,12 +2086,12 @@ export function mountEpisodeScreen(
     if (destroyed || mark?.kind !== "ready" || !mark.sites.some((entry) => entry.site === site && !entry.posted)) return;
     const label = postingSiteInfo(site).label;
     const done = await askChoice(
-      `${label}へ投稿したら、「${episodeScreenTitle(path)}」${mark.episodeLabel ? `の${mark.episodeLabel}` : ""}に投稿の印を付けます。付けた印は、アプリでは外せません。付けますか？`,
+      `${label}へ${already ? "もう出しているなら" : "投稿したら"}、「${episodeScreenTitle(path)}」${mark.episodeLabel ? `の${mark.episodeLabel}` : ""}に投稿の印を付けます。付けた印は、アプリでは外せません。付けますか？`,
       "付ける",
       "まだ"
     );
     if (!done || destroyed) return;
-    const marked = await markPosted({ store, workRoot: root, episodePath: path, site, ...(line !== undefined ? { caretLine: line } : {}), ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}) });
+    const marked = await markPosted({ store, workRoot: root, episodePath: path, site, ...(already ? { already } : {}), ...(line !== undefined ? { caretLine: line } : {}), ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}) });
     options.toast(marked.message);
   };
   /** 原稿のカーソルの行（1始まり）。原稿の欄がまだ無ければ undefined。合本のどの話かを決める（書き出しと同じ見方） */

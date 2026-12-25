@@ -31,6 +31,8 @@ import { readKind, type WorkTerms } from "./workTerms";
  */
 const DIRECTORY = "foreshadows";
 
+const OTHER_RECORD_TEXT = "伏線の記録が、ほかの端末で変わったようなので、書きませんでした。一覧を開き直してから、もう一度確かめてください";
+
 export interface ForeshadowLedger {
   records: Foreshadow[];
   errors: WorkTerms["errors"];
@@ -97,6 +99,8 @@ export function resolveForeshadow(store: FileStore, settingsDir: string, draft: 
       return { kind: "missing" };
     }
     if (record.id !== draft.id) return { kind: "missing" };
+    // 番号の持ち主が替わっていたら、別の伏線を回収済みにしない（2台が同じ番号で登録し、同期で付け直したとき。引継ぎ書 379章）
+    if (!sameText(record.label, draft.label)) return { kind: "refused", detail: OTHER_RECORD_TEXT };
     if (record.status !== "open") return { kind: "notOpen", label: record.label };
     const newer = ledgerShapeProblem("伏線", content.text, FORESHADOW_SCHEMA_VERSION);
     if (newer) return { kind: "refused", detail: newer };
@@ -133,7 +137,8 @@ export function setForeshadowOpenness(
   settingsDir: string,
   id: string,
   change: { from: ForeshadowOpenness; to: ForeshadowOpenness },
-  options: { beforeWrite?: (path: string) => Promise<void> } = {}
+  /** `label`：画面で見た見出し。違えば書かない（番号の持ち主が替わっている） */
+  options: { label?: string; beforeWrite?: (path: string) => Promise<void> } = {}
 ): Promise<SetOpennessResult> {
   return enqueue(settingsDir, async () => {
     const directory = joinStorePath(settingsDir, DIRECTORY);
@@ -152,6 +157,7 @@ export function setForeshadowOpenness(
       return { kind: "missing" };
     }
     if (record.id !== id) return { kind: "missing" };
+    if (options.label !== undefined && !sameText(record.label, options.label)) return { kind: "refused", detail: OTHER_RECORD_TEXT };
     if (record.status !== change.from) return { kind: "stale", label: record.label };
     const newer = ledgerShapeProblem("伏線", content.text, FORESHADOW_SCHEMA_VERSION);
     if (newer) return { kind: "refused", detail: newer };

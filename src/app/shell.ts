@@ -738,11 +738,16 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const current = await readWorkSeries(store, workRoot);
     if (current.kind === "failed") return tell(current.message);
     const neighbors = await seriesNeighbors(store, workRoot);
-    if (neighbors.length === 0) return tell("この端末に、つなげるほかの作品がありません。つなげるのは、同じ置き場に並んでいる作品だけです");
     const already = new Set(current.series?.related ?? []);
+    // この端末に無い相手も並べる（並べないと、選び直しただけでつながりが消える。引継ぎ書 379章）
+    const absent = [...already].filter((name) => !neighbors.some((n) => n.folderName === name));
+    if (neighbors.length + absent.length === 0) return tell("この端末に、つなげるほかの作品がありません。つなげるのは、同じ置き場に並んでいる作品だけです");
     const picked = await chooseMany(
       "同じ世界・同じ人物の作品を選んでください。全部外すと、つながりを解きます",
-      neighbors.map((n) => ({ id: n.folderName, label: n.title === n.folderName ? n.title : `${n.title}（${n.folderName}）`, checked: already.has(n.folderName) }))
+      [
+        ...neighbors.map((n) => ({ id: n.folderName, label: n.title === n.folderName ? n.title : `${n.title}（${n.folderName}）`, checked: already.has(n.folderName) })),
+        ...absent.map((name) => ({ id: name, label: `${name}（この端末に無い作品）`, checked: true })),
+      ]
     );
     if (picked === undefined) return;
     const title = await readWorkLayout(store, workRoot).then((layout) => layout.title).catch(() => workRoot);

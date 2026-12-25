@@ -79,6 +79,10 @@ describe("台帳の1件の状態を入れ替える", () => {
   });
   it("無い・壊れている・番号が2つある・名前と番号が違うときは書かない", async () => {
     expect(await setForeshadowOpenness(new MemoryFileStore(), SETTINGS, "foreshadow_001", TO)).toEqual({ kind: "missing" });
+    // 番号の持ち主が替わっていたら（画面で見た見出しと違えば）書かない
+    const shown = setup(HAND);
+    expect(await setForeshadowOpenness(shown, SETTINGS, "foreshadow_001", TO, { label: "姉の手紙" })).toMatchObject({ kind: "refused" });
+    expect(await setForeshadowOpenness(shown, SETTINGS, "foreshadow_001", TO, { label: "銀の懐中時計" })).toMatchObject({ kind: "changed" });
     expect(await setForeshadowOpenness(setup("{ 壊れ"), SETTINGS, "foreshadow_001", TO)).toEqual({ kind: "missing" });
     const twice = setup(HAND);
     twice.putExternally(`${DIR}/foreshadow_001_扉.json`, encoder.encode(HAND));

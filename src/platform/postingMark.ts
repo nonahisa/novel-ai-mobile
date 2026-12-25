@@ -12,6 +12,7 @@ import {
   formatJsonForFile,
   isPosted,
   normalizeEpisodePath,
+  nothingPostedToSave,
   parsePostingLedger,
   postingEpisodeKey,
   postingNotationTextHash,
@@ -29,6 +30,7 @@ import {
   type PostingLedger,
   type PostingSiteId,
   type WorkFormatKey,
+  withBaselinePosts,
 } from "../shared";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import { ledgerShapeProblem } from "./ledgerShapeGate";
@@ -104,7 +106,7 @@ async function loadLedger(store: FileStore, workRoot: string): Promise<LedgerRea
   let ledger: PostingLedger;
   try {
     raw = JSON.parse(content.text);
-    ledger = parsePostingLedger(raw);
+    ledger = nfcLedger(parsePostingLedger(raw));
   } catch {
     return { kind: "blocked", message: "投稿の台帳が壊れているので、印は付けられません（パソコンで直してください）" };
   }
@@ -114,10 +116,20 @@ async function loadLedger(store: FileStore, workRoot: string): Promise<LedgerRea
 }
 
 /** 作品フォルダーからの話の道（台帳の鍵。区切りは `/`） */
-function relativeOf(workRoot: string, episodePath: string): string | undefined {
+export function relativeOf(workRoot: string, episodePath: string): string | undefined {
   if (!episodePath.startsWith(`${workRoot}/`)) return undefined;
   return normalizeEpisodePath(episodePath.slice(workRoot.length + 1));
 }
+
+/**
+ * 濁点の付いた名前の書き方（NFC・NFD）を、比べるときだけそろえる。Mac で書いた台帳と、iOS の置き場が返す名前とで違うと、記録のある話が
+ * 「まだ」に見えた（引継ぎ書 380章）。台帳へ書く道は、ファイルの名前のまま
+ */
+export function nfcLedger(ledger: PostingLedger): PostingLedger {
+  const named = <T extends { episodePath: string }>(list: readonly T[]): T[] => list.map((one) => ({ ...one, episodePath: one.episodePath.normalize("NFC") }));
+  return { ...ledger, posts: named(ledger.posts), ...(ledger.revisions ? { revisions: named(ledger.revisions) } : {}) };
+}
+export const nfcTarget = (target: PostingEpisodeTarget): PostingEpisodeTarget => ({ ...target, episodePath: target.episodePath.normalize("NFC") });
 
 /** 話の本文から、印を付けられるかを見る（付けられなければ理由） */
 function episodeProblem(text: string): string | undefined {
@@ -138,7 +150,7 @@ interface CollectedPick {
  * 合本なら、カーソルの行（1始まり）のある話を選ぶ（本体の `collectedEpisodeIndexAt`。書き出しの「合本ならカーソルの話」と同じ見方）。
  * 合本でなければ null。合本なのに選べない（カーソルの行が分からない・話が読めない）なら理由の文
  */
-async function pickCollected(
+export async function pickCollected(
   text: string,
   caretLine: number | undefined,
   /** 作品の数え方。合本と分かったときだけ読む（［…］を開くたびに作品を読まない） */
@@ -158,7 +170,7 @@ async function pickCollected(
 }
 
 /** 台帳を引く鍵（合本なら話単位。本体の投稿キットと同じ形） */
-function targetOf(relative: string, picked: CollectedPick | null): PostingEpisodeTarget {
+export function targetOf(relative: string, picked: CollectedPick | null): PostingEpisodeTarget {
   return picked ? { episodePath: relative, chapter: picked.chapter, order: picked.order } : { episodePath: relative };
 }
 
@@ -184,7 +196,7 @@ export async function readPostingMark(
   const picked = await pickCollected(text, caretLine, () => formatOf(store, workRoot));
   if (typeof picked === "string") return { kind: "blocked", message: picked };
   const { ledger } = read.loaded;
-  const target = targetOf(relative, picked);
+  const target = nfcTarget(targetOf(relative, picked));
   return {
     kind: "ready",
     sites: ledger.sites.map((entry) => ({ site: entry.site, posted: isPosted(ledger, target, entry.site) })),
@@ -212,6 +224,8 @@ export async function markPosted(input: {
   beforeWrite?: (path: string) => Promise<void>;
   /** 原稿のカーソルの行（1始まり）。合本のとき、どの話に付けるかを決める */
   caretLine?: number;
+  /** 「もう出している」という答えで付ける（いつ・どの本文で出したかは分からない。次の話が未公開だという根拠にしない） */
+  already?: boolean;
 }): Promise<PostingMarkResult> {
   const { store, workRoot, episodePath, site } = input;
   const relative = relativeOf(workRoot, episodePath);
@@ -243,26 +257,25 @@ export async function markPosted(input: {
   const picked = await pickCollected(text, input.caretLine, async () => format);
   if (typeof picked === "string") return { ok: false, message: picked };
   const target = targetOf(relative, picked);
-  if (isPosted(loaded.ledger, target, site)) return { ok: false, message: "この話は、もうこのサイトへ出した印があります" };
+  if (isPosted(loaded.ledger, nfcTarget(target), site)) return { ok: false, message: "この話は、もうこのサイトへ出した印があります" };
   const extracted = extractEpisodeParts(text, subtitle);
   const parts = picked ? { subtitle: picked.title ?? extracted.subtitle, body: picked.body } : extracted;
   if (!parts.body.trim()) return { ok: false, message: "本文が無い話には、印を付けません" };
 
-  const recorded = withPost(
-    loaded.ledger,
-    target,
-    site,
-    (input.now ?? new Date()).toISOString(),
-    postingNotationTextHash(parts.subtitle, parts.body, markers),
-    undefined,
-    postingTitleHash(parts.subtitle)
-  );
+  const at = (input.now ?? new Date()).toISOString();
+  const recorded = input.already
+    ? withBaselinePosts(loaded.ledger, [target], [site], at, true)
+    : withPost(loaded.ledger, target, site, at, postingNotationTextHash(parts.subtitle, parts.body, markers), undefined, postingTitleHash(parts.subtitle));
   const record = recorded.posts[recorded.posts.length - 1]!;
-  const key = postingEpisodeKey(record);
+  const key = postingEpisodeKey(record).normalize("NFC");
   // 生の posts から、同じ話・同じサイトの記録だけを除いて足す（withPost と同じ決まり。ほかの記録は生のまま）
   const rawPosts = Array.isArray(loaded.raw.posts) ? (loaded.raw.posts as unknown[]) : [];
-  const kept = rawPosts.filter((entry) => !(isRecord(entry) && entry.site === site && postingEpisodeKey(entry as never) === key));
-  const next = { ...loaded.raw, posts: [...kept, record] };
+  const kept = rawPosts.filter((entry) => !(isRecord(entry) && entry.site === site && postingEpisodeKey(entry as never).normalize("NFC") === key));
+  const next: Record<string, unknown> = { ...loaded.raw, posts: [...kept, record] };
+  // 「まだ1話も出していない」の答えは、記録が入ったサイトの分を落とす（本体の保存と同じ）
+  const nothing = nothingPostedToSave(recorded);
+  if (nothing) next.nothingPostedYet = { ...(loaded.raw.nothingPostedYet as object), sites: nothing.sites };
+  else delete next.nothingPostedYet;
   const textOut = formatJsonForFile(next, detectJsonFileFormat(loaded.bytes));
   await input.beforeWrite?.(loaded.path).catch(() => undefined);
   const written = await writeTextFilePreservingFormat(store, loaded.path, textOut, loaded.content, loaded.content.hash);
@@ -335,14 +348,14 @@ export async function readRevisionNeeds(store: FileStore, workRoot: string, epis
   const material = await episodeMaterial(store, workRoot, episodePath, caretLine);
   if (!material.ok) return { kind: "blocked", message: material.message };
   const ledger = read.loaded.ledger;
-  const changed = sitesNeedingRevision(ledger, material.target, postingTextHashes(material.parts.subtitle, material.parts.body, material.markers));
+  const changed = sitesNeedingRevision(ledger, nfcTarget(material.target), postingTextHashes(material.parts.subtitle, material.parts.body, material.markers));
   const pages: Partial<Record<PostingSiteId, string>> = {};
   for (const site of changed) {
     const page = revisionPageUrl({
       site,
       profile: siteProfile(ledger, site),
       postUrl: ledger.sites.find((entry) => entry.site === site)?.newEpisodeUrl ?? null,
-      siteEpisodeId: siteEpisodeIdFor(ledger, material.target, site) ?? null,
+      siteEpisodeId: siteEpisodeIdFor(ledger, nfcTarget(material.target), site) ?? null,
       siteWorkNumber: siteWorkNumberFor(ledger, site) ?? null,
     });
     if (page) pages[site] = page.url;
@@ -371,7 +384,7 @@ export async function markRevised(input: {
   const loaded = read.loaded;
   const material = await episodeMaterial(store, workRoot, episodePath, input.caretLine);
   if (!material.ok) return { ok: false, message: material.message };
-  if (!postedSites(loaded.ledger, material.target).includes(site)) return { ok: false, message: "このサイトへ出した印が無いので、出し直しの印は付けません（先に［投稿の印］）" };
+  if (!postedSites(loaded.ledger, nfcTarget(material.target)).includes(site)) return { ok: false, message: "このサイトへ出した印が無いので、出し直しの印は付けません（先に［投稿の印］）" };
   if (!material.parts.body.trim()) return { ok: false, message: "本文が無い話には、印を付けません" };
   const recorded = withRevision(
     loaded.ledger,
@@ -397,73 +410,4 @@ export async function markRevised(input: {
     };
   }
   return { ok: true, message: material.picked ? `${material.picked.label}に出し直しの印を付けました` : "出し直しの印を付けました" };
-}
-
-/** 並びを問わず、同じ JSON の値か */
-function sameJson(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    return a.every((value, index) => sameJson(value, b[index]));
-  }
-  if (!isRecord(a) || !isRecord(b)) return false;
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const key of keys) if (!sameJson(a[key], b[key])) return false;
-  return true;
-}
-
-function parseRaw(text: string): Record<string, unknown> | undefined {
-  try {
-    const value = JSON.parse(text) as unknown;
-    if (!isRecord(value)) return undefined;
-    parsePostingLedger(value);
-    return value;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * **同期でぶつかった投稿の台帳を、両方の印を残して合わせる**（2026-11-28 作者の答え「ぶつかったら両方の印を残す」）。
- *
- * 合わせるのは、**こちらが祖先から変えたのが `posts` に印を足しただけ**のときだけ。結果は「あちらの台帳そのもの＋こちらが足した印」
- * （あちらの直し・印・知らない欄は消さない）。同じ話・同じサイトの印が両方にあれば、あちらの1件を残す（本体の `withPost` と同じく
- * 1件に保つ。あちらにはヘルパーが送り返した番号などが付いていることがある）。
- *
- * こちらが印のほかも変えた・前からある印を消したり書き換えたりした（話の名前替えの付け替えなど）・どれかが壊れている、のどれかなら
- * undefined（合わせず、いつもの［こちら］［あちら］で作者が選ぶ）。書き方（字下げ・改行）はあちらの台帳に合わせる。
- */
-export function mergePostingLedgerTexts(baseText: string, oursText: string, theirsText: string): string | undefined {
-  const base = parseRaw(baseText);
-  const ours = parseRaw(oursText);
-  const theirs = parseRaw(theirsText);
-  if (!base || !ours || !theirs) return undefined;
-  // 足してよいのは投稿の印（posts）と出し直しの印（revisions。2026-12-06）だけ。ほかの欄が変わっていれば合わせない
-  if (!sameJson({ ...base, posts: undefined, revisions: undefined }, { ...ours, posts: undefined, revisions: undefined })) return undefined;
-  /** こちらが祖先の印をそのまま持ち、後ろに足しただけなら、足した分（そうでなければ undefined） */
-  const appended = (field: "posts" | "revisions"): unknown[] | undefined => {
-    const before = Array.isArray(base[field]) ? (base[field] as unknown[]) : [];
-    const after = Array.isArray(ours[field]) ? (ours[field] as unknown[]) : [];
-    if (after.length < before.length || !before.every((entry, index) => sameJson(entry, after[index]))) return undefined;
-    const added = after.slice(before.length);
-    return added.every((entry) => isRecord(entry) && typeof entry.site === "string") ? added : undefined;
-  };
-  const addedPosts = appended("posts");
-  const addedRevisions = appended("revisions");
-  if (!addedPosts || !addedRevisions || addedPosts.length + addedRevisions.length === 0) return undefined;
-  if (addedPosts.length > 0 && !Array.isArray(theirs.posts)) return undefined;
-  const theirsPosts = Array.isArray(theirs.posts) ? (theirs.posts as unknown[]) : [];
-  const theirsRevisions = Array.isArray(theirs.revisions) ? (theirs.revisions as unknown[]) : [];
-  // 投稿の印は同じ話・同じサイトを1件に保つ（あちらの1件を残す）。出し直しの印は履歴なので、まったく同じ1件だけを重ねない
-  const keyOf = (entry: unknown) => `${(entry as { site: string }).site}\u0000${postingEpisodeKey(entry as never)}`;
-  const known = new Set(theirsPosts.filter(isRecord).map(keyOf));
-  const merged: Record<string, unknown> = { ...theirs };
-  if (addedPosts.length > 0) merged.posts = [...theirsPosts, ...addedPosts.filter((entry) => !known.has(keyOf(entry)))];
-  if (addedRevisions.length > 0) merged.revisions = [...theirsRevisions, ...addedRevisions.filter((entry) => !theirsRevisions.some((known) => sameJson(known, entry)))];
-  try {
-    parsePostingLedger(merged);
-  } catch {
-    return undefined;
-  }
-  return formatJsonForFile(merged, detectJsonFileFormat(new TextEncoder().encode(theirsText)));
 }

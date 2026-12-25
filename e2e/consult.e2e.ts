@@ -404,7 +404,7 @@ test("控えが壊れていれば送らず、訳を出す。書き直しもし�
   }, kept!);
   await openEpisode(page, `${ROOT}/本文/第5話 朝.txt`);
   await openFromMore(page);
-  await expect(page.locator("#consultNote")).toContainText("控えが壊れています");
+  await expect(page.locator("#consultNote")).toContainText("記録が壊れています");
   await input(page).fill("二");
   await expect(send(page)).toBeDisabled();
   expect(bodies).toHaveLength(1);

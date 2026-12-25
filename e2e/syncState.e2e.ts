@@ -295,7 +295,7 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator("[data-sync-run=fetch]")).toBeEnabled();
   });
 
-  test("競合の話を並べ、押すと選ぶ画面。［GitHub の版］は確かめてから。選び終えると取り込んで同期の画面へ", async ({ page }) => {
+  test("競合の話を並べ、押すと選ぶ画面。［GitHub の内容］は確かめてから。選び終えると取り込んで同期の画面へ", async ({ page }) => {
     const story = "本文/第1話 手紙.txt";
     await openWithWorks(
       page,
@@ -309,7 +309,7 @@ test.describe("同期の画面（G）", () => {
     await page.locator("[data-cf-view=theirs]").click();
     await expect(page.locator(".cf-text")).toContainText("あちらで書いた。");
     await expect(page.locator(".cf-text .cf-diff")).toHaveText("あちらで書いた。");
-    // ［GitHub の版］は確かめる。［やめる］なら何も変えない
+    // ［GitHub の内容］は確かめる。［やめる］なら何も変えない
     await page.locator("[data-cf-choice=theirs]").click();
     await expect(page.locator(".dialog-message")).toContainText("この端末の文は消えます");
     await page.locator('[data-answer="no"]').click();
@@ -560,11 +560,11 @@ test.describe("同期の画面（G）", () => {
     });
     await comeToFront(page);
     const hint = page.locator("#pullHint");
-    await expect(hint).toHaveText(`GitHub の新しい版を確認しています（${WORK}）。ほかの作品は開けます`);
+    await expect(hint).toHaveText(`GitHub に新しい変更がないか確認しています（${WORK}）。ほかの作品は開けます`);
     // 描き直しても（ほかのタブから戻っても）1行は残り、その作品の札は数えずに「確認中…」
     await page.evaluate(() => (location.hash = "#/other"));
     await page.evaluate(() => (location.hash = "#/works"));
-    await expect(hint).toHaveText(`GitHub の新しい版を確認しています（${WORK}）。ほかの作品は開けます`);
+    await expect(hint).toHaveText(`GitHub に新しい変更がないか確認しています（${WORK}）。ほかの作品は開けます`);
     const flag = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]");
     await expect(flag).toHaveText("確認中…");
     // 全体同期は断らずに始め、自動の受信が触っている作品だけ、済むのを待つ
@@ -639,14 +639,14 @@ test.describe("同期の画面（G）", () => {
     });
     await comeToFront(page);
     const hint = page.locator("#pullHint");
-    await expect(hint).toHaveText(`GitHub の新しい版を確認しています（${WORK}）。ほかの作品は開けます`);
+    await expect(hint).toHaveText(`GitHub に新しい変更がないか確認しています（${WORK}）。ほかの作品は開けます`);
     await expect.poll(() => asked.length).toBeGreaterThan(0);
     const before = asked.length;
     await pullDown(page);
     const spinner = page.locator("#pullSpinner");
     await expect(spinner).toHaveClass(/spinning/);
     // 確認している作品の1行は消さない
-    await expect(hint).toHaveText(`GitHub の新しい版を確認しています（${WORK}）。ほかの作品は開けます`);
+    await expect(hint).toHaveText(`GitHub に新しい変更がないか確認しています（${WORK}）。ほかの作品は開けます`);
     // 待っているあいだに引いても、重ねて受けない
     await pullDown(page);
     answer();

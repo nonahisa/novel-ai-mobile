@@ -35,8 +35,8 @@ export interface InstallerDeps {
 
 export const INSTALL_MESSAGES = {
   notAllowed:
-    "新しい版を入れるには、端末の設定で「このアプリからの入れ替え（提供元不明のアプリ）」を許す必要があります。設定を開きますか（許したら、戻って［入れる］をもう一度押してください）",
-  mismatch: "届いた中身が札と合わないので、入れませんでした。時間をおいて［ほか］→［設定］→［更新］の［今すぐ確かめる］からやり直してください",
+    "新しいバージョンを入れるには、端末の設定で「このアプリからの入れ替え（提供元不明のアプリ）」を許す必要があります。設定を開きますか（許したら、戻って［入れる］をもう一度押してください）",
+  mismatch: "取り寄せたファイルが配布した物と一致しないので、入れませんでした。時間をおいて［ほか］→［設定］→［更新］の［今すぐ確かめる］からやり直してください",
   wrongPackage: "届いた APK がこのアプリの新しいバージョンではないので、入れませんでした。Discord の #不具合報告 で知らせてください",
   failed: "取り寄せられませんでした。通信のあるところで、もう一度［入れる］を押してください",
 } as const;
@@ -62,7 +62,7 @@ export async function installUpdate(asset: UpdateAsset, deps: InstallerDeps): Pr
     if (await deps.ask(INSTALL_MESSAGES.notAllowed, "設定を開く", "やめる")) await deps.plugin.openInstallSettings();
     return;
   }
-  deps.toast(`新しい版を取り寄せています（${Math.round(asset.bytes / 1024 / 1024)}MB）`);
+  deps.toast(`新しいバージョンを取り寄せています（${Math.round(asset.bytes / 1024 / 1024)}MB）`);
   try {
     await deps.plugin.downloadAndInstall({ url: asset.url, sha256: asset.sha256, bytes: asset.bytes, name: asset.name });
   } catch (error) {

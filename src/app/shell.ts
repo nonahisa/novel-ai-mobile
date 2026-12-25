@@ -140,7 +140,7 @@ import {
   sendWork,
   type SyncOutcome,
 } from "../platform/workSyncRun";
-import { REWOUND_QUESTION, REWRITTEN_QUESTION, UNCHECKED_QUESTION, type RewoundKind } from "../platform/rewoundRemote";
+import { REMOTE_QUESTIONS, REMOTE_QUESTION_BUTTONS, type RewoundKind } from "../platform/rewoundRemote";
 import { listDeleted, planRestore, restoreDeleted } from "../platform/restoreDeleted";
 import { rescueLostFiles, rescueQuestion, type RescueResult } from "../platform/rescueLost";
 import { noteFailure } from "../platform/failureLog";
@@ -1400,7 +1400,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     },
     onHeld: (root, outcome) => noteFailure("自動の受信", outcomeText(outcome), { 種別: outcome.kind, 作品: root }),
     onCurrent: (root) => {
-      autoHint = root === undefined ? undefined : `GitHub の新しい版を確認しています（${root}）。ほかの作品は開けます`;
+      autoHint = root === undefined ? undefined : `GitHub に新しい変更がないか確認しています（${root}）。ほかの作品は開けます`;
       paintHint();
       autoFetchCurrent = root;
       for (const wake of countWaiters.splice(0)) wake();
@@ -2493,13 +2493,11 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     if (!token) return told(kind, { kind: "failed", reason: "sign_in_again" });
     // 1回の［取ってくる］［送る］ごとに置き場を作る（`.git` を覚えるのはその1回のあいだだけ。`createGitFs` の `steadyGitDir`）
     const fs = createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true });
-    // 古い版へ合わせると、あとから書いた分が本文から消える。［取り込まない］が先（焦点・背景・端末の［戻る］も）
+    // 合わせると、GitHub に残っていない文章が本文から消える。［受信しない］が先（焦点・背景・端末の［戻る］も）
     const confirmRewound = (found: RewoundKind) =>
       !stillHere()
         ? Promise.resolve(false)
-        : found === "rewound"
-          ? askChoice(REWOUND_QUESTION, "古い版に合わせる", "取り込まない", { stacked: true })
-          : askChoice(found === "rewritten" ? REWRITTEN_QUESTION : UNCHECKED_QUESTION, "GitHub の版に合わせる", "取り込まない", { stacked: true });
+        : askChoice(REMOTE_QUESTIONS[found], REMOTE_QUESTION_BUTTONS.take, REMOTE_QUESTION_BUTTONS.keep, { stacked: true });
     if (kind === "fetch") return told(kind, await fetchAfterRescue({ fs, root, token, store, confirmRewound }).then(afterIntegrated(store, root)));
     // ［消していない］が先（焦点・背景・端末の［戻る］も送らない側）。［GitHub から戻す］なら、送らずに止めて戻す
     let restoring: MassDeletion | undefined;
@@ -4006,7 +4004,7 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
     </div>
     ${support.ok ? "" : `<p class="menu-how" id="sinkWhy" hidden>${escapeHtml(support.reason)}</p>`}
     <p class="menu-lead" id="modeNote"></p>
-    <div class="seg" role="group" aria-label="道具" id="composedTools" hidden>
+    <div class="seg" role="group" aria-label="編集の操作" id="composedTools" hidden>
       <button id="composedUndo" disabled>取り消し</button>
       <button id="composedRedo" disabled>やり直し</button>
       <button id="composedRuby">ルビ</button>

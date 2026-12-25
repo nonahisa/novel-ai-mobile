@@ -56,11 +56,11 @@ test.describe("更新", () => {
     await page.locator('[data-update="check"]').click();
     const notice = page.locator(".update-notice");
     await expect(notice).toBeVisible();
-    await expect(notice.locator(".dialog-message")).toHaveText("新しい版 9.9.9 があります");
+    await expect(notice.locator(".dialog-message")).toHaveText("新しいバージョン 9.9.9 があります");
     await expect(notice.locator(".update-summary li")).toHaveText(["話の一覧をたためるようにしました", "カーソルのちらつきを直しました"]);
     // パソコンのブラウザ（試し）は Android ではないので［入れる］は出ない
     await expect(notice.locator('[data-answer="install"]')).toHaveCount(0);
-    await expect(notice.locator('[data-answer="skip"]')).toHaveText("この版の見送り");
+    await expect(notice.locator('[data-answer="skip"]')).toHaveText("このバージョンの見送り");
     await notice.locator('[data-answer="skip"]').click();
     await expect(notice).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.getItem("novelai.update.skipped"))).toBe("9.9.9");
@@ -71,7 +71,7 @@ test.describe("更新", () => {
     await fakeRelease(page, "0.0.1");
     await openWithWorks(page, "#/update");
     await page.locator('[data-update="check"]').click();
-    await expect(page.locator(".update-result")).toContainText("いまの版が最新です");
+    await expect(page.locator(".update-result")).toContainText("いまのバージョンが最新です");
     await expect(page.locator(".update-notice")).toHaveCount(0);
   });
 
@@ -126,7 +126,7 @@ test.describe("更新", () => {
     );
     await openWithWorks(page, "#/update");
     await page.locator('[data-update="check"]').click();
-    await expect(page.locator(".update-result")).toHaveText("まだ配った版がありません。いまの版のままで大丈夫です");
+    await expect(page.locator(".update-result")).toHaveText("まだ配布したバージョンがありません。いまのバージョンのままで大丈夫です");
     await expect(page.locator(".update-notice")).toHaveCount(0);
     offline = true;
     await page.locator('[data-update="check"]').click();

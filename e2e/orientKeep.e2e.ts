@@ -403,7 +403,7 @@ const sinkNearCaret = (page: Page) =>
     return Math.abs(sink.left - caret.left) < line * 2 + sink.width && Math.abs(sink.top - caret.top) < line * 2 + sink.height;
   });
 
-// 2026-12-25 Mac の iPad mini シミュレーター：道具帯の［「」］［……］を押すと、変換中でなくてもキーボードが閉じた（引継ぎ書 386章）
+// 2026-12-25 Mac の iPad mini シミュレーター：道具帯の［「」］［……］を押すと、変換中でなくてもキーボードが閉じた（引継ぎ書 387章）
 for (const kind of ["left", "sink"] as const) {
   test(`道具帯を押したとき iOS が焦点を外しても、欄へ戻して続けて打てる（${kind === "left" ? "左傍線" : "右傍線・受け口"}）`, async ({ page }) => {
     await openLongIn(page, kind, "vertical");

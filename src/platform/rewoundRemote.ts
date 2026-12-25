@@ -3,23 +3,31 @@ import git from "isomorphic-git";
 import { gitCache } from "./gitCache";
 import type { createGitFs } from "./gitFs";
 
-/** 同期の画面の［GitHub から受信］で、GitHub の版が古くなっていたとき */
-export const REWOUND_QUESTION =
-  "GitHub の版が、この端末で前に同期した版より古くなっています。ほかの道具で、前の版に戻されたのかもしれません。\n\n" +
-  "古い版に合わせると、そのあとに書いた分が、この端末の本文からも消えます。";
+/*
+  同期の画面の［GitHub から受信］で出る窓の文。作り直されたとき・確認できなかったときは作者の「この文でよい」（2026-12-26。はじめの文は
+  「版や道具など、Claude独特の言い回しが含まれています」で直した）。古い状態へ戻されたときも、同じ言い方にそろえる
+*/
+/** GitHub の内容が古くなっていたとき */
+const REWOUND_QUESTION =
+  "GitHub の内容が、この端末で前回同期した内容より古くなっています。ほかのアプリで、以前の状態に戻された可能性があります。\n\n" +
+  "GitHub の内容に合わせると、前回までに同期した文章のうち、GitHub に残っていないものは、この端末からも消えます。";
 
-/** 同じく、GitHub の版が、前に同期した版の続きではない版に作り直されていたとき */
-export const REWRITTEN_QUESTION =
-  "GitHub の版が、この端末で前に同期した版の続きではありません。ほかの道具で、履歴ごと作り直されたのかもしれません。\n\n" +
-  "GitHub の版に合わせると、この端末で前に同期した分のうち、そこに入っていない物が、本文からも消えます。";
+/** GitHub の内容が、前回の続きでない物に作り直されていたとき */
+const REWRITTEN_QUESTION =
+  "GitHub の内容が、この端末で前回同期した内容の続きになっていません。ほかのアプリで、GitHub の変更履歴が作り直された可能性があります。\n\n" +
+  "GitHub の内容に合わせると、前回までに同期した文章のうち、GitHub に残っていないものは、この端末からも消えます。";
 
-/** 同じく、続きの版かどうかを確かめられなかったとき（通信の一時の失敗など） */
-export const UNCHECKED_QUESTION =
-  "GitHub の版が、この端末で前に同期した版の続きかどうかを、確かめられませんでした。少し待ってから、もう一度受信するのが安全です。\n\n" +
-  "このまま GitHub の版に合わせると、そこに入っていない物が、この端末の本文からも消えることがあります。";
+/** 続きかどうかを確認できなかったとき（通信の一時の失敗など） */
+const UNCHECKED_QUESTION =
+  "GitHub の内容が、前回同期した内容の続きかどうかを確認できませんでした。少し待ってから、もう一度受信してください。\n\n" +
+  "このまま GitHub の内容に合わせると、GitHub に残っていない文章が、この端末からも消えることがあります。";
+
+/** 窓のボタン（［受信しない］がはじめから選ばれている） */
+export const REMOTE_QUESTION_BUTTONS = { take: "GitHub の内容に合わせる", keep: "受信しない" } as const;
 
 /** 前に同期した版から見た、GitHub の版：古い版へ戻された・続きでない版に作り直された・どちらか確かめられない */
 export type RewoundKind = "rewound" | "rewritten" | "unchecked";
+export const REMOTE_QUESTIONS: Readonly<Record<RewoundKind, string>> = { rewound: REWOUND_QUESTION, rewritten: REWRITTEN_QUESTION, unchecked: UNCHECKED_QUESTION };
 
 /**
  * 作者が「それでも合わせる」と答えた版（端末の中だけ。送らない）。競合を選び終えるまで、もう一度訊かない・取ってきた版の印を戻さない。

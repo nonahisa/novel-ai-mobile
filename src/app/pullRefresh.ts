@@ -89,7 +89,7 @@ export async function refreshWorks(deps: RefreshDeps): Promise<RefreshResult> {
       failures.push({ root, text: outcome.kind === "no_remote" ? "この作品の GitHub の置き場が分かりません" : "取り込む途中で書き換わったので止めました", kind: outcome.kind });
     }
   }
-  if (conflicts > 0) return { message: "両方で書き換えた話があります。作品の「競合」の札を押して選んでください", failures };
+  if (conflicts > 0) return { message: "両方で書き換えた話があります。作品の一覧の「競合」を押して選んでください", failures };
   if (failures.length > 0 && fetched === 0) {
     if (offline === failures.length) return { message: "通信できないので、前のままです", failures };
     const reasons = [...new Set(failures.map((failure) => failure.text))];

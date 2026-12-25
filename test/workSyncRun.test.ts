@@ -365,7 +365,7 @@ describe("GitHub の枝が、前に同期した版より古い版へ戻された
     expect(await story()).toBe("一\nあとから書いた分\n");
     expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(synced);
   });
-  test("同期の画面で［古い版に合わせる］を選んだときだけ取り込む", async () => {
+  test("同期の画面で［GitHub の内容に合わせる］を選んだときだけ取り込む", async () => {
     const { story, fetch } = await rewind();
     expect((await fetch({ confirmRewound: async () => true })).kind).toBe("fetched");
     expect(await story()).toBe("一\n");
@@ -409,7 +409,7 @@ describe("GitHub の枝が、前に同期した版より古い版へ戻された
     } };
     const outcome = await fetch({ ...answer, fastForwardOnly: true });
     expect(outcome).toEqual({ kind: "rewritten" });
-    expect(outcomeText(outcome)).toContain("続きではない");
+    expect(outcomeText(outcome)).toContain("続きになっていない");
     expect(await git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" })).toBe(synced);
     const asked: string[] = [];
     expect(await fetch({ ...answer, confirmRewound: async (kind: string) => (asked.push(kind), false) })).toEqual({ kind: "rewritten" });

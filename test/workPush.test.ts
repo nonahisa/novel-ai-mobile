@@ -293,7 +293,7 @@ describe("競合の印の、送る直前の見張り", () => {
     expect(await pushWork(input())).toEqual({ kind: "conflict_markers", paths: ["原稿/第1話.txt"] });
     expect(gh.head).toBe(before);
   });
-  // 名前を2台で別々に変えた話を git が合わせると、印は8文字以上になる（引継ぎ書 386章）
+  // 名前を2台で別々に変えた話を git が合わせると、印は8文字以上になる（引継ぎ書 385章）
   test("8文字の印でも止める。場面の区切りの長い線では止めない", async () => {
     const { gh, fs, dir, input } = await setup();
     const before = gh.head;

@@ -25,6 +25,8 @@ export interface AutoFetchDeps {
    * 出すため（2026-12-05 作者「確認中はその旨を記載した上で表示し、並行して操作可能に」。引継ぎ書 264章）
    */
   onCurrent?(root: string | undefined): void;
+  /** GitHub の版が前に同期した版の続きでないので、取り込まなかった（作品と訳ごとに、起こしてから1度だけ。失敗の記録に残す） */
+  onHeld?(root: string, outcome: SyncOutcome): void;
 }
 
 export const AUTO_FETCH_INTERVAL_MS = 5 * 60_000;
@@ -48,6 +50,7 @@ export function createAutoFetch(deps: AutoFetchDeps, minIntervalMs = AUTO_FETCH_
   let running = false;
   let stopping = false;
   let currentRoot: string | undefined;
+  const told = new Set<string>();
   const setCurrent = (root: string | undefined) => {
     currentRoot = root;
     deps.onCurrent?.(root);
@@ -66,6 +69,11 @@ export function createAutoFetch(deps: AutoFetchDeps, minIntervalMs = AUTO_FETCH_
         try {
           const outcome = await deps.fetchOne(root, token);
           if (outcome.kind === "fetched") fetched.push(root);
+          if (outcome.kind === "rewound" || outcome.kind === "rewritten" || outcome.kind === "unchecked") {
+            const once = `${outcome.kind}:${root}`;
+            if (!told.has(once)) deps.onHeld?.(root, outcome);
+            told.add(once);
+          }
         } catch {
           // 黙って次の作品へ
         }

@@ -130,6 +130,7 @@ export function joinResultText(result: JoinResult): string {
     case "failed":
       return result.offline ? "通信できないので、招待を受けられませんでした" : "招待を受けられませんでした";
     case "import_failed":
+      if (result.result.kind === "empty") return "招待は受けましたが、作者がまだ作品を送っていません。作者が送ったあとで、もう一度押してください";
       return result.result.kind === "bad_name" ? "このリポジトリの名前では取り寄せられません" : "招待は受けましたが、作品を取り寄せられませんでした。もう一度押してください";
   }
 }

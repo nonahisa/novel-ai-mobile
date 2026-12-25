@@ -8,8 +8,8 @@ import type { ApplyChoiceResult } from "../platform/syncConflict";
  *
  * - 上の［こちら｜あちら］で、どちらの文を見るかを切り替える（狭い画面に2つは並ばない）。
  *   もう片方に無い行に印を付ける（どこが違うかが分かる）
- * - 下に選ぶボタン［この端末の版］［GitHub の版］［両方残す］（2026-12-06 作者の答え。前は［こちらを残す］［あちらにする］で、
- *   上の切り替えと同じ字になっていた）。［GitHub の版］は、この端末の文が消えるので確かめてから（消える・上書きは確かめる）。
+ * - 下に選ぶボタン［この端末の内容］［GitHub の内容］［両方残す］（2026-12-06 作者の答え。前は［こちらを残す］［あちらにする］で、
+ *   上の切り替えと同じ字になっていた）。［GitHub の内容］は、この端末の文が消えるので確かめてから（消える・上書きは確かめる）。
  *   ［両方残す］は両方に原稿があって JSON でないときだけ（本体と同じ）
  * - 文字列で作るので、DOM の無いテストでも中身を確かめられる
  */
@@ -17,23 +17,23 @@ import type { ApplyChoiceResult } from "../platform/syncConflict";
 export type ConflictView = "ours" | "theirs";
 
 export const CHOICE_LABELS: Readonly<Record<ConflictChoice, string>> = {
-  ours: "この端末の版",
-  theirs: "GitHub の版",
+  ours: "この端末の内容",
+  theirs: "GitHub の内容",
   both: "両方残す",
 };
 
-/** ［GitHub の版］の確かめ。GitHub の版で消した話なら、この端末からも消す */
+/** ［GitHub の内容］の確かめ。GitHub で消した話なら、この端末からも消す */
 export function theirsQuestion(material: Pick<ConflictMaterial, "theirs" | "ours">): { message: string; yes: string } {
-  if (!material.theirs.exists) return { message: "GitHub の版では、この話を消しました。\nこの端末からも消します", yes: "消す" };
-  if (!material.ours.exists) return { message: "この端末で消した話を、GitHub の版の文で戻します", yes: "GitHub の版" };
-  return { message: "この端末の文を、GitHub の版の文に置き換えます。\nこの端末の文は消えます", yes: "GitHub の版" };
+  if (!material.theirs.exists) return { message: "GitHub では、この話が消されています。\nこの端末からも消します", yes: "消す" };
+  if (!material.ours.exists) return { message: "この端末で消した話を、GitHub の内容で戻します", yes: "GitHub の内容" };
+  return { message: "この端末の文を、GitHub の内容に置き換えます。\nこの端末の文は消えます", yes: "GitHub の内容" };
 }
 
 /** 選べなかったときの1行 */
 export function applyFailureText(result: Extract<ApplyChoiceResult, { ok: false }>): string {
   switch (result.reason) {
     case "stale":
-      return "GitHub の版が変わりました。もう一度［GitHub から受信］を押してください";
+      return "GitHub の内容が変わりました。もう一度［GitHub から受信］を押してください";
     case "modified_externally":
       return "この話がこの端末で書き換わりました。もう一度選んでください";
     case "encoding_error":

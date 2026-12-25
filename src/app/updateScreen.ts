@@ -52,10 +52,10 @@ export function showUpdateNotice(notice: Extract<Notice, { kind: "new" }>, canIn
     const install = canInstall && !notice.tooOld && platform === "android" ? `<button type="button" class="primary" data-answer="install">入れる</button>` : "";
     backdrop.innerHTML =
       `<div class="dialog update-notice" role="dialog" aria-modal="true">` +
-      `<p class="dialog-message">${escapeHtml(`新しい版 ${notice.version} があります`)}</p>` +
+      `<p class="dialog-message">${escapeHtml(`新しいバージョン ${notice.version} があります`)}</p>` +
       (lines ? `<ul class="update-summary">${lines}</ul>` : "") +
       `<p class="update-how">${escapeHtml(how)}</p>` +
-      `<div class="dialog-actions"><button type="button" data-answer="skip">この版の見送り</button><button type="button" data-answer="later">あとで</button>${install}</div></div>`;
+      `<div class="dialog-actions"><button type="button" data-answer="skip">このバージョンの見送り</button><button type="button" data-answer="later">あとで</button>${install}</div></div>`;
     const close = (answer: NoticeAnswer) => {
       backdrop.remove();
       resolve(answer);
@@ -100,8 +100,8 @@ export async function runAutoUpdateCheck(deps: UpdateDeps): Promise<boolean> {
 function renderUpdateScreen(current: string, auto: boolean): string {
   const seg = (on: boolean, label: string) => `<button data-update-auto="${on ? "on" : "off"}" aria-pressed="${auto === on}">${label}</button>`;
   return (
-    `<section class="menu-section"><h2>今の版</h2><p class="update-current">${escapeHtml(`モバイル版 ${current}`)}</p></section>` +
-    `<section class="menu-section"><h2>新しい版を自動で確かめる</h2><div class="seg update-auto">${seg(true, "確かめる")}${seg(false, "確かめない")}</div>` +
+    `<section class="menu-section"><h2>今のバージョン</h2><p class="update-current">${escapeHtml(`モバイル版 ${current}`)}</p></section>` +
+    `<section class="menu-section"><h2>新しいバージョンを自動で確かめる</h2><div class="seg update-auto">${seg(true, "確かめる")}${seg(false, "確かめない")}</div>` +
     `<p class="update-note">起動したときに、1日1回まで GitHub の Release を見に行きます。送るのは見に行く問い合わせだけで、作品や設定は送りません</p></section>` +
     `<section class="menu-section"><h2>今すぐ</h2><button data-update="check">今すぐ確認</button><p class="update-result" role="status"></p></section>`
   );
@@ -132,7 +132,7 @@ export function mountUpdateScreen(slot: HTMLElement, deps: UpdateDeps, stillHere
       writeUpdateSettings(deps.storage, { ...readUpdateSettings(deps.storage, deps.autoDefault), lastCheck: (deps.now ?? Date.now)() });
       if (ticket === NO_RELEASE) {
         // 2026-11-21 作者の答え「分ける」：GitHub が「Release は無い」と答えたときだけ
-        result.textContent = "まだ配った版がありません。いまの版のままで大丈夫です";
+        result.textContent = "まだ配布したバージョンがありません。いまのバージョンのままで大丈夫です";
         return;
       }
       if (!ticket) {
@@ -142,10 +142,10 @@ export function mountUpdateScreen(slot: HTMLElement, deps: UpdateDeps, stillHere
       // 押して確かめたときは、飛ばした版も知らせる
       const notice = decideNotice(ticket, deps.current, undefined, deps.platform);
       if (notice.kind !== "new") {
-        result.textContent = `いまの版が最新です（${deps.current}）`;
+        result.textContent = `いまのバージョンが最新です（${deps.current}）`;
         return;
       }
-      result.textContent = `新しい版 ${notice.version} があります`;
+      result.textContent = `新しいバージョン ${notice.version} があります`;
       await answerNotice(notice, deps);
     });
   });

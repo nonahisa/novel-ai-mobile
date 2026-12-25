@@ -221,14 +221,14 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
     parts.push("新しい変更はありません");
   if (conflicts > 0)
     parts.push(
-      `両方で書き換えた話がある作品は送っていません（${conflicts}作品）。「競合」の札を押して選んでください`,
+      `両方で書き換えた話がある作品は送っていません（${conflicts}作品）。作品の一覧の「競合」を押して選んでください`,
     );
   if (withDeleted > 0)
     parts.push(
-      `消した話がある作品は送っていません（${withDeleted}作品）。札を押して、同期の画面で確かめてから送ってください`,
+      `消した話がある作品は送っていません（${withDeleted}作品）。作品の一覧の［同期］を押して、確かめてから送ってください`,
     );
   if (unreadable > 0)
-    parts.push(`状態を読めない作品は送っていません（${unreadable}作品）。札を押して、同期の画面から送ってください`);
+    parts.push(`状態を読めない作品は送っていません（${unreadable}作品）。作品の一覧の［同期］を押して、同期の画面から送ってください`);
   if (failures.length > 0) parts.push(`できなかった作品：${failures.length}`);
   const message = parts.join("。") + tail;
   return { signIn: false, message: message.startsWith("。") ? message.slice(1) : message, failures };

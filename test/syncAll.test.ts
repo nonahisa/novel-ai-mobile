@@ -42,8 +42,8 @@ describe("syncAllWorks", () => {
     expect(texts).toHaveLength(4);
     expect(texts[0]).toContain("受け取れませんでした");
     expect(texts[1]).toContain("開けません");
-    expect(texts[2]).toContain("続きではない");
-    expect(texts[3]).toContain("確かめられなかった");
+    expect(texts[2]).toContain("続きになっていない");
+    expect(texts[3]).toContain("確認できなかった");
     expect(d.asked.filter((one) => one.startsWith("送信"))).toEqual([]);
   });
 
@@ -108,7 +108,7 @@ describe("syncAllWorks", () => {
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅", "送信:雨の駅"]);
-    expect(result.message).toBe("送りました（1作品）。両方で書き換えた話がある作品は送っていません（1作品）。「競合」の札を押して選んでください");
+    expect(result.message).toBe("送りました（1作品）。両方で書き換えた話がある作品は送っていません（1作品）。作品の一覧の「競合」を押して選んでください");
   });
 
   it("受信できなかった作品は送らない。通信できなければ「前のまま」", async () => {
@@ -173,7 +173,7 @@ describe("syncAllWorks", () => {
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅", "送信:雨の駅"]);
-    expect(result.message).toBe("送りました（1作品）。消した話がある作品は送っていません（1作品）。札を押して、同期の画面で確かめてから送ってください");
+    expect(result.message).toBe("送りました（1作品）。消した話がある作品は送っていません（1作品）。作品の一覧の［同期］を押して、確かめてから送ってください");
   });
 
   it("状態を読めない作品（消した話が分からない）は全体同期では送らない。ほかの作品は続ける", async () => {
@@ -184,7 +184,7 @@ describe("syncAllWorks", () => {
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:novels", "受信:灯台守", "送信:灯台守"]);
-    expect(result.message).toBe("送りました（1作品）。状態を読めない作品は送っていません（1作品）。札を押して、同期の画面から送ってください");
+    expect(result.message).toBe("送りました（1作品）。状態を読めない作品は送っていません（1作品）。作品の一覧の［同期］を押して、同期の画面から送ってください");
   });
 
   // 2026-12-04：全体同期が重い（1作品ごとに変更を何度も数え直していた）。受信のあとに数えた送っていない話を、送るときにも使う

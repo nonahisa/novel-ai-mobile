@@ -155,7 +155,7 @@ async function readCopyTree(deps: ShareDeps, ref: GithubRepoRef): Promise<{ ok: 
   // 空のリポジトリは 409（Git Repository is empty）か 404
   if (!head.ok) return head.status === 409 || head.status === 404 ? { ok: true, blobs: new Map() } : { ok: false, failure: head.failure };
   const sha = (head.data as { object?: { sha?: unknown } } | undefined)?.object?.sha;
-  if (typeof sha !== "string") return { ok: false, failure: { kind: "unknown", detail: "写しの版が読めません" } };
+  if (typeof sha !== "string") return { ok: false, failure: { kind: "unknown", detail: "編集部用の写しの内容を読めません" } };
   const commit = await gh("GET", `${repoPath(ref)}/git/commits/${sha}`);
   if (!commit.ok) return { ok: false, failure: commit.failure };
   const treeSha = (commit.data as { tree?: { sha?: unknown } } | undefined)?.tree?.sha;
@@ -257,7 +257,7 @@ export async function shareWithEditor(deps: ShareDeps): Promise<ShareResult> {
       if (!first.ok) return first;
       state = await readCopyTree(deps, ref);
       if (!state.ok) return state;
-      if (!state.head) return { ok: false, failure: { kind: "unknown", detail: "写しの最初の版を作れませんでした" } };
+      if (!state.head) return { ok: false, failure: { kind: "unknown", detail: "編集部用の写しを作り始められませんでした" } };
     }
     const plan = await planShare(deps, layout, state.blobs, (sha) => readCopyText(deps, ref!, sha));
     if ("failure" in plan) return { ok: false, failure: plan.failure };

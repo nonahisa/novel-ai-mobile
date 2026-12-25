@@ -53,7 +53,7 @@ describe("端末の行", () => {
     expect(deviceLines("ios", IPHONE_UA)).toEqual(["iOS: 17.5", "WebView: Safari 17.5"]);
   });
   it("iPad は Mac の名乗りなので、Safari の版から見る", () => {
-    expect(deviceLines("ios", IPAD_UA)).toEqual(["iPadOS: 18.1（Safari の版から）", "WebView: Safari 18.1"]);
+    expect(deviceLines("ios", IPAD_UA)).toEqual(["iPadOS: 18.1（Safari のバージョンから）", "WebView: Safari 18.1"]);
   });
   it("読めなければ（不明）", () => {
     expect(deviceLines("android", "")).toEqual(["Android: （不明）", "WebView: （不明）"]);

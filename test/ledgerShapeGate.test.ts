@@ -19,8 +19,8 @@ describe("台帳の形の関所", () => {
   });
 
   test("知っている版より新しい・数として読めない版なら書かない。理由に台帳と版を出す", () => {
-    expect(ledgerShapeProblem("章立て", '{"schemaVersion":"2","chapters":[]}', "1")).toContain("章立ての形が新しくなっています（形の版 2。モバイル版は 1 まで）");
-    expect(ledgerShapeProblem("各話あらすじ", '{"schemaVersion":"0.2"}', "0.1")).toContain("この台帳は書きません");
-    expect(ledgerShapeProblem("作品の設定", '{"schemaVersion":"2a"}', "0.1")).toContain("形の版 2a");
+    expect(ledgerShapeProblem("章立て", '{"schemaVersion":"2","chapters":[]}', "1")).toContain("章立てのデータ形式が新しくなっています（形式 2。モバイル版が扱えるのは 1 まで）");
+    expect(ledgerShapeProblem("各話あらすじ", '{"schemaVersion":"0.2"}', "0.1")).toContain("この記録は書き換えません");
+    expect(ledgerShapeProblem("作品の設定", '{"schemaVersion":"2a"}', "0.1")).toContain("形式 2a");
   });
 });

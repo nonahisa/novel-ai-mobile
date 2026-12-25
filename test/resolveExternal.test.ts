@@ -212,3 +212,24 @@ test("書けなかったときは、訊いたあとか・どの本文に対し�
   expect(await fail(half)).toMatchObject({ kind: "failed", asked: true, hash: `印${half.length}` });
   expect(await fail(edited)).toMatchObject({ kind: "failed", asked: false });
 });
+// 2026-12-25 Mac のシミュレーター：外は1行足しただけ（終わりに改行が無い）なのに「減っています」と訊き、［こちら］で足した行が捨てられた（引継ぎ書 384章）
+describe("前の本文が1行も欠けていなければ、訊かずに両方を残す", () => {
+  test("終わりに改行の無い1行を足した・途中にも足した：書き足している途中かもしれないので待ってから、合わせる", async () => {
+    for (const file of [`${BASE}外で足した行`, `${BASE.replace("\n6行目。", "\n外で挟んだ行。\n6行目。")}外で足した行`]) {
+      const { log, run } = setup({ files: [file], ours: mine });
+      expect(await run).toMatchObject({ kind: "written", asked: false });
+      expect([log.waited, log.asked]).toEqual([10_000, []]);
+      expect(log.writes).toEqual([file.replace("30行目。", "30行目に書き足した。")]);
+    }
+    const draft = await mergeRestoredDraft({ base: BASE, draft: mine, file: `${BASE}外で足した行` }, async () => { throw new Error("訊いた"); });
+    expect(draft).toBe(`${mine}外で足した行`);
+  });
+  test("前の行が1つでも無い・終わりの字が壊れているなら、今までどおり訊く", async () => {
+    const files = [`${LINES.slice(0, 39).join("\n")}\n外で足した行`, `${BASE.replace("5行目。", "5行目を直した。")}外で足した行`, `${BASE}外\ufffd`, `${[...LINES.slice(1), LINES[0]].join("\n")}\n外で足した行`];
+    for (const file of files) {
+      const { log, run } = setup({ files: [file], ours: mine, answers: [undefined] });
+      expect((await run).kind).toBe("cancelled");
+      expect([log.asked.length, log.writes]).toEqual([1, []]);
+    }
+  });
+});

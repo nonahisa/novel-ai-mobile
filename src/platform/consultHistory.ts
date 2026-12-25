@@ -72,14 +72,14 @@ function parse(bytes: Uint8Array): ConsultExchange[] {
   try {
     raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
-    throw new ConsultHistoryError("これまでの相談を読めませんでした（控えが壊れています）");
+    throw new ConsultHistoryError("これまでの相談を読めませんでした（記録が壊れています）");
   }
   const { schemaVersion, exchanges } = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   if (typeof schemaVersion === "number" && schemaVersion > CONSULT_SCHEMA_VERSION) {
     throw new ConsultHistoryError("これまでの相談は、新しいバージョンのアプリで書かれています。アプリを更新してください");
   }
   if (schemaVersion !== CONSULT_SCHEMA_VERSION || !Array.isArray(exchanges) || !exchanges.every(isExchange)) {
-    throw new ConsultHistoryError("これまでの相談を読めませんでした（控えが壊れています）");
+    throw new ConsultHistoryError("これまでの相談を読めませんでした（記録が壊れています）");
   }
   return exchanges;
 }

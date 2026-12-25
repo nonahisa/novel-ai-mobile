@@ -253,7 +253,7 @@ test.describe("原稿エディター（C）の土台", () => {
       await openWithWorks(page, "#/works", withJournal(`#novelai-draft base=${sha("前の本文\n")}\n${DRAFT}`));
       await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
       await page.locator(".ep-list .ep").first().click();
-      await expect(page.locator(".dialog-message")).toContainText("この話がほかで変わっています");
+      await expect(page.locator(".dialog-message")).toContainText("この話がほかで書き換えられています");
       await expect(page.locator('.dialog [data-answer="no"]')).toHaveText("書きかけを戻す");
       await expect(page.locator('.dialog [data-answer="no"]')).toBeFocused();
       await page.locator('.dialog [data-answer="no"]').click();

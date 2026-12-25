@@ -49,7 +49,7 @@ export function ledgerShapeProblem(label: string, written: string | undefined, k
   const version = String(raw).trim();
   if (NUMERIC_VERSION.test(version) && compareSchemaVersions(version, String(known)) <= 0) return undefined;
   return (
-    `${label}の形が新しくなっています（形の版 ${version}。モバイル版は ${known} まで）。` +
-    "本体で増えた欄を消さないよう、モバイル版を新しくするまで、この台帳は書きません。本文は書けます"
+    `${label}のデータ形式が新しくなっています（形式 ${version}。モバイル版が扱えるのは ${known} まで）。` +
+    "パソコン版で増えた項目を消さないよう、モバイル版を更新するまで、この記録は書き換えません。本文は書けます"
   );
 }

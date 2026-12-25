@@ -235,7 +235,7 @@ export async function acceptBulk(deps: BulkDeps, group: BulkGroup): Promise<bool
   putRecord(deps.storage, record);
   const result = bulkResultText(episodes, untouched);
   if (recordFailed) {
-    await tell(`${result.text}\n\n端末の空きが足りず、元に戻すための控えを置けなかったので、ここで止めました。直した話は、一覧の［元に戻す］で戻せます。`);
+    await tell(`${result.text}\n\n端末の空きが足りず、元に戻すためのバックアップを作れなかったので、ここで止めました。直した話は一覧の［元に戻す］で戻せます。`);
   } else if (result.complete) deps.toast(result.text);
   else await tell(result.text);
   return record.files.length > 0;

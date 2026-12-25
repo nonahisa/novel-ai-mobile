@@ -127,7 +127,7 @@ export class LedgerWriteGate {
         allowed: false,
         reason: "unchecked",
         message:
-          "本体の最新の版をまだ確かめていないので、設定の台帳は書きません。ネットにつないで同期すると確かめます。",
+          "パソコン版の最新のバージョンをまだ確認していないので、設定資料は書き換えません。ネットにつないで同期すると確認します。",
       };
     }
     const shared = parseVersion(this.sharedVersion);
@@ -137,7 +137,7 @@ export class LedgerWriteGate {
         allowed: false,
         reason: "stale",
         latest: latest.version,
-        message: `本体が ${latest.version} に上がっています（モバイル版は ${this.sharedVersion} の部品）。本体で増えた欄を消さないよう、モバイル版を新しくするまで設定の台帳は書きません。本文は書けます。`,
+        message: `パソコン版が ${latest.version} に上がっています（このモバイル版が対応しているのは ${this.sharedVersion} まで）。パソコン版で増えた項目を消さないよう、モバイル版を更新するまで設定資料は書き換えません。本文は書けます。`,
       };
     }
     return { allowed: true };

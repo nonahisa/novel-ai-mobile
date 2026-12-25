@@ -92,7 +92,7 @@ import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
 
 /** 控えたあとで本文がほかで変わっていて、合わせられないとき（2026-11-16 作者の答え「本文が変わったときだけ訊く」。合わせる道は {@link mergeRestoredDraft}） */
 export const RESTORE_QUESTION =
-  "書きかけを控えたあとで、この話がほかで変わっています。両方を合わせられないので、どちらかを選んでください。\n\n" +
+  "書きかけを残したあとで、この話がほかで書き換えられています。両方を合わせられないので、どちらかを選んでください。\n\n" +
   "［書きかけを戻す］：ほかで変わった分は、この話から消えます\n［戻さない］：書きかけは消えます";
 
 export type WritingOrientation = "vertical" | "horizontal";
@@ -184,7 +184,7 @@ export function episodeScreenTitle(path: string): string {
 /** 道具帯（話を開くまで隠す） */
 function renderToolStrip(): string {
   const buttons = TOOL_STRIP.map((tool) => `<button type="button" data-tool="${tool.id}"${tool.id === "consult" ? " hidden" : ""}>${escapeHtml(tool.label)}</button>`).join("");
-  return `<div class="ms-tools" id="msTools" role="toolbar" aria-label="道具" hidden>${buttons}</div>`;
+  return `<div class="ms-tools" id="msTools" role="toolbar" aria-label="編集の操作" hidden>${buttons}</div>`;
 }
 
 /** 前に崩れた端末の知らせは、アプリを開いているあいだに一度だけ */
@@ -1372,7 +1372,15 @@ export function mountEpisodeScreen(
     plotStrip.textChanged();
   };
   // 押しても欄の焦点と選んだ範囲を外さない（選んだ字に振るため）
-  strip.addEventListener("pointerdown", (event) => event.preventDefault());
+  // iOS は、止めても指を離したときに焦点を外し、キーボードが閉じる（2026-12-25 Mac の iPad mini シミュレーター。引継ぎ書 387章）。
+  // 押した時点で書いていたかを覚えておき、道具が済んだら戻す（板の札と同じ）。
+  // **変換中だったら戻さない**：押した操作のうちに戻すと、iOS の変換が前の読みを持ったまま続き、次に打った字が画面にもファイルにも
+  // 出なかった（2026-12-26 Mac のシミュレーター）。キーボードは閉じるが、字は1度だけ残る
+  let writingAtToolPress = false;
+  strip.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    writingAtToolPress = host.contains(document.activeElement) && !(pane?.composing?.() ?? false);
+  });
   /*
     右の板の［提案］（設計書 4.3「横の板は［提案］［資料］［メモ］のタブで切り替える。指摘の場所へ、横の板から飛べる」）。
     いまは［提案］だけ（資料は札と紹介、メモはまだ無い）。この話の指摘だけを並べる。
@@ -1809,8 +1817,15 @@ export function mountEpisodeScreen(
   });
   strip.addEventListener("click", (event) => {
     const id = (event.target as HTMLElement).closest<HTMLElement>("[data-tool]")?.dataset.tool as ToolId | undefined;
+    const writing = writingAtToolPress;
+    writingAtToolPress = false;
     if (id === "consult") startConsult(consultButton()?.classList.contains("off") ?? false);
-    else if (id && pane) void runTool(id, pane);
+    else if (id && pane) {
+      void runTool(id, pane);
+      // 戻すのは、押した操作のうちに（あとからではキーボードが出ない）。右傍線の面の変換中は、確定を待ってから `settleTyping` が戻す。ルビの読みを訊く窓が焦点を持っているなら触らない
+      const active = document.activeElement;
+      if (writing && (active === null || active === document.body || strip.contains(active))) pane.refocus?.();
+    }
   });
   /*
     範囲の近くの帯（右の線の欄。設計書 4.4.1）。［ルビ］［傍点］は道具帯と同じ。［資料を見る］は、選んだ範囲の頭の字を含む
@@ -2391,7 +2406,7 @@ export function mountEpisodeScreen(
         if (kind === "write") journalWarned = true;
         void tell(
           kind === "read"
-            ? "この話の、前の書きかけの控えを読めませんでした。控えはそのまま残しています。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
+            ? "この話の前の書きかけを読めませんでした。消さずに残してあります。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
             : "書きかけの控えを書けません（端末の空きが足りないのかもしれません）。\n打った字は、保存されるまで残らないことがあります"
         );
       },

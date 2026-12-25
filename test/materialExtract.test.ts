@@ -427,7 +427,7 @@ describe("書く：作者が選んだ分だけ", () => {
     const later = storeWith({ [MINATO]: newer });
     const next = await run(later);
     const result = await write(later, next.proposals, [named(next, "ミナト").key]);
-    expect(result.refused[0]!.reason).toContain("形の版 9.0");
+    expect(result.refused[0]!.reason).toContain("形式 9.0");
     expect(dec(later.peek(MINATO)!)).toBe(newer);
   });
 

@@ -40,7 +40,7 @@ export function deviceLines(platform: DevicePlatform, userAgent: string): string
     // iPhone は「CPU iPhone OS 17_5」、iPad は Mac の名乗り（版が出ない）なので Safari の版で見る
     const os = /OS (\d+)_(\d+)/.exec(userAgent);
     const ipad = !/iPhone|iPod/.test(userAgent);
-    const osLine = os && !/Macintosh/.test(userAgent) ? `${os[1]}.${os[2]}` : safari ? `${safari}（Safari の版から）` : "（不明）";
+    const osLine = os && !/Macintosh/.test(userAgent) ? `${os[1]}.${os[2]}` : safari ? `${safari}（Safari のバージョンから）` : "（不明）";
     return [`${ipad ? "iPadOS" : "iOS"}: ${osLine}`, `WebView: ${safari ? `Safari ${safari}` : "（不明）"}`];
   }
   return ["OS: ブラウザ", `WebView: ${chrome ? `Chrome ${chrome}` : safari ? `Safari ${safari}` : "（不明）"}`];

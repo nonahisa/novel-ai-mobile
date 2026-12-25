@@ -73,7 +73,7 @@ describe("refreshWorks", () => {
 
   it("両方で書き換えた話があれば、それをいちばん先に言う（札の「競合」を押して選ぶ）", async () => {
     const d = deps({ a: { kind: "fetched", taken: 1, kept: 0 }, b: { kind: "conflicts", paths: ["本文/第1話.txt"] } });
-    expect((await refreshWorks(d)).message).toBe("両方で書き換えた話があります。作品の「競合」の札を押して選んでください");
+    expect((await refreshWorks(d)).message).toBe("両方で書き換えた話があります。作品の一覧の「競合」を押して選んでください");
   });
 
   it("通信できなければ、前の札のまま1行だけ（失敗の記録には残す）", async () => {

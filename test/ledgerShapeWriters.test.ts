@@ -27,7 +27,7 @@ describe("作品の設定ファイル（新しい形なら書かない）", () =
     const store = fresh();
     const outcome = await renameWork(store, ROOT, "霧笛");
     expect(outcome.kind).toBe("failed");
-    if (outcome.kind === "failed") expect(outcome.message).toContain("作品の設定の形が新しくなっています");
+    if (outcome.kind === "failed") expect(outcome.message).toContain("作品の設定のデータ形式が新しくなっています");
     expect(text(store, CONFIG)).toBe(NEWER_CONFIG);
   });
   test("シリーズ・メモの印・作品の種類", async () => {
@@ -69,7 +69,7 @@ describe("各話あらすじ・章立て（新しい形なら書かない）", (
     store.putExternally(path, utf8(newer));
     store.putExternally(`${ROOT}/本文/第1話 手紙.txt`, utf8("姉から手紙が届いた。\n"));
     const plan = await planChapter(store, ROOT, `${ROOT}/本文/第1話 手紙.txt`);
-    await expect(saveChapter(store, plan, "第一章")).rejects.toThrow("章立ての形が新しくなっています");
+    await expect(saveChapter(store, plan, "第一章")).rejects.toThrow("章立てのデータ形式が新しくなっています");
     expect(text(store, path)).toBe(newer);
   });
 });

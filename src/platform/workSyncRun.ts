@@ -108,13 +108,13 @@ export function outcomeText(outcome: SyncOutcome): string {
     case "nothing_to_push":
       return "送る変更はありません";
     case "behind":
-      return "GitHub の版が変わっているので送っていません。先に［GitHub から受信］を押してください";
+      return "GitHub の内容が変わっているので送っていません。先に［GitHub から受信］を押してください";
     case "fetched":
       return outcome.taken > 0 ? `受け取りました（${outcome.taken}件）` : "受け取りました";
     case "up_to_date":
       return "新しい変更はありません";
     case "held":
-      return "GitHub に新しい版があります。［GitHub から受信］で取り込みます";
+      return "GitHub に新しい変更があります。［GitHub から受信］で取り込みます";
     case "conflicts":
       return `両方で書き換えた話があります（${outcome.paths.length}話）。選ぶと取り込みます`;
     case "changed_meanwhile":
@@ -128,11 +128,11 @@ export function outcomeText(outcome: SyncOutcome): string {
     case "conflict_markers":
       return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
     case "rewound":
-      return "GitHub の版が、この端末で前に同期した版より古くなっているので、同期していません。端末の話はそのままです。パソコンなどで GitHub を新しい版へ戻してから、もう一度同期してください";
+      return "GitHub の内容が、この端末で前回同期した内容より古くなっているので、同期していません。端末の話はそのままです。パソコンなどで GitHub の内容を元に戻してから、もう一度同期してください";
     case "rewritten":
-      return "GitHub の版が、この端末で前に同期した版の続きではないので、同期していません。端末の話はそのままです。GitHub の版に合わせてよいなら、同期の画面で［GitHub から受信］を押してください";
+      return "GitHub の内容が、この端末で前回同期した内容の続きになっていないので、同期していません。端末の話はそのままです。GitHub の内容に合わせてよいなら、同期の画面で［GitHub から受信］を押してください";
     case "unchecked":
-      return "GitHub の版を確かめられなかったので、受け取っていません。端末の話はそのままです。少し待ってから、もう一度押してください";
+      return "GitHub の内容が前回の続きかどうかを確認できなかったので、受け取っていません。端末の話はそのままです。少し待ってから、もう一度押してください";
     case "half_import":
       return "GitHub から追加している途中で止まった作品なので、同期していません。［作品］の［＋］→［GitHub から追加］で、もう一度追加してください";
     case "unchecked_loss":

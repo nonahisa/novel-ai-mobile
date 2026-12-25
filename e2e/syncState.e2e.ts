@@ -515,6 +515,8 @@ test.describe("同期の画面（G）", () => {
     expect(asked[0]).toContain("/sakka-kakuninyou/toudai.git/info/refs");
     expect(asked.join(" ")).not.toContain("gho_tukurimono_pull");
     await expect(page.locator(".appbar #syncAll")).toBeEnabled();
+    // 字が入っているだけでなく、見えている（一覧の描き直しで消えていた。引継ぎ書 383章）
+    await expect(page.locator("#toast")).toHaveClass(/shown/);
     await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
   });
 
@@ -621,6 +623,7 @@ test.describe("同期の画面（G）", () => {
     // 済むと印が消え、一覧が元へ戻る
     answer();
     await expect(page.locator("#toast")).toHaveText("GitHub にサインインし直してください。");
+    await expect(page.locator("#toast")).toHaveClass(/shown/);
     await expect(spinner).toBeHidden();
     await expect.poll(() => bodyShift(page)).toBe(0);
   });
@@ -648,6 +651,7 @@ test.describe("同期の画面（G）", () => {
     await pullDown(page);
     answer();
     await expect(page.locator("#toast")).toHaveText("自動の受信が済みました");
+    await expect(page.locator("#toast")).toHaveClass(/shown/);
     await expect(spinner).toBeHidden();
     await expect.poll(() => bodyShift(page)).toBe(0);
     // 引き下げは自分では取りに行かない：済んだあとに問い合わせが増えず、知らせも替わらない
@@ -694,6 +698,7 @@ test.describe("同期の画面（G）", () => {
     await signIn(page, (route) => route.abort("internetdisconnected"));
     await page.locator(".appbar #syncAll").click();
     await expect(page.locator("#toast")).toHaveText("通信できないので、前のままです");
+    await expect(page.locator("#toast")).toHaveClass(/shown/);
   });
 
   test("全体同期：サインインしていなければ GitHub へ行かず、サインインの画面を開く", async ({ page }) => {

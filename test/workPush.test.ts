@@ -293,6 +293,16 @@ describe("競合の印の、送る直前の見張り", () => {
     expect(await pushWork(input())).toEqual({ kind: "conflict_markers", paths: ["原稿/第1話.txt"] });
     expect(gh.head).toBe(before);
   });
+  // 名前を2台で別々に変えた話を git が合わせると、印は8文字以上になる（引継ぎ書 385章）
+  test("8文字の印でも止める。場面の区切りの長い線では止めない", async () => {
+    const { gh, fs, dir, input } = await setup();
+    const before = gh.head;
+    await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "<<<<<<<< HEAD:原稿/第1話甲.txt\n船\n========\n舟\n>>>>>>>> b:原稿/第1話乙.txt\n");
+    expect(await pushWork(input())).toEqual({ kind: "conflict_markers", paths: ["原稿/第1話.txt"] });
+    expect(gh.head).toBe(before);
+    await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "前半\n==========\n後半\n");
+    expect(await pushWork(input())).toMatchObject({ kind: "pushed" });
+  });
   test("GitHub から受け取った印入りの文を、［両方残す］で別ファイルに置いた物では止めない（モバイル版では直せず、抜け出せなくなる）", async () => {
     const { fs, dir, input } = await setup();
     await git.writeBlob({ fs, dir, blob: new TextEncoder().encode(MARKED) });

@@ -1372,7 +1372,7 @@ export function mountEpisodeScreen(
     plotStrip.textChanged();
   };
   // 押しても欄の焦点と選んだ範囲を外さない（選んだ字に振るため）
-  // iOS は、止めても指を離したときに焦点を外し、キーボードが閉じる（2026-12-25 Mac の iPad mini シミュレーター。引継ぎ書 385章）。
+  // iOS は、止めても指を離したときに焦点を外し、キーボードが閉じる（2026-12-25 Mac の iPad mini シミュレーター。引継ぎ書 386章）。
   // 押した時点で書いていたかを覚えておき、道具が済んだら戻す（板の札と同じ）
   let writingAtToolPress = false;
   strip.addEventListener("pointerdown", (event) => {

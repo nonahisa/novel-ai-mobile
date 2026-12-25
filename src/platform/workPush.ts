@@ -239,7 +239,8 @@ const TEXT_FILE = /\.(txt|md|json|jsonl)$/i;
 /** 競合の印の組（始まりと終わりの両方）。区切りの線だけ（`=======`）は、作者が場面の切れ目に使うことがあるので数えない */
 const hasMarkers = (bytes: Uint8Array): boolean => {
   const text = new TextDecoder("latin1").decode(bytes);
-  return /^<{7}(\s|$)/m.test(text) && /^>{7}(\s|$)/m.test(text);
+  // 8文字以上の印も（`conflictMarks.ts`）
+  return /^<{7,}(\s|$)/m.test(text) && /^>{7,}(\s|$)/m.test(text);
 };
 /**
  * 競合の印が新しく入った物（送る直前の最後の見張り。2026-12-24。モバイル版の合わせは印を作らないが、統合で印入りの本文を送る形が

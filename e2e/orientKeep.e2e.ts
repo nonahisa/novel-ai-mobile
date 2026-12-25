@@ -416,6 +416,16 @@ for (const kind of ["left", "sink"] as const) {
     await expect.poll(() => readFakeFile(page, EPISODE)).toBe(`${LONG.slice(0, MIDDLE)}……霧${LONG.slice(MIDDLE)}`);
   });
 }
+// 2026-12-26 Mac のシミュレーター：変換中に戻すと、iOS の変換が切れずに続き、次に打った字が消えた
+test("左傍線：変換中に道具帯を押して iOS が焦点を外したら、欄へ戻さない。打っていた字は1度だけ残る", async ({ page }) => {
+  await openLongIn(page, "left", "vertical");
+  await placeCaret(page, "left", MIDDLE);
+  await compose(page, "あい");
+  await blurOnToggle(page, "[data-tool]");
+  await page.locator('[data-tool="ellipsis"]').click();
+  expect(await focusInEditor(page)).toBe(false);
+  await expect.poll(() => readFakeFile(page, EPISODE)).toBe(`${LONG.slice(0, MIDDLE)}あい……${LONG.slice(MIDDLE)}`);
+});
 test("書いていないときに道具帯を押しても、欄へ焦点を当てない（キーボードを出さない）", async ({ page }) => {
   await openLongIn(page, "left", "vertical");
   await page.locator("#msEditor").evaluate((el: HTMLTextAreaElement) => el.blur());

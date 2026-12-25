@@ -1373,11 +1373,13 @@ export function mountEpisodeScreen(
   };
   // 押しても欄の焦点と選んだ範囲を外さない（選んだ字に振るため）
   // iOS は、止めても指を離したときに焦点を外し、キーボードが閉じる（2026-12-25 Mac の iPad mini シミュレーター。引継ぎ書 386章）。
-  // 押した時点で書いていたかを覚えておき、道具が済んだら戻す（板の札と同じ）
+  // 押した時点で書いていたかを覚えておき、道具が済んだら戻す（板の札と同じ）。
+  // **変換中だったら戻さない**：押した操作のうちに戻すと、iOS の変換が前の読みを持ったまま続き、次に打った字が画面にもファイルにも
+  // 出なかった（2026-12-26 Mac のシミュレーター）。キーボードは閉じるが、字は1度だけ残る
   let writingAtToolPress = false;
   strip.addEventListener("pointerdown", (event) => {
     event.preventDefault();
-    writingAtToolPress = host.contains(document.activeElement);
+    writingAtToolPress = host.contains(document.activeElement) && !(pane?.composing?.() ?? false);
   });
   /*
     右の板の［提案］（設計書 4.3「横の板は［提案］［資料］［メモ］のタブで切り替える。指摘の場所へ、横の板から飛べる」）。
@@ -1819,12 +1821,10 @@ export function mountEpisodeScreen(
     writingAtToolPress = false;
     if (id === "consult") startConsult(consultButton()?.classList.contains("off") ?? false);
     else if (id && pane) {
-      // 右傍線の面の変換中は、確定を待ってから `settleTyping` が戻す（待たずに戻すと、確定の合図の前に受け口へ触る）
-      const settling = typingOutsideText(pane);
       void runTool(id, pane);
-      // 戻すのは、押した操作のうちに（あとからではキーボードが出ない）。ルビの読みを訊く窓が焦点を持っているなら触らない
+      // 戻すのは、押した操作のうちに（あとからではキーボードが出ない）。右傍線の面の変換中は、確定を待ってから `settleTyping` が戻す。ルビの読みを訊く窓が焦点を持っているなら触らない
       const active = document.activeElement;
-      if (writing && !settling && (active === null || active === document.body || strip.contains(active))) pane.refocus?.();
+      if (writing && (active === null || active === document.body || strip.contains(active))) pane.refocus?.();
     }
   });
   /*

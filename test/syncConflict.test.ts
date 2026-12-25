@@ -1,3 +1,4 @@
+import { FileChangedError } from "../src/platform/fileStore";
 import "../src/platform/bufferShim";
 import iconv from "iconv-lite";
 import git, { Errors } from "isomorphic-git";
@@ -6,6 +7,7 @@ import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import {
   applyConflictChoice,
   integrateIncoming,
+  isIncomingChanged,
   planIncoming,
   readConflict,
   type IncomingPlan,
@@ -823,14 +825,36 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
     expect(JSON.parse(textOf(await readWork(fs, LEDGER))!).posts).toEqual([p1, pc]);
   });
 
-  test("話数で呼ぶ話の印を両側が足したら合わせず、選ぶまで何も動かさない", async () => {
-    const { fs, theirs, io, base } = await setup();
-    const at = (episodePath: string, site: string) => ({ episodePath, site, postedAt: "2026-11-28T00:00:00.000Z" });
+  const at = (episodePath: string, site: string, extra: object = {}) => ({ episodePath, site, postedAt: "2026-11-28T00:00:00.000Z", ...extra });
+
+  test("話数で呼ぶ話の印を両側が足しても、選ばずに両方残す。次の話の根拠にはしない印になる（380章）", async () => {
+    const { fs, theirs, io } = await setup();
     await theirs({ [LEDGER]: ledgerText([p1, at("本文/第2話.txt", "narou")]) });
-    const ours = ledgerText([p1, at("本文/第2話.txt", "kakuyomu")]);
+    await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第3話.txt", "kakuyomu")]));
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(JSON.parse(textOf(await readWork(fs, LEDGER))!).posts).toEqual([p1, at("本文/第2話.txt", "narou", { answeredAlone: true }), at("本文/第3話.txt", "kakuyomu", { answeredAlone: true })]);
+  });
+
+  test("こちらだけが印を足し、あちらがその話のファイルを変えていたら（差し込み）、取り込むときに印を弱める。変えていない話の印はそのまま", async () => {
+    const { fs, theirs, io } = await setup();
+    await theirs({ "本文/第2話.txt": "差し込んだ話。\n" });
+    await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第1話.txt", "kakuyomu"), at("本文/第2話.txt", "kakuyomu")]));
+    expect(await isIncomingChanged(fs, DIR, LEDGER)).toBe(false);
+    expect(await isIncomingChanged(fs, DIR, "本文/第2話.txt")).toBe(true);
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(JSON.parse(textOf(await readWork(fs, LEDGER))!).posts).toEqual([p1, at("本文/第1話.txt", "kakuyomu"), at("本文/第2話.txt", "kakuyomu", { answeredAlone: true })]);
+    expect(await isIncomingChanged(fs, DIR, "本文/第2話.txt")).toBe(false);
+  });
+
+  test("投稿の記録は、話を書いたあとに書く：話の書き込みで止まったら、記録は前のまま", async () => {
+    const { fs, store, theirs, io, base } = await setup();
+    await theirs({ [LEDGER]: ledgerText([p1, pc]), "本文/第1話.txt": "あちらの直し。\n" });
+    const ours = ledgerText([p1, mine]);
     await writeWork(fs, LEDGER, ours);
-    expect(await integrateIncoming(io)).toMatchObject({ kind: "conflicts" });
-    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
+    const write = store.writeFile.bind(store);
+    store.writeFile = async (path, bytes, options) => (path.endsWith("第1話.txt") ? Promise.reject(new FileChangedError(path)) : write(path, bytes, options));
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "changed_meanwhile", path: "本文/第1話.txt" });
     expect(textOf(await readWork(fs, LEDGER))).toBe(ours);
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
   });
 });

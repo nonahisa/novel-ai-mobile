@@ -1,4 +1,5 @@
 import { hasBodyHashFor, normalizeEpisodePath, parsePostingLedger, POSTING_FILE, postingTextHashes, postingUnitsOf, sitesNeedingRevision, unpostedSites, type PostingSiteId } from "../shared";
+import { nfcLedger } from "./postingMark";
 import { readWorkMemoMarkers } from "./memoMarkers";
 import { joinStorePath, type FileStore } from "./fileStore";
 import { toStorePath } from "./paths";
@@ -27,7 +28,7 @@ export async function readUnpostedEpisodes(store: FileStore, work: ScannedWork):
   let ledger;
   try {
     const settings = (await readWorkLayout(store, work.root)).settings;
-    ledger = parsePostingLedger(JSON.parse((await readTextFile(store, joinStorePath(settings, POSTING_FILE))).text));
+    ledger = nfcLedger(parsePostingLedger(JSON.parse((await readTextFile(store, joinStorePath(settings, POSTING_FILE))).text)));
   } catch {
     return result;
   }
@@ -37,7 +38,7 @@ export async function readUnpostedEpisodes(store: FileStore, work: ScannedWork):
     if (episode.hasConflictMarkers) continue;
     const storePath = toStorePath(episode.filePath);
     if (!storePath?.startsWith(`${work.root}/`)) continue;
-    const sites = unpostedSites(ledger, normalizeEpisodePath(storePath.slice(work.root.length + 1)));
+    const sites = unpostedSites(ledger, normalizeEpisodePath(storePath.slice(work.root.length + 1)).normalize("NFC"));
     if (sites.length > 0) result.episodes.set(storePath, sites);
   }
   return result;
@@ -60,7 +61,7 @@ export async function readRevisedEpisodes(store: FileStore, work: ScannedWork): 
   let markers;
   try {
     const settings = (await readWorkLayout(store, work.root)).settings;
-    ledger = parsePostingLedger(JSON.parse((await readTextFile(store, joinStorePath(settings, POSTING_FILE))).text));
+    ledger = nfcLedger(parsePostingLedger(JSON.parse((await readTextFile(store, joinStorePath(settings, POSTING_FILE))).text)));
     markers = await readWorkMemoMarkers(store, work.root);
   } catch {
     return result;
@@ -70,7 +71,7 @@ export async function readRevisedEpisodes(store: FileStore, work: ScannedWork): 
     if (episode.hasConflictMarkers) continue;
     const storePath = toStorePath(episode.filePath);
     if (!storePath?.startsWith(`${work.root}/`)) continue;
-    const relative = normalizeEpisodePath(storePath.slice(work.root.length + 1));
+    const relative = normalizeEpisodePath(storePath.slice(work.root.length + 1)).normalize("NFC");
     if (!hasBodyHashFor(ledger, relative)) continue;
     let text: string;
     try {

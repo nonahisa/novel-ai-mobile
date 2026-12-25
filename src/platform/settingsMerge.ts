@@ -1,4 +1,5 @@
-import { decideSettingsConflict, isSettingsJsonPath } from "../shared";
+import { POSTING_FILE, decideSettingsConflict, isSettingsJsonPath } from "../shared";
+import { mergePostingLedgers } from "./postingLedgerMerge";
 
 /**
  * **同期でぶつかった設定資料・指摘対象外の語・作品の設定を、欄ごと・件ごとに合わせる**。呼ぶのは `syncConflict.ts`。
@@ -25,7 +26,10 @@ export interface SettingsTexts {
 /** 合わせた中身。作者が選ぶべきなら undefined */
 export function mergeSettingsTexts(input: SettingsTexts): string | undefined {
   const decision = decideSettingsConflict(input);
-  if (decision.side === "conflict") return undefined;
+  if (decision.side === "conflict") {
+    // 投稿の記録は、選ばせると片側の印が落ち、公開済みの話が「まだ」に見える。両方の印を残す（`postingLedgerMerge.ts`）
+    return input.path.endsWith(`/${POSTING_FILE}`) && input.baseUnreadable !== true ? mergePostingLedgers(input) : undefined;
+  }
   if (decision.side === "merged") return decision.text;
   if (decision.side === "theirs") return input.theirs;
   // 意味の無い並びの違いは、あちらの並びをそのまま使う（こちらの並びを残すと「送っていない変更」になり、送るたびに記録が増える）。

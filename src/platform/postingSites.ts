@@ -14,7 +14,7 @@ import {
 import { joinStorePath, type FileStore } from "./fileStore";
 import { readTextFile } from "./textFile";
 import { toStorePath } from "./paths";
-import { pickCollected, relativeOf, targetOf } from "./postingMark";
+import { nfcLedger, nfcTarget, pickCollected, relativeOf, targetOf } from "./postingMark";
 import { readWorkLayout, scanWorkFolder } from "./workScan";
 
 /**
@@ -76,18 +76,21 @@ export async function readPostingPage(
   site: PostingSiteId,
   /** 画面の本文と、カーソルの行（1始まり） */
   text: string,
-  caretLine?: number
+  caretLine?: number,
+  /** 取ってきたのにまだ取り込んでいない版で、その置き場のファイルが変わっているか（競合を選ぶ前など。引継ぎ書 380章） */
+  incoming?: (storePath: string) => Promise<boolean>
 ): Promise<PostingPageRead | undefined> {
   let ledger: PostingLedger;
+  let ledgerPath: string;
   try {
-    const settings = (await readWorkLayout(store, workRoot)).settings;
-    ledger = parsePostingLedger(JSON.parse((await readTextFile(store, joinStorePath(settings, POSTING_FILE))).text));
+    ledgerPath = joinStorePath((await readWorkLayout(store, workRoot)).settings, POSTING_FILE);
+    ledger = nfcLedger(parsePostingLedger(JSON.parse((await readTextFile(store, ledgerPath)).text)));
   } catch {
     return undefined;
   }
   const relative = relativeOf(workRoot, episodePath);
   const picked = await pickCollected(text, caretLine, async () => undefined).catch(() => "読めない");
-  const target = relative === undefined || typeof picked === "string" ? undefined : targetOf(relative, picked);
+  const target = relative === undefined || typeof picked === "string" ? undefined : nfcTarget(targetOf(relative, picked));
   const entry = ledger.sites.find((one) => one.site === site);
   const revision =
     revisionPageUrl({
@@ -102,6 +105,8 @@ export async function readPostingPage(
   if (!url) return undefined;
   const ask: PostingPageRead = { kind: "ask", url, ...(revision ? { revision } : {}) };
   if (!target) return ask;
+  // あちらの台帳に、まだ見ていない印がある
+  if (incoming && (await incoming(ledgerPath).catch(() => true))) return ask;
   // 記録が1件も無いサイトは、話の並びを読まなくても決まる
   const quick = postingDoubt(ledger, target, site, []);
   if (quick !== "unsure") return quick === "none" ? { kind: "new", url } : ask;
@@ -109,7 +114,7 @@ export async function readPostingPage(
     const work = await scanWorkFolder(store, workRoot);
     if (work.unreadable) return ask;
     const places = work.episodes.map((episode) => ({
-      path: relativeOf(workRoot, toStorePath(episode.filePath) ?? "") ?? "",
+      path: (relativeOf(workRoot, toStorePath(episode.filePath) ?? "") ?? "").normalize("NFC"),
       chapter: episode.chapterEnd ?? episode.chapterStart ?? null,
       collected: typeof episode.collectedCount === "number",
     }));

@@ -106,7 +106,7 @@ async function loadLedger(store: FileStore, workRoot: string): Promise<LedgerRea
   let ledger: PostingLedger;
   try {
     raw = JSON.parse(content.text);
-    ledger = parsePostingLedger(raw);
+    ledger = nfcLedger(parsePostingLedger(raw));
   } catch {
     return { kind: "blocked", message: "投稿の台帳が壊れているので、印は付けられません（パソコンで直してください）" };
   }
@@ -120,6 +120,13 @@ export function relativeOf(workRoot: string, episodePath: string): string | unde
   if (!episodePath.startsWith(`${workRoot}/`)) return undefined;
   return normalizeEpisodePath(episodePath.slice(workRoot.length + 1));
 }
+
+/**
+ * 濁点の付いた名前の書き方（NFC・NFD）を、比べるときだけそろえる。Mac で書いた台帳と、iOS の置き場が返す名前とで違うと、記録のある話が
+ * 「まだ」に見えた（引継ぎ書 380章）。台帳へ書く道は、ファイルの名前のまま
+ */
+export const nfcLedger = (ledger: PostingLedger): PostingLedger => ({ ...ledger, posts: ledger.posts.map((post) => ({ ...post, episodePath: post.episodePath.normalize("NFC") })) });
+export const nfcTarget = (target: PostingEpisodeTarget): PostingEpisodeTarget => ({ ...target, episodePath: target.episodePath.normalize("NFC") });
 
 /** 話の本文から、印を付けられるかを見る（付けられなければ理由） */
 function episodeProblem(text: string): string | undefined {
@@ -186,7 +193,7 @@ export async function readPostingMark(
   const picked = await pickCollected(text, caretLine, () => formatOf(store, workRoot));
   if (typeof picked === "string") return { kind: "blocked", message: picked };
   const { ledger } = read.loaded;
-  const target = targetOf(relative, picked);
+  const target = nfcTarget(targetOf(relative, picked));
   return {
     kind: "ready",
     sites: ledger.sites.map((entry) => ({ site: entry.site, posted: isPosted(ledger, target, entry.site) })),
@@ -247,7 +254,7 @@ export async function markPosted(input: {
   const picked = await pickCollected(text, input.caretLine, async () => format);
   if (typeof picked === "string") return { ok: false, message: picked };
   const target = targetOf(relative, picked);
-  if (isPosted(loaded.ledger, target, site)) return { ok: false, message: "この話は、もうこのサイトへ出した印があります" };
+  if (isPosted(loaded.ledger, nfcTarget(target), site)) return { ok: false, message: "この話は、もうこのサイトへ出した印があります" };
   const extracted = extractEpisodeParts(text, subtitle);
   const parts = picked ? { subtitle: picked.title ?? extracted.subtitle, body: picked.body } : extracted;
   if (!parts.body.trim()) return { ok: false, message: "本文が無い話には、印を付けません" };
@@ -257,10 +264,10 @@ export async function markPosted(input: {
     ? withBaselinePosts(loaded.ledger, [target], [site], at, true)
     : withPost(loaded.ledger, target, site, at, postingNotationTextHash(parts.subtitle, parts.body, markers), undefined, postingTitleHash(parts.subtitle));
   const record = recorded.posts[recorded.posts.length - 1]!;
-  const key = postingEpisodeKey(record);
+  const key = postingEpisodeKey(record).normalize("NFC");
   // 生の posts から、同じ話・同じサイトの記録だけを除いて足す（withPost と同じ決まり。ほかの記録は生のまま）
   const rawPosts = Array.isArray(loaded.raw.posts) ? (loaded.raw.posts as unknown[]) : [];
-  const kept = rawPosts.filter((entry) => !(isRecord(entry) && entry.site === site && postingEpisodeKey(entry as never) === key));
+  const kept = rawPosts.filter((entry) => !(isRecord(entry) && entry.site === site && postingEpisodeKey(entry as never).normalize("NFC") === key));
   const next: Record<string, unknown> = { ...loaded.raw, posts: [...kept, record] };
   // 「まだ1話も出していない」の答えは、記録が入ったサイトの分を落とす（本体の保存と同じ）
   const nothing = nothingPostedToSave(recorded);
@@ -338,14 +345,14 @@ export async function readRevisionNeeds(store: FileStore, workRoot: string, epis
   const material = await episodeMaterial(store, workRoot, episodePath, caretLine);
   if (!material.ok) return { kind: "blocked", message: material.message };
   const ledger = read.loaded.ledger;
-  const changed = sitesNeedingRevision(ledger, material.target, postingTextHashes(material.parts.subtitle, material.parts.body, material.markers));
+  const changed = sitesNeedingRevision(ledger, nfcTarget(material.target), postingTextHashes(material.parts.subtitle, material.parts.body, material.markers));
   const pages: Partial<Record<PostingSiteId, string>> = {};
   for (const site of changed) {
     const page = revisionPageUrl({
       site,
       profile: siteProfile(ledger, site),
       postUrl: ledger.sites.find((entry) => entry.site === site)?.newEpisodeUrl ?? null,
-      siteEpisodeId: siteEpisodeIdFor(ledger, material.target, site) ?? null,
+      siteEpisodeId: siteEpisodeIdFor(ledger, nfcTarget(material.target), site) ?? null,
       siteWorkNumber: siteWorkNumberFor(ledger, site) ?? null,
     });
     if (page) pages[site] = page.url;
@@ -374,7 +381,7 @@ export async function markRevised(input: {
   const loaded = read.loaded;
   const material = await episodeMaterial(store, workRoot, episodePath, input.caretLine);
   if (!material.ok) return { ok: false, message: material.message };
-  if (!postedSites(loaded.ledger, material.target).includes(site)) return { ok: false, message: "このサイトへ出した印が無いので、出し直しの印は付けません（先に［投稿の印］）" };
+  if (!postedSites(loaded.ledger, nfcTarget(material.target)).includes(site)) return { ok: false, message: "このサイトへ出した印が無いので、出し直しの印は付けません（先に［投稿の印］）" };
   if (!material.parts.body.trim()) return { ok: false, message: "本文が無い話には、印を付けません" };
   const recorded = withRevision(
     loaded.ledger,

@@ -11,6 +11,7 @@ import type { createGitFs } from "./gitFs";
 import { gitHttp } from "./gitHttp";
 import { POSTING_FILE, isAppendOnlyPath, mergeProposalJsonl } from "../shared";
 import { KEEP_WORDS_FILE } from "./proofreadCheck";
+import { weakenShiftedPosts } from "./postingLedgerMerge";
 import { isSettingsJsonPath, mergeSettingsTexts } from "./settingsMerge";
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
 import { collectChanges } from "./workPush";
@@ -47,8 +48,8 @@ import { collectChanges } from "./workPush";
  *   元と同じ文字コード・改行で書く（`encodeForNewFile`）。設定資料の JSON には出さない（本体と同じ）
  *
  * - **投稿の台帳（`投稿状態.json`）・note の記事の一覧・マガジンの並びも、統合と同じ部品で合わせる**（統合 1.34.1 の `core/ledgerListMerge.ts`。
- *   引継ぎ書 379章）。**話数で呼ぶ話は、両側が投稿か出し直しの記録を変えていれば、合わせずに作者へ訊く**（片方で話を差し込んでいると、
- *   印が別の話に付き、公開済みの話が「まだ」に見える）。分けるとき（`planIncoming`）は「印を合わせる」
+ *   引継ぎ書 379章）。投稿の台帳で部品が決められない回は、両方の印を
+ *   「次の話の根拠にしない」弱い印で残す（`postingLedgerMerge.ts`。380章）。分けるとき（`planIncoming`）は「印を合わせる」
  *   （`decision: "merge"`）と決めた扱いにするだけで、何も書かない。書くのは取り込むとき（`integrateIncoming`）、HEAD を進める直前だけ
  *   （あちらの台帳にこちらの印を足して作業の木へ。書く直前に、こちらの中身が分けたときのままか確かめる）。話の競合が残っているあいだは、
  *   台帳も動かさない。作者が台帳を自分で選んだら、そちらが勝つ。合わせられなければ、いつもどおり選ぶ
@@ -66,6 +67,9 @@ type GitFs = ReturnType<typeof createGitFs>;
 
 /** 指摘対象外の記録（`設定/keep_words.json`） */
 const isKeepWords = (path: string): boolean => path.slice(path.lastIndexOf("/") + 1) === KEEP_WORDS_FILE;
+
+/** 投稿の記録（`設定/投稿状態.json`） */
+const isPosting = (path: string): boolean => path.endsWith(`/${POSTING_FILE}`);
 
 /** 項目ごとに合わせる設定資料か（決まりを別に持つ投稿の台帳と指摘対象外の記録は除く） */
 const isPlainSettings = (path: string): boolean => isSettingsJsonPath(path) && !isKeepWords(path) && !path.endsWith(`/${POSTING_FILE}`);
@@ -320,6 +324,14 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   if (plan.undecided.length > 0) return { kind: "conflicts", plan };
   if (input.accept && !(await input.accept(plan))) return { kind: "held" };
 
+  const changedByTheirs = new Set(plan.entries.filter((entry) => entry.kind !== "ours_only").map((entry) => entry.path.normalize("NFC")));
+  const weakened = async (path: string, ledger: string): Promise<string | undefined> => {
+    const prefix = path.slice(0, path.lastIndexOf("/", path.lastIndexOf("/") - 1) + 1);
+    const base = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: plan.base, filepath: path }).then(({ blob }) => decodeBytes(blob).text, () => undefined);
+    return weakenShiftedPosts(base, ledger, new Set([...changedByTheirs].filter((one) => one.startsWith(prefix)).map((one) => one.slice(prefix.length))));
+  };
+  // 指摘対象外の記録と設定資料と投稿の記録は、話を全部書いたあとに書く（訳は下）
+  const late = (path: string) => isKeepWords(path) || isPlainSettings(path) || isPosting(path);
   // 台帳を合わせる（書く直前にもう一度読み、こちらで書き換わっていたら何も進めない）。書けたら true
   const writeMerged = async (entry: IncomingEntry): Promise<boolean> => {
     if (entry.merged === undefined) return false;
@@ -335,19 +347,20 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     } catch {
       return false;
     }
+    // あちらが話を差し込んでいたら、印は次の話の根拠にしない（`postingLedgerMerge.ts`）
+    const text = isPosting(entry.path) ? ((await weakened(entry.path, entry.merged)) ?? entry.merged) : entry.merged;
     // 台帳は、合わせるときに印の行が外れる。印の在るファイルを断ると、受信が止まり続けて画面から抜けられない
-    return (await writeTextFilePreservingFormat(store, storePath, entry.merged, original, original.hash, { replaceMarked: isAppendOnlyPath(entry.path) })).ok;
+    return (await writeTextFilePreservingFormat(store, storePath, text, original, original.hash, { replaceMarked: isAppendOnlyPath(entry.path) })).ok;
   };
   const merges = plan.conflicts.filter((entry) => entry.decision === "merge" && entry.merged !== undefined);
   for (const entry of merges) {
     // あとで書く物（下）も、こちらで書き換わっていないかは、話に触れる前に見る（話だけ新しくなって止まるのを減らす）
-    const ok = isKeepWords(entry.path) || isPlainSettings(entry.path) ? (await worktreeOid(fs, dir, entry.path)) === entry.ours : await writeMerged(entry);
+    const ok = late(entry.path) ? (await worktreeOid(fs, dir, entry.path)) === entry.ours : await writeMerged(entry);
     if (!ok) return { kind: "changed_meanwhile", path: entry.path };
   }
 
   const taken: string[] = [];
-  // 指摘対象外の記録と設定資料は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
-  const late = (path: string) => isKeepWords(path) || isPlainSettings(path);
+  // あとで書く物は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
   const incoming = plan.entries.filter((entry) => entry.kind === "theirs_only");
   for (const entry of [...incoming.filter((item) => !late(item.path)), ...incoming.filter((item) => late(item.path))]) {
     // 書く直前にもう一度読む（分けたあとに打った字を潰さない）。照らしたバイト列のハッシュを添え、置き場が置く直前にも照らす
@@ -390,6 +403,14 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   // 止まっているあいだに外した語が戻る（足す・外すを、分かれる前の記録と比べて決めるため）
   for (const entry of merges) {
     if (late(entry.path) && !(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
+  }
+  // こちらだけが投稿の印を足した回：台帳はぶつからないが、あちらが話を差し込んでいれば、印は別の話を指す
+  for (const { path } of plan.entries.filter((entry) => entry.kind === "ours_only" && isPosting(entry.path))) {
+    const storePath = joinStorePath(storeDir, path);
+    const bytes = await store.readFile(storePath).catch(() => undefined);
+    const original = bytes && decodeBytes(bytes);
+    const text = original && (await weakened(path, original.text));
+    if (text !== undefined && original && !(await writeTextFilePreservingFormat(store, storePath, text, original, hashBytes(bytes!))).ok) return { kind: "changed_meanwhile", path };
   }
   lap(`書き込み（${taken.length}件）`);
   const branch = (await git.currentBranch({ fs, dir })) ?? "main";
@@ -652,4 +673,21 @@ export async function fetchRemoteHead(input: {
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 取ってきたのにまだ取り込んでいない版で、そのファイル（リポジトリの中の道）が変わっているか */
+export async function isIncomingChanged(fs: GitFs, dir: string, path: string): Promise<boolean> {
+  const branch = await git.currentBranch({ fs, dir });
+  const at = (ref: string) => git.resolveRef({ fs, dir, ref }).catch(() => undefined);
+  const [head, theirs] = [await at("HEAD"), branch ? await at(`refs/remotes/origin/${branch}`) : undefined];
+  if (!head || !theirs || head === theirs) return false;
+  const oidIn = (commit: string) =>
+    git.readBlob({ fs, cache: gitCache(fs), dir, oid: commit, filepath: path }).then(
+      ({ oid }) => oid,
+      (error: { code?: string }) => {
+        if (error.code === "NotFoundError") return null;
+        throw error;
+      }
+    );
+  return (await oidIn(head)) !== (await oidIn(theirs));
 }

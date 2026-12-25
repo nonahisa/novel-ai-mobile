@@ -218,21 +218,17 @@ describe("同期でぶつかった台帳（統合の `core/ledgerListMerge.ts` �
     expect(merged.futureField).toBe("あちらで足した");
   });
 
-  it("話数で呼ぶ話は、両側が印を変えていたら合わせずに訊く（片方で話を差し込んでいると、印が別の話に付く・消える）", () => {
-    const one = post("本文/第1話.txt", "kakuyomu", "01");
-    const two = post("本文/第2話.txt", "kakuyomu", "02");
-    const base = { posts: [one, two] };
-    // あちら：第2話の前へ差し込み（旧2→3）。こちら：旧3話目・旧4話目に印
-    const theirs = { posts: [one, { ...two, episodePath: "本文/第3話.txt" }] };
-    for (const name of ["本文/第3話.txt", "本文/第4話.txt"]) expect(merge({ posts: [one, two, post(name, "kakuyomu", "05")] }, theirs, base)).toBeUndefined();
-    // 両方が1話ずつ足しただけでも、ずれが無いとは言えない
-    expect(merge({ posts: [one, two] }, { posts: [one, post("本文/第2話.txt", "narou", "03")] }, { posts: [one] })).toBeUndefined();
-  });
-
-  it("実際に投稿した日時が両側で違えば訊く。壊れていれば合わせない", () => {
-    const late = (day: string) => ({ posts: [first, post("本文/2026-11-20_霧笛.txt", "note", day)] });
-    expect(merge(late("27"), late("28"))).toBeUndefined();
+  it("壊れていれば合わせない（話数で呼ぶ話の合わせは `postingLedgerMerge.test.ts`）", () => {
     expect(merge({ posts: [first] }, "{ 壊れた")).toBeUndefined();
+  });
+});
+
+describe("濁点の付いた名前の書き方（NFC・NFD）が台帳とファイルで違っても", () => {
+  it("記録のある話と分かり、同じ話の印を2つ付けない", async () => {
+    const name = "本文/第1話 がくぶち.txt";
+    const store = await storeWith(ledgerOf({ posts: [{ episodePath: name.normalize("NFD"), site: "kakuyomu", postedAt: "2026-11-01T00:00:00.000Z" }] }), { [`${ROOT}/${name}`]: BODY1 });
+    expect(await readPostingMark(store, ROOT, `${ROOT}/${name}`)).toMatchObject({ sites: expect.arrayContaining([{ site: "kakuyomu", posted: true }]) });
+    expect((await markPosted({ store, workRoot: ROOT, episodePath: `${ROOT}/${name}`, site: "kakuyomu", now: NOW })).ok).toBe(false);
   });
 });
 

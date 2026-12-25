@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
+import { parseCollectedFile } from "../src/shared";
 import { readPostingPage, readPostingSites } from "../src/platform/postingSites";
 
 /**
@@ -83,10 +84,22 @@ describe("写したあとに開く画面：公開済みの話に、新しい話�
     for (const posts of [[], [post(4)], [post(1)], [post(1), { ...post(2), importedBaseline: true, answeredAlone: true }]]) expect((await read(3, posts))!.kind).toBe("ask");
   });
   it("1ファイルに全話が入っていれば、カーソルの話で見る。行が分からなければ訊く", async () => {
-    const collected = ["第1話　手紙", "", "【本文】", "一。", "", "第2話　霧笛", "", "【本文】", "二。", ""].join("\n");
-    const store = await storeWith(ledgerOf({ sites: [{ site: "kakuyomu", newEpisodeUrl: NEW }], posts: [] }));
-    store.putExternally(`${ROOT}/本文/全話.txt`, enc(collected));
-    expect((await readPostingPage(store, ROOT, `${ROOT}/本文/全話.txt`, "kakuyomu", collected))!.kind).toBe("ask");
+    const collected = [1, 2, 3].flatMap((n) => [`------------------------- エピソード${n}開始 -------------------------`, "【エピソードタイトル】", `第${n}話　話${n}`, "", "【本文】", `本文${n}。`, ""]).join("\n");
+    expect(parseCollectedFile(collected)).toHaveLength(3);
+    const file = "本文/全話.txt";
+    const record = (n: number) => ({ episodePath: file, chapter: n, order: n, site: "kakuyomu", postedAt: "2026-11-01T00:00:00.000Z" });
+    const store = await storeWith(ledgerOf({ sites: [{ site: "kakuyomu", newEpisodeUrl: NEW }], posts: [record(1)] }));
+    store.putExternally(`${ROOT}/${file}`, enc(collected));
+    const at = async (line?: number) => (await readPostingPage(store, ROOT, `${ROOT}/${file}`, "kakuyomu", collected, line))!.kind;
+    expect([await at(6), await at(13), await at(20), await at()]).toEqual(["posted", "new", "ask", "ask"]);
+  });
+  it("取ってきてまだ取り込んでいない版で記録が変わっていれば、訊く（調べられないときも）", async () => {
+    const store = await storeWith(ledgerOf({ sites: [{ site: "kakuyomu", newEpisodeUrl: NEW }], posts: [post(1), post(2)] }));
+    for (let i = 1; i <= 3; i++) store.putExternally(`${ROOT}/本文/第${i}話.txt`, enc("本文。\n"));
+    const kind = async (incoming?: (path: string) => Promise<boolean>) => (await readPostingPage(store, ROOT, `${ROOT}/本文/第3話.txt`, "kakuyomu", "本文。\n", 1, incoming))!.kind;
+    expect(await kind(async (path) => path !== LEDGER)).toBe("new");
+    expect(await kind(async (path) => path === LEDGER)).toBe("ask");
+    expect(await kind(async () => Promise.reject(new Error("読めない")))).toBe("ask");
   });
   it("台帳が無い・壊れている・開ける URL が無ければ、何も出さない", async () => {
     expect(await readPostingPage(await storeWith(), ROOT, `${ROOT}/本文/第1話.txt`, "kakuyomu", "あ")).toBeUndefined();

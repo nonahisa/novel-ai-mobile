@@ -51,13 +51,18 @@ function run(side: Side, op: Op, day: number): Side | undefined {
   }
   return next;
 }
-/** 話の中身。直すと1行だけ替わる */
-const bodyOf = (side: Side, name: string) => [1, 2, 3, 4, 5].map((n) => `${name}の${n}行目の文。${n === 3 ? `直し${side.edits.get(name) ?? 0}` : ""}`).join("\n");
-const treeOf = (side: Side) => new Map(side.stories.map((name, at) => [file(at + 1), bodyOf(side, name)]));
+/**
+ * 話の中身。直すと1行だけ替わる。`alike`：ひな形だけの話（どれも同じ中身。直した物だけ違う）・`near`：ひな形に2行だけ足した話
+ */
+type Look = "" | "alike" | "near";
+const TEMPLATE = "# 題\n\n登場人物を書く所です。\n\n出来事を書く所です。ここに書き始めてください。\n終わりの一文を書く所です。\n";
+const bodyOf = (side: Side, name: string, look: Look = "") =>
+  look !== "" && ["乙", "丙", "丁"].includes(name) ? `${TEMPLATE}${look === "near" ? `${name}だけの一行。\n${name}だけのもう一行。\n` : ""}${side.edits.get(name) ? `書き足し${name}${side.edits.get(name)}` : ""}` : [1, 2, 3, 4, 5].map((n) => `${name}の${n}行目の文。${n === 3 ? `直し${side.edits.get(name) ?? 0}` : ""}`).join("\n");
+const treeOf = (side: Side, look: Look) => new Map(side.stories.map((name, at) => [file(at + 1), bodyOf(side, name, look)]));
 
 /** すべての組み合わせを回す（`theirDepth`・`ourDepth`：操作の数）。`hidden` なら、話の行き先が分からないことにする */
-async function sweep(gaps: string[][], kinds: Op["kind"][], theirDepth: number, ourDepth: number, hidden: boolean) {
-  const found = { checked: 0, asked: 0, silent: [] as string[], attached: [] as string[], differs: [] as string[] };
+async function sweep(gaps: string[][], kinds: Op["kind"][], theirDepth: number, ourDepth: number, hidden: boolean, look: Look = "") {
+  const found = { checked: 0, asked: 0, numbers: [] as string[], silent: [] as string[], attached: [] as string[], differs: [] as string[] };
   const names = ["甲", "乙", "丙", "丁", "戊"];
   const all = (from: Side, some: Op[], depth: number, day: number): [string, Side][] => {
     let layer: [string, Side][] = [["", from]];
@@ -75,7 +80,7 @@ async function sweep(gaps: string[][], kinds: Op["kind"][], theirDepth: number, 
     const ourSides = all(base, ops(["post"]), ourDepth, 20);
     const paths = names.map((_, at) => file(at + 1));
     for (const [theirName, theirs] of all(base, ops(kinds), theirDepth, 10)) {
-      const [from, to] = [treeOf(base), treeOf(theirs)];
+      const [from, to] = [treeOf(base, look), treeOf(theirs, look)];
       const known = await followStories(paths, { base: from, theirs: to, read: async (oid) => oid });
       const follow: FollowStory = hidden ? (path) => (from.get(path) === to.get(path) ? path : undefined) : known;
       for (const [ourName, ours] of ourSides) {
@@ -86,6 +91,10 @@ async function sweep(gaps: string[][], kinds: Op["kind"][], theirDepth: number, 
         const read = parsePostingLedger(JSON.parse(merged));
         const places = theirs.stories.map((_, at) => ({ path: file(at + 1), chapter: at + 1, collected: false }));
         const published = new Set([...ours.published, ...theirs.published]);
+        // あちらの記録に在った番号は、1つも消えない。こちらの番号も、話の行き先が分かるなら消えない
+        const numbers = new Set(read.posts.map((one) => one.siteEpisodeId));
+        for (const one of theirs.posts) if (!numbers.has(one.siteEpisodeId)) found.numbers.push(`${label}｜あちらの ${one.episodePath}`);
+        if (!hidden && look === "") for (const name of ours.published) if (theirs.stories.includes(name) && !numbers.has(about(name).siteEpisodeId)) found.numbers.push(`${label}｜こちらの ${name}`);
         theirs.stories.forEach((name, at) => {
           const target = { episodePath: file(at + 1) };
           const marked = isPosted(read, target, SITE);
@@ -108,15 +117,21 @@ describe("総当たり", () => {
   test("あちらの投稿・差し込み・入れ替え・削除・直しと、こちらの投稿（2回ずつ）：合わせた印は、本当に出した話とちょうど同じ。番号も別の話に付かない", async () => {
     const found = await sweep(GAPS, EVERY, 2, 2, false);
     expect(found.checked).toBeGreaterThan(30_000);
-    expect([found.asked, found.silent.slice(0, 3), found.attached.slice(0, 3), found.differs.slice(0, 5), found.differs.length]).toEqual([0, [], [], [], 0]);
+    expect([found.asked, found.numbers.slice(0, 3), found.silent.slice(0, 3), found.attached.slice(0, 3), found.differs.slice(0, 5), found.differs.length]).toEqual([0, [], [], [], [], 0]);
   }, 60_000);
   test("あちらが3回動かしても同じ", async () => {
     const found = await sweep([["甲", "乙"], ["甲", "乙", "戊"]], ["insert", "swap", "remove", "post"], 3, 1, false);
-    expect([found.asked, found.silent.slice(0, 3), found.attached.slice(0, 3), found.differs.slice(0, 5)]).toEqual([0, [], [], []]);
+    expect([found.asked, found.numbers.slice(0, 3), found.silent.slice(0, 3), found.attached.slice(0, 3), found.differs.slice(0, 5)]).toEqual([0, [], [], [], []]);
+  }, 60_000);
+  test("同じ中身の話が並んでいる・ひな形がほとんどの話が並んでいる（空の下書きを足した・消した・直した）：別の話へ移さない・消えない・訊かずに出さない", async () => {
+    for (const look of ["alike", "near"] as const) {
+      const found = await sweep(GAPS, ["post", "insert", "remove", "edit"], 2, 1, false, look);
+      expect([look, found.asked, found.numbers.slice(0, 3), found.silent.slice(0, 3), found.attached.slice(0, 3), found.silent.length, found.attached.length]).toEqual([look, 0, [], [], [], 0, 0]);
+    }
   }, 60_000);
   test("話の行き先が分からないとき：公開済みの話を訊かずに新しい話として出さない・番号を別の話に付けない（付く話は違いうる）", async () => {
     const found = await sweep(GAPS, EVERY, 2, 2, true);
-    expect([found.asked, found.silent.slice(0, 3), found.attached.slice(0, 3)]).toEqual([0, [], []]);
+    expect([found.asked, found.numbers.slice(0, 3), found.silent.slice(0, 3), found.attached.slice(0, 3)]).toEqual([0, [], [], []]);
   }, 60_000);
 });
 
@@ -142,6 +157,24 @@ describe("話の行き先を中身で追う", () => {
     expect(await follow("空.md", base, { ...base, "空.md": text("丙") })).toBeUndefined();
     expect(await follow("い.md", base, { "い.md": text("丙"), "う.md": text("乙"), "え.md": text("乙") })).toBeUndefined();
     expect(await follow("い.md", base, { "い.md": text("全部書き直した") })).toBeUndefined();
+    // 同じ中身の下書きが2つ：片方の版にだけ1つでも、決めない。あちらで何も動いていなければ、そのまま
+    const twins = { ...base, "下書き1.md": text("丁"), "下書き2.md": text("丁") };
+    expect(await follow("下書き2.md", twins, { ...base, "下書き1.md": text("丁") })).toBeUndefined();
+    expect(await follow("下書き2.md", twins, { ...base, "下書き1.md": text("丙"), "下書き2.md": text("丁"), "下書き3.md": text("丁") })).toBeUndefined();
+    expect(await follow("下書き2.md", twins, twins)).toBe("下書き2.md");
+    // ひな形だけの下書きが1つ。あちらで書き上げ、次の下書きを足した
+    const draft = { ...base, "う.md": "ここに書く。\n" };
+    expect(await follow("う.md", draft, { ...base, "う.md": text("丙"), "え.md": "ここに書く。\n" })).toBeUndefined();
+  });
+  test("分かれたあとにこの端末で書き上げた話は、分かれる前の下書きでは追わない。少し直しただけなら追う", async () => {
+    const [base, theirs] = [new Map([["あ.md", text("甲")], ["い.md", text("下書き")]]), new Map([["あ.md", text("甲")], ["い.md", text("丙")], ["う.md", text("下書き")]])];
+    const at = async (ours: string) => (await followStories(["い.md"], { base, theirs, read: async (oid) => oid, ours: async () => ours }))("い.md", false);
+    expect(await at(text("書き上げた話"))).toBeUndefined();
+    expect(await at(text("下書き", "少し直した。"))).toBe("う.md");
+  });
+  test("似た話が在るとき：いちばん近い1つに決まらなければ、決めない", async () => {
+    const base = { "あ.md": text("甲"), "い.md": text("乙") };
+    expect(await follow("い.md", base, { "あ.md": text("甲"), "い.md": text("乙", "直した。"), "う.md": text("乙", "写して直した。") })).toBeUndefined();
   });
   test("1ファイルに何話も入っている話は、ファイルが変わっていれば追わない", async () => {
     expect(await follow("全話.txt", { "全話.txt": text("甲") }, { "全話.txt": text("甲") }, true)).toBe("全話.txt");

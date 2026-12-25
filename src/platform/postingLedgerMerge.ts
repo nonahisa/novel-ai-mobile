@@ -86,6 +86,8 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
   };
 
   const renamed = new Set<Json>();
+  /** 行き先の分からない印（分かる印を全部置いてから、空いた名前にだけ置く） */
+  const left: Json[] = [];
   for (const post of mine) {
     if (has(was, post)) continue;
     // こちらで話の名前を替えた：前からの印が、新しい名前に付け替わっている
@@ -115,7 +117,7 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
     const index = at(keyOf(placed));
     if (to === undefined) {
       doubtful.add(post.site);
-      if (index < 0) posts.push(unplaced(post));
+      left.push(unplaced(post));
     } else if (index < 0) posts.push(placed);
     // 同じ話の印が両側に在る：実際に投稿した印を、「もう出している」の答えより優先する。同じ種類なら、あちら（番号が付いていることがある）
     else if (posts[index]!.importedBaseline === true && placed.importedBaseline !== true) {
@@ -123,6 +125,7 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
       posts[index] = { ...(siteEpisodeId === undefined ? {} : { siteEpisodeId }), ...placed };
     }
   }
+  for (const post of left) if (at(keyOf(post)) < 0) posts.push(post);
   // こちらで消した印：あちらが触っていなければ消す
   for (const before of was) {
     if (renamed.has(before) || mine.some((one) => keyOf(one) === keyOf(before))) continue;

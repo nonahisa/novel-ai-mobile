@@ -849,18 +849,24 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
   });
 
   // 第2話の前へ差し込み：旧い第2話・第3話は、中身ごと1つずつ後ろへ動く
-  const shifted = { "本文/第2話.txt": story("差し込み"), "本文/第3話.txt": start["本文/第2話.txt"]!, "本文/第4話.txt": start["本文/第3話.txt"]! };
+  const own = { "本文/第2話.txt": story("乙"), "本文/第3話.txt": story("丙") };
+  const shifted = { "本文/第2話.txt": story("差し込み"), "本文/第3話.txt": story("乙"), "本文/第4話.txt": story("丙") };
+  const setupShifted = async () => {
+    const all = await setup();
+    const from = await all.commitAll(own);
+    await all.theirs(shifted, from);
+    return { ...all, from };
+  };
 
   test("こちらだけが印を足し、あちらが話を差し込んでいたら、印は話と一緒に動く。台帳を書いた直後に止まって、やり直しても、2度は動かない", async () => {
-    const { fs, theirs, io, base } = await setup();
-    await theirs(shifted);
+    const { fs, io, from } = await setupShifted();
     await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第2話.txt", "kakuyomu", { siteEpisodeId: "22" })]));
     const moved = [p1, at("本文/第3話.txt", "kakuyomu", { siteEpisodeId: "22" })];
     // 台帳を書いたあと、HEAD を進める前に止まる
     const index = vi.spyOn(git, "resetIndex").mockRejectedValue(new Error("止まる（作り物）"));
     await expect(integrateIncoming(io)).rejects.toThrow("止まる");
     index.mockRestore();
-    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(from);
     expect(await posts(fs)).toEqual(moved);
     // 止まっているあいだに、もう1つ印を足した
     await writeWork(fs, LEDGER, ledgerText([...moved, at("本文/第4話.txt", "kakuyomu")]));
@@ -869,13 +875,12 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
   });
 
   test("止まっているあいだに、あちらがもう1度動かしていても、そこからの分だけ動く", async () => {
-    const { fs, theirs, io } = await setup();
-    await theirs(shifted);
+    const { fs, theirs, io, from } = await setupShifted();
     await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第2話.txt", "kakuyomu")]));
     const index = vi.spyOn(git, "resetIndex").mockRejectedValue(new Error("止まる（作り物）"));
     await expect(integrateIncoming(io)).rejects.toThrow("止まる");
     index.mockRestore();
-    await theirs({ ...shifted, "本文/第3話.txt": story("もう1つ"), "本文/第4話.txt": start["本文/第2話.txt"]!, "本文/第5話.txt": start["本文/第3話.txt"]! });
+    await theirs({ ...shifted, "本文/第3話.txt": story("もう1つ"), "本文/第4話.txt": story("乙"), "本文/第5話.txt": story("丙") }, from);
     // 途中まで取り込んだ話は「競合」に見える（前からの動き）。［あちら］を選ぶ
     for (const { path } of (await planIncoming(io)).undecided) {
       const material = (await readConflict({ ...io, path }))!;
@@ -886,8 +891,7 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
   });
 
   test("台帳の書き込みが断られた回は、まだ合わせていないとみなし、やり直しで動かす", async () => {
-    const { fs, store, theirs, io } = await setup();
-    await theirs(shifted);
+    const { fs, store, io } = await setupShifted();
     await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第2話.txt", "kakuyomu")]));
     const write = store.writeFile.bind(store);
     store.writeFile = async (path, bytes, options) => (path.endsWith("投稿状態.json") ? Promise.reject(new FileChangedError(path)) : write(path, bytes, options));

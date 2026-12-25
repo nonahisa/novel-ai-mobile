@@ -503,7 +503,8 @@ async function mergePosting(fs: GitFs, dir: string, entry: IncomingEntry, head: 
     const roots = [...parts.keys(), parts.length].map((count) => parts.slice(0, count).map((part) => `${part}/`).join("")).reverse();
     const root = roots.find((one) => baseFiles.has(`${one}.aiwriter/config.json`) || theirsFiles.has(`${one}.aiwriter/config.json`)) ?? parts.slice(0, -1).map((part) => `${part}/`).join("");
     const inWork = (files: Map<string, string>) => new Map([...files].filter(([name]) => name.startsWith(root)).map(([name, oid]) => [name.slice(root.length).normalize("NFC"), oid]));
-    const follow = await followStories(changedPostPaths(base, ours.text), { base: inWork(baseFiles), theirs: inWork(theirsFiles), read: text });
+    const oursOf = async (story: string) => decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${root}${story}`)) as Uint8Array)).text;
+    const follow = await followStories(changedPostPaths(base, ours.text), { base: inWork(baseFiles), theirs: inWork(theirsFiles), read: text, ours: oursOf });
     return mergePostingLedgers({ path, ...(base === undefined ? {} : { base }), ours: ours.text, theirs, follow });
   } catch {
     return undefined;

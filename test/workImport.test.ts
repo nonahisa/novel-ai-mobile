@@ -1,5 +1,5 @@
 import "../src/platform/bufferShim";
-import { Errors } from "isomorphic-git";
+import git, { Errors } from "isomorphic-git";
 import { describe, expect, test } from "vitest";
 import { MemoryGitFsBackend } from "../src/platform/gitFs";
 import { importWork, importableName, listGithubRepos, progressLabel, type CloneFn, type Fetcher, type GithubRepo } from "../src/platform/workImport";
@@ -113,5 +113,16 @@ describe("取り寄せの種類の分からない失敗（2026-12-13 AQUOS。引
     expect(result).toEqual({ kind: "failed", reason: "unknown", detail: "readTimeout" });
     expect(await backend.stat("/toudai")).toBeFalsy();
     expect(importResultText(result)).toBe("取り寄せられませんでした。（readTimeout）");
+  });
+  test("空のリポジトリ（版が1つも無い）は、そう答え、端末には何も置かない", async () => {
+    const backend = new MemoryGitFsBackend();
+    const result = await importWork({ backend, repo: { owner: "sakka", name: "kara", private: true, defaultBranch: "main" }, token: "t", clone: async ({ fs, dir }) => {
+      await fs.promises.mkdir(dir);
+      await git.init({ fs, dir, defaultBranch: "main" });
+      await git.addRemote({ fs, dir, remote: "origin", url: "https://github.com/sakka/kara.git" });
+    } });
+    expect(result).toEqual({ kind: "empty" });
+    expect(importResultText(result)).toContain("まだ何も入っていません");
+    expect(await backend.readdir("/")).toEqual([]);
   });
 });

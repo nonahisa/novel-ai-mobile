@@ -400,6 +400,40 @@ describe("GitHub の枝が、前に同期した版より古い版へ戻された
     expect(await story()).toBe("一\nあとから書いた分\n");
     expect((await fetch(answer("ahead"))).kind).toBe("fetched");
   });
+  test("続きでない版に作り直されていたら（diverged）、取り込まない。同期の画面で選んだときだけ取り込む。印も戻す", async () => {
+    const { fs, synced, story, fetch, old } = await rewind();
+    const answer = { fetchHead: async (_target: unknown, onRelation: (one: string) => void) => {
+      onRelation("diverged");
+      await git.writeRef({ fs, dir: DIR, ref: "refs/remotes/origin/main", value: old, force: true });
+      return old;
+    } };
+    const outcome = await fetch({ ...answer, fastForwardOnly: true });
+    expect(outcome).toEqual({ kind: "rewritten" });
+    expect(outcomeText(outcome)).toContain("続きではない");
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" })).toBe(synced);
+    const asked: string[] = [];
+    expect(await fetch({ ...answer, confirmRewound: async (kind: string) => (asked.push(kind), false) })).toEqual({ kind: "rewritten" });
+    expect(await story()).toBe("一\nあとから書いた分\n");
+    expect((await fetch({ ...answer, confirmRewound: async (kind: string) => (asked.push(kind), true) })).kind).toBe("fetched");
+    expect(asked).toEqual(["rewritten", "rewritten"]);
+  });
+  test("続きの版か、GitHub にも手元にも聞けないとき：自動の受信は次へ回し、印も戻す。［GitHub から受信］なら取り込む", async () => {
+    const { fs, synced, story, fetch } = await rewind();
+    const tree = (await git.readCommit({ fs, dir: DIR, oid: (await git.readCommit({ fs, dir: DIR, oid: synced })).commit.parent[0]! })).commit.tree;
+    // 親の版が手元に無い（浅い取得）
+    const lone = await git.writeCommit({ fs, dir: DIR, commit: { message: "つながらない\n", tree, parent: ["0".repeat(39) + "1"], author, committer: author } });
+    const unknown = { fetchHead: async () => (await git.writeRef({ fs, dir: DIR, ref: "refs/remotes/origin/main", value: lone, force: true }), lone) };
+    expect(await fetch({ ...unknown, fastForwardOnly: true })).toEqual({ kind: "held" });
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" })).toBe(synced);
+    expect(await story()).toBe("一\nあとから書いた分\n");
+    expect((await fetch(unknown)).kind).toBe("fetched");
+  });
+  test("受け取れなかったときに「送れませんでした」と言わない", async () => {
+    const { fetch } = await rewind();
+    const outcome = await fetch({ fetchHead: async () => Promise.reject(new Error("分からない失敗")) });
+    expect(outcomeText(outcome)).toContain("受け取れませんでした");
+    expect(outcomeText({ kind: "failed", reason: "unknown" })).toContain("送れませんでした");
+  });
   test("送った直後の古い答えなら、もう一度聞いて新しい版に替わっていれば、訊かない", async () => {
     const { synced, old, fetch } = await rewind();
     let asked = 0;

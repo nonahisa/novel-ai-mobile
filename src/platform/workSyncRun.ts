@@ -7,7 +7,7 @@ import { nextAction, type ApiFailureKind, type ApiFetch, type CommitIdentity } f
 import { forgetDeleted } from "./deletedPaths";
 import { isHalfImported } from "./halfImport";
 import type { RemoteRelation } from "./fetchIncremental";
-import { isRewound } from "./rewoundRemote";
+import { isRewound, type RewoundKind } from "./rewoundRemote";
 import { massDeletionCount, type MassDeletion } from "./massDelete";
 import { collectChanges, pushWork } from "./workPush";
 import { changesOutsideLedger, LEDGER_DIRECTORY } from "../shared";
@@ -93,7 +93,10 @@ export type SyncOutcome =
   | { kind: "half_import" }
   /** GitHub の版が、この端末で前に同期した版より古くなっている（`rewoundRemote.ts`）。取り込んでいない・送っていない */
   | { kind: "rewound" }
-  | { kind: "failed"; reason: ApiFailureKind };
+  /** GitHub の版が、前に同期した版の続きでない版に作り直されている（強制の送信）。取り込んでいない */
+  | { kind: "rewritten" }
+  /** `receiving`：受け取るときの失敗（文が「送れませんでした」にならないように） */
+  | { kind: "failed"; reason: ApiFailureKind; receiving?: true };
 
 /** 作者に出す1行（説明の文を並べない。次の操作が分かる短さ） */
 export function outcomeText(outcome: SyncOutcome): string {
@@ -124,13 +127,22 @@ export function outcomeText(outcome: SyncOutcome): string {
       return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
     case "rewound":
       return "GitHub の版が、この端末で前に同期した版より古くなっているので、同期していません。端末の話はそのままです。パソコンなどで GitHub を新しい版へ戻してから、もう一度同期してください";
+    case "rewritten":
+      return "GitHub の版が、この端末で前に同期した版の続きではないので、同期していません。端末の話はそのままです。GitHub の版に合わせてよいなら、同期の画面で［GitHub から受信］を押してください";
     case "half_import":
       return "GitHub から追加している途中で止まった作品なので、同期していません。［作品］の［＋］→［GitHub から追加］で、もう一度追加してください";
     case "unchecked_loss":
       return "この端末から無くなったファイルが無いかを調べられなかったので、同期していません。もう一度押してください";
     case "failed":
-      return nextAction(outcome.reason);
+      return outcome.receiving ? receiveNextAction(outcome.reason) : nextAction(outcome.reason);
   }
+}
+
+/** 受け取るときの失敗の、次の操作。送るときと違う文だけを替える */
+export function receiveNextAction(reason: ApiFailureKind): string {
+  if (reason === "no_access") return "この作品のリポジトリを開けません。リポジトリの名前と、サインインした GitHub のアカウントを確かめてください。";
+  if (reason === "unknown") return "受け取れませんでした。端末の話はそのままです。もう一度押しても同じなら、作者のパソコンで確かめてください。";
+  return nextAction(reason);
 }
 
 /** git の取得の失敗を、送るときと同じ種類に分ける */
@@ -170,8 +182,8 @@ export async function fetchWork(
      * ［取ってくる］・競合の画面で使える）。決め方は `autoFetchAllows`
      */
     fastForwardOnly?: boolean;
-    /** GitHub の版が、前に同期した版より古いとき、それでも取り込むか。省けば取り込まない（自動の受信・全体同期・引き下げ） */
-    confirmRewound?: () => Promise<boolean>;
+    /** GitHub の版が、前に同期した版より古い・続きでないとき、それでも取り込むか。省けば取り込まない（自動の受信・全体同期・引き下げ） */
+    confirmRewound?: (kind: RewoundKind) => Promise<boolean>;
     /** 訊く前に、枝の版をもう一度聞くまでの待ち（送った直後の、GitHub の古い答えと取り違えない） */
     rewoundRecheckMs?: number;
     /** 段ごとにかかった時間（取得・下調べ・書き込み・索引のそろえ。作品一覧の時間の記録 works-log へ。引継ぎ書 264章） */
@@ -192,19 +204,27 @@ export async function fetchWork(
   const synced = await git.resolveRef({ fs: deps.fs, dir, ref: "HEAD" }).catch(() => undefined);
   const remoteRef = `refs/remotes/origin/${target.branch}`;
   const known = await git.resolveRef({ fs: deps.fs, dir, ref: remoteRef }).catch(() => undefined);
-  /** 向こうの版を取り、前に同期した版より古いかも見る。GitHub の答えを先に信じ、聞けなければ手元の歴史で見る */
-  const look = async (): Promise<{ theirs: string; rewound: boolean }> => {
+  /** 向こうの版を取り、前に同期した版の続きかも見る。GitHub の答えを先に信じ、聞けなければ手元の歴史で見る。どちらでも分からなければ `unsure` */
+  const look = async (): Promise<{ theirs: string; rewound?: RewoundKind; unsure?: true }> => {
     let relation: RemoteRelation | undefined;
     const onRelation = (answer: RemoteRelation) => void (relation = answer);
     const head = deps.fetchHead
       ? await deps.fetchHead(target, onRelation)
       : await fetchRemoteHead({ fs: deps.fs, dir, ...target, token: deps.token, onRelation });
-    if (!synced || head === synced || relation === "ahead") return { theirs: head, rewound: false };
-    const rewound = relation === "behind" || (relation === undefined && (await isRewound(deps.fs, dir, synced, head)));
+    if (!synced || head === synced || relation === "ahead" || relation === "identical") return { theirs: head };
+    let rewound: RewoundKind | undefined = relation === "behind" ? "rewound" : relation === "diverged" ? "rewritten" : undefined;
+    if (relation === undefined) {
+      if (await isRewound(deps.fs, dir, synced, head)) rewound = "rewound";
+      else if (!(await isRewound(deps.fs, dir, head, synced))) {
+        // 自動の受信は次の回に任せる。取ってきた版の印は、前の物に戻しておく（競合の札が、分からない版と比べないように）
+        if (deps.fastForwardOnly) await mark(known && known !== head ? known : synced);
+        return { theirs: head, unsure: true };
+      }
+    }
     // 戻されていたら、取ってきた版の印をすぐ戻す（待つ・訊くあいだに落ちても残さない）。残すと、競合の札と競合を選ぶ画面が古い版と
     // 比べ、選び終えたときに古い版が丸ごと入る
     if (rewound) await mark(known && known !== head ? known : synced);
-    return { theirs: head, rewound };
+    return { theirs: head, ...(rewound ? { rewound } : {}) };
   };
   const mark = (value: string) => git.writeRef({ fs: deps.fs, dir, ref: remoteRef, value, force: true });
   try {
@@ -216,12 +236,14 @@ export async function fetchWork(
       seen = await look();
     }
     if (seen.rewound) {
-      if (!(await deps.confirmRewound?.())) return { kind: "rewound" };
+      if (!(await deps.confirmRewound?.(seen.rewound))) return { kind: seen.rewound };
       await mark(seen.theirs);
     }
+    // 続きの版かどうか、GitHub にも手元にも聞けなかった。人の見ていない受信では取り込まない（［GitHub から受信］なら今までどおり）
+    if (seen.unsure && deps.fastForwardOnly) return { kind: "held" };
     theirs = seen.theirs;
   } catch (error) {
-    return { kind: "failed", reason: fetchFailure(error) };
+    return { kind: "failed", reason: fetchFailure(error), receiving: true };
   }
   const storeDir = deps.storeDir ?? deps.root.split("/")[0]!;
   const touched = await readTouched(deps.fs, dir);

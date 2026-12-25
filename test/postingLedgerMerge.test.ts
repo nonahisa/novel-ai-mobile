@@ -295,6 +295,13 @@ describe("両方の印を残す", () => {
     expect(merge(ledger([post(1, 1)], { schemaVersion: "2" }), ledger([]))).toBeUndefined();
     expect(mergePostingLedgers({ path: PATH, ours: ledger([post(1, 1)]), theirs: ledger([post(2, 2)]), follow: stay })).toContain("第1話");
   });
+  test("こちらの台帳に名前が無いだけでは、あちらの印を消さない（途中で止まった受信のあと、行き先が分からない回）", () => {
+    const from = ledger([post(1, 1), post(2, 2, { siteEpisodeId: "22" })]);
+    const merged = merge(ledger([post(1, 1), post(3, 5)]), from, from, () => undefined);
+    expect(merged.posts.find((one: Post) => one.episodePath === file(2))).toEqual(post(2, 2, { siteEpisodeId: "22", answeredAlone: true }));
+    // 動いていないと分かるなら、消したとみる
+    expect(merge(ledger([post(1, 1), post(3, 5)]), from, from).posts).toEqual([post(1, 1), post(3, 5)]);
+  });
   test("こちらが足した印の話・並びの違いだけか", () => {
     expect(changedPostPaths(base, ledger([post(1, 1), post(3, 5)], { revisions: [{ episodePath: file(1), site: SITE, revisedAt: "2026-12-10T00:00:00.000Z" }] }))).toEqual([file(3), file(1)]);
     expect(sameLedger(ledger([post(1, 1), post(2, 2)]), ledger([post(2, 2), post(1, 1)]))).toBe(true);

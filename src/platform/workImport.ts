@@ -86,6 +86,8 @@ type ImportOutcome =
   /** 同じ名前のフォルダーがもう在る（取り寄せていない） */
   | { kind: "exists"; root: string }
   | { kind: "bad_name" }
+  /** まだ何も入っていないリポジトリ（版が1つも無い）。端末には何も置かない */
+  | { kind: "empty" }
   /** `detail`：種類の分からない失敗の、元の短い訳（画面と失敗の記録に出す。2026-12-13 AQUOS。引継ぎ書 323章） */
   | { kind: "failed"; reason: ApiFailureKind; detail?: string };
 
@@ -135,6 +137,17 @@ function cloneFailure(error: unknown): ApiFailureKind {
   if (error instanceof Errors.HttpError) return statusFailure(error.data.statusCode);
   if (error instanceof TypeError) return "offline";
   return "unknown";
+}
+
+/** 版が1つも無いか（`.git` は在るのに、枝がどこにも無い） */
+async function hasNoVersion(fs: ReturnType<typeof createGitFs>, dir: string): Promise<boolean> {
+  try {
+    await fs.promises.stat(`${dir}/.git/HEAD`);
+    if (await git.resolveRef({ fs, dir, ref: "HEAD" }).then(() => true, () => false)) return false;
+    return (await git.listBranches({ fs, dir })).length === 0 && (await git.listBranches({ fs, dir, remote: "origin" })).length === 0;
+  } catch {
+    return false;
+  }
 }
 
 /** つないである GitHub のリポジトリ（`owner/name`）。つないでいない・読めなければ undefined */
@@ -222,6 +235,8 @@ async function takeWork(input: ImportInput, kept: string[]): Promise<ImportOutco
       token: input.token,
       ...(input.onProgress ? { onProgress: input.onProgress } : {}),
     });
+    // 空のリポジトリは、部品がしくじらずに返る。そのまま出すと、ずっと「追加の途中で停止」に見える
+    if (await hasNoVersion(fs, `${base}/${making}`)) return { kind: "empty" };
     if (!half) {
       if (!(await moveInTurn(backend, `${base}/${making}`, dir))) return { kind: "exists", root };
       return { kind: "imported", root };

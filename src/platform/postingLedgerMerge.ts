@@ -137,9 +137,11 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
     }
   }
   for (const post of left) if (at(keyOf(post)) < 0) posts.push(post);
-  // こちらで消した印：あちらが触っていなければ消す
+  // こちらで消した印：あちらが触っていず、その話が動いていないと分かるときだけ消す（途中で止まった受信のあとは、名前が無いだけで消したと
+  // は言えない。あちらの正しい印と番号が消えた）
   for (const before of was) {
     if (renamed.has(before) || mine.some((one) => keyOf(one) === keyOf(before))) continue;
+    if (input.follow(pathOf(before), isPart(before)) !== pathOf(before)) continue;
     const index = posts.findIndex((one) => same(one, before));
     if (index >= 0) posts.splice(index, 1);
   }

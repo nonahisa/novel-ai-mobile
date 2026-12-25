@@ -85,7 +85,7 @@ describe("refreshWorks", () => {
   it("一部だけ取れなかったら、取れた分のあとに数を添える", async () => {
     const result = await refreshWorks(deps({ a: { kind: "fetched", taken: 1, kept: 0 }, b: { kind: "failed", reason: "no_access" } }));
     expect(result.message).toBe("受け取りました（1作品）。取れなかった作品：1");
-    expect(result.failures).toEqual([{ root: "b", text: "この作品のリポジトリに書き込めません。リポジトリの名前と、サインインした GitHub のアカウントを確かめてください。", kind: "no_access" }]);
+    expect(result.failures).toEqual([{ root: "b", text: "この作品のリポジトリを開けません。リポジトリの名前と、サインインした GitHub のアカウントを確かめてください。", kind: "no_access" }]);
   });
 
   it("サインインし直しが要るなら、その1行", async () => {

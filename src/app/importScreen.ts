@@ -42,6 +42,8 @@ export function importResultText(result: ImportResult): string | undefined {
       return "同じ名前の作品が、もう端末にあります。";
     case "bad_name":
       return "この名前のリポジトリは取り寄せられません。";
+    case "empty":
+      return "このリポジトリには、まだ何も入っていません。パソコンから作品を送ったあとで、もう一度追加してください。";
     case "failed":
       return result.detail ? `${failureText(result.reason)}（${result.detail}）` : failureText(result.reason);
   }

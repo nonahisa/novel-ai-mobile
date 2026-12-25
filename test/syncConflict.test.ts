@@ -2,12 +2,12 @@ import { FileChangedError } from "../src/platform/fileStore";
 import "../src/platform/bufferShim";
 import iconv from "iconv-lite";
 import git, { Errors } from "isomorphic-git";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import {
   applyConflictChoice,
   integrateIncoming,
-  isIncomingChanged,
+  hasIncoming,
   planIncoming,
   readConflict,
   type IncomingPlan,
@@ -122,7 +122,15 @@ async function setup(msPerWrite = 1_000) {
   };
 
   const io = { fs, dir: DIR, store, storeDir: WORK };
-  return { backend, fs, store, base, theirs, io };
+  /** こちらの版を1つ進める */
+  const commitAll = async (files: Record<string, Content>): Promise<string> => {
+    for (const [path, content] of Object.entries(files)) {
+      await writeWork(fs, path, content);
+      await git.add({ fs, dir: DIR, filepath: path });
+    }
+    return git.commit({ fs, dir: DIR, message: "足した\n", author, committer: author });
+  };
+  return { backend, fs, store, base, theirs, io, commitAll };
 }
 
 const kinds = (plan: IncomingPlan) => Object.fromEntries(plan.entries.map((entry) => [entry.path, entry.kind]));
@@ -827,23 +835,80 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
 
   const at = (episodePath: string, site: string, extra: object = {}) => ({ episodePath, site, postedAt: "2026-11-28T00:00:00.000Z", ...extra });
 
-  test("話数で呼ぶ話の印を両側が足しても、選ばずに両方残す。次の話の根拠にはしない印になる（380章）", async () => {
+  const story = (name: string) => [1, 2, 3].map((n) => `${name}の${n}行目の、少し長い文です。\n`).join("");
+  const posts = async (fs: Fs, path = LEDGER) => JSON.parse(textOf(await readWork(fs, path))!).posts;
+
+  test("話数で呼ぶ話の印を両側が足しても、選ばずに両方残す（380章）", async () => {
     const { fs, theirs, io } = await setup();
     await theirs({ [LEDGER]: ledgerText([p1, at("本文/第2話.txt", "narou")]) });
     await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第3話.txt", "kakuyomu")]));
+    expect(await hasIncoming(fs, DIR)).toBe(true);
     expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
-    expect(JSON.parse(textOf(await readWork(fs, LEDGER))!).posts).toEqual([p1, at("本文/第2話.txt", "narou", { answeredAlone: true }), at("本文/第3話.txt", "kakuyomu", { answeredAlone: true })]);
+    expect(await posts(fs)).toEqual([p1, at("本文/第2話.txt", "narou"), at("本文/第3話.txt", "kakuyomu")]);
+    expect(await hasIncoming(fs, DIR)).toBe(false);
   });
 
-  test("こちらだけが印を足し、あちらがその話のファイルを変えていたら（差し込み）、取り込むときに印を弱める。変えていない話の印はそのまま", async () => {
-    const { fs, theirs, io } = await setup();
-    await theirs({ "本文/第2話.txt": "差し込んだ話。\n" });
-    await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第1話.txt", "kakuyomu"), at("本文/第2話.txt", "kakuyomu")]));
-    expect(await isIncomingChanged(fs, DIR, LEDGER)).toBe(false);
-    expect(await isIncomingChanged(fs, DIR, "本文/第2話.txt")).toBe(true);
+  // 第2話の前へ差し込み：旧い第2話・第3話は、中身ごと1つずつ後ろへ動く
+  const shifted = { "本文/第2話.txt": story("差し込み"), "本文/第3話.txt": start["本文/第2話.txt"]!, "本文/第4話.txt": start["本文/第3話.txt"]! };
+
+  test("こちらだけが印を足し、あちらが話を差し込んでいたら、印は話と一緒に動く。台帳を書いた直後に止まって、やり直しても、2度は動かない", async () => {
+    const { fs, theirs, io, base } = await setup();
+    await theirs(shifted);
+    await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第2話.txt", "kakuyomu", { siteEpisodeId: "22" })]));
+    const moved = [p1, at("本文/第3話.txt", "kakuyomu", { siteEpisodeId: "22" })];
+    // 台帳を書いたあと、HEAD を進める前に止まる
+    const index = vi.spyOn(git, "resetIndex").mockRejectedValue(new Error("止まる（作り物）"));
+    await expect(integrateIncoming(io)).rejects.toThrow("止まる");
+    index.mockRestore();
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
+    expect(await posts(fs)).toEqual(moved);
+    // 止まっているあいだに、もう1つ印を足した
+    await writeWork(fs, LEDGER, ledgerText([...moved, at("本文/第4話.txt", "kakuyomu")]));
     expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
-    expect(JSON.parse(textOf(await readWork(fs, LEDGER))!).posts).toEqual([p1, at("本文/第1話.txt", "kakuyomu"), at("本文/第2話.txt", "kakuyomu", { answeredAlone: true })]);
-    expect(await isIncomingChanged(fs, DIR, "本文/第2話.txt")).toBe(false);
+    expect(await posts(fs)).toEqual([...moved, at("本文/第4話.txt", "kakuyomu")]);
+  });
+
+  test("止まっているあいだに、あちらがもう1度動かしていても、そこからの分だけ動く", async () => {
+    const { fs, theirs, io } = await setup();
+    await theirs(shifted);
+    await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第2話.txt", "kakuyomu")]));
+    const index = vi.spyOn(git, "resetIndex").mockRejectedValue(new Error("止まる（作り物）"));
+    await expect(integrateIncoming(io)).rejects.toThrow("止まる");
+    index.mockRestore();
+    await theirs({ ...shifted, "本文/第3話.txt": story("もう1つ"), "本文/第4話.txt": start["本文/第2話.txt"]!, "本文/第5話.txt": start["本文/第3話.txt"]! });
+    // 途中まで取り込んだ話は「競合」に見える（前からの動き）。［あちら］を選ぶ
+    for (const { path } of (await planIncoming(io)).undecided) {
+      const material = (await readConflict({ ...io, path }))!;
+      expect((await applyConflictChoice({ ...io, material, choice: "theirs" })).ok).toBe(true);
+    }
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await posts(fs)).toEqual([p1, at("本文/第4話.txt", "kakuyomu")]);
+  });
+
+  test("台帳の書き込みが断られた回は、まだ合わせていないとみなし、やり直しで動かす", async () => {
+    const { fs, store, theirs, io } = await setup();
+    await theirs(shifted);
+    await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第2話.txt", "kakuyomu")]));
+    const write = store.writeFile.bind(store);
+    store.writeFile = async (path, bytes, options) => (path.endsWith("投稿状態.json") ? Promise.reject(new FileChangedError(path)) : write(path, bytes, options));
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "changed_meanwhile", path: LEDGER });
+    store.writeFile = write;
+    await writeWork(fs, LEDGER, ledgerText([p1, at("本文/第2話.txt", "kakuyomu"), at("本文/第1話.txt", "narou")]));
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await posts(fs)).toEqual([p1, at("本文/第3話.txt", "kakuyomu"), at("本文/第1話.txt", "narou")]);
+  });
+
+  test("設定フォルダーが2段・書庫の中の作品でも、印は話と一緒に動く", async () => {
+    for (const [root, settings] of [["", "資料/設定/"], ["", ""], ["書庫の作品/", "設定/"], ["書庫の作品/", "資料/設定/"]]) {
+      const { fs, io, theirs, commitAll } = await setup();
+      const ledger = `${root}${settings}投稿状態.json`;
+      const files = { [`${root}.aiwriter/config.json`]: "{}\n", [`${root}本文/1.md`]: story("甲"), [`${root}本文/2.md`]: story("乙"), [ledger]: ledgerText([at("本文/1.md", "kakuyomu")]) };
+      const from = await commitAll(files);
+      await theirs({ ...files, [`${root}本文/2.md`]: story("丙"), [`${root}本文/3.md`]: story("乙") }, from);
+      await writeWork(fs, ledger, ledgerText([at("本文/1.md", "kakuyomu"), at("本文/2.md", "narou")]));
+      expect(await integrateIncoming(io), `${root}${settings}`).toMatchObject({ kind: "integrated" });
+      expect(await posts(fs, ledger), `${root}${settings}`).toEqual([at("本文/1.md", "kakuyomu"), at("本文/3.md", "narou")]);
+    }
   });
 
   test("投稿の記録は、話を書いたあとに書く：話の書き込みで止まったら、記録は前のまま", async () => {

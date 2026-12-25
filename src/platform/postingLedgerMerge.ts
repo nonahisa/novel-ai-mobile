@@ -4,11 +4,14 @@ import { detectJsonFileFormat, decideSettingsConflict, formatJsonForFile, parseP
  * **投稿の記録がぶつかったとき、両方の印を残して合わせる**（2026-11-28 作者の答え「ぶつかったら両方の印を残す」。引継ぎ書 380章）。
  *
  * 部品（`core/ledgerListMerge.ts`）は、話数で呼ぶ話の印が両側で変わっていると、合わせずに作者へ回す。片方で話を差し込んでいると番号がずれ、
- * 印が別の話に付くため。ところが、選ばなかった側の印は落ち、その話が「まだ出していない」に見えて、訊かずに新しい話の投稿ページが出る。
+ * 印が別の話に付くため。ところが、選ばなかった側の印は落ち、公開済みの話が「まだ」に見えて、訊かずに新しい話の投稿ページが出る。
  *
- * そこで、両方の印を残し、**どちらかの側で足した・変わった印には `answeredAlone` を付ける**：「その話を出したことは言えるが、次の話が未公開だという
- * 根拠にはしない」。番号がずれていても、次の話では「もう出していますか」と訊くので、公開済みの話を訊かずに新しい話として出さない。払うのは、
- * 次に書き出すとき1度訊かれることだけ。片方で消し、もう片方で変えた印は決められないので、いつもどおり訊く
+ * そこで、**あちらの記録を土台にし**（取り込んだあとの話の並びは、あちらの物。あちらの印と話は合っている）、こちらだけが足した印を、
+ * **話の中身が動いた先へ移して**（`follow`。`postingStoryFollow.ts`）足す。動いた先が分からない印だけは元の名前のまま残し、
+ * そのサイトの印の全部に `answeredAlone`（「出したことは言えるが、次の話が未公開だという根拠にはしない」）を付ける：次の話では必ず訊く。
+ * 払うのは、次に書き出すとき1度訊かれることだけ。
+ *
+ * 台帳がぶつからない回（こちらだけが印を足し、あちらは話だけを差し込んだ）も、あちらを「分かれる前の台帳」として同じ所を通す
  */
 type Json = Record<string, unknown>;
 const isJson = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -32,35 +35,37 @@ function read(text: string): Json | undefined {
   }
 }
 
-const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-const write = (value: Json, like: string): string => formatJsonForFile(value, detectJsonFileFormat(new TextEncoder().encode(like)));
-/**
- * 次の話の根拠にしない印にする。サイトの話の番号・貼り込みの札・本文と題の印は外す：番号がずれて別の話に付いたまま残ると、［出し直し］で
- * 別の話の編集画面が開き、公開済みの話に別の文を貼らせる（統合の指摘）。番号が無ければ作品の管理画面を開く。番号はヘルパーが次に送り返したときに入り直す
- */
-const weak = ({ siteEpisodeId: _id, postRef: _ref, bodyHash: _body, titleHash: _title, ...post }: Json): Json => ({ ...post, answeredAlone: true });
-const isWeak = (post: Json): boolean => same(weak(post), post);
+const EMPTY: Json = { schemaVersion: POSTING_SCHEMA_VERSION, sites: [], posts: [] };
+const listOf = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isJson) : []);
+const has = (list: readonly Json[], one: Json): boolean => list.some((entry) => same(entry, one));
 const keyOf = (post: Json): string => `${String(post.site)}\u0000${postingEpisodeKey(post as never).normalize("NFC")}`;
+const pathOf = (post: Json): string => String(post.episodePath).normalize("NFC");
+/** 1ファイルに何話も入っているうちの1話か（中身で追えない） */
+const isPart = (post: Json): boolean => typeof post.chapter === "number" || typeof post.order === "number";
+const alone = (post: Json): Json => ({ ...post, answeredAlone: true });
+/**
+ * 話の行き先が分からない、こちらの印。サイトの話の番号・貼り込みの札・本文と題の印は外す：別の話に付いたまま残ると、［出し直し］で別の話の
+ * 編集画面が開き、公開済みの話に別の文を貼らせる（統合の指摘）
+ */
+const unplaced = ({ siteEpisodeId: _id, postRef: _ref, bodyHash: _body, titleHash: _title, ...post }: Json): Json => alone(post);
 
-/** 印を、話とサイトで引けるようにする。形の違う件・同じ話の件が2つ在れば undefined */
-function postsOf(ledger: Json): Map<string, Json> | undefined {
-  const posts = new Map<string, Json>();
-  for (const post of listOf(ledger.posts)) {
-    if (!isJson(post) || typeof post.site !== "string" || typeof post.episodePath !== "string") return undefined;
-    const key = keyOf(post);
-    if (posts.has(key)) return undefined;
-    posts.set(key, post);
-  }
-  return posts;
+/** 話（作品の中の道）の、あちらでの道。`part` は1ファイルの中の1話か。分からなければ undefined、
+ * その名前にはもう別の話が居る・ファイルが無いと分かるなら null（印をその名前に置かない） */
+export type FollowStory = (episodePath: string, part: boolean) => string | undefined | null;
+
+/** こちらだけが足した・変えた印と出し直しの印の話（作品の中の道） */
+export function changedPostPaths(baseText: string | undefined, oursText: string): string[] {
+  const base = baseText === undefined ? EMPTY : read(baseText);
+  const ours = read(oursText);
+  if (!base || !ours) return [];
+  return [...new Set((["posts", "revisions"] as const).flatMap((field) => listOf(ours[field]).filter((one) => !has(listOf(base[field]), one)).map(pathOf)))];
 }
 
-export function mergePostingLedgers(input: { path: string; base?: string; ours: string; theirs: string }): string | undefined {
-  const base = input.base === undefined ? { schemaVersion: POSTING_SCHEMA_VERSION, sites: [], posts: [] } : read(input.base);
+export function mergePostingLedgers(input: { path: string; base?: string; ours: string; theirs: string; follow: FollowStory }): string | undefined {
+  const base = input.base === undefined ? EMPTY : read(input.base);
   const ours = read(input.ours);
   const theirs = read(input.theirs);
   if (!base || !ours || !theirs) return undefined;
-  const [b, o, t] = [postsOf(base), postsOf(ours), postsOf(theirs)];
-  if (!b || !o || !t) return undefined;
 
   // 印のほかの欄（投稿先・作品情報・順位など）は、部品の決まりのまま
   const bare = ({ nothingPostedYet: _answer, revisions: _revisions, ...rest }: Json) => JSON.stringify({ ...rest, posts: [] });
@@ -68,58 +73,106 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
   if (decision.side === "conflict") return undefined;
   const rest = JSON.parse(decision.side === "merged" ? decision.text : bare(decision.side === "ours" ? ours : theirs)) as Json;
 
-  const posts: Json[] = [];
-  for (const key of new Set([...t.keys(), ...o.keys()])) {
-    const [was, mine, other] = [b.get(key), o.get(key), t.get(key)];
-    if (same(mine, other)) posts.push(mine!);
-    else if (same(mine, was)) {
-      if (other) posts.push(weak(other));
-    } else if (same(other, was)) {
-      if (mine) posts.push(weak(mine));
-    } else {
-      if (!mine || !other) return undefined;
-      // 同じ話の印が両側に在る：実際に投稿した印を、「もう出している」の答えより優先する。どちらも同じ種類なら、あちら
-      posts.push(weak(other.importedBaseline === true && mine.importedBaseline !== true ? mine : other));
+  const [was, mine] = [listOf(base.posts), listOf(ours.posts)];
+  const posts = [...listOf(theirs.posts)];
+  const at = (key: string) => posts.findIndex((post) => keyOf(post) === key);
+  /** 行き先の分からない印が付いたサイト */
+  const doubtful = new Set<unknown>();
+  const sameEvent = (a: Json, b: Json) => a.site === b.site && a.postedAt === b.postedAt && a.importedBaseline === b.importedBaseline;
+  /** `list` の中の、同じ1回の投稿の印（まとめて付けた印は日時が同じなので、1つに決まるときだけ） */
+  const eventIn = (list: readonly Json[], post: Json): Json | undefined => {
+    const found = list.filter((one) => sameEvent(one, post));
+    return found.length === 1 ? found[0] : undefined;
+  };
+
+  const renamed = new Set<Json>();
+  for (const post of mine) {
+    if (has(was, post)) continue;
+    // こちらで話の名前を替えた：前からの印が、新しい名前に付け替わっている
+    const before = mine.some((one) => has(was, one) && sameEvent(one, post)) ? undefined : eventIn(was, post);
+    if (before && eventIn(mine, post) === post && keyOf(before) !== keyOf(post)) {
+      renamed.add(before);
+      const other = eventIn(posts, before);
+      const index = other ? posts.indexOf(other) : -1;
+      if (other && keyOf(other) === keyOf(before)) {
+        const { episodePath: _path, chapter: _chapter, order: _order, ...kept } = other;
+        const { episodePath, chapter, order } = post;
+        posts[index] = { episodePath, ...kept, ...(chapter === undefined ? {} : { chapter }), ...(order === undefined ? {} : { order }) };
+      } else {
+        // あちらでも動いていた・消えていた：どちらの名前が残るか決められない
+        doubtful.add(post.site);
+        if (!other && at(keyOf(post)) < 0) posts.push(unplaced(post));
+      }
+      continue;
+    }
+    const to = input.follow(pathOf(post), isPart(post));
+    // 動いていなければ、名前の書き方（NFC・NFD）もそのまま
+    if (to === null) {
+      doubtful.add(post.site);
+      continue;
+    }
+    const placed = to === undefined || to === pathOf(post) ? post : { ...post, episodePath: to };
+    const index = at(keyOf(placed));
+    if (to === undefined) {
+      doubtful.add(post.site);
+      if (index < 0) posts.push(unplaced(post));
+    } else if (index < 0) posts.push(placed);
+    // 同じ話の印が両側に在る：実際に投稿した印を、「もう出している」の答えより優先する。同じ種類なら、あちら（番号が付いていることがある）
+    else if (posts[index]!.importedBaseline === true && placed.importedBaseline !== true) {
+      const { siteEpisodeId } = posts[index]!;
+      posts[index] = { ...(siteEpisodeId === undefined ? {} : { siteEpisodeId }), ...placed };
     }
   }
+  // こちらで消した印：あちらが触っていなければ消す
+  for (const before of was) {
+    if (renamed.has(before) || mine.some((one) => keyOf(one) === keyOf(before))) continue;
+    const index = posts.findIndex((one) => same(one, before));
+    if (index >= 0) posts.splice(index, 1);
+  }
+  const settled = posts.map((post) => (doubtful.has(post.site) ? alone(post) : post));
 
-  // 出し直しの印は足すだけの履歴。片方で消えた・付け替わった物は戻さない
-  const [wasRevised, mineRevised, otherRevised] = [base, ours, theirs].map((side) => listOf(side.revisions)) as [unknown[], unknown[], unknown[]];
-  const has = (list: readonly unknown[], one: unknown) => list.some((entry) => same(entry, one));
+  // 出し直しの印は足すだけの履歴。あちらを土台に、こちらが足した分を、話の行き先へ移して足す
+  const [wasRevised, otherRevised] = [listOf(base.revisions), listOf(theirs.revisions)];
   const revisions = [
-    ...otherRevised.filter((one) => has(mineRevised, one) || !has(wasRevised, one)),
-    ...mineRevised.filter((one) => !has(otherRevised, one) && !has(wasRevised, one)),
+    ...otherRevised,
+    ...listOf(ours.revisions)
+      .filter((one) => !has(wasRevised, one))
+      .flatMap((one) => {
+        const to = input.follow(pathOf(one), isPart(one));
+        return to === null ? [] : [to === undefined || to === pathOf(one) ? one : { ...one, episodePath: to }];
+      })
+      .filter((one) => !has(otherRevised, one)),
   ];
 
   // 「まだ1話も出していない」の答えは、印の在るサイトの分を落とす。残すのは、両側が今もそう言うサイトだけ
-  const [mineNothing, otherNothing] = [ours, theirs].map((side) => (isJson(side.nothingPostedYet) ? side.nothingPostedYet : undefined));
-  const sites = listOf(mineNothing?.sites).filter((site) => listOf(otherNothing?.sites).includes(site) && !posts.some((post) => post.site === site));
+  const nothingOf = (side: Json) => (isJson(side.nothingPostedYet) && Array.isArray(side.nothingPostedYet.sites) ? side.nothingPostedYet : undefined);
+  const [mineNothing, otherNothing] = [nothingOf(ours), nothingOf(theirs)];
+  const sites = ((mineNothing?.sites ?? []) as unknown[]).filter((site) => ((otherNothing?.sites ?? []) as unknown[]).includes(site) && !settled.some((post) => post.site === site));
 
   const merged: Json = {
     ...rest,
-    posts,
+    posts: settled,
     ...(revisions.length > 0 || Array.isArray(ours.revisions) || Array.isArray(theirs.revisions) ? { revisions } : {}),
     ...(sites.length > 0 ? { nothingPostedYet: { ...otherNothing, sites } } : {}),
   };
-  const text = write(merged, input.ours);
+  const text = formatJsonForFile(merged, detectJsonFileFormat(new TextEncoder().encode(input.ours)));
   return read(text) ? text : undefined;
 }
 
-/**
- * **こちらだけが印を足し、あちらがその話のファイルを変えていたとき**：台帳はぶつからないが、あちらで前に話を差し込んでいれば、その印は別の話を指す。
- * 印を弱めた台帳を返す（弱める印が無ければ undefined）。`changed` は、あちらが変えた・消した話の道（作品の中）
- */
-export function weakenShiftedPosts(baseText: string | undefined, oursText: string, changed: ReadonlySet<string>): string | undefined {
-  const base = baseText === undefined ? { schemaVersion: POSTING_SCHEMA_VERSION, posts: [] } : read(baseText);
-  const ours = read(oursText);
-  if (!base || !ours) return undefined;
-  const before = listOf(base.posts);
-  let touched = false;
-  const posts = listOf(ours.posts).map((post) => {
-    if (!isJson(post) || isWeak(post) || typeof post.episodePath !== "string") return post;
-    if (before.some((one) => same(one, post)) || !changed.has(post.episodePath.normalize("NFC"))) return post;
-    touched = true;
-    return weak(post);
+/** 2つの台帳が、並びのほかは同じ中身か（書き直さなくてよいか） */
+export function sameLedger(a: string, b: string): boolean {
+  const [one, other] = [read(a), read(b)];
+  if (!one || !other) return false;
+  const loose = (value: Json) => ({ ...value, posts: undefined, revisions: undefined });
+  const lists = (["posts", "revisions"] as const).every((field) => {
+    const [x, y] = [listOf(one[field]), listOf(other[field])];
+    return x.length === y.length && x.every((entry) => has(y, entry));
   });
-  return touched ? write({ ...ours, posts }, oursText) : undefined;
+  return lists && same(loose(one), loose(other));
+}
+
+/** `merged`（前に合わせて書いた台帳）の印と出し直しの印が、`now` に全部入っているか */
+export function includesLedger(now: string, merged: string): boolean {
+  const [one, other] = [read(now), read(merged)];
+  return one !== undefined && other !== undefined && (["posts", "revisions"] as const).every((field) => listOf(other[field]).every((entry) => has(listOf(one[field]), entry)));
 }

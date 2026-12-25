@@ -77,13 +77,12 @@ export async function readPostingPage(
   /** 画面の本文と、カーソルの行（1始まり） */
   text: string,
   caretLine?: number,
-  /** 取ってきたのにまだ取り込んでいない版で、その置き場のファイルが変わっているか（競合を選ぶ前など。引継ぎ書 380章） */
-  incoming?: (storePath: string) => Promise<boolean>
+  /** 取ってきたのに、まだ取り込んでいない版が在るか（競合を選ぶ前など。引継ぎ書 380章） */
+  incoming?: () => Promise<boolean>
 ): Promise<PostingPageRead | undefined> {
   let ledger: PostingLedger;
-  let ledgerPath: string;
   try {
-    ledgerPath = joinStorePath((await readWorkLayout(store, workRoot)).settings, POSTING_FILE);
+    const ledgerPath = joinStorePath((await readWorkLayout(store, workRoot)).settings, POSTING_FILE);
     ledger = nfcLedger(parsePostingLedger(JSON.parse((await readTextFile(store, ledgerPath)).text)));
   } catch {
     return undefined;
@@ -105,8 +104,8 @@ export async function readPostingPage(
   if (!url) return undefined;
   const ask: PostingPageRead = { kind: "ask", url, ...(revision ? { revision } : {}) };
   if (!target) return ask;
-  // あちらの台帳に、まだ見ていない印がある
-  if (incoming && (await incoming(ledgerPath).catch(() => true))) return ask;
+  // あちらに、まだ見ていない印や話の動きがあるかもしれない
+  if (incoming && (await incoming().catch(() => true))) return ask;
   // 記録が1件も無いサイトは、話の並びを読まなくても決まる
   const quick = postingDoubt(ledger, target, site, []);
   if (quick !== "unsure") return quick === "none" ? { kind: "new", url } : ask;

@@ -125,7 +125,10 @@ export function relativeOf(workRoot: string, episodePath: string): string | unde
  * 濁点の付いた名前の書き方（NFC・NFD）を、比べるときだけそろえる。Mac で書いた台帳と、iOS の置き場が返す名前とで違うと、記録のある話が
  * 「まだ」に見えた（引継ぎ書 380章）。台帳へ書く道は、ファイルの名前のまま
  */
-export const nfcLedger = (ledger: PostingLedger): PostingLedger => ({ ...ledger, posts: ledger.posts.map((post) => ({ ...post, episodePath: post.episodePath.normalize("NFC") })) });
+export function nfcLedger(ledger: PostingLedger): PostingLedger {
+  const named = <T extends { episodePath: string }>(list: readonly T[]): T[] => list.map((one) => ({ ...one, episodePath: one.episodePath.normalize("NFC") }));
+  return { ...ledger, posts: named(ledger.posts), ...(ledger.revisions ? { revisions: named(ledger.revisions) } : {}) };
+}
 export const nfcTarget = (target: PostingEpisodeTarget): PostingEpisodeTarget => ({ ...target, episodePath: target.episodePath.normalize("NFC") });
 
 /** 話の本文から、印を付けられるかを見る（付けられなければ理由） */

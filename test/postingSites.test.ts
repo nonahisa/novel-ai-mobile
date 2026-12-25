@@ -93,12 +93,12 @@ describe("写したあとに開く画面：公開済みの話に、新しい話�
     const at = async (line?: number) => (await readPostingPage(store, ROOT, `${ROOT}/${file}`, "kakuyomu", collected, line))!.kind;
     expect([await at(6), await at(13), await at(20), await at()]).toEqual(["posted", "new", "ask", "ask"]);
   });
-  it("取ってきてまだ取り込んでいない版で記録が変わっていれば、訊く（調べられないときも）", async () => {
+  it("取ってきてまだ取り込んでいない版が在れば、訊く（調べられないときも）", async () => {
     const store = await storeWith(ledgerOf({ sites: [{ site: "kakuyomu", newEpisodeUrl: NEW }], posts: [post(1), post(2)] }));
     for (let i = 1; i <= 3; i++) store.putExternally(`${ROOT}/本文/第${i}話.txt`, enc("本文。\n"));
-    const kind = async (incoming?: (path: string) => Promise<boolean>) => (await readPostingPage(store, ROOT, `${ROOT}/本文/第3話.txt`, "kakuyomu", "本文。\n", 1, incoming))!.kind;
-    expect(await kind(async (path) => path !== LEDGER)).toBe("new");
-    expect(await kind(async (path) => path === LEDGER)).toBe("ask");
+    const kind = async (incoming?: () => Promise<boolean>) => (await readPostingPage(store, ROOT, `${ROOT}/本文/第3話.txt`, "kakuyomu", "本文。\n", 1, incoming))!.kind;
+    expect(await kind(async () => false)).toBe("new");
+    expect(await kind(async () => true)).toBe("ask");
     expect(await kind(async () => Promise.reject(new Error("読めない")))).toBe("ask");
   });
   it("台帳が無い・壊れている・開ける URL が無ければ、何も出さない", async () => {

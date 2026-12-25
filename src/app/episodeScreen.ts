@@ -1,4 +1,4 @@
-import { isIncomingChanged } from "../platform/syncConflict";
+import { hasIncoming } from "../platform/syncConflict";
 import { workRepo } from "../platform/workSync";
 import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { GIT_WAIT_MS, findDraftBase, wasSavedBefore } from "../platform/draftBase";
@@ -2043,16 +2043,10 @@ export function mountEpisodeScreen(
       return options.toast(marked.message);
     }
     const site = chosen.site;
-    // 取ってきて、まだ取り込んでいない投稿の記録（競合を選ぶ前など）があれば、手元の記録だけで決めない
+    // 取ってきて、まだ取り込んでいない版（競合を選ぶ前など）があれば、手元の記録だけで決めない
     const { gitFs, workRoot } = options;
-    const incomingChanged =
-      gitFs && workRoot
-        ? (file: string) => {
-            const { dir } = workRepo(workRoot);
-            return isIncomingChanged(gitFs(), dir, file.slice(dir.replace(/^\//, "").length + 1));
-          }
-        : undefined;
-    const page = site && options.workRoot ? await readPostingPage(store, options.workRoot, path, site, target.value(), line, incomingChanged) : undefined;
+    const incoming = gitFs && workRoot ? () => hasIncoming(gitFs(), workRepo(workRoot).dir) : undefined;
+    const page = site && options.workRoot ? await readPostingPage(store, options.workRoot, path, site, target.value(), line, incoming) : undefined;
     if (destroyed) return;
     /** 「もう出している」と答えた */
     let already = false;

@@ -300,7 +300,10 @@ describe("競合の印の、送る直前の見張り", () => {
     await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "<<<<<<<< HEAD:原稿/第1話甲.txt\n船\n========\n舟\n>>>>>>>> b:原稿/第1話乙.txt\n");
     expect(await pushWork(input())).toEqual({ kind: "conflict_markers", paths: ["原稿/第1話.txt"] });
     expect(gh.head).toBe(before);
-    await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "前半\n==========\n後半\n");
+    // 長さを変えてある置き場（.gitattributes）では、札が短い
+    await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "<<<<<<<<<<<< HEAD\n船\n============\n舟\n>>>>>>>>>>>> origin/main\n");
+    expect((await pushWork(input())).kind).toBe("conflict_markers");
+    await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "前半\n==========\n中\n<<<<<<<<<<\n>>>>>>>>>>\n後半\n");
     expect(await pushWork(input())).toMatchObject({ kind: "pushed" });
   });
   test("GitHub から受け取った印入りの文を、［両方残す］で別ファイルに置いた物では止めない（モバイル版では直せず、抜け出せなくなる）", async () => {

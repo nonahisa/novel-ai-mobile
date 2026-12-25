@@ -15,17 +15,32 @@ const MIXED = "4行目の文です。\n<<<<<<<< HEAD:本文/第1話甲.txt\n5行
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
 describe("競合の印の見分け", () => {
-  test("8文字以上の印・diff3 の印・印の行だけが残った物も見つける", () => {
-    for (const text of [MIXED, MIXED.replace(/<{8}/, "<".repeat(9)).replace(/>{8}/, ">".repeat(9)), "一\n<<<<<<<< HEAD\n二\n", "一\n>>>>>>>> b\n", "一\n|||||||| 1a2b3c\n二\n", "一\n||||||| 1a2b3c\n", "<<<<<<< HEAD\n", "一\n=======\n二\n"]) {
-      expect(containsConflictMarkers(text), text).toBe(true);
-      expect(decodeBytes(utf8(text)).hasConflictMarkers, text).toBe(true);
-      expect(decodeBytes(utf8(text.replace(/\n/g, "\r\n"))).hasConflictMarkers, text).toBe(true);
+  // 例は、統合の `test/unit/core/conflictMarkers.test.ts` と同じ（両方の製品で同じ答えにするため。ここだけを変えない）
+  test("git の書く印は、長さが変わっても見つける", () => {
+    const mark = (symbol: string, size: number, label = "") => symbol.repeat(size) + (label ? ` ${label}` : "");
+    for (const [size, start, end] of [
+      [7, "HEAD", "origin/main"],
+      [8, "HEAD:本文/第1話 手元.txt", "0123abc:本文/第1話.txt"],
+      [12, "HEAD", "origin/main"],
+      [8, "Updated upstream:本文/第1話.txt", "Stashed changes:本文/第1話.txt"],
+    ] as const) {
+      for (const base of [[], [mark("|", size, "0123abc"), "もと"]]) {
+        for (const eol of ["\n", "\r\n"]) {
+          const text = ["前", mark("<", size, start), "手元", ...base, mark("=", size), "もう1台", mark(">", size, end), "後", ""].join(eol);
+          expect(containsConflictMarkers(text), text).toBe(true);
+          expect(decodeBytes(utf8(text)).hasConflictMarkers, text).toBe(true);
+        }
+      }
     }
+    expect(containsConflictMarkers(MIXED)).toBe(true);
   });
-  test("場面の区切りの長い線・行の途中・全角・短い記号は、印とみなさない（話が開けなくなる）", () => {
-    for (const text of ["一\n==========\n二\n", "一\n========\n二\n", "一\n<<<<<<<<遠い声\n", "　<<<<<<<< HEAD\n", "＜＜＜＜＜＜＜＜\n", "<<<<<< 六つ\n", ">>> 引用\n", "|||||| 六つ\n"]) {
-      expect(containsConflictMarkers(text), text).toBe(false);
-      expect(decodeBytes(utf8(text)).hasConflictMarkers, text).toBe(false);
+  test("場面の区切りなど、作者の書く線は、印とみなさない（話が開けなくなる）", () => {
+    for (const line of ["==========", "======", "========", "<<<", "<<<<<<<<<<", ">>>>>>>>", "||||", "|||||||", "||||||||||", ">>>>>>>> 次の章へ", "<<<<<<<<<< 回想 >>>>>>>>>>", "＝＝＝＝＝＝＝", "＜＜＜＜＜＜＜ HEAD"]) {
+      for (const eol of ["\n", "\r\n"]) {
+        const text = `前${eol}${line}${eol}後${eol}`;
+        expect(containsConflictMarkers(text), line).toBe(false);
+        expect(decodeBytes(utf8(text)).hasConflictMarkers, line).toBe(false);
+      }
     }
   });
   test("部品の見分け（7文字ちょうど）を、じかに使わない", () => {

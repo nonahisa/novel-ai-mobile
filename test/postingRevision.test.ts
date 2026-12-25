@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
-import { markRevised, mergePostingLedgerTexts, readRevisionNeeds } from "../src/platform/postingMark";
+import { markRevised, readRevisionNeeds } from "../src/platform/postingMark";
 import { postingNotationTextHash, postingTitleHash } from "../src/shared";
 import { readRevisedEpisodes } from "../src/platform/postingUnposted";
 import { scanWorkFolder } from "../src/platform/workScan";
@@ -94,19 +94,6 @@ describe("［出し直しの印］で記録を足す", () => {
     expect(await readRevisionNeeds(store, ROOT, COLLECTED, 10)).toMatchObject({ kind: "ready", changed: ["kakuyomu"], episodeLabel: "第2話　霧笛" });
     expect((await markRevised({ store, workRoot: ROOT, episodePath: COLLECTED, site: "kakuyomu", now: NOW, caretLine: 10 })).message).toBe("第2話　霧笛に出し直しの印を付けました");
     expect((await readLedger(store)).revisions).toEqual([expect.objectContaining({ episodePath: "本文/合本.txt", chapter: 2, site: "kakuyomu" })]);
-  });
-});
-
-describe("同期でぶつかった台帳：出し直しの印も両方残す", () => {
-  it("こちらが revisions に足しただけなら、あちらの台帳に足す", () => {
-    const base = ledgerOf({ posts: [posted(OLD)] });
-    const revision = { episodePath: "本文/第1話 手紙.txt", site: "kakuyomu", revisedAt: NOW.toISOString(), bodyHash: postingNotationTextHash("手紙", NEW) };
-    const ours = ledgerOf({ posts: [posted(OLD)], revisions: [revision] });
-    const theirsPost = { ...posted(OLD, "narou") };
-    const theirs = ledgerOf({ posts: [posted(OLD), theirsPost] });
-    const merged = JSON.parse(mergePostingLedgerTexts(base, ours, theirs)!);
-    expect(merged.posts).toEqual([posted(OLD), theirsPost]);
-    expect(merged.revisions).toEqual([revision]);
   });
 });
 

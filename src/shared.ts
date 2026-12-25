@@ -381,6 +381,10 @@ export { convertForPosting, noteCopyMessage } from "novel-ai-assistant/src/core/
 export { postingCopyTargets, type PostingCopyTarget } from "novel-ai-assistant/src/core/postingCopyTargets";
 export { extractEpisodeParts, postingCopySource } from "novel-ai-assistant/src/core/episodeCopy";
 export { postingPageUrl, revisionPageUrl } from "novel-ai-assistant/src/core/postingSiteUrls";
+export { postingDoubt } from "novel-ai-assistant/src/core/postingDoubt";
+export { nothingPostedToSave, withBaselinePosts } from "novel-ai-assistant/src/models/posting";
+export { chapterFileBody } from "novel-ai-assistant/src/models/chapter";
+export { synopsisFileBody } from "novel-ai-assistant/src/models/synopsis";
 export { buildReadingPlan, isReadingMemoLine, READ_ALOUD_MEMO_TEXT, readingRangesOf, type ReadingSentence } from "novel-ai-assistant/src/core/readAloud";
 export { notationModeFor, NOTATION_RULES, type NotationMode } from "novel-ai-assistant/src/core/manuscriptRender";
 export { postingSiteInfo, siteProfile, type PostingSiteId } from "novel-ai-assistant/src/models/posting";

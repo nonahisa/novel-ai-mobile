@@ -1,7 +1,21 @@
-import { POSTING_FILE, parsePostingLedger, postingPageUrl, siteProfile, type PostingLedger, type PostingSiteId } from "../shared";
+import {
+  POSTING_FILE,
+  isPosted,
+  parsePostingLedger,
+  postingDoubt,
+  postingPageUrl,
+  revisionPageUrl,
+  siteEpisodeIdFor,
+  siteProfile,
+  siteWorkNumberFor,
+  type PostingLedger,
+  type PostingSiteId,
+} from "../shared";
 import { joinStorePath, type FileStore } from "./fileStore";
 import { readTextFile } from "./textFile";
-import { readWorkLayout } from "./workScan";
+import { toStorePath } from "./paths";
+import { pickCollected, relativeOf, targetOf } from "./postingMark";
+import { readWorkLayout, scanWorkFolder } from "./workScan";
 
 /**
  * **投稿の台帳（`設定/投稿状態.json`）から、書き出しに要る2つだけを読む**（本体の設計書 6.68.2・6.68.6）。
@@ -36,4 +50,77 @@ export async function readPostingSites(store: FileStore, workRoot: string): Prom
     pageUrl: (site) =>
       site ? postingPageUrl(site, ledger.sites.find((entry) => entry.site === site)?.newEpisodeUrl, siteProfile(ledger, site)) : undefined,
   };
+}
+
+/** もう出した話の画面（話の編集画面 → 作品の管理画面 → 作品の一覧） */
+export type RevisionPage = NonNullable<ReturnType<typeof revisionPageUrl>>;
+
+/** 写したあとに開く画面 */
+export type PostingPageRead =
+  /** まだ出していないと言える話：新しい話の投稿ページ */
+  | { kind: "new"; url: string }
+  /** 記録からは言えない：開く前に訊く。`revision` は「もう出している」と答えたときの画面 */
+  | { kind: "ask"; url: string; revision?: RevisionPage }
+  /** もう出した話（画面を組み立てられないサイトでは `page` が無い） */
+  | { kind: "posted"; page?: RevisionPage };
+
+/**
+ * **公開済みの話に、新しい話の投稿ページを出さない**（統合 1.34.1 の `postingCopyRegistered.ts` と同じ決まり。引継ぎ書 379章）。直した文を
+ * そこへ貼ると、同じ話が2本公開される。記録が無いことは「出していない」の証拠にならないので、言えるとき（`postingDoubt` が "none"）だけ
+ * 訊かずに新しい話のページを出す。話が読めない・並びが読めない・合本のどの話か分からないときは、訊く側へ倒す
+ */
+export async function readPostingPage(
+  store: FileStore,
+  workRoot: string,
+  episodePath: string,
+  site: PostingSiteId,
+  /** 画面の本文と、カーソルの行（1始まり） */
+  text: string,
+  caretLine?: number
+): Promise<PostingPageRead | undefined> {
+  let ledger: PostingLedger;
+  try {
+    const settings = (await readWorkLayout(store, workRoot)).settings;
+    ledger = parsePostingLedger(JSON.parse((await readTextFile(store, joinStorePath(settings, POSTING_FILE))).text));
+  } catch {
+    return undefined;
+  }
+  const relative = relativeOf(workRoot, episodePath);
+  const picked = await pickCollected(text, caretLine, async () => undefined).catch(() => "読めない");
+  const target = relative === undefined || typeof picked === "string" ? undefined : targetOf(relative, picked);
+  const entry = ledger.sites.find((one) => one.site === site);
+  const revision =
+    revisionPageUrl({
+      site,
+      profile: siteProfile(ledger, site),
+      postUrl: entry?.newEpisodeUrl ?? null,
+      siteEpisodeId: (target && siteEpisodeIdFor(ledger, target, site)) ?? null,
+      siteWorkNumber: siteWorkNumberFor(ledger, site) ?? null,
+    }) ?? undefined;
+  if (target && isPosted(ledger, target, site)) return { kind: "posted", ...(revision ? { page: revision } : {}) };
+  const url = postingPageUrl(site, entry?.newEpisodeUrl, siteProfile(ledger, site));
+  if (!url) return undefined;
+  const ask: PostingPageRead = { kind: "ask", url, ...(revision ? { revision } : {}) };
+  if (!target) return ask;
+  // 記録が1件も無いサイトは、話の並びを読まなくても決まる
+  const quick = postingDoubt(ledger, target, site, []);
+  if (quick !== "unsure") return quick === "none" ? { kind: "new", url } : ask;
+  try {
+    const work = await scanWorkFolder(store, workRoot);
+    if (work.unreadable) return ask;
+    const places = work.episodes.map((episode) => ({
+      path: relativeOf(workRoot, toStorePath(episode.filePath) ?? "") ?? "",
+      chapter: episode.chapterEnd ?? episode.chapterStart ?? null,
+      collected: typeof episode.collectedCount === "number",
+    }));
+    return postingDoubt(ledger, target, site, places) === "none" ? { kind: "new", url } : ask;
+  } catch {
+    return ask;
+  }
+}
+
+/** もう出した話の画面を開くボタンの名前（統合の知らせのボタンと同じ） */
+export function revisionPageLabel(siteLabel: string, page: RevisionPage): string {
+  if (page.kind === "episode") return `${siteLabel}の編集画面を開く`;
+  return page.kind === "work" ? `${siteLabel}の管理画面を開く` : `${siteLabel}の作品一覧を開く`;
 }

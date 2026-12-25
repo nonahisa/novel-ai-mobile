@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
-import { markPosted, mergePostingLedgerTexts, readPostingMark } from "../src/platform/postingMark";
+import { markPosted, readPostingMark } from "../src/platform/postingMark";
+import { mergeSettingsTexts } from "../src/platform/settingsMerge";
 import { postingNotationTextHash, postingTitleHash } from "../src/shared";
 
 /**
@@ -199,47 +200,56 @@ describe("［投稿の印］で印を付ける", () => {
   });
 });
 
-describe("同期でぶつかった台帳は、両方の印を残して合わせる", () => {
-  const post = (episodePath: string, site: string, postedAt: string, extra: Record<string, unknown> = {}) => ({ episodePath, site, postedAt, ...extra });
-  const base = ledgerOf({ posts: [post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z")] });
+describe("同期でぶつかった台帳（統合の `core/ledgerListMerge.ts` と同じ決まり。引継ぎ書 379章）", () => {
+  const post = (episodePath: string, site: string, day: string, extra: Record<string, unknown> = {}) => ({ episodePath, site, postedAt: `2026-11-${day}T00:00:00.000Z`, ...extra });
+  const first = post("本文/2026-11-01_灯台.txt", "note", "01");
+  const merge = (ours: object, theirs: object | string, base: object = { posts: [first] }) =>
+    mergeSettingsTexts({ path: "設定/投稿状態.json", base: ledgerOf(base as never), ours: ledgerOf(ours as never), theirs: typeof theirs === "string" ? theirs : ledgerOf(theirs as never) });
 
-  it("こちらが印を足しただけなら、あちらの台帳にこちらの印を足す（あちらの直しも印も消さない）", () => {
-    const ours = ledgerOf({ posts: [post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z"), post("本文/第2話.txt", "kakuyomu", "2026-11-28T00:00:00.000Z")] });
-    const theirs = ledgerOf({
-      posts: [post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z", { siteEpisodeId: "11" }), post("本文/第2話.txt", "narou", "2026-11-27T00:00:00.000Z")],
-      futureField: "あちらで足した",
-    });
-    const merged = JSON.parse(mergePostingLedgerTexts(base, ours, theirs)!) as { posts: unknown[]; futureField: unknown };
-    expect(merged.posts).toEqual([
-      post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z", { siteEpisodeId: "11" }),
-      post("本文/第2話.txt", "narou", "2026-11-27T00:00:00.000Z"),
-      post("本文/第2話.txt", "kakuyomu", "2026-11-28T00:00:00.000Z"),
-    ]);
+  it("日付や題で呼ぶ話は、両方が足した印を残す。あちらの直しと、知らない欄も消さない", () => {
+    const merged = JSON.parse(
+      merge(
+        { posts: [first, post("本文/2026-11-20_霧笛.txt", "note", "28")] },
+        { posts: [{ ...first, siteEpisodeId: "11" }, post("本文/2026-11-10_港.txt", "note", "27")], futureField: "あちらで足した" }
+      )!
+    );
+    expect(merged.posts).toHaveLength(3);
+    expect(merged.posts).toEqual(expect.arrayContaining([{ ...first, siteEpisodeId: "11" }, post("本文/2026-11-20_霧笛.txt", "note", "28"), post("本文/2026-11-10_港.txt", "note", "27")]));
     expect(merged.futureField).toBe("あちらで足した");
   });
 
-  it("同じ話・同じサイトの印が両方にあれば、あちらの1件を残す（本体の withPost と同じく1件に保つ）", () => {
-    const ours = ledgerOf({ posts: [post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z"), post("本文/第2話.txt", "kakuyomu", "2026-11-28T00:00:00.000Z")] });
-    const theirs = ledgerOf({ posts: [post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z"), post("本文/第2話.txt", "kakuyomu", "2026-11-27T22:00:00.000Z", { postRef: "r1" })] });
-    const merged = JSON.parse(mergePostingLedgerTexts(base, ours, theirs)!) as { posts: unknown[] };
-    expect(merged.posts).toEqual([post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z"), post("本文/第2話.txt", "kakuyomu", "2026-11-27T22:00:00.000Z", { postRef: "r1" })]);
+  it("話数で呼ぶ話は、両側が印を変えていたら合わせずに訊く（片方で話を差し込んでいると、印が別の話に付く・消える）", () => {
+    const one = post("本文/第1話.txt", "kakuyomu", "01");
+    const two = post("本文/第2話.txt", "kakuyomu", "02");
+    const base = { posts: [one, two] };
+    // あちら：第2話の前へ差し込み（旧2→3）。こちら：旧3話目・旧4話目に印
+    const theirs = { posts: [one, { ...two, episodePath: "本文/第3話.txt" }] };
+    for (const name of ["本文/第3話.txt", "本文/第4話.txt"]) expect(merge({ posts: [one, two, post(name, "kakuyomu", "05")] }, theirs, base)).toBeUndefined();
+    // 両方が1話ずつ足しただけでも、ずれが無いとは言えない
+    expect(merge({ posts: [one, two] }, { posts: [one, post("本文/第2話.txt", "narou", "03")] }, { posts: [one] })).toBeUndefined();
   });
 
-  it("こちらが印のほかも変えていたら、合わせない（いつもの［こちら］［あちら］で選ぶ）", () => {
-    const ours = ledgerOf({ posts: [post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z")], sites: [KAKUYOMU] });
-    const theirs = ledgerOf({ posts: [post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z"), post("本文/第3話.txt", "narou", "2026-11-27T00:00:00.000Z")] });
-    expect(mergePostingLedgerTexts(base, ours, theirs)).toBeUndefined();
+  it("実際に投稿した日時が両側で違えば訊く。壊れていれば合わせない", () => {
+    const late = (day: string) => ({ posts: [first, post("本文/2026-11-20_霧笛.txt", "note", day)] });
+    expect(merge(late("27"), late("28"))).toBeUndefined();
+    expect(merge({ posts: [first] }, "{ 壊れた")).toBeUndefined();
   });
+});
 
-  it("こちらが前からある印を消した・書き換えた（話の名前替えなど）ときも、合わせない", () => {
-    const ours = ledgerOf({ posts: [post("本文/第1話_手紙.txt", "kakuyomu", "2026-11-01T00:00:00.000Z")] });
-    const theirs = ledgerOf({ posts: [post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z"), post("本文/第3話.txt", "narou", "2026-11-27T00:00:00.000Z")] });
-    expect(mergePostingLedgerTexts(base, ours, theirs)).toBeUndefined();
+describe("「まだ1話も出していない」と「もう出している」の答え", () => {
+  it("印を付けたサイトの「まだ1話も出していない」を落とす。ほかのサイトの答えは残す", async () => {
+    const store = await storeWith(ledgerOf({ sites: [KAKUYOMU, NAROU], nothingPostedYet: { answeredAt: "2026-11-01T00:00:00.000Z", sites: ["kakuyomu", "narou"], 先の欄: 1 } }));
+    const mark = (site: "kakuyomu" | "narou") => markPosted({ store, workRoot: ROOT, episodePath: EP1, site, now: NOW });
+    expect((await mark("kakuyomu")).ok).toBe(true);
+    expect(JSON.parse(dec(await store.readFile(LEDGER))).nothingPostedYet).toEqual({ answeredAt: "2026-11-01T00:00:00.000Z", sites: ["narou"], 先の欄: 1 });
+    expect((await mark("narou")).ok).toBe(true);
+    expect(JSON.parse(dec(await store.readFile(LEDGER)))).not.toHaveProperty("nothingPostedYet");
   });
-
-  it("どれか1つでも壊れていれば合わせない", () => {
-    const ours = ledgerOf({ posts: [post("本文/第1話.txt", "kakuyomu", "2026-11-01T00:00:00.000Z"), post("本文/第2話.txt", "kakuyomu", "2026-11-28T00:00:00.000Z")] });
-    expect(mergePostingLedgerTexts(base, ours, "{ 壊れた")).toBeUndefined();
-    expect(mergePostingLedgerTexts("{ 壊れた", ours, base)).toBeUndefined();
+  it("「もう出している」で付けた印は、本文の印を持たず、次の話の根拠にしないと書く", async () => {
+    const store = await storeWith(ledgerOf({}));
+    expect((await markPosted({ store, workRoot: ROOT, episodePath: EP1, site: "kakuyomu", now: NOW, already: true })).ok).toBe(true);
+    expect(JSON.parse(dec(await store.readFile(LEDGER))).posts).toEqual([
+      { episodePath: "本文/第1話 手紙.txt", site: "kakuyomu", postedAt: NOW.toISOString(), importedBaseline: true, answeredAlone: true },
+    ]);
   });
 });

@@ -155,8 +155,13 @@ test("［…］→ 書き出し：台帳に登録した投稿先が先に並び�
   await page.locator(".dialog-choices button", { hasText: "書き出し" }).click();
   await expect(page.locator(".dialog-choices .dialog-list button").first()).toHaveText("カクヨム");
   await page.locator(".dialog-choices button", { hasText: /^カクヨム$/ }).click();
+  // 投稿の記録が1件も無い：公開済みの話を2本出さないよう、新しい話のページを出す前に訊く（引継ぎ書 379章）
+  await expect(page.locator(".dialog-choices")).toContainText("カクヨム向けにコピーしました（21字）");
+  await expect(page.locator(".dialog-choices")).toContainText("カクヨムへもう出していますか");
+  await expect(page.locator("a.dialog-link")).toHaveCount(0);
+  await page.locator(".dialog-choices button", { hasText: "まだ出していない" }).click();
   const dialog = page.locator(".dialog[role=alertdialog]");
-  await expect(dialog.locator(".dialog-message")).toHaveText("カクヨム向けにコピーしました（21字）");
+  await expect(dialog.locator(".dialog-message")).toHaveText("新しい話の投稿ページを開きます");
   await expect(dialog.locator("a.dialog-link")).toHaveText("カクヨムの投稿ページを開く");
   await expect(dialog.locator("a.dialog-link")).toHaveAttribute("href", url);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("｜灯台《とうだい》の《《手紙》》が届いた。");
@@ -191,7 +196,8 @@ test("［…］→ 書き出しのあと［付ける］で投稿の印が付く�
   await expect(page.locator(".dialog")).toHaveCount(0);
 
   await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 2));
-  const closeLink = async () => {
+  const closeLink = async (ask = true) => {
+    if (ask) await page.locator(".dialog-choices button", { hasText: "まだ出していない" }).click();
     await expect(page.locator(".dialog a.dialog-link")).toBeVisible();
     await page.locator(".dialog button", { hasText: "閉じる" }).click();
   };
@@ -207,10 +213,36 @@ test("［…］→ 書き出しのあと［付ける］で投稿の印が付く�
   await expect.poll(async () => (await posts()).length).toBe(1);
   expect((await posts())[0]!.site).toBe("kakuyomu");
 
+  // もう出した話：新しい話のページではなく、直す画面
   await copy(/^カクヨム$/);
-  await closeLink();
+  await expect(page.locator(".dialog a.dialog-link")).toHaveText("カクヨムの管理画面を開く");
+  await expect(page.locator(".dialog a.dialog-link")).not.toHaveAttribute("href", /episodes\/new/);
+  await closeLink(false);
   await expect(page.locator(".dialog")).toHaveCount(0);
   expect(await posts()).toHaveLength(1);
+});
+
+test("［…］→ 書き出し：「もう出している」と答えると、直す画面を出し、付けた印には「答えで付けた」と書く。閉じれば何も出さない", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const ledger = "灯台守_確認用/設定/投稿状態.json";
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [ledger]: JSON.stringify({ schemaVersion: "1", sites: [{ site: "kakuyomu", newEpisodeUrl: "https://kakuyomu.jp/my/works/1177354054/episodes/new" }], posts: [] }) });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await page.locator("textarea#msEditor").fill("灯台の手紙が届いた。\n");
+  const copy = async (answer: string) => {
+    await page.locator("#episodeMore").click();
+    await page.locator(".dialog-choices button", { hasText: "書き出し" }).click();
+    await page.locator(".dialog-choices button", { hasText: /^カクヨム$/ }).click();
+    await page.locator(".dialog-choices button", { hasText: answer }).click();
+  };
+  await copy("閉じる");
+  await expect(page.locator(".dialog")).toHaveCount(0);
+  await copy("もう出している");
+  await expect(page.locator(".dialog a.dialog-link")).toHaveText("カクヨムの管理画面を開く");
+  await page.locator(".dialog button", { hasText: "閉じる" }).click();
+  await expect(page.locator(".dialog-message")).toContainText("もう出しているなら");
+  await page.locator(".dialog button", { hasText: "付ける" }).click();
+  await expect.poll(async () => JSON.parse((await readFakeFile(page, ledger))!).posts).toEqual([expect.objectContaining({ site: "kakuyomu", importedBaseline: true, answeredAlone: true })]);
 });
 
 test("［…］→ 書き出し：台帳の URL がそのサイトのものでなければ、リンクは出さない（知らせだけ）", async ({ page, context }) => {

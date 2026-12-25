@@ -101,6 +101,8 @@ describe("台帳の1件を回収済みにする", () => {
   });
   it("無い・壊れている・同じ番号が2つあるときは、どれも書き換えない", async () => {
     expect(await resolveForeshadow(new MemoryFileStore(), SETTINGS, DRAFT)).toEqual({ kind: "missing" });
+    // 番号の持ち主が替わっていたら、別の伏線を回収済みにしない
+    expect(await resolveForeshadow(setup(), SETTINGS, { ...DRAFT, label: "まったく別の伏線" })).toMatchObject({ kind: "refused" });
     expect(await resolveForeshadow(setup("{ 壊れ"), SETTINGS, DRAFT)).toEqual({ kind: "missing" });
     const twice = setup();
     const other = `${SETTINGS}/foreshadows/foreshadow_001_開かない扉.json`;

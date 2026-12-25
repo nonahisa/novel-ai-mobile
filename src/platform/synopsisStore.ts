@@ -1,5 +1,5 @@
 import { keepUnknownFields } from "./unknownFields";
-import { SYNOPSIS_SCHEMA_VERSION, decodeByteFallback, dedupeSynopsisEpisodes, emptySynopsisSet, parseSynopsisSet, type ChapterSynopsisSet } from "../shared";
+import { SYNOPSIS_SCHEMA_VERSION, decodeByteFallback, dedupeSynopsisEpisodes, synopsisFileBody, emptySynopsisSet, parseSynopsisSet, type ChapterSynopsisSet } from "../shared";
 import { FileExistsError, FileNotFoundError, dirname, joinStorePath, type FileStore } from "./fileStore";
 import { readTextFile, writeTextFilePreservingFormat, type TextFileContent, type WriteTextFailureReason } from "./textFile";
 import { ledgerShapeProblem } from "./ledgerShapeGate";
@@ -57,7 +57,7 @@ export async function loadSynopses(store: FileStore, settingsDir: string): Promi
 
 /** `before` は元のファイルの字（在れば、知らない欄を残す） */
 export function synopsesText(set: ChapterSynopsisSet, before?: string): string {
-  const body = keepUnknownFields(before && decodeByteFallback(before), { schemaVersion: SYNOPSIS_SCHEMA_VERSION, episodes: set.episodes }, "episodes", (episode) => episode.fileName);
+  const body = keepUnknownFields(before && decodeByteFallback(before), synopsisFileBody(set), "episodes", (episode) => episode.fileName);
   return `${JSON.stringify(body, null, 2)}\n`;
 }
 

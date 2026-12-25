@@ -10,7 +10,6 @@ import { FileChangedError, FileExistsError, FileNotFoundError, dirname, joinStor
 import type { createGitFs } from "./gitFs";
 import { gitHttp } from "./gitHttp";
 import { POSTING_FILE, isAppendOnlyPath, mergeProposalJsonl } from "../shared";
-import { mergePostingLedgerTexts } from "./postingMark";
 import { KEEP_WORDS_FILE } from "./proofreadCheck";
 import { isSettingsJsonPath, mergeSettingsTexts } from "./settingsMerge";
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
@@ -47,8 +46,9 @@ import { collectChanges } from "./workPush";
  *   `{元の名前}.conflict-{YYYY-MM-DD-HHmm}{拡張子}`（本体の `sideFileName`）へ、新しく作るだけで残す。
  *   元と同じ文字コード・改行で書く（`encodeForNewFile`）。設定資料の JSON には出さない（本体と同じ）
  *
- * - **投稿の台帳（`投稿状態.json`）は、こちらが「投稿しました」の印を足しただけなら、選ばずに合わせる**（2026-11-28 作者の答え
- *   「ぶつかったら両方の印を残す」。`postingMark.ts` の `mergePostingLedgerTexts`）。分けるとき（`planIncoming`）は「印を合わせる」
+ * - **投稿の台帳（`投稿状態.json`）・note の記事の一覧・マガジンの並びも、統合と同じ部品で合わせる**（統合 1.34.1 の `core/ledgerListMerge.ts`。
+ *   引継ぎ書 379章）。**話数で呼ぶ話は、両側が投稿か出し直しの記録を変えていれば、合わせずに作者へ訊く**（片方で話を差し込んでいると、
+ *   印が別の話に付き、公開済みの話が「まだ」に見える）。分けるとき（`planIncoming`）は「印を合わせる」
  *   （`decision: "merge"`）と決めた扱いにするだけで、何も書かない。書くのは取り込むとき（`integrateIncoming`）、HEAD を進める直前だけ
  *   （あちらの台帳にこちらの印を足して作業の木へ。書く直前に、こちらの中身が分けたときのままか確かめる）。話の競合が残っているあいだは、
  *   台帳も動かさない。作者が台帳を自分で選んだら、そちらが勝つ。合わせられなければ、いつもどおり選ぶ
@@ -424,8 +424,8 @@ async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Pr
     }
   }
   const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
-  // 指摘対象外の語は、設定フォルダーの名前が「設定」でない作品でも、ファイルの名前で見分ける
-  if (name !== POSTING_FILE && (isKeepWords(entry.path) || isSettingsJsonPath(entry.path)) && entry.ours !== null && entry.theirs !== null) {
+  // 指摘対象外の語と投稿の記録は、設定フォルダーの名前が「設定」でない作品でも、ファイルの名前で見分ける
+  if ((name === POSTING_FILE || isKeepWords(entry.path) || isSettingsJsonPath(entry.path)) && entry.ours !== null && entry.theirs !== null) {
     try {
       const blob = async (oid: string) => decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid })).blob).text;
       const ours = decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array));
@@ -438,14 +438,7 @@ async function mergeableLedger(fs: GitFs, dir: string, entry: IncomingEntry): Pr
       return undefined;
     }
   }
-  if (name !== POSTING_FILE || entry.base === null || entry.ours === null || entry.theirs === null) return undefined;
-  try {
-    const blobText = async (oid: string) => decodeBytes((await git.readBlob({ fs, cache: gitCache(fs), dir, oid })).blob).text;
-    const ours = decodeBytes(new Uint8Array((await fs.promises.readFile(`${dir}/${entry.path}`)) as Uint8Array)).text;
-    return mergePostingLedgerTexts(await blobText(entry.base), ours, await blobText(entry.theirs));
-  } catch {
-    return undefined;
-  }
+  return undefined;
 }
 
 /** 競合した話の片側 */

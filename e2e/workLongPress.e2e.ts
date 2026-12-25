@@ -94,6 +94,22 @@ test("作品を長押し → シリーズ：隣の作品を選んで呼び名を
   expect(after).toEqual({ workTitle: "灯台守の手紙_確認用" });
 });
 
+// 引継ぎ書 379章：並べるのが手元の作品だけだったので、選び直すと、この端末に無い作品へのつながりが消えた
+test("作品を長押し → シリーズ：この端末に無い相手も並び、選び直しても消えない", async ({ page }) => {
+  const config = "灯台守_確認用/.aiwriter/config.json";
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [config]: JSON.stringify({ workTitle: "灯台守の手紙_確認用", series: { name: "港", related: ["端末に無い作品_確認用"] } }) });
+  const other = "雨の駅でいつまでも待ち続けている人と、その人を見送る駅員の長い長い物語_確認用";
+  await longPressWork(page, "灯台守の手紙_確認用");
+  await page.locator(".dialog-choices button", { hasText: "シリーズ" }).click();
+  await expect(page.locator(".dialog-many label", { hasText: "端末に無い作品_確認用（この端末に無い作品）" }).locator("input")).toBeChecked();
+  await page.locator(".dialog-many label", { hasText: other }).locator("input").check();
+  await page.locator('.dialog-many [data-answer="yes"]').click();
+  await page.locator('[data-answer="yes"]').click();
+  await expect(page.locator(".toast")).toContainText("つなぎました");
+  const related = JSON.parse((await readFakeFile(page, config))!).series.related as string[];
+  expect([...related].sort()).toEqual([other, "端末に無い作品_確認用"].sort());
+});
+
 /**
  * **作品を長押し → 作品の設定**（2026-11-21 作者の答え「形式・ジャンルも」。本体の［作品管理 → 作品別設定］と同じ流れ）。
  * メモの印・作品の種類は作品の設定ファイルに書く。本文は1字も書き換えない

@@ -1,4 +1,4 @@
-import { CHAPTERS_FILE, CHAPTERS_SCHEMA_VERSION, assertUniqueStarts, decodeBytes, detectJsonFileFormat, findChapterStartingAt, formatJsonForFile, normalizeEpisodePath, parseChapterSet, withChapterStartingAt, type Chapter } from "../shared";
+import { chapterFileBody, CHAPTERS_FILE, CHAPTERS_SCHEMA_VERSION, assertUniqueStarts, decodeBytes, detectJsonFileFormat, findChapterStartingAt, formatJsonForFile, normalizeEpisodePath, parseChapterSet, withChapterStartingAt, type Chapter } from "../shared";
 import { FileChangedError, FileNotFoundError, type FileStore } from "../platform/fileStore";
 import { writeTextFilePreservingFormat } from "../platform/textFile";
 import { keepUnknownFields } from "../platform/unknownFields";
@@ -49,7 +49,7 @@ export async function planChapter(store: FileStore, root: string, episodePath: s
 
 /** 本体と同じ書き方の中身 */
 export function chapterFileBytes(schemaVersion: string, chapters: readonly Chapter[]): Uint8Array {
-  const body = JSON.stringify({ schemaVersion: schemaVersion || CHAPTERS_SCHEMA_VERSION, chapters }, null, 2);
+  const body = JSON.stringify(chapterFileBody({ schemaVersion, chapters: [...chapters] }), null, 2);
   return new TextEncoder().encode(`${body}\n`);
 }
 
@@ -76,7 +76,7 @@ export async function saveChapter(store: FileStore, plan: ChapterPlan, name: str
     await store.writeFile(plan.path, bytes, { mode: "create" });
   } else {
     const original = decodeBytes(plan.before);
-    const body = keepUnknownFields(original.text, { schemaVersion: plan.schemaVersion || CHAPTERS_SCHEMA_VERSION, chapters }, "chapters", (chapter) =>
+    const body = keepUnknownFields(original.text, chapterFileBody({ schemaVersion: plan.schemaVersion, chapters: [...chapters] }), "chapters", (chapter) =>
       typeof chapter.startEpisodePath === "string" ? normalizeEpisodePath(chapter.startEpisodePath) : undefined
     );
     // 元の文字コード・改行のまま、退避を残して書く（字下げは本体と同じ2つ）

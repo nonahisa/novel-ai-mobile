@@ -89,14 +89,14 @@ export function renderForeshadowList(ledger: ForeshadowLedger, editable = false)
 }
 
 /** 状態を入れ替え、知らせの文を返す。書いたかもしれないので、呼ぶ側は読み直して描く */
-export async function changeOpenness(deps: Omit<ForeshadowListDeps, "title" | "stillHere" | "toast">, id: string, change: { from: ForeshadowOpenness; to: ForeshadowOpenness }): Promise<string> {
+export async function changeOpenness(deps: Omit<ForeshadowListDeps, "title" | "stillHere" | "toast">, id: string, change: { from: ForeshadowOpenness; to: ForeshadowOpenness }, label?: string): Promise<string> {
   try {
     if ((await isEditorWork(deps.store, deps.root)) !== false) return "編集部として受け取った作品なので、伏線の記録は書き換えられません";
     const { settings } = await readWorkLayout(deps.store, deps.root);
     const head = `${settings}/foreshadows/${id}`.normalize("NFC");
     if ((await deps.undecidedConflicts()).some((path) => [`${head}.json`, `${head}_`].some((name) => path.normalize("NFC").startsWith(name)))) return "この伏線は競合が残っています。同期の画面で選んでから押してください";
     if (deps.busyRepos().includes(deps.root.split("/")[0]!)) return "この作品はいま同期しています。済んでから押してください";
-    const result = await setForeshadowOpenness(deps.store, settings, id, change, deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {});
+    const result = await setForeshadowOpenness(deps.store, settings, id, change, { ...(label !== undefined ? { label } : {}), ...(deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {}) });
     switch (result.kind) {
       case "changed":
         return change.to === "open" ? `伏線「${result.label}」を未回収に戻しました` : `伏線「${result.label}」を意図して開けたままにしました`;
@@ -138,7 +138,7 @@ export function mountForeshadowList(screen: HTMLElement, deps: ForeshadowListDep
     if (!button || !id || busy || button.getAttribute("aria-checked") === "true") return;
     busy = true;
     const to = button.dataset.openness as ForeshadowOpenness;
-    void changeOpenness(deps, id, { from: to === "open" ? "intentional" : "open", to })
+    void changeOpenness(deps, id, { from: to === "open" ? "intentional" : "open", to }, button.closest("[data-foreshadow-id]")?.querySelector("h3")?.textContent ?? undefined)
       .then(async (text) => {
         if (!deps.stillHere()) return;
         await paint();

@@ -34,7 +34,12 @@ function read(text: string): Json | undefined {
 
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const write = (value: Json, like: string): string => formatJsonForFile(value, detectJsonFileFormat(new TextEncoder().encode(like)));
-const weak = (post: Json): Json => ({ ...post, answeredAlone: true });
+/**
+ * 次の話の根拠にしない印にする。サイトの話の番号・貼り込みの札・本文と題の印は外す：番号がずれて別の話に付いたまま残ると、［出し直し］で
+ * 別の話の編集画面が開き、公開済みの話に別の文を貼らせる（統合の指摘）。番号が無ければ作品の管理画面を開く。番号はヘルパーが次に送り返したときに入り直す
+ */
+const weak = ({ siteEpisodeId: _id, postRef: _ref, bodyHash: _body, titleHash: _title, ...post }: Json): Json => ({ ...post, answeredAlone: true });
+const isWeak = (post: Json): boolean => same(weak(post), post);
 const keyOf = (post: Json): string => `${String(post.site)}\u0000${postingEpisodeKey(post as never).normalize("NFC")}`;
 
 /** 印を、話とサイトで引けるようにする。形の違う件・同じ話の件が2つ在れば undefined */
@@ -73,9 +78,8 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
       if (mine) posts.push(weak(mine));
     } else {
       if (!mine || !other) return undefined;
-      // 同じ話の印が両側に在る：実際に投稿した印を、「もう出している」の答えより優先する。どちらも同じ種類なら、あちら（番号が付いていることがある）
-      const main = other.importedBaseline === true && mine.importedBaseline !== true ? mine : other;
-      posts.push(weak({ ...(main === mine && other.siteEpisodeId !== undefined ? { siteEpisodeId: other.siteEpisodeId } : {}), ...main }));
+      // 同じ話の印が両側に在る：実際に投稿した印を、「もう出している」の答えより優先する。どちらも同じ種類なら、あちら
+      posts.push(weak(other.importedBaseline === true && mine.importedBaseline !== true ? mine : other));
     }
   }
 
@@ -112,7 +116,7 @@ export function weakenShiftedPosts(baseText: string | undefined, oursText: strin
   const before = listOf(base.posts);
   let touched = false;
   const posts = listOf(ours.posts).map((post) => {
-    if (!isJson(post) || post.answeredAlone === true || typeof post.episodePath !== "string") return post;
+    if (!isJson(post) || isWeak(post) || typeof post.episodePath !== "string") return post;
     if (before.some((one) => same(one, post)) || !changed.has(post.episodePath.normalize("NFC"))) return post;
     touched = true;
     return weak(post);

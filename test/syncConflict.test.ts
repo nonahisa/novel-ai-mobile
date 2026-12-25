@@ -979,3 +979,33 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
     expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
   });
 });
+
+// 統合の知らせ 2026-12-25：git の合わせは、名前を2台で別々に変えた話の両方に、2台の文と8文字の印を混ぜて書く（引継ぎ書 385章）
+describe("同じ話を2台で別々の名前に変え、同じ行も両方で直した", () => {
+  const mine = "吾輩は猫である。\n名前は甲とつけた。\n";
+  const other = "吾輩は猫である。\n名前は乙とつけた。\n";
+  const mixed = "吾輩は猫である。\n<<<<<<<< HEAD:本文/第1話甲.txt\n名前は甲とつけた。\n========\n名前は乙とつけた。\n>>>>>>>> b:本文/第1話乙.txt\n";
+  test("モバイル版の合わせ：2つの話がそれぞれの文のまま残り、文も印も混ざらない", async () => {
+    const { fs, theirs, io } = await setup();
+    await fs.promises.unlink(`${DIR}/本文/第1話.txt`);
+    await writeWork(fs, "本文/第1話甲.txt", mine);
+    await theirs({ "本文/第1話.txt": null, "本文/第1話乙.txt": other });
+    expect((await integrateIncoming(io)).kind).toBe("integrated");
+    expect(textOf(await readWork(fs, "本文/第1話甲.txt"))).toBe(mine);
+    expect(textOf(await readWork(fs, "本文/第1話乙.txt"))).toBe(other);
+    expect(await readWork(fs, "本文/第1話.txt")).toBeUndefined();
+  });
+  test("もう混ざった原稿が GitHub に在る：受け取った話は競合と分かり、こちらの話へは［あちら］でも書かない", async () => {
+    const { fs, store, theirs, io } = await setup();
+    await fs.promises.unlink(`${DIR}/本文/第1話.txt`);
+    await writeWork(fs, "本文/第1話甲.txt", mine);
+    await theirs({ "本文/第1話.txt": null, "本文/第1話甲.txt": mixed, "本文/第1話乙.txt": mixed });
+    const material = (await readConflict({ ...io, path: "本文/第1話甲.txt" }))!;
+    expect(await applyConflictChoice({ ...io, material, choice: "theirs" })).toMatchObject({ ok: false, reason: "conflict_markers" });
+    expect(textOf(await readWork(fs, "本文/第1話甲.txt"))).toBe(mine);
+    expect(await applyConflictChoice({ ...io, material, choice: "ours" })).toMatchObject({ ok: true });
+    expect((await integrateIncoming(io)).kind).toBe("integrated");
+    expect(textOf(await readWork(fs, "本文/第1話甲.txt"))).toBe(mine);
+    expect((await readTextFile(store, `${WORK}/本文/第1話乙.txt`)).hasConflictMarkers).toBe(true);
+  });
+});

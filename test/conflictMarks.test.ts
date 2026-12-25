@@ -22,6 +22,7 @@ describe("競合の印の見分け", () => {
       [7, "HEAD", "origin/main"],
       [8, "HEAD:本文/第1話 手元.txt", "0123abc:本文/第1話.txt"],
       [12, "HEAD", "origin/main"],
+      [8, "HEAD:本文/第1話.txt", "0123abc (第1話の題を変えた):本文/第1話 新.txt"],
       [8, "Updated upstream:本文/第1話.txt", "Stashed changes:本文/第1話.txt"],
     ] as const) {
       for (const base of [[], [mark("|", size, "0123abc"), "もと"]]) {
@@ -35,7 +36,7 @@ describe("競合の印の見分け", () => {
     expect(containsConflictMarkers(MIXED)).toBe(true);
   });
   test("場面の区切りなど、作者の書く線は、印とみなさない（話が開けなくなる）", () => {
-    for (const line of ["==========", "======", "========", "<<<", "<<<<<<<<<<", ">>>>>>>>", "||||", "|||||||", "||||||||||", ">>>>>>>> 次の章へ", "<<<<<<<<<< 回想 >>>>>>>>>>", "＝＝＝＝＝＝＝", "＜＜＜＜＜＜＜ HEAD"]) {
+    for (const line of ["==========", "======", "========", "<<<", "<<<<<<<<<<", ">>>>>>>>", "||||", "|||||||", "||||||||||", ">>>>>>>> 次の章へ", ">>>>>>>> 場面:夜", "<<<<<<<< 場面:夜", ">>>>>>>>>>>> 時刻:12", ">>>>>>>>>>>> 12:30", ">>>>>>>> From:佐藤", "<<<<<<<<<< 回想 >>>>>>>>>>", "＝＝＝＝＝＝＝", "＜＜＜＜＜＜＜ HEAD"]) {
       for (const eol of ["\n", "\r\n"]) {
         const text = `前${eol}${line}${eol}後${eol}`;
         expect(containsConflictMarkers(text), line).toBe(false);

@@ -114,6 +114,26 @@ function endsEarly(before: readonly string[], after: readonly string[]): boolean
   return rest.length === 0 || (rest.length === 1 && (lost.length >= 2 || (lost[0] !== rest[0] && lost[0]!.startsWith(rest[0]!))));
 }
 
+/**
+ * 前の本文の行（空の行は数えない）が、外に1行も欠けずに同じ順で在るか。在れば、書いている途中で切れた物だとしても、欠けたのは外で足した
+ * 分だけなので、「減っています」と訊かずに合わせてよい（訊くと、［こちら］で足した行を捨てる。引継ぎ書 384章）。終わりの字が壊れて
+ * いるなら、原稿へ「�」を入れないよう訊く。待つかどうか（`suspiciousShrink`）は、これとは別に決める
+ */
+function nothingLost(base: string, theirs: string): boolean {
+  if (/\ufffd\n*$/.test(lf(theirs))) return false;
+  const filled = (text: string) => lf(text).split("\n").filter((line) => line.trim() !== "");
+  const there = filled(theirs);
+  const lines = filled(base);
+  let at = 0;
+  for (const [index, line] of lines.entries()) {
+    const found = there.indexOf(line, at);
+    // 最後の行の続きを書き足した形：外の最後の行の頭に、そのまま在ればよい
+    if (found < 0) return index === lines.length - 1 && at < there.length && there.at(-1)!.startsWith(line);
+    at = found + 1;
+  }
+  return true;
+}
+
 /** 減った所を選ぶ画面の1つ：後ろだけ無いなら、書きかけのうち、あちらに無い後ろだけ。そう切り分けられなければ、両方の全文を並べる */
 function shrinkChoice(kind: "tail" | "shrunk", { ours, theirs }: ExternalMergeInput): RegionChoice {
   const mine = lf(ours);
@@ -135,7 +155,7 @@ async function mergeThree(
   mergeAnyway = false
 ): Promise<{ kind: "text"; text: string; asked: boolean; keepOurs?: boolean } | { kind: "cancelled" | "unmergeable" }> {
   const bare = (text: string) => lf(text).replace(/\n+$/, "");
-  const shrink = bare(input.ours) === bare(input.theirs) ? undefined : suspiciousShrink(input.base, input.theirs);
+  const shrink = bare(input.ours) === bare(input.theirs) || nothingLost(input.base, input.theirs) ? undefined : suspiciousShrink(input.base, input.theirs);
   let asked = false;
   if (shrink) {
     const answer = await choose([shrinkChoice(shrink, input)], SHRINK_TITLE);

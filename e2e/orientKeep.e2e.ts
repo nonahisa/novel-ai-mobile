@@ -18,16 +18,16 @@ const MIDDLE = LONG.indexOf("40行目") + 3;
 type Kind = "left" | "sink" | "ec";
 
 /** iOS のまね：押し口を押すと、欄から焦点が外れる（指を離したとき。click の前） */
-const blurOnToggle = (page: Page) =>
-  page.evaluate(() => {
+const blurOnToggle = (page: Page, button = "#orientToggle") =>
+  page.evaluate((selector) => {
     document.addEventListener(
       "pointerup",
       (event) => {
-        if ((event.target as Element | null)?.closest("#orientToggle")) (document.activeElement as HTMLElement | null)?.blur();
+        if ((event.target as Element | null)?.closest(selector)) (document.activeElement as HTMLElement | null)?.blur();
       },
       true
     );
-  });
+  }, button);
 
 /** iPad のまね：キーボードが出て、見える範囲（visualViewport）が欄の上の方だけになる。見える範囲の下の端を返す */
 const fakeKeyboard = (page: Page) =>
@@ -402,3 +402,23 @@ const sinkNearCaret = (page: Page) =>
     const line = parseFloat(getComputedStyle(el).lineHeight) || 34;
     return Math.abs(sink.left - caret.left) < line * 2 + sink.width && Math.abs(sink.top - caret.top) < line * 2 + sink.height;
   });
+
+// 2026-12-25 Mac の iPad mini シミュレーター：道具帯の［「」］［……］を押すと、変換中でなくてもキーボードが閉じた（引継ぎ書 385章）
+for (const kind of ["left", "sink"] as const) {
+  test(`道具帯を押したとき iOS が焦点を外しても、欄へ戻して続けて打てる（${kind === "left" ? "左傍線" : "右傍線・受け口"}）`, async ({ page }) => {
+    await openLongIn(page, kind, "vertical");
+    await placeCaret(page, kind, MIDDLE);
+    await blurOnToggle(page, "[data-tool]");
+    await page.locator('[data-tool="ellipsis"]').click();
+    expect(await focusInEditor(page)).toBe(true);
+    expect(await caretIndex(page, kind)).toEqual([MIDDLE + 2, MIDDLE + 2]);
+    await page.keyboard.insertText("霧");
+    await expect.poll(() => readFakeFile(page, EPISODE)).toBe(`${LONG.slice(0, MIDDLE)}……霧${LONG.slice(MIDDLE)}`);
+  });
+}
+test("書いていないときに道具帯を押しても、欄へ焦点を当てない（キーボードを出さない）", async ({ page }) => {
+  await openLongIn(page, "left", "vertical");
+  await page.locator("#msEditor").evaluate((el: HTMLTextAreaElement) => el.blur());
+  await page.locator('[data-tool="ellipsis"]').click();
+  expect(await focusInEditor(page)).toBe(false);
+});

@@ -1372,7 +1372,13 @@ export function mountEpisodeScreen(
     plotStrip.textChanged();
   };
   // 押しても欄の焦点と選んだ範囲を外さない（選んだ字に振るため）
-  strip.addEventListener("pointerdown", (event) => event.preventDefault());
+  // iOS は、止めても指を離したときに焦点を外し、キーボードが閉じる（2026-12-25 Mac の iPad mini シミュレーター。引継ぎ書 385章）。
+  // 押した時点で書いていたかを覚えておき、道具が済んだら戻す（板の札と同じ）
+  let writingAtToolPress = false;
+  strip.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    writingAtToolPress = host.contains(document.activeElement);
+  });
   /*
     右の板の［提案］（設計書 4.3「横の板は［提案］［資料］［メモ］のタブで切り替える。指摘の場所へ、横の板から飛べる」）。
     いまは［提案］だけ（資料は札と紹介、メモはまだ無い）。この話の指摘だけを並べる。
@@ -1809,8 +1815,17 @@ export function mountEpisodeScreen(
   });
   strip.addEventListener("click", (event) => {
     const id = (event.target as HTMLElement).closest<HTMLElement>("[data-tool]")?.dataset.tool as ToolId | undefined;
+    const writing = writingAtToolPress;
+    writingAtToolPress = false;
     if (id === "consult") startConsult(consultButton()?.classList.contains("off") ?? false);
-    else if (id && pane) void runTool(id, pane);
+    else if (id && pane) {
+      // 右傍線の面の変換中は、確定を待ってから `settleTyping` が戻す（待たずに戻すと、確定の合図の前に受け口へ触る）
+      const settling = typingOutsideText(pane);
+      void runTool(id, pane);
+      // 戻すのは、押した操作のうちに（あとからではキーボードが出ない）。ルビの読みを訊く窓が焦点を持っているなら触らない
+      const active = document.activeElement;
+      if (writing && !settling && (active === null || active === document.body || strip.contains(active))) pane.refocus?.();
+    }
   });
   /*
     範囲の近くの帯（右の線の欄。設計書 4.4.1）。［ルビ］［傍点］は道具帯と同じ。［資料を見る］は、選んだ範囲の頭の字を含む

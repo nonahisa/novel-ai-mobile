@@ -1,11 +1,8 @@
 import { hashBytes, sha256Text } from "novel-ai-assistant/src/core/hash";
 import { randomUuid } from "novel-ai-assistant/src/core/runtime";
 import { notifyWorkRecordWritten } from "novel-ai-assistant/src/core/workRecordSignal";
-import {
-  decodeBytes,
-  hasConflictMarkers,
-  type TextFileContent,
-} from "novel-ai-assistant/src/core/textDecode";
+import type { TextFileContent } from "novel-ai-assistant/src/core/textDecode";
+import { containsConflictMarkers, decodeBytes } from "../conflictMarks";
 import {
   encodePreservingFormat,
   encodeTextFragment,
@@ -114,7 +111,7 @@ export async function writeTextFilePreservingFormat(
   expectedHash: string,
   options: { rewriteEol?: boolean; skipRecovery?: boolean; /** いまのファイルに競合の印が在っても書く（印を外した台帳を書くときだけ） */ replaceMarked?: boolean; /** いまのファイルのバイトを使い回さず、`original` の形で全体を作り直す（文字コードがいまのファイルと違うとき） */ whole?: boolean } = {}
 ): Promise<WriteTextFileResult> {
-  if (hasConflictMarkers(newText)) return { ok: false, reason: "conflict_markers" };
+  if (containsConflictMarkers(newText)) return { ok: false, reason: "conflict_markers" };
   // 編集者が校閲中の話は書かない（本体と同じ）。関所が投げたら書かせる側へ倒す（作者の原稿を触れなくしない）
   const refusal = await bodyWriteGuard?.(filePath).catch(() => undefined);
   if (refusal !== undefined) return { ok: false, reason: "review_locked", detail: refusal };

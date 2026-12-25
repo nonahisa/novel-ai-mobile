@@ -446,6 +446,25 @@ describe("GitHub の枝が、前に同期した版より古い版へ戻された
     expect([times, asked, outcome]).toEqual([2, ["rewritten"], { kind: "rewritten" }]);
     expect(await story()).toBe("一\nあとから書いた分\n");
   });
+  test("合わせると答えたのは、その1回だけ：取り込み終えた・途中でやめたあとに、また古い版へ戻されたら、もう一度止める", async () => {
+    const point = (env: Awaited<ReturnType<typeof rewind>>, oid: string) => ({ fetchHead: async () => (await git.writeRef({ fs: env.fs, dir: DIR, ref: "refs/remotes/origin/main", value: oid, force: true }), oid) });
+    // 取り込み終えたあと：新しい版へ戻り、また古い版に見えた
+    const done = await rewind();
+    expect((await done.fetch({ confirmRewound: async () => true })).kind).toBe("fetched");
+    expect((await done.fetch(point(done, done.synced))).kind).toBe("fetched");
+    expect(await done.story()).toBe("一\nあとから書いた分\n");
+    expect(await done.fetch({ fastForwardOnly: true })).toEqual({ kind: "rewound" });
+    expect(await done.story()).toBe("一\nあとから書いた分\n");
+    // 競合を選ばないうちに GitHub が元へ戻り、書きかけも元へ戻した
+    const left = await rewind();
+    const file = `${DIR}/本文/第1話 手紙.txt`;
+    await left.fs.promises.writeFile(file, utf8("一\nあとから書いた分\n書きかけ\n"));
+    expect((await left.fetch({ confirmRewound: async () => true })).kind).toBe("conflicts");
+    expect((await left.fetch(point(left, left.synced))).kind).toBe("up_to_date");
+    await left.fs.promises.writeFile(file, utf8("一\nあとから書いた分\n"));
+    expect(await left.fetch({ fastForwardOnly: true })).toEqual({ kind: "rewound" });
+    expect(await left.story()).toBe("一\nあとから書いた分\n");
+  });
   test("合わせると答えて競合を選んでいるあいだは、自動の受信が印を戻さず、もう一度訊かない", async () => {
     const { fs, old, fetch } = await rewind();
     await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("一\nあとから書いた分\n書きかけ\n"));

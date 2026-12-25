@@ -215,14 +215,15 @@ export async function fetchWork(
     const head = deps.fetchHead
       ? await deps.fetchHead(target, onRelation)
       : await fetchRemoteHead({ fs: deps.fs, dir, ...target, token: deps.token, onRelation });
-    if (!synced || head === synced || relation === "ahead" || relation === "identical") return { theirs: head };
+    // 早く返る道より前に見る（合わない控えは、ここで消える）
+    const accepted = synced !== undefined && (await isAcceptedRemote(deps.fs, dir, synced, head));
+    if (!synced || head === synced || accepted || relation === "ahead" || relation === "identical") return { theirs: head };
     let rewound: RewoundKind;
     if (relation === "behind") rewound = "rewound";
     else if (relation === "diverged") rewound = "rewritten";
     else if (await isRewound(deps.fs, dir, synced, head)) rewound = "rewound";
     else if (await isRewound(deps.fs, dir, head, synced)) return { theirs: head };
     else rewound = "unchecked";
-    if (await isAcceptedRemote(deps.fs, dir, synced, head)) return { theirs: head };
     // 続きでなければ、取ってきた版の印をすぐ戻す（待つ・訊くあいだに落ちても残さない）。残すと、競合の札と競合を選ぶ画面が古い版と
     // 比べ、選び終えたときに古い版が丸ごと入る
     await mark(known && known !== head ? known : synced);
@@ -243,8 +244,9 @@ export async function fetchWork(
     if (seen.rewound) {
       // 人に訊けない受信では、続きの版と確かめられない限り取り込まない
       if (!(await deps.confirmRewound?.(seen.rewound))) return { kind: seen.rewound };
-      await mark(seen.theirs);
+      // 控えを先に（書けなければ印も進めない）
       await acceptRemote(deps.fs, dir, synced!, seen.theirs);
+      await mark(seen.theirs);
     }
     theirs = seen.theirs;
   } catch (error) {

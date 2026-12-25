@@ -22,7 +22,8 @@ export const UNCHECKED_QUESTION =
 export type RewoundKind = "rewound" | "rewritten" | "unchecked";
 
 /**
- * 作者が「それでも合わせる」と答えた版（端末の中だけ。送らない）。競合を選び終えるまで、もう一度訊かない・取ってきた版の印を戻さない
+ * 作者が「それでも合わせる」と答えた版（端末の中だけ。送らない）。競合を選び終えるまで、もう一度訊かない・取ってきた版の印を戻さない。
+ * **効くのはその1回だけ**：手元の版か GitHub の版が替わっていたら、見たときに消す（残すと、あとでまた同じ古い版に見えたとき、訊かずに取り込む）
  */
 const ACCEPTED_FILE = ".git/novelai-accepted-remote.json";
 type GitFs = ReturnType<typeof createGitFs>;
@@ -32,7 +33,9 @@ export async function acceptRemote(fs: GitFs, dir: string, synced: string, their
 export async function isAcceptedRemote(fs: GitFs, dir: string, synced: string, theirs: string): Promise<boolean> {
   try {
     const value = JSON.parse(new TextDecoder().decode(new Uint8Array((await fs.promises.readFile(`${dir}/${ACCEPTED_FILE}`)) as Uint8Array))) as { synced?: unknown; theirs?: unknown };
-    return value.synced === synced && value.theirs === theirs;
+    if (value.synced === synced && value.theirs === theirs) return true;
+    await fs.promises.unlink(`${dir}/${ACCEPTED_FILE}`);
+    return false;
   } catch {
     return false;
   }

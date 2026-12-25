@@ -48,5 +48,8 @@ keystore.properties
 test-results/
 playwright-report/
 
+# 推敲のスキル yomiyasu の検査の記録（言葉の一覧 .yomiyasu-words/ は送る）
+.yomiyasu/
+
 # エミュレーターで撮った画面の写真（大きいのでリポジトリに入れない。撮り方は引継ぎ書 12章）
 docs/画面の写真/

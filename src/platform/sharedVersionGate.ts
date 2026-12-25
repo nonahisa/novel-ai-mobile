@@ -137,7 +137,7 @@ export class LedgerWriteGate {
         allowed: false,
         reason: "stale",
         latest: latest.version,
-        message: `パソコン版が ${latest.version} に上がっています（このモバイル版が合わせてあるのは ${this.sharedVersion}）。パソコン版で増えた項目を消さないよう、モバイル版を更新するまで設定資料は書き換えません。本文は書けます。`,
+        message: `パソコン版が ${latest.version} に上がっています（このモバイル版が対応しているのは ${this.sharedVersion} まで）。パソコン版で増えた項目を消さないよう、モバイル版を更新するまで設定資料は書き換えません。本文は書けます。`,
       };
     }
     return { allowed: true };

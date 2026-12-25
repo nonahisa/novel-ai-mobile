@@ -257,7 +257,7 @@ export async function shareWithEditor(deps: ShareDeps): Promise<ShareResult> {
       if (!first.ok) return first;
       state = await readCopyTree(deps, ref);
       if (!state.ok) return state;
-      if (!state.head) return { ok: false, failure: { kind: "unknown", detail: "編集部用の写しを作り始められませんでした" } };
+      if (!state.head) return { ok: false, failure: { kind: "unknown", detail: "編集部用の写しを作れませんでした" } };
     }
     const plan = await planShare(deps, layout, state.blobs, (sha) => readCopyText(deps, ref!, sha));
     if ("failure" in plan) return { ok: false, failure: plan.failure };

@@ -26,7 +26,7 @@ export const CHOICE_LABELS: Readonly<Record<ConflictChoice, string>> = {
 export function theirsQuestion(material: Pick<ConflictMaterial, "theirs" | "ours">): { message: string; yes: string } {
   if (!material.theirs.exists) return { message: "GitHub では、この話が消されています。\nこの端末からも消します", yes: "消す" };
   if (!material.ours.exists) return { message: "この端末で消した話を、GitHub の内容で戻します", yes: "GitHub の内容" };
-  return { message: "この端末の文を、GitHub の内容に置き換えます。\nこの端末の文は消えます", yes: "GitHub の内容" };
+  return { message: "この端末の文を GitHub の内容に置き換えます。\nこの端末の文は消えます", yes: "GitHub の内容" };
 }
 
 /** 選べなかったときの1行 */

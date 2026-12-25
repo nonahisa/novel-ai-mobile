@@ -69,7 +69,7 @@ describe("Android：新しい版を取り寄せて照らし、端末のインス
     });
     await installUpdate(asset, deps);
     const told = log.find((l) => l.startsWith("tell "));
-    expect(told).toContain("取り寄せたファイルが、配布した物と一致しないので、入れませんでした");
+    expect(told).toContain("取り寄せたファイルが配布した物と一致しないので、入れませんでした");
     expect(told).toContain("［今すぐ確かめる］");
   });
 

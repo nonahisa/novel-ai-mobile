@@ -21,6 +21,15 @@ function deps(overrides: Partial<AutoFetchDeps> = {}) {
 }
 
 describe("自動の取得", () => {
+  test("続きでない版・確かめられない版で取り込まなかった訳を、作品ごとに1度だけ残す", async () => {
+    const held: string[] = [];
+    const { d, tick } = deps({ fetchOne: async (root) => (root === "灯台守_確認用" ? { kind: "rewritten" } : { kind: "held" }), onHeld: (root, outcome) => void held.push(`${root}:${outcome.kind}`) });
+    const auto = createAutoFetch(d);
+    await auto.run();
+    tick(6 * 60_000);
+    await auto.run();
+    expect(held).toEqual(["灯台守_確認用:rewritten"]);
+  });
   test("作品ごとに取りに行き、取り込んだ作品を返す。5分たつまで次は走らない", async () => {
     const { d, calls, tick } = deps();
     const auto = createAutoFetch(d);

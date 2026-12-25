@@ -13,8 +13,30 @@ export const REWRITTEN_QUESTION =
   "GitHub の版が、この端末で前に同期した版の続きではありません。ほかの道具で、履歴ごと作り直されたのかもしれません。\n\n" +
   "GitHub の版に合わせると、この端末で前に同期した分のうち、そこに入っていない物が、本文からも消えます。";
 
-/** 前に同期した版から見た、GitHub の版：古い版へ戻された・続きでない版に作り直された */
-export type RewoundKind = "rewound" | "rewritten";
+/** 同じく、続きの版かどうかを確かめられなかったとき（通信の一時の失敗など） */
+export const UNCHECKED_QUESTION =
+  "GitHub の版が、この端末で前に同期した版の続きかどうかを、確かめられませんでした。少し待ってから、もう一度受信するのが安全です。\n\n" +
+  "このまま GitHub の版に合わせると、そこに入っていない物が、この端末の本文からも消えることがあります。";
+
+/** 前に同期した版から見た、GitHub の版：古い版へ戻された・続きでない版に作り直された・どちらか確かめられない */
+export type RewoundKind = "rewound" | "rewritten" | "unchecked";
+
+/**
+ * 作者が「それでも合わせる」と答えた版（端末の中だけ。送らない）。競合を選び終えるまで、もう一度訊かない・取ってきた版の印を戻さない
+ */
+const ACCEPTED_FILE = ".git/novelai-accepted-remote.json";
+type GitFs = ReturnType<typeof createGitFs>;
+export async function acceptRemote(fs: GitFs, dir: string, synced: string, theirs: string): Promise<void> {
+  await fs.promises.writeFile(`${dir}/${ACCEPTED_FILE}`, new TextEncoder().encode(JSON.stringify({ synced, theirs })));
+}
+export async function isAcceptedRemote(fs: GitFs, dir: string, synced: string, theirs: string): Promise<boolean> {
+  try {
+    const value = JSON.parse(new TextDecoder().decode(new Uint8Array((await fs.promises.readFile(`${dir}/${ACCEPTED_FILE}`)) as Uint8Array))) as { synced?: unknown; theirs?: unknown };
+    return value.synced === synced && value.theirs === theirs;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * **GitHub の枝が、この端末が前に同期した版より古い版へ戻されていないか**（引継ぎ書 371章。Windows版の一覧の形12）。

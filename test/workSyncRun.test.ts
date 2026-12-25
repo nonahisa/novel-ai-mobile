@@ -417,16 +417,47 @@ describe("GitHub の枝が、前に同期した版より古い版へ戻された
     expect((await fetch({ ...answer, confirmRewound: async (kind: string) => (asked.push(kind), true) })).kind).toBe("fetched");
     expect(asked).toEqual(["rewritten", "rewritten"]);
   });
-  test("続きの版か、GitHub にも手元にも聞けないとき：自動の受信は次へ回し、印も戻す。［GitHub から受信］なら取り込む", async () => {
+  test("続きの版か、GitHub にも手元にも聞けないとき：どの受信も黙って取り込まず、印も戻す。窓で選んだときだけ取り込む", async () => {
     const { fs, synced, story, fetch } = await rewind();
     const tree = (await git.readCommit({ fs, dir: DIR, oid: (await git.readCommit({ fs, dir: DIR, oid: synced })).commit.parent[0]! })).commit.tree;
     // 親の版が手元に無い（浅い取得）
     const lone = await git.writeCommit({ fs, dir: DIR, commit: { message: "つながらない\n", tree, parent: ["0".repeat(39) + "1"], author, committer: author } });
     const unknown = { fetchHead: async () => (await git.writeRef({ fs, dir: DIR, ref: "refs/remotes/origin/main", value: lone, force: true }), lone) };
-    expect(await fetch({ ...unknown, fastForwardOnly: true })).toEqual({ kind: "held" });
+    for (const extra of [{ fastForwardOnly: true }, {}, { confirmRewound: async () => false }]) expect(await fetch({ ...unknown, ...extra })).toEqual({ kind: "unchecked" });
     expect(await git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" })).toBe(synced);
     expect(await story()).toBe("一\nあとから書いた分\n");
-    expect((await fetch(unknown)).kind).toBe("fetched");
+    const asked: string[] = [];
+    expect((await fetch({ ...unknown, confirmRewound: async (kind: string) => (asked.push(kind), true) })).kind).toBe("fetched");
+    expect(asked).toEqual(["unchecked"]);
+  });
+  test("聞き直しだけが失敗しても、1回目の答え（続きでない）で訊く", async () => {
+    const { fs, synced, story, fetch } = await rewind();
+    const lone = await git.writeCommit({ fs, dir: DIR, commit: { message: "つながらない\n", tree: (await git.readCommit({ fs, dir: DIR, oid: synced })).commit.tree, parent: [], author, committer: author } });
+    let times = 0;
+    const asked: string[] = [];
+    const outcome = await fetch({
+      fetchHead: async (_target: unknown, onRelation: (one: string) => void) => {
+        if (times++ === 0) onRelation("diverged");
+        await git.writeRef({ fs, dir: DIR, ref: "refs/remotes/origin/main", value: lone, force: true });
+        return lone;
+      },
+      confirmRewound: async (kind: string) => (asked.push(kind), false),
+    });
+    expect([times, asked, outcome]).toEqual([2, ["rewritten"], { kind: "rewritten" }]);
+    expect(await story()).toBe("一\nあとから書いた分\n");
+  });
+  test("合わせると答えて競合を選んでいるあいだは、自動の受信が印を戻さず、もう一度訊かない", async () => {
+    const { fs, old, fetch } = await rewind();
+    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("一\nあとから書いた分\n書きかけ\n"));
+    const mark = () => git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" });
+    expect((await fetch({ confirmRewound: async () => true })).kind).toBe("conflicts");
+    expect(await mark()).toBe(old);
+    expect((await fetch({ fastForwardOnly: true })).kind).toBe("held");
+    expect(await mark()).toBe(old);
+    expect((await listConflicts(fs, WORK, BASE)).length).toBe(1);
+    let asked = 0;
+    expect((await fetch({ confirmRewound: async () => (asked++, false) })).kind).toBe("conflicts");
+    expect(asked).toBe(0);
   });
   test("受け取れなかったときに「送れませんでした」と言わない", async () => {
     const { fetch } = await rewind();

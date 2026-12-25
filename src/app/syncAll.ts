@@ -1,4 +1,3 @@
-import { nextAction } from "../platform/githubCommitApi";
 import {
   fetchFailure,
   outcomeText,
@@ -118,9 +117,7 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
     failures.push({
       root,
       text:
-        outcome.kind === "failed"
-          ? nextAction(outcome.reason)
-          : outcomeText(outcome),
+        outcomeText(outcome),
       kind: failureKind(outcome),
       step,
     });
@@ -134,7 +131,7 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
       return await run();
     } catch (error) {
       deps.onError?.(root, step, error);
-      return { kind: "failed", reason: fetchFailure(error) };
+      return { kind: "failed", reason: fetchFailure(error), ...(step === "receive" ? { receiving: true as const } : {}) };
     }
   };
   for (const [index, root] of repos.entries()) {

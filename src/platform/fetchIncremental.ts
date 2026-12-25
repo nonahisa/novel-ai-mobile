@@ -46,7 +46,8 @@ export type RemoteRelation = "ahead" | "behind" | "diverged" | "identical";
 
 const enc = encodeURIComponent;
 
-async function apiGet(input: IncrementalFetchInput, path: string): Promise<unknown | undefined> {
+/** 答えの中身。無い（404）なら null、聞けなければ undefined */
+async function apiGet(input: IncrementalFetchInput, path: string): Promise<unknown | null | undefined> {
   if (!input.token) return undefined;
   const fetcher = input.fetcher ?? ((url, init) => globalThis.fetch(url, init));
   try {
@@ -56,6 +57,7 @@ async function apiGet(input: IncrementalFetchInput, path: string): Promise<unkno
       cache: "no-store",
       headers: { accept: "application/vnd.github+json", authorization: `Bearer ${input.token}`, "x-github-api-version": "2022-11-28" },
     });
+    if (response.status === 404) return null;
     if (response.status !== 200) return undefined;
     return await response.json();
   } catch {
@@ -81,6 +83,7 @@ export async function fetchIncrementally(input: IncrementalFetchInput): Promise<
   if (!remoteHead) {
     const refData = (await apiGet(input, `${repoPath}/git/ref/heads/${branch.split("/").map(enc).join("/")}`)) as
       | { object?: { sha?: unknown } }
+      | null
       | undefined;
     remoteHead = typeof refData?.object?.sha === "string" ? refData.object.sha : undefined;
   }
@@ -92,8 +95,10 @@ export async function fetchIncrementally(input: IncrementalFetchInput): Promise<
     local = undefined;
   }
   const relate = async (): Promise<RemoteRelation | undefined> => {
-    const compare = (await apiGet(input, `${repoPath}/compare/${local}...${remoteHead}`)) as { status?: unknown } | undefined;
-    const known = (["ahead", "behind", "diverged", "identical"] as const).find((one) => one === compare?.status);
+    const compare = (await apiGet(input, `${repoPath}/compare/${local}...${remoteHead}`)) as { status?: unknown } | null | undefined;
+    // 404：前に同期した版が GitHub にもう無い・2つの版に共通の元が無い（枝の版は聞けているので、開けないリポジトリではない。
+    // 2026-12-25 に公開のリポジトリで確かめた）。続きではない
+    const known = compare === null ? "diverged" : (["ahead", "behind", "diverged", "identical"] as const).find((one) => one === compare?.status);
     if (known) input.onRelation?.(known);
     return known;
   };

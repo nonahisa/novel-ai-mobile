@@ -36,6 +36,17 @@ function deps(
 }
 
 describe("syncAllWorks", () => {
+  it("受信の失敗に「送れませんでした」と言わず、続きでない版・確かめられない版の作品は送らない", async () => {
+    const d = deps({ 甲: new Error("分からない失敗"), 乙: { kind: "failed", reason: "no_access", receiving: true }, 丙: { kind: "rewritten" }, 丁: { kind: "unchecked" } });
+    const texts = (await syncAllWorks(d)).failures.map((one) => one.text);
+    expect(texts).toHaveLength(4);
+    expect(texts[0]).toContain("受け取れませんでした");
+    expect(texts[1]).toContain("開けません");
+    expect(texts[2]).toContain("続きではない");
+    expect(texts[3]).toContain("確かめられなかった");
+    expect(d.asked.filter((one) => one.startsWith("送信"))).toEqual([]);
+  });
+
   it("サインインしていなければ何もせず、サインインの画面へ回す", async () => {
     const d = deps({ 灯台守: { kind: "up_to_date" } }, {}, { token: async () => undefined });
     expect(await syncAllWorks(d)).toEqual({ signIn: true, message: undefined, failures: [] });

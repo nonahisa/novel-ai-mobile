@@ -91,6 +91,17 @@ describe("2回目からの受信は新しい分だけ（丸ごと取り直さな
     expect(gh.fetches.map((f) => f.depth)).toEqual([1]);
   });
 
+  test("GitHub が 404 と答えたら（共通の元が無い・前の版がもう無い）「続きでない」、ほかの失敗なら答えない", async () => {
+    for (const [status, expected] of [[404, ["diverged"]], [500, []], [403, []]] as const) {
+      const { gh, fs } = await setup();
+      await gh.commitFiles({ "作品1_確認用/本文/第1話.txt": "一。\n" });
+      gh.failAt.compare = status;
+      const seen: string[] = [];
+      await fetchIncrementally({ fs, dir: DIR, owner: "sakka", repo: "novels", branch: "main", token: "tkn", fetcher: gh.fetch, apiBase: "https://api.test", gitFetch: (depth) => gh.serveFetch(fs, DIR, depth), onRelation: (one) => void seen.push(one) });
+      expect(seen, String(status)).toEqual(expected);
+    }
+  });
+
   test("版どうしの関係を聞けない・枝の版を聞けないときも、前と同じく深さ1で取る", async () => {
     const { gh, fetchNow } = await setup();
     await gh.commitFiles({ "作品1_確認用/本文/第1話.txt": "一。\n" });

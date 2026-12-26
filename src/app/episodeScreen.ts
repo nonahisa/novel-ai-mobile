@@ -8,7 +8,7 @@ import { stillComposing, trackCommitting, waitCommitted, whenSettled } from "./c
 import { PHONE_SHORT_SIDE, watchLandscapeKeyboard } from "./landscapeKeyboard";
 import { materialsHash } from "./materialsScreen";
 import { lockScrollChain } from "./scrollChainLock";
-import { fitToVisible } from "./fitToVisible";
+import { fitToVisible, revealInBox } from "./fitToVisible";
 import { exportCopy, exportTargets } from "./exportCopy";
 import { readWorkMemoMarkers } from "../platform/memoMarkers";
 import { readingSpansForEpisode } from "../platform/readingDictionary";
@@ -939,12 +939,38 @@ export function mountEpisodeScreen(
   sideToggle.className = "appbar-action ms-side-toggle";
   sideToggle.id = "sideToggle";
   sideToggle.textContent = "一覧";
-  sideToggle.setAttribute("aria-pressed", String(sideOpen));
+  /*
+    中の段（600〜839）では、［提案］を開いているあいだ一覧を引っこめ、本文と右の面を半分ずつ並べる（2026-12-26 作者の答え
+    「案1：本文と右の欄を半分ずつ」D0061。重ねると本文がほとんど見えなかった）。引っこめるのは CSS で、一覧を開いているかの
+    覚えは変えない（右の面を閉じるか、広い段へ回せば戻る）。［一覧］の印は、いま見えているかに合わせる
+  */
+  const layout = screen.querySelector<HTMLElement>("#msLayout")!;
+  const midTier = globalThis.matchMedia?.("(min-width: 600px) and (max-width: 839.98px)");
+  const boardHidesSide = () => midTier?.matches === true && layout.dataset.board === "open";
+  const paintSideToggle = () => {
+    const shown = layout.dataset.side === "open" && !boardHidesSide();
+    if (sideToggle.getAttribute("aria-pressed") === String(shown)) return;
+    sideToggle.setAttribute("aria-pressed", String(shown));
+    // 隠れているあいだは一覧を送れない（送った所も頭へ戻る）ので、出したときに、開いている話を見える所へ
+    const side = screen.querySelector<HTMLElement>("#msSide")!;
+    const current = shown ? side.querySelector<HTMLElement>('[aria-current="page"]') : null;
+    if (current) revealInBox(side, current, side.querySelector<HTMLElement>(".ms-side-head"));
+  };
+  const setBoardOpen = (open: boolean) => {
+    boardToggle.setAttribute("aria-pressed", String(open));
+    layout.dataset.board = open ? "open" : "closed";
+    writeBoardOpen(open);
+    if (open) paintBoard();
+    paintSideToggle();
+  };
+  midTier?.addEventListener("change", paintSideToggle);
   sideToggle.addEventListener("click", () => {
     const open = sideToggle.getAttribute("aria-pressed") !== "true";
-    sideToggle.setAttribute("aria-pressed", String(open));
-    screen.querySelector<HTMLElement>("#msLayout")!.dataset.side = open ? "open" : "closed";
+    layout.dataset.side = open ? "open" : "closed";
     writeSideOpen(open);
+    // 中の段で右の面が一覧の場所を使っていれば、右の面を閉じて入れ替える
+    if (open && boardHidesSide()) setBoardOpen(false);
+    else paintSideToggle();
   });
   screen.querySelector<HTMLElement>(".appbar")!.appendChild(sideToggle);
   // 一覧の頭の［たたむ］（2026-11-19 夜 作者の頼み「話の一覧をたためるように」。上のバーの［一覧］だけでは、たためると
@@ -953,19 +979,14 @@ export function mountEpisodeScreen(
     if (!(e.target as Element).closest(".ms-side-fold")) return;
     if (sideToggle.getAttribute("aria-pressed") === "true") sideToggle.click();
   });
-  // ［提案］：右の板（広い段）・右からの引き出し（中の段）。設計書 4.3。左の一覧とは別々に畳む
+  // ［提案］：右の板。設計書 4.3。広い段では左の一覧とは別々に畳む。中の段では一覧と入れ替わる
   const boardToggle = document.createElement("button");
   boardToggle.className = "appbar-action ms-side-toggle";
   boardToggle.id = "boardToggle";
   boardToggle.textContent = "提案";
   boardToggle.setAttribute("aria-pressed", String(boardOpen));
-  boardToggle.addEventListener("click", () => {
-    const open = boardToggle.getAttribute("aria-pressed") !== "true";
-    boardToggle.setAttribute("aria-pressed", String(open));
-    screen.querySelector<HTMLElement>("#msLayout")!.dataset.board = open ? "open" : "closed";
-    writeBoardOpen(open);
-    if (open) paintBoard();
-  });
+  boardToggle.addEventListener("click", () => setBoardOpen(boardToggle.getAttribute("aria-pressed") !== "true"));
+  paintSideToggle();
   screen.querySelector<HTMLElement>(".appbar")!.appendChild(boardToggle);
   const toggle = document.createElement("button");
   toggle.className = "appbar-action";
@@ -1110,9 +1131,14 @@ export function mountEpisodeScreen(
     [screen.querySelector<HTMLElement>("#msSide")!, screen.querySelector<HTMLElement>("#msBoard")!],
     () => document.documentElement.dataset.compact === "on"
   );
-  // キーボードが出ているとき、一覧の下の端を見える所の下の端に（2026-11-20 iPhone 17 シミュレーター 0.1.131：末の話が
+  // キーボードが出ているとき、一覧と横の板の下の端を見える所の下の端に（2026-11-20 iPhone 17 シミュレーター 0.1.131：末の話が
   // キーボードの下に隠れた。`fitToVisible.ts`）
-  const stopSideFit = fitToVisible(screen.querySelector<HTMLElement>("#msSide")!, () => document.documentElement.dataset.compact === "on");
+  const stopFits = ["#msSide", "#msBoard"].map((id) =>
+    fitToVisible(screen.querySelector<HTMLElement>(id)!, () => document.documentElement.dataset.compact === "on")
+  );
+  const stopSideFit = () => {
+    for (const stop of stopFits) stop();
+  };
   document.addEventListener("pointerdown", onBlankDown, true);
   document.addEventListener("pointerup", onBlankUp, true);
   document.addEventListener("pointercancel", onBlankCancel, true);
@@ -2609,6 +2635,7 @@ export function mountEpisodeScreen(
     },
     destroy() {
       destroyed = true;
+      midTier?.removeEventListener("change", paintSideToggle);
       consultPanel?.destroy();
       window.removeEventListener("online", markConsultBand);
       window.removeEventListener("offline", markConsultBand);

@@ -45,7 +45,7 @@ test.describe("横向きの右の操作ボタンの帯", () => {
   });
 
   // 2026-12-26 作者（AQUOS の横向き・0.9.69）：右の面の「単話プロット」やメモの枠に、端末のボタンがかぶった
-  test("原稿の右の面の中身は、右の余白の内側に収まる。面の地は画面の端まで", async ({ page }) => {
+  test("原稿の右の面の中身は、右の余白の内側に収まる。タブの名前は折れず、上のバーの［…］も内側", async ({ page }) => {
     await page.setViewportSize({ width: 675, height: 320 });
     await openWithWorks(page, "#/works");
     await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
@@ -53,8 +53,10 @@ test.describe("横向きの右の操作ボタンの帯", () => {
     await expect(page.locator("#msEditor")).toBeVisible();
     await page.evaluate((r) => document.documentElement.style.setProperty("--safe-right", `${r}px`), RIGHT);
     await page.locator("#boardToggle").click();
-    const board = (await page.locator("#msBoard").boundingBox())!;
-    expect(Math.round(board.x + board.width)).toBe(675);
+    // タブは1行（「単話プロット」が2行に折れていた）
+    for (const box of await page.locator("#msBoard [data-board-tab]").all()) expect((await box.boundingBox())!.height).toBeLessThanOrEqual(42);
+    const more = (await page.locator(".screen > .appbar > button:visible").last().boundingBox())!;
+    expect(more.x + more.width).toBeLessThanOrEqual(675 - RIGHT);
     const tab = (await page.locator("#msBoard [data-board-tab]").last().boundingBox())!;
     expect(tab.x + tab.width).toBeLessThanOrEqual(675 - RIGHT);
     const body = (await page.locator("#msBoardBody").boundingBox())!;

@@ -255,25 +255,27 @@ for (const kind of ["left", "sink"] as const) {
     });
 
     // 2026-12-20 Mac の 0.9.43：［提案］で板を開け閉めすると焦点が外れ、欄の幅が変わってカーソルの所を見失った（引継ぎ書 342章）
-    test("広い段で、板を開け閉めして欄の幅が変わっても、押した所が見えたまま", async ({ page }) => {
-      await page.setViewportSize({ width: 1133, height: 744 });
-      await openLong(page, kind);
-      const toggle = page.locator("#boardToggle");
-      if ((await toggle.getAttribute("aria-pressed")) === "true") await toggle.click();
-      const at = await page.locator("#msEditor").evaluate((el) => {
-        el.scrollLeft = -(el.scrollWidth - el.clientWidth) / 2;
-        const r = el.getBoundingClientRect();
-        return { x: r.left + 40, y: r.top + r.height * 0.4 };
+    for (const [width, full] of [[1133, 744], [744, 1133]] as const) {
+      test(`${width === 744 ? "中" : "広い"}段で、板を開け閉めして欄の幅が変わっても、押した所が見えたまま`, async ({ page }) => {
+        await page.setViewportSize({ width, height: full });
+        await openLong(page, kind);
+        const toggle = page.locator("#boardToggle");
+        if ((await toggle.getAttribute("aria-pressed")) === "true") await toggle.click();
+        const at = await page.locator("#msEditor").evaluate((el) => {
+          el.scrollLeft = -(el.scrollWidth - el.clientWidth) / 2;
+          const r = el.getBoundingClientRect();
+          return { x: r.left + 40, y: r.top + r.height * 0.4 };
+        });
+        await page.mouse.click(at.x, at.y);
+        const placed = (await caretState(page, kind)).at;
+        for (const height of [full, 400, full]) {
+          await toggle.click();
+          await page.setViewportSize({ width, height });
+          await page.waitForTimeout(400);
+          expect(await caretState(page, kind), `高さ ${height}`).toMatchObject({ at: placed, shown: true });
+        }
       });
-      await page.mouse.click(at.x, at.y);
-      const placed = (await caretState(page, kind)).at;
-      for (const height of [744, 400, 744]) {
-        await toggle.click();
-        await page.setViewportSize({ width: 1133, height });
-        await page.waitForTimeout(400);
-        expect(await caretState(page, kind), `高さ ${height}`).toMatchObject({ at: placed, shown: true });
-      }
-    });
+    }
 
     test("iOS の記録：送り直した訳と数が残り、原稿の字は入らない。動きは同じ", async ({ page }) => {
       await page.addInitScript(() => localStorage.setItem("novelai.test.iosTextarea", "1"));

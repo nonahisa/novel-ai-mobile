@@ -242,8 +242,9 @@ button {
     iOS は「ページの頭へ送る」をするので、← の1回目が戻らなかった（2026-11-07 Mac。押した位置は 30pt 付近）
   */
   min-height: calc(52px + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) 8px 0 4px;
-  margin: calc(-1 * env(safe-area-inset-top)) -12px 8px;
+  padding: env(safe-area-inset-top) max(8px, var(--safe-right)) 0 max(4px, var(--safe-left));
+  /* 地は画面の端まで。ボタンは、横向きの電話で横に来る端末のボタンの内側に */
+  margin: calc(-1 * env(safe-area-inset-top)) calc(-1 * max(12px, var(--safe-right))) 8px calc(-1 * max(12px, var(--safe-left)));
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
@@ -1974,7 +1975,8 @@ a.gh-open {
   height: calc(var(--vvh, 100dvh) - 37px - 4px - 52px - env(safe-area-inset-top) - var(--plot-strip-h, 0px));
   min-height: 0;
 }
-:root[data-compact] .ms-side {
+:root[data-compact] .ms-side,
+:root[data-compact] .ms-layout[data-board="open"] .ms-board {
   height: calc(var(--vvh, 100dvh) - 37px - 4px - env(safe-area-inset-top));
 }
 /*
@@ -1998,7 +2000,8 @@ a.gh-open {
 :root[data-kb-bare] .ms-editor {
   height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top));
 }
-:root[data-kb-bare] .ms-side {
+:root[data-kb-bare] .ms-side,
+:root[data-kb-bare] .ms-layout[data-board="open"] .ms-board {
   height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top));
 }
 
@@ -2479,28 +2482,36 @@ a.gh-open {
   font-weight: 700;
 }
 /*
-  右の板［提案］（設計書 4.3）。狭い段では出さない（提案はタブの［提案］で見る）。中の段は右から半分の幅で重ねる引き出し、
-  広い段は右に 320dp の列。左の一覧とは別々に畳む
+  右の板［提案］（設計書 4.3）。狭い段では出さない（提案はタブの［提案］で見る）。中の段は一覧を引っこめて本文と半分ずつ
+  （2026-12-26 作者の答え、D0061。前は本文に重ねていて、一覧も出すと本文がほとんど見えなかった）。広い段は右に 320dp の列で、
+  左の一覧とは別々に畳む
 */
 .ms-board {
   display: none;
 }
 @media (min-width: 600px) {
+  .ms-layout[data-board="open"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
   .ms-layout[data-board="open"] .ms-board {
     display: block;
-    position: fixed;
-    top: calc(52px + env(safe-area-inset-top));
-    right: 0;
-    bottom: 0;
-    width: 50%;
+    height: calc(100dvh - 52px - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     overflow-y: auto;
     overscroll-behavior: contain;
-    /* 地は画面の端まで。中身は、横向きの電話で右に来る端末のボタンを避ける（2026-12-26 作者の AQUOS） */
-    padding: 0 max(12px, var(--safe-right)) 24px 12px;
+    padding: 0 12px 24px;
     background: var(--surface);
     border-left: 1px solid var(--line);
-    box-shadow: -4px 0 16px rgba(0, 0, 0, 0.18);
-    z-index: 5;
+    grid-column: -2;
+    grid-row: 1;
+  }
+  .ms-layout[data-board="open"] .ms-main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+@media (min-width: 600px) and (max-width: 839.98px) {
+  .ms-layout[data-board="open"] .ms-side {
+    display: none;
   }
 }
 @media (min-width: 840px) {
@@ -2509,15 +2520,6 @@ a.gh-open {
   }
   .ms-layout[data-side="closed"][data-board="open"] {
     grid-template-columns: minmax(0, 1fr) 320px;
-  }
-  .ms-layout[data-board="open"] .ms-board {
-    position: static;
-    width: auto;
-    padding-right: 12px;
-    height: calc(100dvh - 52px - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    box-shadow: none;
-    grid-column: -2;
-    grid-row: 1;
   }
   /* 並びを名指しする（板だけ列を決めると、ほかが空いた列へ先に詰められ、原稿が左の細い列に入った） */
   .ms-layout[data-board="open"] .ms-side {
@@ -2592,6 +2594,11 @@ a.gh-open {
 /* 横の板の［提案］［資料］（設計書 4.3）。資料は、広い段で板を開いているとき、名前の札から出す紹介を板の中に入れる */
 .board-tabs {
   margin: 12px 0 8px;
+}
+/* 幅は名前の長さで分ける（3つ同じ幅だと、狭い板で「単話プロット」だけ2行に折れた） */
+.board-tabs button {
+  flex: 1 1 auto;
+  padding: 4px 6px;
 }
 .term-sheet.in-board,
 .ms-board .term-sheet {
@@ -2965,8 +2972,11 @@ html:has(.pull-zone) body {
   background: var(--paper);
   padding: env(safe-area-inset-top) var(--safe-right) env(safe-area-inset-bottom) var(--safe-left);
 }
+/* 横の端末のボタンは、入れ物（.note-focus）の余白が避けている */
 .note-focus-bar {
   margin: 0;
+  padding-right: 8px;
+  padding-left: 4px;
 }
 .note-focus-bar .appbar-title {
   margin: 0;
@@ -3964,6 +3974,8 @@ html:has(.pull-zone) body {
 .consult-bar {
   position: static;
   margin: 0;
+  padding-right: 8px;
+  padding-left: 4px;
 }
 .consult #consultClose {
   display: none;

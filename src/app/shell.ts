@@ -142,7 +142,7 @@ import {
   type SyncOutcome,
 } from "../platform/workSyncRun";
 import { REMOTE_QUESTIONS, REMOTE_QUESTION_BUTTONS, type RewoundKind } from "../platform/rewoundRemote";
-import { listDeleted, planRestore, restoreDeleted } from "../platform/restoreDeleted";
+import { listDeleted, planRestore, restoreDeleted, restoredText } from "../platform/restoreDeleted";
 import { rescueLostFiles, rescueQuestion, type RescueResult } from "../platform/rescueLost";
 import { noteFailure } from "../platform/failureLog";
 import { mountIssueReportScreen } from "./issueReportScreen";
@@ -2446,7 +2446,9 @@ async function restoreInto(store: FileStore, root: string, paths: readonly strin
   // 戻した分を「書いた字」に数えない・一覧を数え直す（受信のあとと同じ）
   if (restored.length > 0) await afterIntegrated(store, root.split("/")[0]!)({ kind: "fetched" });
   if (failed.length > 0) noteFailure("無くなった話を戻す", "戻せなかった", { 作品: root, 数: String(failed.length) });
-  return [`${restored.length}件を戻しました`, ...(failed.length > 0 ? [`${failed.length}件は戻せませんでした`] : []), ...(plan.later.length > 0 ? [`${plan.later.length}件は［あとで］なので戻していません`] : []), ...(stuck.length > 0 ? [`${stuck.length}件は、端末に残っている中身を読めないか書けないので、戻していません。もう一度押してください`] : []), "まだ送信していません"].join("。");
+  // 数えられなければ、送っていない変更が在るほうで言う
+  const left = countedState(await syncStateOf(store, root));
+  return restoredText({ restored: restored.length, failed: failed.length, later: plan.later.length, stuck: stuck.length }, !left || left.unsent.length > 0 || left.otherCount > 0);
 }
 
 /**
@@ -2487,7 +2489,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
         種別: outcome.kind === "failed" ? outcome.reason : outcome.kind,
       });
     }
-    return outcomeText(outcome);
+    return outcomeText(outcome, true);
   };
   const run = async (kind: "fetch" | "send"): Promise<string> => {
     const token = await secretVault().get(GITHUB_TOKEN_SECRET);

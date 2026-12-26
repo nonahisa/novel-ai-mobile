@@ -1,3 +1,4 @@
+import { undecidedSet } from "./undecidedSet";
 import type { FileStore } from "../platform/fileStore";
 import { forgetDismissed } from "../platform/dismissedFindings";
 import { dismissedInGroup, majorityKeep, notationFindings, notationFixCount, notationOptions, scanNotation, type NotationScan } from "../platform/notationCheck";
@@ -115,7 +116,7 @@ export function mountNotation(screen: HTMLElement, deps: NotationScreenDeps): ()
   };
   void (async () => {
     try {
-      const undecided = new Set(await deps.undecidedConflicts().catch((): readonly string[] => []));
+      const undecided = await undecidedSet(deps.undecidedConflicts);
       const [found, title] = await Promise.all([scanNotation(deps.store, deps.root, undecided), deps.title]);
       if (!deps.stillHere()) return;
       scan = found;

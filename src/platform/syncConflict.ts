@@ -155,20 +155,34 @@ async function flattenCommit(fs: GitFs, dir: string, commit: string): Promise<Ma
   return out;
 }
 
-/** 作業の木の中身の名前（無ければ null）。**必ず中身を読んで数える**（大きさと時刻では見ない） */
+/**
+ * 作業の木の中身の名前（無ければ null）。**必ず中身を読んで数える**（大きさと時刻では見ない）。
+ * 在るのに読めなければ投げる（「無い」と数えると、読めなかっただけの話が「こちらで消した話」に化ける。引継ぎ書 392章）
+ */
 async function worktreeOid(fs: GitFs, dir: string, path: string): Promise<string | null> {
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array((await fs.promises.readFile(`${dir}/${path}`)) as Uint8Array);
-  } catch {
+  } catch (error) {
+    if (!isMissing(error)) throw error;
     return null;
   }
   return (await git.hashBlob({ object: bytes })).oid;
 }
 
-async function readChoices(fs: GitFs, dir: string): Promise<ChoiceRecord | undefined> {
+/** ファイルが無い（親が無い・その名前がフォルダー、も同じ）という失敗か */
+const isMissing = (error: unknown): boolean => ["ENOENT", "ENOTDIR", "EISDIR"].includes((error as { code?: string } | undefined)?.code ?? "");
+
+/** `strict`：在るのに読めなければ投げる（書き足す前。空から作り直すと、先に選んだ分が消える）。省けば「まだ選んでいない」 */
+async function readChoices(fs: GitFs, dir: string, strict = false): Promise<ChoiceRecord | undefined> {
+  let text: string;
   try {
-    const text = (await fs.promises.readFile(`${dir}/.git/${CHOICES_FILE}`, "utf8")) as string;
+    text = (await fs.promises.readFile(`${dir}/.git/${CHOICES_FILE}`, "utf8")) as string;
+  } catch (error) {
+    if (strict && !isMissing(error)) throw error;
+    return undefined;
+  }
+  try {
     const parsed = JSON.parse(text) as ChoiceRecord;
     return typeof parsed.theirs === "string" && parsed.entries ? parsed : undefined;
   } catch {
@@ -350,7 +364,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   const merges = plan.conflicts.filter((entry) => entry.decision === "merge" && entry.merged !== undefined);
   for (const entry of merges) {
     // あとで書く物（下）も、こちらで書き換わっていないかは、話に触れる前に見る（話だけ新しくなって止まるのを減らす）
-    const ok = late(entry.path) ? (await worktreeOid(fs, dir, entry.path)) === entry.ours : await writeMerged(entry);
+    const ok = late(entry.path) ? (await worktreeOid(fs, dir, entry.path).catch(() => undefined)) === entry.ours : await writeMerged(entry);
     if (!ok) return { kind: "changed_meanwhile", path: entry.path };
   }
 
@@ -366,7 +380,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     const storePath = joinStorePath(storeDir, entry.path);
     let expectedHash: string | undefined;
     if (entry.base === null) {
-      if ((await worktreeOid(fs, dir, entry.path)) !== null) return { kind: "changed_meanwhile", path: entry.path };
+      if ((await worktreeOid(fs, dir, entry.path).catch(() => undefined)) !== null) return { kind: "changed_meanwhile", path: entry.path };
     } else {
       let now: Uint8Array;
       try {
@@ -636,6 +650,8 @@ export async function applyConflictChoice(
   // 作者が見たこちらの中身のままか
   if (entry.ours !== material.ours.oid) return { ok: false, reason: "modified_externally" };
   const storePath = joinStorePath(storeDir, material.path);
+  // 先に選んだ分の控えを読めないなら、本文にも別ファイルにも触れる前に止める
+  const known = await readChoices(fs, dir, true);
 
   if (choice === "theirs") {
     const original = material.ours.content;
@@ -660,11 +676,11 @@ export async function applyConflictChoice(
     }
     const written = await writeTextFilePreservingFormat(store, storePath, material.theirs.text, original, original.hash);
     if (!written.ok) return { ok: false, reason: written.reason, ...(written.detail ? { detail: written.detail } : {}) };
-    const now = await worktreeOid(fs, dir, material.path);
+    const now = await worktreeOid(fs, dir, material.path).catch(() => null);
     if (now === material.theirs.oid) return { ok: true, choice, exact: true };
     // こちらの形（文字コード・改行）で書いたので、中身の名前はあちらと違う＝まだ「競合」に見える。
     // 選んだことを、書いたあとの中身の名前と一緒に控える（取り込むと、送っていない話として残る）
-    await recordChoice(fs, dir, material, "theirs", now);
+    await recordChoice(fs, dir, known, material, "theirs", now);
     return { ok: true, choice, exact: false };
   }
 
@@ -694,12 +710,12 @@ export async function applyConflictChoice(
     sidePath = `${slash >= 0 ? material.path.slice(0, slash + 1) : ""}${name}`;
   }
 
-  await recordChoice(fs, dir, material, choice, entry.ours);
+  await recordChoice(fs, dir, known, material, choice, entry.ours);
   return { ok: true, choice, ...(sidePath ? { sidePath } : {}) };
 }
 
-async function recordChoice(fs: GitFs, dir: string, material: ConflictMaterial, choice: "ours" | "both" | "theirs", ours: string | null): Promise<void> {
-  const record = (await readChoices(fs, dir)) ?? { theirs: material.theirsCommit, entries: {} };
+async function recordChoice(fs: GitFs, dir: string, known: ChoiceRecord | undefined, material: ConflictMaterial, choice: "ours" | "both" | "theirs", ours: string | null): Promise<void> {
+  const record = known ?? { theirs: material.theirsCommit, entries: {} };
   const next: ChoiceRecord = record.theirs === material.theirsCommit ? record : { theirs: material.theirsCommit, entries: {} };
   next.entries[material.path] = { choice, ours };
   await writeChoices(fs, dir, next);

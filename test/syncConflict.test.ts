@@ -371,6 +371,39 @@ describe("競合を選ぶ", () => {
     expect((await planIncoming(io)).conflicts.find((entry) => entry.path === "本文/第3話.txt")?.decision).toBe("both");
   });
 
+  /** その道だけ、在るのに読めない（端末の一時の失敗） */
+  const unreadable = (fs: Fs, path: string, times = Infinity) => {
+    const real = fs.promises.readFile.bind(fs.promises);
+    return vi.spyOn(fs.promises, "readFile").mockImplementation((async (...args: Parameters<typeof real>) => {
+      if (args[0] === `${DIR}/${path}` && times-- > 0) throw new Error("読めない（作り物）");
+      return real(...args);
+    }) as typeof fs.promises.readFile);
+  };
+
+  test("先に選んだ分の控えを読めない回は、選ばずに止める（先に選んだ話が「まだ選んでいない」に戻らない・別ファイルも作らない。引継ぎ書 392章）", async () => {
+    const { fs, store, io } = await conflicted();
+    const first = (await readConflict({ ...io, path: "本文/第1話.txt" }))!;
+    expect((await applyConflictChoice({ ...io, material: first, choice: "ours" })).ok).toBe(true);
+    const third = (await readConflict({ ...io, path: "本文/第3話.txt" }))!;
+    const before = await store.listFiles(`${WORK}/本文`);
+    const broken = unreadable(fs, ".git/novelai-conflict-choices.json");
+    await expect(applyConflictChoice({ ...io, material: third, choice: "both" })).rejects.toThrow("読めない");
+    broken.mockRestore();
+    expect(await store.listFiles(`${WORK}/本文`)).toEqual(before);
+    const decision = async (path: string) => (await planIncoming(io)).conflicts.find((entry) => entry.path === path)?.decision;
+    expect(await decision("本文/第1話.txt")).toBe("ours");
+    expect(await decision("本文/第3話.txt")).toBeUndefined();
+  });
+
+  test("在るのに読めない話を「こちらで消した」と数えない（調べを投げて、何も動かさない。引継ぎ書 392章）", async () => {
+    const { fs, io } = await conflicted();
+    // 1回だけ読めない（ずっと読めなければ、こちらの変更を数える所が先に投げる）
+    const broken = unreadable(fs, "本文/第1話.txt", 1);
+    await expect(planIncoming(io)).rejects.toThrow("読めない");
+    broken.mockRestore();
+    expect((await planIncoming(io)).conflicts.find((entry) => entry.path === "本文/第1話.txt")?.ours).not.toBeNull();
+  });
+
   test("［両方残す］を出していない話（JSON）では選べない", async () => {
     const { io } = await conflicted();
     const material = (await readConflict({ ...io, path: "設定/characters.json" }))!;

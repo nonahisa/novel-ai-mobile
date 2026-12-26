@@ -1,3 +1,4 @@
+import { undecidedSet } from "./undecidedSet";
 import { NARRATOR_MOVE_PREFIX, decideFeatureAI, describeNarratorMove, paidUsageNotice, type NarratorMoveItem } from "../shared";
 import { noteFailure } from "../platform/failureLog";
 import { readAiChoices } from "../platform/aiAssignment";
@@ -171,7 +172,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
     let excerptCount: number;
     try {
       const [work, layout] = await Promise.all([scanWorkFolder(deps.store, deps.root), readWorkLayout(deps.store, deps.root)]);
-      const undecided = new Set(await (deps.undecidedConflicts?.() ?? Promise.resolve<readonly string[]>([])).catch((): readonly string[] => []));
+      const undecided = await undecidedSet(deps.undecidedConflicts);
       base = { store: deps.store, work, settingsDir: layout.settings, memoMarkers: layout.memoMarkers, kind, id: deps.id, undecidedConflicts: undecided };
       const material = await prepareEnrich({ ...base, notes: "" });
       name = material.target.record.name;

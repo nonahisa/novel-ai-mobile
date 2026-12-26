@@ -653,3 +653,12 @@ describe("台帳を両側が足したときの受信（編集部と作者が同�
     expect(await read(LEDGER)).toBe('{"id":"a"}\n{"id":"b"}\n{"id":"mine"}\n');
   });
 });
+
+test("同期の画面の中では、いまいる画面の名前を言わない（引継ぎ書 392章）", () => {
+  const outcomes = [{ kind: "rewritten" }, { kind: "mass_delete", found: { stories: ["本文/第1話.txt"], others: [] } }] as unknown as Parameters<typeof outcomeText>[0][];
+  for (const outcome of outcomes) {
+    expect(outcomeText(outcome)).toContain("同期の画面");
+    expect(outcomeText(outcome, true)).not.toContain("同期の画面");
+    expect(outcomeText(outcome, true)).toContain("もう一度［GitHub");
+  }
+});

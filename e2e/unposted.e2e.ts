@@ -32,6 +32,14 @@ test("作品一覧の札に未投稿の話の数、話の一覧の行に印（�
   const rows = page.locator(".ep-list .ep");
   await expect(rows.filter({ hasText: "第3話" }).locator("[data-unposted]")).toHaveText("未投稿");
   await expect(rows.filter({ hasText: "第2話" }).locator("[data-unposted]")).toHaveText("未投稿：カクヨム");
+  // 印と字数のあいだを空ける（2026-12-26 作者：「未投稿」と「15字」がくっついて見えた）
+  const gap = await rows.filter({ hasText: "第3話" }).locator(".chars").evaluate((el) => {
+    const count = [...el.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim() !== "")!;
+    const range = document.createRange();
+    range.selectNodeContents(count);
+    return range.getBoundingClientRect().left - el.querySelector("[data-unposted]")!.getBoundingClientRect().right;
+  });
+  expect(gap).toBeGreaterThanOrEqual(6);
   await expect(rows.filter({ hasText: "第1話" }).locator("[data-unposted]")).toHaveCount(0);
   await expect(rows.filter({ hasText: "第4話" }).locator("[data-unposted]")).toHaveCount(0);
   expect(await readFakeFile(page, LEDGER)).toBe(ledger);

@@ -56,3 +56,16 @@ export function fitToVisible(box: HTMLElement, active: () => boolean): () => voi
     box.style.removeProperty("height");
   };
 }
+
+/**
+ * `row` が `box` の見える所に収まっていなければ、`box` の中だけを送って真ん中あたりに置く。
+ * `head` は `box` の頭に留めてある行（一覧の頭の作品名と［たたむ］）。その下を見える所とみなす
+ */
+export function revealInBox(box: HTMLElement, row: HTMLElement, head?: HTMLElement | null): void {
+  const outer = box.getBoundingClientRect();
+  const inset = head ? head.getBoundingClientRect().height : 0;
+  const top = outer.top + inset;
+  const inner = row.getBoundingClientRect();
+  if (inner.top >= top && inner.bottom <= outer.bottom) return;
+  box.scrollTop += inner.top - top - Math.max(0, (box.clientHeight - inset - inner.height) / 2);
+}

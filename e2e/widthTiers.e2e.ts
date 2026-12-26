@@ -85,6 +85,60 @@ test.describe("幅で3段", () => {
     await page.locator("#sideToggle").click();
     await expect(page.locator("#msSide .ms-side-fold")).toBeVisible();
   });
+
+  // 2026-12-26 作者（AQUOS の横向き）：「一覧」と「提案」を両方出すと、右の面が本文に重なる → 案1「本文と右の欄を半分ずつ」（D0061）
+  for (const [width, height] of [[675, 320], [744, 1133], [600, 900], [839, 400]] as const) {
+    test(`中の段（${width}×${height}）：［提案］を開くと一覧が引っこみ、本文と右の面が半分ずつ並ぶ。閉じると一覧が戻る`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openFirst(page);
+      const side = page.locator("#msSide");
+      const board = page.locator("#msBoard");
+      await expect(side).toBeVisible();
+      await page.locator("#boardToggle").click();
+      await expect(board).toBeVisible();
+      await expect(side).toBeHidden();
+      await expect(page.locator("#sideToggle")).toHaveAttribute("aria-pressed", "false");
+      const text = (await page.locator("#msEditor").boundingBox())!;
+      const panel = (await board.boundingBox())!;
+      expect(text.x + text.width).toBeLessThanOrEqual(panel.x);
+      expect(Math.abs(text.width - panel.width)).toBeLessThanOrEqual(24);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      await page.locator("#boardToggle").click();
+      await expect(board).toBeHidden();
+      await expect(side).toBeVisible();
+      await expect(page.locator("#sideToggle")).toHaveAttribute("aria-pressed", "true");
+    });
+  }
+
+  test("中の段で［提案］を開いたまま［一覧］を押すと、一覧に入れ替わる。畳んであった一覧も出る", async ({ page }) => {
+    await page.setViewportSize({ width: 744, height: 1133 });
+    await openFirst(page);
+    await page.locator("#sideToggle").click();
+    await expect(page.locator("#msSide")).toBeHidden();
+    await page.locator("#boardToggle").click();
+    await page.locator("#sideToggle").click();
+    await expect(page.locator("#msSide")).toBeVisible();
+    await expect(page.locator("#msBoard")).toBeHidden();
+    await expect(page.locator("#sideToggle")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#boardToggle")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("［提案］を開いたまま回すと、広い段では一覧・本文・右の面が並び、中の段へ戻すと一覧だけ引っこむ。書きかけは残る", async ({ page }) => {
+    await page.setViewportSize({ width: 744, height: 1133 });
+    await openFirst(page);
+    await page.locator("#msEditor").fill("回す前に書いた。\n");
+    await page.locator("#boardToggle").click();
+    await expect(page.locator("#msSide")).toBeHidden();
+    await page.setViewportSize({ width: 1133, height: 744 });
+    await expect(page.locator("#msSide")).toBeVisible();
+    await expect(page.locator("#msBoard")).toBeVisible();
+    await expect(page.locator("#sideToggle")).toHaveAttribute("aria-pressed", "true");
+    await page.setViewportSize({ width: 744, height: 1133 });
+    await expect(page.locator("#msSide")).toBeHidden();
+    await expect(page.locator("#msBoard")).toBeVisible();
+    await expect(page.locator("#sideToggle")).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator("#msEditor")).toHaveValue("回す前に書いた。\n");
+  });
 });
 
 /**
@@ -124,4 +178,22 @@ test("開いた話が、左の話の一覧の見える所に来る（ページ�
   })).toBe(true);
   await fold.click();
   await expect(page.locator("#msLayout")).toHaveAttribute("data-side", "closed");
+});
+
+test("右の面のうしろで開いた話も、一覧に戻したときに見える所に来る", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone-light", "幅は試験の中で替える");
+  const works: Record<string, string> = { "長い作品_確認用/.aiwriter/config.json": JSON.stringify({ workTitle: "長い作品_確認用" }) };
+  for (let n = 1; n <= 20; n++) works[`長い作品_確認用/本文/第${n}話.txt`] = `第${n}話の本文。`;
+  await page.setViewportSize({ width: 675, height: 320 });
+  await openWithWorks(page, "#/works", works);
+  await page.locator(".work-card", { hasText: "長い作品_確認用" }).click();
+  await page.locator(".ep-list .ep").last().click();
+  await expect(page.locator("#msEditor")).toBeVisible();
+  await page.locator("#boardToggle").click();
+  await page.reload();
+  await expect(page.locator("#msEditor")).toBeVisible();
+  await expect(page.locator("#msSide")).toBeHidden();
+  await expect(page.locator('#msSide [aria-current="page"]')).toHaveCount(1);
+  await page.locator("#boardToggle").click();
+  await expect(page.locator('#msSide [aria-current="page"]')).toBeInViewport({ ratio: 0.9 });
 });

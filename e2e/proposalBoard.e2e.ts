@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { FAKE_WORKS, openWithWorks, readFakeFile } from "./support/fakeWorks";
 
 /**
- * **原稿エディターの右の板［提案］**（設計書 4.3。中の段は右からの引き出し、広い段は右の列）。
+ * **原稿エディターの右の板［提案］**（設計書 4.3。中の段は本文と半分ずつ、広い段は右の列）。
  * この話の指摘だけを並べ、［採る］は欄の本文を書き換え（自動保存が書く）、行を押すとその行へ。作品は作り物（`_確認用`）だけ
  */
 const PATH = "灯台守_確認用/本文/第1話 手紙.txt";

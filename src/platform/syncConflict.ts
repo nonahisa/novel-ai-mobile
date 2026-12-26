@@ -5,7 +5,7 @@ import { fetchIncrementally, type RemoteRelation } from "./fetchIncremental";
 import git from "isomorphic-git";
 import { sideFileName } from "novel-ai-assistant/src/core/conflictFile";
 import type { TextFileContent } from "novel-ai-assistant/src/core/textDecode";
-import { decodeBytes } from "../conflictMarks";
+import { decodeBytes } from "novel-ai-assistant/src/core/textDecode";
 import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { FileChangedError, FileExistsError, FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 import type { createGitFs } from "./gitFs";

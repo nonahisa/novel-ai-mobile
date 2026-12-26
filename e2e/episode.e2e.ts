@@ -209,6 +209,30 @@ test.describe("原稿エディター（C）の土台", () => {
     await expect(page.locator(".merge-backdrop")).toHaveCount(0);
   });
 
+  // 2026-12-26 統合 1.35.0 の `core/caretFollow.ts` と照らして見つけた：字の番号のまま戻すと、上に行が足された分だけ別の行へずれ、続けて打った字がそこへ入る
+  for (const line of ["left", "right"] as const) {
+    test(`外の変更と合わせて上に行が足されても、カーソルは書いていた行のまま。続けて打った字もそこへ入る（${line === "left" ? "左" : "右"}の線の欄）`, async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem("novelai.compositionLine", value), line);
+      const base = "一行目の文。\n二行目の文。\n三行目の文。\n四行目の文。\n五行目の文。\n";
+      await openWithWorks(page, "#/works", { ...FAKE_WORKS, [EPISODE]: base });
+      await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+      await page.locator(".ep-list .ep").first().click();
+      const editor = page.locator("#msEditor");
+      await expect(editor).toBeVisible();
+      await page.locator("#orientToggle").click(); // 横書き（右の矢印で1字ずつ進む）
+      await editor.click({ position: { x: 60, y: 20 } });
+      for (let n = 0; n < 8; n += 1) await page.keyboard.press("ArrowLeft");
+      for (let n = 0; n < base.indexOf("三行目") + 3; n += 1) await page.keyboard.press("ArrowRight");
+      await replaceExternally(page, `先に足した行。もう少し長い文。\n${base}`);
+      await page.keyboard.insertText("A");
+      await expect(page.locator("#toast")).toHaveText("外の変更と合わせて保存しました", { timeout: 8000 });
+      await page.keyboard.insertText("B");
+      await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 8000 });
+      await expect.poll(() => readFakeFile(page, EPISODE), { timeout: 8000 }).toContain("B");
+      expect(await readFakeFile(page, EPISODE)).toBe(`先に足した行。もう少し長い文。\n${base.replace("三行目", "三行目AB")}`);
+    });
+  }
+
   test("［横で書く］で横書きへ、押し口は［縦で書く］に替わり、開き直しても覚えている", async ({ page }) => {
     await openEpisode(page);
     const editor = page.locator("#msEditor");

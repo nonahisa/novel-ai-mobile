@@ -1,5 +1,5 @@
 import "./bufferShim";
-import { hasLongMarkerLines } from "../conflictMarks";
+import { hasLongMarkerLines } from "novel-ai-assistant/src/core/conflictMarkers";
 import { gitCache } from "./gitCache";
 import { fetchIncrementally } from "./fetchIncremental";
 import git from "isomorphic-git";

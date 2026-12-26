@@ -1,8 +1,8 @@
 import { hashBytes, sha256Text } from "novel-ai-assistant/src/core/hash";
 import { randomUuid } from "novel-ai-assistant/src/core/runtime";
 import { notifyWorkRecordWritten } from "novel-ai-assistant/src/core/workRecordSignal";
-import type { TextFileContent } from "novel-ai-assistant/src/core/textDecode";
-import { containsConflictMarkers, decodeBytes } from "../conflictMarks";
+import { hasConflictMarkers as containsConflictMarkers } from "novel-ai-assistant/src/core/conflictMarkers";
+import { decodeBytes, type TextFileContent } from "novel-ai-assistant/src/core/textDecode";
 import {
   encodePreservingFormat,
   encodeTextFragment,

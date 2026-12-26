@@ -1122,6 +1122,10 @@ a.menu-item {
   text-align: right;
   white-space: nowrap;
 }
+/* 「未投稿」「直した」の印と、うしろの字数のあいだ */
+.ep .chars > :is([data-unposted], [data-revised]) {
+  margin-inline-end: 8px;
+}
 /* ［書く］の最近書いた話・開いただけの話の行：話の名前の下に作品、右に時刻（2026-12-04 作者の答え B） */
 .ep.recent-ep {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1428,6 +1432,7 @@ a.menu-item {
     width: 50vw;
     height: auto;
     padding-top: calc(8px + env(safe-area-inset-top));
+    padding-right: max(16px, var(--safe-right));
     border-top: 0;
     border-left: 1px solid var(--line);
     border-radius: 14px 0 0 14px;
@@ -2490,7 +2495,8 @@ a.gh-open {
     width: 50%;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 12px 24px;
+    /* 地は画面の端まで。中身は、横向きの電話で右に来る端末のボタンを避ける（2026-12-26 作者の AQUOS） */
+    padding: 0 max(12px, var(--safe-right)) 24px 12px;
     background: var(--surface);
     border-left: 1px solid var(--line);
     box-shadow: -4px 0 16px rgba(0, 0, 0, 0.18);
@@ -2507,6 +2513,7 @@ a.gh-open {
   .ms-layout[data-board="open"] .ms-board {
     position: static;
     width: auto;
+    padding-right: 12px;
     height: calc(100dvh - 52px - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     box-shadow: none;
     grid-column: -2;
@@ -2956,8 +2963,7 @@ html:has(.pull-zone) body {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   background: var(--paper);
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding: env(safe-area-inset-top) var(--safe-right) env(safe-area-inset-bottom) var(--safe-left);
 }
 .note-focus-bar {
   margin: 0;
@@ -3943,6 +3949,8 @@ html:has(.pull-zone) body {
   /* 上のバー（10）より上・真ん中の窓（.dialog-backdrop の 20）より下。上にすると、料金の確認の窓が裏に隠れる */
   z-index: 15;
   box-sizing: border-box;
+  /* 横向きの電話で横に来る端末のボタンを避ける */
+  padding: 0 var(--safe-right) 0 var(--safe-left);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   /* 決めないと、問いの欄の元の幅まで列が広がり、幅 320 で右端が切れた */
@@ -4168,6 +4176,7 @@ html:has(.pull-zone) body {
   }
   .ms-layout:not([data-kb-sides="on"]) > .consult {
     position: static;
+    padding: 0;
     grid-column: 2;
     grid-row: 1;
     height: calc(100dvh - 52px - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));

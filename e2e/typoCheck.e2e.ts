@@ -262,11 +262,11 @@ test.describe("誤字脱字", () => {
     });
     await page.locator('#tabbar [data-tab="proposals"]').click();
     await (await openCheckEntry(page, "typo")).click();
-    await expect(page.locator("#typoSlot")).toContainText("競合が残っていないかを調べられなかったので、始めていません");
+    await expect(page.locator("#typoSlot")).toContainText("競合が残っていないかを確認できませんでした");
     await expect(page.locator("#typoRun")).toHaveCount(0);
 
     await page.evaluate(() => (location.hash = `#/synopsis/${encodeURIComponent("灯台守_確認用")}/${encodeURIComponent("本文/第1話 手紙.txt")}`));
-    await expect(page.locator("#typoSlot")).toContainText("競合が残っていないかを調べられなかったので、始めていません");
+    await expect(page.locator("#typoSlot")).toContainText("競合が残っていないかを確認できませんでした");
   });
 
   test("範囲で選ぶ（2026-11-18 作者の答え）：頭と末を選んで［この範囲を選ぶ］。競合の話は入らない", async ({ page }) => {

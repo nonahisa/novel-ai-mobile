@@ -2464,7 +2464,11 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     const [next, access, conflicts, library] = await Promise.all([
       syncStateOf(store, root),
       syncAccessOf(store, root),
-      conflictsOf(store, root),
+      // 調べられない回に「競合なし・送り済み」と見せない（「状態を読めません」にする。引継ぎ書 392章）
+      conflictsOf(store, root, true).catch((error: unknown) => {
+        noteFailure("競合を調べる", error, { 作品: root });
+        return undefined;
+      }),
       // 書庫か（中に作品がある）。作品一覧を通らずに来ても見分ける（話の行に書庫を作品として渡さない）
       findWorkRoots(store).then(
         (roots) => roots.some((work) => work.startsWith(`${root}/`)),
@@ -2472,11 +2476,11 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
       ),
     ]);
     if (!stillHere()) return;
-    state = next;
+    state = conflicts ? next : "unreadable";
     if (library) knownLibraries.add(root);
     // 書庫の中の作品は、書庫ごと同期するので出さない
     const local = state === undefined && !library && !root.includes("/") && store instanceof CapacitorFileStore;
-    slot.innerHTML = local ? renderLocalOnlyScreen(lastExportLabel(root)) : renderSyncScreen(root, state, access, conflicts, library);
+    slot.innerHTML = local ? renderLocalOnlyScreen(lastExportLabel(root)) : renderSyncScreen(root, state, access, conflicts ?? [], library);
     // 競合を選び終えて取り込んだ結果は、戻ってきたこの画面に出す
     const shown = result ?? takeSyncNotice(root);
     if (shown) slot.querySelector<HTMLElement>("#syncResult")!.textContent = shown;
@@ -2591,7 +2595,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     void run(kind)
       .catch((error: unknown) => {
         noteFailure(kind === "fetch" ? "同期（受け取る）" : "同期（送る）", error);
-        return outcomeText({ kind: "failed", reason: "unknown" });
+        return outcomeText({ kind: "failed", reason: "unknown", ...(kind === "fetch" ? { receiving: true as const } : {}) }, true);
       })
       .then((result) => {
         running = false;

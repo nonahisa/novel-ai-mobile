@@ -31,6 +31,10 @@ describe("調べ（stat）", () => {
     expect(await parent(() => Promise.reject(MISSING)).stat("/a/b.txt")).toBeUndefined();
     await expect(parent(async () => ({ type: "directory", size: 0, mtime: 0 })).stat("/a/b.txt")).rejects.toBe(BROKEN);
   });
+  test("こちらに無い話（親のフォルダーも無い）を読むと ENOENT（受信の下調べが「無い」と分かる。引継ぎ書 392章）", async () => {
+    const backend = device({ readFile: () => Promise.reject(MISSING), stat: () => Promise.reject(MISSING), readdir: () => Promise.reject(MISSING) });
+    await expect(backend.readFile("/a/新しい章/第3話.txt")).rejects.toMatchObject({ code: "ENOENT" });
+  });
   test("読めなかったとき、調べもできなければ、読みの失敗をそのまま投げる（ENOENT にしない）", async () => {
     const readError = new Error("読めない");
     const backend = device({ readFile: () => Promise.reject(readError), stat: () => Promise.reject(BROKEN), readdir: () => Promise.reject(BROKEN) });

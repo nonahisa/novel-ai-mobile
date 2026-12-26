@@ -131,7 +131,8 @@ export { parseEpisodeMetadata } from "novel-ai-assistant/src/core/metadataParser
 export { collectedEpisodeIndexAt, collectedEpisodeStarts, parseCollectedFile } from "novel-ai-assistant/src/core/collectedFile";
 export { isWorkInfoFile } from "novel-ai-assistant/src/core/workInfoFile";
 export { inferChapterHint, toChapterHintNote } from "novel-ai-assistant/src/core/episodeChapterHint";
-export { containsConflictMarkers, decodeBytes } from "./conflictMarks";
+export { hasConflictMarkers as containsConflictMarkers, hasLongMarkerLines } from "novel-ai-assistant/src/core/conflictMarkers";
+export { decodeBytes } from "novel-ai-assistant/src/core/textDecode";
 export { countEpisodeChars, episodeBodyForCount } from "novel-ai-assistant/src/core/episodeCharCount";
 export { addCounts, emptyCounts } from "novel-ai-assistant/src/core/charCount";
 export { compareEpisodes } from "novel-ai-assistant/src/core/episodeOrder";

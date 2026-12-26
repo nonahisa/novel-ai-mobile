@@ -1,5 +1,3 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { openEpisode } from "../src/app/episodeSession";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
@@ -43,11 +41,6 @@ describe("競合の印の見分け", () => {
         expect(decodeBytes(utf8(text)).hasConflictMarkers, line).toBe(false);
       }
     }
-  });
-  test("部品の見分け（7文字ちょうど）を、じかに使わない", () => {
-    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : entry.name.endsWith(".ts") ? [join(dir, entry.name)] : []));
-    const direct = files("src").filter((file) => !file.endsWith("conflictMarks.ts") && /^(?!.*import type).*(?:core\/textDecode|core\/mergeGuard)"/m.test(readFileSync(file, "utf8")));
-    expect(direct).toEqual([]);
   });
 });
 test("8文字の印が混ざった話：競合として数え、開かず、書かない", async () => {

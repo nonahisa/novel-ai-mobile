@@ -72,6 +72,7 @@ import { watchCaretTrace } from "./caretTrace";
 import { createCaretFollow } from "./caretFollow";
 import { createBackdropPainter } from "./leftTcy";
 import { readEpisodeCaret, rememberEpisodeCaret, restoreOffset } from "./episodeCaret";
+import { caretAcross } from "../platform/caretAcross";
 import { markAiOff, pressAiOff, type AiAction, type AiBlock } from "./aiReach";
 import { mountConsultPanel, type ConsultServices } from "./consultPanel";
 import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
@@ -2472,10 +2473,17 @@ export function mountEpisodeScreen(
     if (shown !== session.text()) session.edit(shown);
     // 合わせた本文は、もうファイルにある（待っていた字・変換中の字を移して保存待ちになっていたら、控えは残す）
     else if (from !== undefined && session.status() === "保存済み") void session.discardDraft();
+    // 合わせた本文の中の、いま書いていた所。字の番号のまま戻すと、上に行が足された分だけ別の行へずれ、続けて打った字がそこへ入る
+    const writingAt = from !== undefined && caretTouched ? caretAcross(pane.value(), shown, pane.selection().start) : undefined;
     pane.setText(shown);
     // 板を開いたまま話を開くと、本文より先に板を描いて付箋が0件のまま残る（2026-12-09 iPad 0.9.1）。本文を入れたあとに描き直す
     paintBoard();
-    if (options.initialCaret !== undefined && options.initialCaret <= shown.length) {
+    if (writingAt !== undefined) {
+      // 次の1字が入る前に置く（待つと、そのあいだに打った字が本文の終わりへ入る）
+      if (pane.restoreCaret) pane.restoreCaret(writingAt);
+      else if (host.contains(document.activeElement)) pane.placeCaret(writingAt);
+      noteCaret();
+    } else if (options.initialCaret !== undefined && options.initialCaret <= shown.length) {
       pane.placeCaret(options.initialCaret);
       caretTouched = true;
     } else if (options.workRoot && pane.restoreCaret) {

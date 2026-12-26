@@ -1,4 +1,3 @@
-import { decodeUriEscapes, isPathInside, isUriString } from "novel-ai-assistant/src/core/pathText";
 import { normalizeStorePath } from "./fileStore";
 
 /**
@@ -16,9 +15,9 @@ import { normalizeStorePath } from "./fileStore";
  *   直してきたこと（日本語の符号化・`..` で始まる名前の取り違えなど）がそのまま効く
  *
  * `toUri`・`fromUri` の代わりは `toStorePath`・`fromStorePath`（置き場の相対パスとの往復）。
- * 組み立ては本体の `pathText.ts` をそのまま使う（写さない）。
+ * 組み立ては本体の `pathText.ts` を使う（写さない。名前の `#`・`?`・`%` のために薄く包む。`./pathText.ts`）。
  */
-export * from "novel-ai-assistant/src/core/pathText";
+export * from "./pathText";
 
 export const DEVICE_SCHEME = "novelai-device";
 /** 置き場（`CapacitorFileStore` の根 `works/`）を指す場所 */
@@ -39,13 +38,14 @@ export function fromStorePath(storePath: string): string {
  * **置き場の外は `undefined`**（呼ぶ側が書かずに止める）。パソコンの場所（`C:\...`）・
  * ブラウザ版の場所・`..` で外へ出る場所は、端末では読み書きできない。
  * 外を指す場所を黙って置き場の中へ寄せると、別の話を上書きしうる。
+ *
+ * **`%` は名前の字のまま扱う（符号として解かない）。** 場所は `fromStorePath` と本体の `join` が生の字で組むだけで、符号化した場所は
+ * どこも作らない。解いていたときは、名前に `%41` のある話が、別の話（`A`）を読み書きした（引継ぎ書 393章）
  */
 export function toStorePath(location: string): string | undefined {
-  if (!isUriString(location)) return undefined;
-  const decoded = decodeUriEscapes(location);
-  if (decoded === DEVICE_ROOT || decoded === `${DEVICE_ROOT}/`) return "";
-  if (!isPathInside(DEVICE_ROOT, decoded)) return undefined;
-  const rest = decoded.slice(DEVICE_ROOT.length + 1);
+  if (location === DEVICE_ROOT || location === `${DEVICE_ROOT}/`) return "";
+  if (!location.startsWith(`${DEVICE_ROOT}/`)) return undefined;
+  const rest = location.slice(DEVICE_ROOT.length + 1);
   if (rest.split("/").includes("..")) return undefined;
   return normalizeStorePath(rest);
 }

@@ -14,4 +14,6 @@
  */
 export const SHARED_SUBSTITUTIONS: Readonly<Record<string, string>> = {
   "src/ai/fetchTimeouts": "src/platform/fetchTimeouts.ts",
+  // 端末の場所の名前にある `#`・`?`・`%` を、名前の字のまま扱う
+  "src/core/pathText": "src/platform/pathText.ts",
 };

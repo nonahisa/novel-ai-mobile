@@ -148,8 +148,27 @@ export async function decideEditorProposal(
   author: string | undefined,
   now = new Date()
 ): Promise<void> {
-  await appendLedger(store, workRoot, EDITOR_PROPOSALS_PATH, decisionLinesOf([{ proposalId, time: now.toISOString(), decidedBy: author ?? "", ...(author ? { decidedByLogin: author } : {}), status, note: "" }]));
+  const key = unrecordedKey(workRoot, proposalId);
+  try {
+    await appendLedger(store, workRoot, EDITOR_PROPOSALS_PATH, decisionLinesOf([{ proposalId, time: now.toISOString(), decidedBy: author ?? "", ...(author ? { decidedByLogin: author } : {}), status, note: "" }]));
+  } catch (error) {
+    // ［採る］は、本文を直し終えてから呼ばれる
+    if (status === "accepted") unrecorded.add(key);
+    throw error;
+  }
+  unrecorded.delete(key);
 }
+
+/**
+ * 本文は直したのに、採った決定の行をまだ書けていない提案（アプリを閉じるまで）。もう一度［採る］を押したとき、直す所が見つからなくても、
+ * 決定の行だけを書く。覚えないと「本文が変わった」と断り、直した提案を［見送る］しか残らない（引継ぎ書 393章）
+ */
+const unrecorded = new Set<string>();
+const unrecordedKey = (workRoot: string, proposalId: string) => `${workRoot}\u0000${proposalId}`;
+export const isAppliedUnrecorded = (workRoot: string, proposalId: string): boolean => unrecorded.has(unrecordedKey(workRoot, proposalId));
+/** 採否を書けなかったときの1行 */
+export const decisionFailedText = (workRoot: string, proposalId: string): string =>
+  isAppliedUnrecorded(workRoot, proposalId) ? "本文は直しましたが、採ったことを記録できませんでした。もう一度［採る］を押すと、記録だけをします" : "採否を書けませんでした";
 
 /** 作者が［採る］を押したときの本文（その行の中の直す所だけを替える）。本文が変わっていて見つからなければ undefined */
 export function acceptedText(text: string, proposal: Pick<ProposalView, "line" | "original" | "target" | "suggestion" | "targetOffset">): { text: string; caret: number } | undefined {
@@ -222,7 +241,7 @@ export async function placeDetectedProposal(input: {
 export async function acceptEditorProposalInFile(
   store: FileStore,
   path: string,
-  proposal: PlacedProposal & { time?: string },
+  proposal: PlacedProposal & { id?: string; time?: string },
   workRoot: string
 ): Promise<"applied" | "stale" | "overlap" | "config" | "unsure" | "failed" | { locked: string }> {
   let content;
@@ -238,6 +257,8 @@ export async function acceptEditorProposalInFile(
   const next = acceptProposalCarrying(path, proposal, proposal.time, content.text.replace(/\r\n?/g, "\n"), markers);
   if (next.kind === "configUnreadable") return "config";
   if (next.kind === "unsureTarget") return "unsure";
+  // 前の［採る］で直し終えていて、記録だけが残っている
+  if (next.kind !== "applied" && proposal.id !== undefined && isAppliedUnrecorded(workRoot, proposal.id)) return "applied";
   if (next.kind !== "applied") return next.kind;
   const written = await writeTextFilePreservingFormat(store, path, next.text, content, content.hash);
   // 編集者が校閲中の話（書き込み口の関所が断った）。決定の行は呼ぶ側が足さない

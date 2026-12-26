@@ -48,6 +48,35 @@ function notifyChange(path: string): void {
   }
 }
 
+/** 道ごとの、いちばんあとの書き込みを待つ口（済んだら外す）。置き場の口はいくつも作られるので、口ごとには持たない */
+const turns = new Map<string, Promise<void>>();
+/** 書き込みが返らないとき、次をいつまでも待たせない（保存が止まるほうが困る。待つのをやめても、中身の照らしは今までどおり） */
+export const TURN_WAIT_MS = 10_000;
+
+/**
+ * 同じファイルを書く・消すのを1つずつにする。中身の照らし（`expectedHash`）から名前を替えるまでの隙に2つ重なると、どちらも「読んだときのまま」
+ * と見て、先に書いた字が知らせなく消える（自動保存と、受信・［採る］など。引継ぎ書 393章）。
+ *
+ * 待つ長さは、並んだ時からではなく**前の1つが書き始めてから**数える。並んだ時から数えると、1つめが返らないとき、2つめと3つめが
+ * ほぼ同時に待つのをやめて重なる
+ */
+async function inTurn(path: string, work: () => Promise<void>): Promise<void> {
+  const key = path.normalize("NFC");
+  const before = turns.get(key);
+  let letNext!: () => void;
+  const mine = new Promise<void>((resolve) => (letNext = resolve));
+  turns.set(key, mine);
+  await before;
+  const timer = setTimeout(letNext, TURN_WAIT_MS);
+  try {
+    await work();
+  } finally {
+    clearTimeout(timer);
+    letNext();
+    if (turns.get(key) === mine) turns.delete(key);
+  }
+}
+
 export class CapacitorFileStore implements FileStore {
   /**
    * iOS は一覧で名前を NFD（濁点を分けた形）で返す。版の木・台帳・控えと同じ NFC にそろえる（開くときは形を問わない。
@@ -76,7 +105,7 @@ export class CapacitorFileStore implements FileStore {
 
   async writeFile(path: string, bytes: Uint8Array, options: WriteOptions): Promise<void> {
     try {
-      await this.write(path, bytes, options);
+      await inTurn(this.full(path), () => this.write(path, bytes, options));
     } finally {
       notifyChange(path);
     }
@@ -136,13 +165,15 @@ export class CapacitorFileStore implements FileStore {
   }
 
   async deleteFile(path: string, options: { expectedHash?: string } = {}): Promise<void> {
-    if (await this.missing(path)) throw new FileNotFoundError(path);
-    if (options.expectedHash !== undefined) await this.unchanged(path, options.expectedHash);
-    try {
-      await Filesystem.deleteFile({ path: this.full(path), directory: this.directory });
-    } finally {
-      notifyChange(path);
-    }
+    await inTurn(this.full(path), async () => {
+      if (await this.missing(path)) throw new FileNotFoundError(path);
+      if (options.expectedHash !== undefined) await this.unchanged(path, options.expectedHash);
+      try {
+        await Filesystem.deleteFile({ path: this.full(path), directory: this.directory });
+      } finally {
+        notifyChange(path);
+      }
+    });
     await deletionRecorder?.deleted(normalizeStorePath(path)).catch(() => undefined);
   }
 

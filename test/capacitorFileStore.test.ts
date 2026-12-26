@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** 端末の口：「無い」と「在るのに調べられない」を分ける（2026-12-23）。端末の部品は偽物 */
-const device = vi.hoisted(() => ({ files: new Map<string, string>(), statError: undefined as unknown, readError: undefined as unknown, dirError: undefined as unknown, emptyDir: false, replaced: [] as { from: string; to: string; target?: string }[], replaceError: undefined as unknown, touched: [] as string[] }));
+const device = vi.hoisted(() => ({ files: new Map<string, string>(), statError: undefined as unknown, readError: undefined as unknown, dirError: undefined as unknown, emptyDir: false, replaced: [] as { from: string; to: string; target?: string }[], replaceError: undefined as unknown, touched: [] as string[], hangOnce: false }));
 const missing = () => Object.assign(new Error("'stat' failed because file does not exist."), { code: "OS-PLUG-FILE-0008" });
 vi.mock("@capacitor/core", () => ({
   Capacitor: { getPlatform: () => "ios", isNativePlatform: () => true },
@@ -28,7 +28,13 @@ vi.mock("@capacitor/filesystem", () => ({
       if (!device.files.has(path)) throw missing();
       return { data: device.files.get(path) };
     },
-    writeFile: async ({ path, data }: { path: string; data: string }) => void device.files.set(path, data),
+    writeFile: async ({ path, data }: { path: string; data: string }) => {
+      if (device.hangOnce) {
+        device.hangOnce = false;
+        await new Promise(() => undefined);
+      }
+      device.files.set(path, data);
+    },
     mkdir: async () => undefined,
     // 端末の部品の名前の変更は、置き先を消してから替える2手。使ってはいけない
     rename: async ({ to }: { to: string }) => void device.touched.push(`rename ${to}`),
@@ -46,8 +52,9 @@ vi.mock("@capacitor/filesystem", () => ({
     },
   },
 }));
-const { CapacitorFileStore } = await import("../src/platform/capacitorFileStore");
-const { FileExistsError, FileNotFoundError } = await import("../src/platform/fileStore");
+const { CapacitorFileStore, TURN_WAIT_MS } = await import("../src/platform/capacitorFileStore");
+const { hashBytes } = await import("novel-ai-assistant/src/core/hash");
+const { FileChangedError, FileExistsError, FileNotFoundError } = await import("../src/platform/fileStore");
 
 const RECORD = "灯台守_確認用/記録が.json";
 const BUSY = Object.assign(new Error("'stat' failed with: いま開けません"), { code: "OS-PLUG-FILE-0013" });
@@ -118,5 +125,57 @@ describe("端末の置き場", () => {
     device.statError = undefined;
     await expect(store.writeFile(RECORD, new Uint8Array([98]), { mode: "create" })).rejects.toBeInstanceOf(FileExistsError);
     expect(device.files.get(`works/${RECORD}`)).toBe(btoa("a"));
+  });
+});
+
+describe("同じファイルへの書き込みは1つずつ（引継ぎ書 393章）", () => {
+  const read = new Uint8Array([97]);
+  const over = (byte: number) => new CapacitorFileStore().writeFile(RECORD, new Uint8Array([byte]), { mode: "overwrite", expectedHash: hashBytes(read) });
+  it("同じ中身を読んだ2つが重なったら、先の1つだけが書け、あとは「変わっていた」と断る（先の字が黙って消えない）", async () => {
+    const [first, second] = await Promise.allSettled([over(98), over(99)]);
+    expect(first.status).toBe("fulfilled");
+    expect((second as PromiseRejectedResult).reason).toBeInstanceOf(FileChangedError);
+    expect(device.files.get(`works/${RECORD}`)).toBe(btoa("b"));
+  });
+  it("書き込みと削除が重なっても、書いたばかりの字を消さない", async () => {
+    const [, gone] = await Promise.allSettled([over(98), store.deleteFile(RECORD, { expectedHash: hashBytes(read) })]);
+    expect((gone as PromiseRejectedResult).reason).toBeInstanceOf(FileChangedError);
+    expect(device.files.get(`works/${RECORD}`)).toBe(btoa("b"));
+  });
+  it("1つめが返らないとき、待っていた2つめと3つめは重ならない（2つめが済んでから3つめが照らす）", async () => {
+    vi.useFakeTimers();
+    try {
+      device.hangOnce = true;
+      void over(98).catch(() => undefined);
+      const second = over(99);
+      await vi.advanceTimersByTimeAsync(5);
+      const third = over(100);
+      const results = Promise.allSettled([second, third]);
+      await vi.advanceTimersByTimeAsync(TURN_WAIT_MS * 2);
+      const [two, three] = await results;
+      expect(two.status).toBe("fulfilled");
+      expect((three as PromiseRejectedResult).reason).toBeInstanceOf(FileChangedError);
+      expect(device.files.get(`works/${RECORD}`)).toBe(btoa("c"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("前の書き込みがしくじっても、次は書ける。前が返らないときも、待つのをやめて書く", async () => {
+    device.replaceError = new Error("置けない（作り物）");
+    await expect(over(98)).rejects.toThrow("置けない");
+    device.replaceError = undefined;
+    vi.useFakeTimers();
+    try {
+      device.hangOnce = true;
+      void over(98).catch(() => undefined);
+      const next = over(99);
+      await vi.advanceTimersByTimeAsync(TURN_WAIT_MS - 1);
+      expect(device.files.get(`works/${RECORD}`)).toBe(btoa("a"));
+      await vi.advanceTimersByTimeAsync(1);
+      await next;
+      expect(device.files.get(`works/${RECORD}`)).toBe(btoa("c"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

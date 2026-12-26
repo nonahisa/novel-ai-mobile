@@ -72,7 +72,7 @@ import { readRevisedEpisodes, readUnpostedEpisodes } from "../platform/postingUn
 import { classifyWorks, isEditorWork, readEditorMode, readEditorShareEnabled, rememberEditorWork } from "../platform/editorWorkspace";
 import { joinAsEditor, joinResultText, readInvitations } from "../platform/editorJoin";
 import { EDITING_HOME_FOLDER, EDITOR_SHARE_MANIFEST_FILE, LEDGER_DIRECTORY, describeDecisionCounts, describeLockRange, isOpinionOnly, reviewRangeNotifyFailedMessage, reviewRangeStartedMessage, summarizeDecisions, type ProposalView } from "../shared";
-import { EDITOR_PROPOSALS_PATH, acceptEditorProposalInFile, acceptMarkersFor, decideEditorProposal, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
+import { EDITOR_PROPOSALS_PATH, acceptEditorProposalInFile, acceptMarkersFor, decideEditorProposal, decisionFailedText, placeDetectedProposal, readEditorProposals } from "../platform/editorProposals";
 import { collectNoteGroups, renderNoteFocus, renderNoteGroups, type NoteGroup } from "./noteTab";
 import { nextAction } from "../platform/githubCommitApi";
 import { copyRepoOf, mergeCopyLedgers, newProposalCount, readAuthorProposals, readCopyFile, readCopyLedgers, readEditingSite, unreturnedDecisionCount } from "../platform/editorCopy";
@@ -3838,7 +3838,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       })()
         .catch((error: unknown) => {
           noteFailure("編集者の提案の採否", error);
-          toast("採否を書けませんでした");
+          void tell(decisionFailedText(root, decide.dataset.editorProposal!));
         })
         .finally(() => {
           busy = false;

@@ -203,6 +203,35 @@ describe("編集部へ渡す", () => {
     expect(copy.empty).toBe(true);
   });
 
+  it("本文のフォルダーが空の一覧で返っても、端末に在る話を写しから消さずに止める（引継ぎ書 393章）", async () => {
+    const copy = new CopyGitHub();
+    await copy.setup();
+    const store = await workStore({ ".aiwriter/config.json": JSON.stringify({ workTitle: "灯台守の手紙_確認用" }), "本文/第1話.txt": "一\n", "本文/続き/第2話.txt": "二\n" });
+    expect((await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch })).ok).toBe(true);
+    const real = store.listEntries.bind(store);
+    store.listEntries = async (path) => (path.endsWith("続き") ? [] : real(path));
+    expect(await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: false, fetcher: copy.fetch })).toEqual({ ok: false, failure: { kind: "unlisted" } });
+    expect((await copy.gh.files())["本文/続き/第2話.txt"]).toBe("二\n");
+  });
+
+  it("覚えた写しの記録を1回読めなくても、写しを2つ作らない（引継ぎ書 393章）", async () => {
+    const copy = new CopyGitHub();
+    await copy.setup();
+    const store = await workStore({ "本文/第1話.txt": "一\n" });
+    expect((await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch })).ok).toBe(true);
+    const real = store.readFile.bind(store);
+    for (const failAt of [1, 2]) {
+      copy.created = false;
+      let count = 0;
+      store.readFile = async (path) => {
+        if (path.endsWith("/editing.json") && ++count === failAt) throw new Error("読めない（作り物）");
+        return real(path);
+      };
+      await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch }).catch(() => undefined);
+      expect(copy.created).toBe(false);
+    }
+  });
+
   it("写しが無く、作らない（採否を返す）ときは止める", async () => {
     const copy = new CopyGitHub();
     await copy.setup();

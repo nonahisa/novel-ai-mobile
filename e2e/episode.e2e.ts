@@ -52,6 +52,18 @@ test.describe("原稿エディター（C）の土台", () => {
     expect(await listFakeFiles(page, "灯台守_確認用/本文/.novelai-recovery")).toEqual([]);
   });
 
+  test("名前に `%41` のある話を一覧から開くと、その話に書く（符号を解いた名前の、隣の話に触れない。引継ぎ書 393章）", async ({ page }) => {
+    const folder = "灯台守_確認用/本文";
+    await openWithWorks(page, `#/work/${encodeURIComponent("灯台守_確認用")}`, { ...FAKE_WORKS, [`${folder}/第8話 %41.txt`]: "符号の話\n", [`${folder}/第8話 A.txt`]: "別の話\n" });
+    await page.locator(".ep-list .ep", { hasText: "%41" }).click();
+    const editor = page.locator("#msEditor");
+    await expect(editor).toHaveValue("符号の話\n");
+    await editor.fill("符号の話を直した\n");
+    await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 5000 });
+    await expect.poll(() => readFakeFile(page, `${folder}/第8話 %41.txt`)).toBe("符号の話を直した\n");
+    expect(await readFakeFile(page, `${folder}/第8話 A.txt`)).toBe("別の話\n");
+  });
+
   test("打つと「保存待ち」、止めて2秒で保存して「保存済み」。最初の保存で退避を1つ取る", async ({ page }) => {
     await openEpisode(page);
     const editor = page.locator("#msEditor");

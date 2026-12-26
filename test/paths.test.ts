@@ -38,9 +38,12 @@ describe("置き場の相対パスとの往復", () => {
     expect(path.toStorePath(path.fromStorePath(""))).toBe("");
   });
 
-  test("符号化された日本語（%E4…）も、同じ置き場のパスに戻る", () => {
-    const encoded = `novelai-device:/works/${encodeURIComponent("作品_確認用")}/${encodeURIComponent("第1話.txt")}`;
-    expect(path.toStorePath(encoded)).toBe("作品_確認用/第1話.txt");
+  test("名前の `%` は字のまま（符号として解くと、別の話を読み書きする。引継ぎ書 393章）", () => {
+    for (const name of ["第1話 %41.txt", "第2話 100%.txt", "第3話 50%20代.txt", "第4話 %E3%81%82.txt", "第5話 %2F.txt"]) {
+      const store = `作品_確認用/本文/${name}`;
+      expect(path.toStorePath(path.fromStorePath(store))).toBe(store);
+      expect(path.toStorePath(path.join(work, "本文", name))).toBe(store);
+    }
   });
 
   test("置き場の外は読み書きしない（`undefined`）", () => {

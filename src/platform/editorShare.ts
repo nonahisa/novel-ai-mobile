@@ -6,6 +6,7 @@ import {
   LEDGER_DIRECTORY,
   SHARED_FILES,
   editingSiteFileText,
+  parseEditingSite,
   editorLockedFiles,
   hasLockedUnder,
   isInsideRecoveryDirectory,
@@ -21,9 +22,10 @@ import {
   type GithubRepoRef,
 } from "../shared";
 import { bytesToBase64 } from "./capacitorFileStore";
-import { EDITING_SITE_PATH, copyRepoOf, readEditingSite } from "./editorCopy";
+import { EDITING_SITE_PATH, copyRepoOf } from "./editorCopy";
 import { LOCKS_PATH } from "./editorLedger";
 import { EDITOR_PROPOSALS_PATH } from "./editorProposals";
+import { decodeBytes } from "../shared";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import { GITHUB_API, pushViaGitHubApi, type ApiFetch, type CommitIdentity, type FileChange } from "./githubCommitApi";
 import { readWorkLayout, scanWorkFolder, type ScanOptions } from "./workScan";
@@ -52,6 +54,8 @@ export type ShareFailure =
   | { kind: "too_large"; path: string }
   | { kind: "site_unreadable" }
   | { kind: "no_copy" }
+  /** 作品のファイルを全部は並べられなかった（読めなかった話を写しから消さないように止めた） */
+  | { kind: "unlisted" }
   | { kind: "unknown"; detail?: string };
 
 export type ShareResult =
@@ -222,10 +226,12 @@ export async function shareWithEditor(deps: ShareDeps): Promise<ShareResult> {
   const { store, workRoot } = deps;
   const now = deps.now ?? new Date();
   const siteBytes = await readIfAny(store, joinStorePath(workRoot, EDITING_SITE_PATH));
-  const siteRecord = parseEditingSiteRecord(siteBytes ? new TextDecoder().decode(siteBytes) : "");
+  const siteText = siteBytes ? decodeBytes(siteBytes).text : "";
+  const siteRecord = parseEditingSiteRecord(siteText);
   // 壊れた記録は書き換えずに止める（本体と同じ。直すのは作者）
   if (!siteRecord) return { ok: false, failure: { kind: "site_unreadable" } };
-  const site = await readEditingSite(store, workRoot);
+  // 上で読めた中身から（もう一度読んで失敗すると、覚えた写しが無いとみなして2つ目を作る）
+  const site = parseEditingSite(siteText);
   const layout = await readWorkLayout(store, workRoot);
   let ref = copyRepoOf(site);
   let created = false;
@@ -303,6 +309,8 @@ async function writeSite(store: FileStore, workRoot: string, record: Record<stri
   await store.writeFile(path, bytes, { mode: "create" });
 }
 
+const UNLISTED = "unlisted";
+
 /** 写しへ送る変更を組む（読むだけ。送らない） */
 export async function planShare(
   deps: Pick<ShareDeps, "store" | "workRoot" | "scanOptions">,
@@ -341,6 +349,13 @@ export async function planShare(
   try {
     // 原稿の置き場は、話の一覧と同じ決め方で（設定が `本文` でも原稿が直下にある作品がある。本体の `resolveManuscriptDir`）
     const work = await scanWorkFolder(store, workRoot, deps.scanOptions);
+    // 読めないフォルダーのある一覧で比べると、読めなかった話を写しから消す
+    if (work.unreadable) return { failure: { kind: "unlisted" } };
+    /** 一覧に出なかった物を写しから消す前に、端末に本当に無いかを1つずつ確かめる（端末は、開けなかったフォルダーも空の一覧で返す） */
+    const removeMissing = async (relative: string): Promise<void> => {
+      if (remote.has(relative) && !isInsideRecoveryDirectory(relative) && (await readIfAny(store, joinStorePath(workRoot, relative)))) throw new Error(UNLISTED);
+      remove(relative);
+    };
     const manuscriptAtRoot = work.manuscriptAtRoot === true || layout.manuscript === workRoot;
     const directories = replacedDirectories(rel(layout.manuscript) || ".", rel(layout.settings) || ".").filter((dir) => dir !== "." && !(manuscriptAtRoot && dir === "."));
     for (const directory of directories) {
@@ -351,7 +366,7 @@ export async function planShare(
       for (const path of remote.keys()) {
         if (!path.startsWith(`${directory}/`) || localSet.has(path)) continue;
         if (lockedHere && isLockedFile(locked, path)) continue;
-        remove(path);
+        await removeMissing(path);
       }
       for (const path of local) {
         if (isLockedFile(locked, key(path))) {
@@ -385,6 +400,7 @@ export async function planShare(
     }
     await put(MANIFEST_PATH, new TextEncoder().encode(shareManifestText(nextShareManifest(rootKeys, previous, locked))));
   } catch (error) {
+    if (error instanceof Error && error.message === UNLISTED) return { failure: { kind: "unlisted" } };
     const path = (error as { path?: unknown }).path;
     if (error instanceof Error && error.message === "too_large" && typeof path === "string") return { failure: { kind: "too_large", path } };
     throw error;
@@ -407,6 +423,8 @@ export function shareFailureText(failure: ShareFailure): string {
       return `${failure.path} が 100MB を超えているので、GitHub へ送れません`;
     case "site_unreadable":
       return ".aiwriter/editing.json が読めないので、書き換えずに止めました。パソコンで開いて直してください";
+    case "unlisted":
+      return "作品のファイルを全部は読めなかったので、渡していません。もう一度押してください";
     case "no_copy":
       return "まだ編集部へ渡していない作品です";
     case "unknown":

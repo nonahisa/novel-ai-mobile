@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { applyFindingCarrying } from "../src/platform/sameLine";
-import { EDITOR_PROPOSALS_PATH, acceptEditorProposalInFile, handPlaceOf, placeDetectedProposal, placeHandProposal, readEditorProposals } from "../src/platform/editorProposals";
+import { EDITOR_PROPOSALS_PATH, acceptEditorProposalInFile, decideEditorProposal, decisionFailedText, handPlaceOf, placeDetectedProposal, placeHandProposal, readEditorProposals } from "../src/platform/editorProposals";
 
 /**
  * 編集者の提案を、届いたときの行の文で当てる（本体 1.15.8。統合 #128・作者の決定 2026-12-10「厳しくする」「控えの道を外す」
@@ -151,4 +151,23 @@ describe("［採る］：届いたときの行を探して当てる", () => {
     expect(await env.accept(id)).toBe("applied");
     expect(await env.body()).toBe(BODY.replace("姉", "兄"));
   });
+});
+
+it("［採る］で本文は直ったのに記録を書けなかった：もう一度押すと、本文に二度当てずに記録だけをする（引継ぎ書 393章）", async () => {
+  const env = setup(BODY);
+  const { id } = await env.place("姉", "姉さん");
+  expect(await env.accept(id)).toBe("applied");
+  const after = await env.body();
+  const real = env.store.writeFile.bind(env.store);
+  env.store.writeFile = async () => Promise.reject(new Error("書けない（作り物）"));
+  await expect(decideEditorProposal(env.store, WORK, id, "accepted", "sakka")).rejects.toThrow("書けない");
+  expect(decisionFailedText(WORK, id)).toContain("本文は直しましたが");
+  env.store.writeFile = real;
+  expect(await env.accept(id)).toBe("applied");
+  expect(await env.body()).toBe(after);
+  await decideEditorProposal(env.store, WORK, id, "accepted", "sakka");
+  expect((await readEditorProposals(env.store, WORK)).find((view) => view.id === id)?.status).toBe("accepted");
+  // 記録できたら覚えを消す（本文が変わったあとの［採る］は、今までどおり断る）
+  expect(await env.accept(id)).not.toBe("applied");
+  expect(decisionFailedText(WORK, id)).toBe("採否を書けませんでした");
 });

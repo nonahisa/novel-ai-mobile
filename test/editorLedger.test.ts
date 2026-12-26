@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
-import { LOCKS_PATH, locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../src/platform/editorLedger";
+import { EDITOR_PROPOSALS_PATH, EDIT_HISTORY_PATH } from "../src/platform/editorProposals";
+import { FileChangedError } from "../src/platform/fileStore";
+import { LOCKS_PATH, appendLedger, locksHeldBy, readWorkLocks, releaseLockAsAuthor, releaseOwnLocks, takeReviewLocks } from "../src/platform/editorLedger";
 import { editorLockOf } from "../src/platform/reviewLockGate";
 
 /**
@@ -69,4 +71,32 @@ it("鍵の台帳が在るのに読めなければ、「外した」ことにせ�
   store.putExternally("w/.aiwriter/locks.jsonl", new Uint8Array());
   store.readFile = async () => Promise.reject(new Error("読めない（作り物）"));
   await expect(releaseOwnLocks(store, "w", "henshu")).rejects.toThrow("読めない（作り物）");
+});
+
+describe.each([EDITOR_PROPOSALS_PATH, LOCKS_PATH, EDIT_HISTORY_PATH])("書く直前の照らし：%s", (relative) => {
+  const path = `${WORK}/${relative}`;
+  const line = (id: string) => `${JSON.stringify({ id })}\n`;
+  /** 読んだあと、書く前に、外から1行足される（`times` 回） */
+  const racing = async (times: number) => {
+    const store = new MemoryFileStore();
+    store.putExternally(path, new TextEncoder().encode(line("前から")));
+    const real = store.readFile.bind(store);
+    let left = times;
+    store.readFile = async (asked) => {
+      const bytes = await real(asked);
+      if (asked === path && left-- > 0) store.putExternally(path, new Uint8Array([...bytes, ...new TextEncoder().encode(line(`外から${left}`))]));
+      return bytes;
+    };
+    return { store, ids: () => new TextDecoder().decode(store.peek(path)).trim().split("\n").map((one) => (JSON.parse(one) as { id: string }).id) };
+  };
+  it("そのあいだに外から足された行を消さず、読み直して足す", async () => {
+    const { store, ids } = await racing(1);
+    await appendLedger(store, WORK, relative, [{ id: "こちら" }]);
+    expect(ids()).toEqual(["前から", "外から0", "こちら"]);
+  });
+  it("2回続けて足されたら、書かずに投げる（外から足された行は残る）", async () => {
+    const { store, ids } = await racing(2);
+    await expect(appendLedger(store, WORK, relative, [{ id: "こちら" }])).rejects.toBeInstanceOf(FileChangedError);
+    expect(ids()).toEqual(["前から", "外から1", "外から0"]);
+  });
 });

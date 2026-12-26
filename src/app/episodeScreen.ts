@@ -52,7 +52,7 @@ import { reviewLockNoticeFor } from "../platform/reviewLockGate";
 import { wantsOwnKeyboard } from "./kanaKeys";
 import { mountOwnKeyboard } from "./ownKeyboard";
 import { mountOwnKeyboardPane } from "./ownKeyboardPane";
-import { acceptMarkersFor, decideEditorProposal, handPlaceOf, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
+import { acceptMarkersFor, decideEditorProposal, decisionFailedText, handPlaceOf, isAppliedUnrecorded, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
 import { isOpinionOnlyAnswer, quoteHandTarget, type HandProposalKind } from "../shared";
 import { readGithubUser } from "./githubScreen";
 import { DEFAULT_MEMO_MARKERS, mergeReadingSpans, notationModeFor, parseMemos, postingSiteInfo, type MemoMarkers, type PostingSiteId, type ProposalView } from "../shared";
@@ -1765,14 +1765,19 @@ export function mountEpisodeScreen(
           if (reviewLock) return void tell(reviewLock.refusal);
           // 届いたときの行を探して当てる。同じ行の片方を先に採っていたら、控えから原文を付け替える（`sameLine.ts`。重なれば当てずに残す）
           const next = acceptProposalCarrying(path, proposal, proposal.time, pane.value(), markers);
-          if (next.kind === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
-          if (next.kind === "configUnreadable") return void tell(CONFIG_UNREADABLE_REASON);
-          if (next.kind === "unsureTarget") return void tell(UNSURE_TARGET_REASON);
-          if (next.kind !== "applied") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
-          const caret = next.offset + proposal.suggestion.length;
-          pane.apply({ text: next.text, selStart: caret, selEnd: caret });
-          // 控えるのは、欄へ入ったのを確かめてから
-          if (pane.value() === next.text) recordLineChange(path, next.change);
+          // 前の［採る］で直し終えていて、記録だけが残っているなら、当てずに下で記録する
+          if (next.kind !== "applied" && !isAppliedUnrecorded(workRoot, proposal.id)) {
+            if (next.kind === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
+            if (next.kind === "configUnreadable") return void tell(CONFIG_UNREADABLE_REASON);
+            if (next.kind === "unsureTarget") return void tell(UNSURE_TARGET_REASON);
+            return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
+          }
+          if (next.kind === "applied") {
+            const caret = next.offset + proposal.suggestion.length;
+            pane.apply({ text: next.text, selStart: caret, selEnd: caret });
+            // 控えるのは、欄へ入ったのを確かめてから
+            if (pane.value() === next.text) recordLineChange(path, next.change);
+          }
         }
         const author = readGithubUser(globalThis.localStorage)?.login;
         await decideEditorProposal(store, workRoot, proposal.id, status, author);
@@ -1780,7 +1785,7 @@ export function mountEpisodeScreen(
         paintBoard();
         options.toast(status === "accepted" ? "採りました" : status === "rejected" ? "見送りました" : "読んだ印を付けました");
       })()
-        .catch(() => options.toast("採否を書けませんでした"))
+        .catch(() => tell(decisionFailedText(workRoot, proposal.id)))
         .finally(() => {
           deciding = false;
         });

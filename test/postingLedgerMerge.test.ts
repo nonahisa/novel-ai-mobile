@@ -249,8 +249,8 @@ describe("両方の印を残す", () => {
     expect(merged.posts).toEqual([post(1, 1, { answeredAlone: true })]);
   });
   test("同じ話の印は1件に。実際に投稿した印を「もう出している」の答えより優先し、番号は残す", () => {
-    const merged = merge(ledger([post(1, 1), post(2, 5)]), ledger([post(1, 1), post(2, 9, { importedBaseline: true, answeredAlone: true, siteEpisodeId: "22" })]));
-    expect(merged.posts).toEqual([post(1, 1), post(2, 5, { siteEpisodeId: "22" })]);
+    const merged = merge(ledger([post(1, 1), post(2, 5)]), ledger([post(1, 1), post(2, 9, { importedBaseline: true, answeredAlone: true, siteEpisodeId: "22", siteEpisodeIdChecked: "22" })]));
+    expect(merged.posts).toEqual([post(1, 1), post(2, 5, { siteEpisodeId: "22", siteEpisodeIdChecked: "22" })]);
   });
   test("こちらで話の名前を替え、別の話に印を付けた：あちらで届いた番号は、新しい名前の印に付く", () => {
     const named = (extra: object = {}) => ({ ...post(1, 1, extra), episodePath: "本文/第1話_手紙.txt" });

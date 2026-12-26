@@ -1,3 +1,4 @@
+import { undecidedSet } from "./undecidedSet";
 import { decideFeatureAI, paidUsageNotice, type MemoMarkers } from "../shared";
 import { readAiChoices } from "../platform/aiAssignment";
 import { CLOUD_PROVIDERS } from "../platform/aiKeys";
@@ -277,7 +278,7 @@ export function mountConsultPanel(element: HTMLElement, deps: ConsultPanelDeps):
         readWorkLayout(deps.store, deps.root),
         scanWorkFolder(deps.store, deps.root),
         deps.settings(),
-        deps.undecidedConflicts(),
+        undecidedSet(deps.undecidedConflicts),
       ]);
       const ground = await readConsultGround(deps.store, layout.settings);
       const usable = await loadUsableAis({ vault: deps.vault, machines: localMachinesOf(settings) });
@@ -293,7 +294,7 @@ export function mountConsultPanel(element: HTMLElement, deps: ConsultPanelDeps):
         usable,
         settings,
         choice: choice && usable.has(choice.provider) ? { provider: choice.provider as AiProviderId, model: choice.model } : undefined,
-        problem: scanned?.hasConflictMarkers === true || undecided.includes(deps.path) ? CONSULT_CONFLICT_REASON : undefined,
+        problem: scanned?.hasConflictMarkers === true || undecided.has(deps.path) ? CONSULT_CONFLICT_REASON : undefined,
       };
     } catch (error) {
       if (current !== run || destroyed) return;

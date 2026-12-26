@@ -142,7 +142,7 @@ import {
   type SyncOutcome,
 } from "../platform/workSyncRun";
 import { REMOTE_QUESTIONS, REMOTE_QUESTION_BUTTONS, type RewoundKind } from "../platform/rewoundRemote";
-import { listDeleted, planRestore, restoreDeleted } from "../platform/restoreDeleted";
+import { listDeleted, planRestore, restoreDeleted, restoredText } from "../platform/restoreDeleted";
 import { rescueLostFiles, rescueQuestion, type RescueResult } from "../platform/rescueLost";
 import { noteFailure } from "../platform/failureLog";
 import { mountIssueReportScreen } from "./issueReportScreen";
@@ -2446,7 +2446,9 @@ async function restoreInto(store: FileStore, root: string, paths: readonly strin
   // 戻した分を「書いた字」に数えない・一覧を数え直す（受信のあとと同じ）
   if (restored.length > 0) await afterIntegrated(store, root.split("/")[0]!)({ kind: "fetched" });
   if (failed.length > 0) noteFailure("無くなった話を戻す", "戻せなかった", { 作品: root, 数: String(failed.length) });
-  return [`${restored.length}件を戻しました`, ...(failed.length > 0 ? [`${failed.length}件は戻せませんでした`] : []), ...(plan.later.length > 0 ? [`${plan.later.length}件は［あとで］なので戻していません`] : []), ...(stuck.length > 0 ? [`${stuck.length}件は、端末に残っている中身を読めないか書けないので、戻していません。もう一度押してください`] : []), "まだ送信していません"].join("。");
+  // 数えられなければ、送っていない変更が在るほうで言う
+  const left = countedState(await syncStateOf(store, root));
+  return restoredText({ restored: restored.length, failed: failed.length, later: plan.later.length, stuck: stuck.length }, !left || left.unsent.length > 0 || left.otherCount > 0);
 }
 
 /**
@@ -2462,7 +2464,11 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     const [next, access, conflicts, library] = await Promise.all([
       syncStateOf(store, root),
       syncAccessOf(store, root),
-      conflictsOf(store, root),
+      // 調べられない回に「競合なし・送り済み」と見せない（「状態を読めません」にする。引継ぎ書 392章）
+      conflictsOf(store, root, true).catch((error: unknown) => {
+        noteFailure("競合を調べる", error, { 作品: root });
+        return undefined;
+      }),
       // 書庫か（中に作品がある）。作品一覧を通らずに来ても見分ける（話の行に書庫を作品として渡さない）
       findWorkRoots(store).then(
         (roots) => roots.some((work) => work.startsWith(`${root}/`)),
@@ -2470,11 +2476,11 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
       ),
     ]);
     if (!stillHere()) return;
-    state = next;
+    state = conflicts ? next : "unreadable";
     if (library) knownLibraries.add(root);
     // 書庫の中の作品は、書庫ごと同期するので出さない
     const local = state === undefined && !library && !root.includes("/") && store instanceof CapacitorFileStore;
-    slot.innerHTML = local ? renderLocalOnlyScreen(lastExportLabel(root)) : renderSyncScreen(root, state, access, conflicts, library);
+    slot.innerHTML = local ? renderLocalOnlyScreen(lastExportLabel(root)) : renderSyncScreen(root, state, access, conflicts ?? [], library);
     // 競合を選び終えて取り込んだ結果は、戻ってきたこの画面に出す
     const shown = result ?? takeSyncNotice(root);
     if (shown) slot.querySelector<HTMLElement>("#syncResult")!.textContent = shown;
@@ -2487,7 +2493,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
         種別: outcome.kind === "failed" ? outcome.reason : outcome.kind,
       });
     }
-    return outcomeText(outcome);
+    return outcomeText(outcome, true);
   };
   const run = async (kind: "fetch" | "send"): Promise<string> => {
     const token = await secretVault().get(GITHUB_TOKEN_SECRET);
@@ -2589,7 +2595,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     void run(kind)
       .catch((error: unknown) => {
         noteFailure(kind === "fetch" ? "同期（受け取る）" : "同期（送る）", error);
-        return outcomeText({ kind: "failed", reason: "unknown" });
+        return outcomeText({ kind: "failed", reason: "unknown", ...(kind === "fetch" ? { receiving: true as const } : {}) }, true);
       })
       .then((result) => {
         running = false;

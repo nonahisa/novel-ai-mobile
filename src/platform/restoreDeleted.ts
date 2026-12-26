@@ -108,6 +108,17 @@ export function planRestore(repo: string, paths: readonly string[], rescued: Res
   return plan;
 }
 
+/** 戻したあとの1行。`unsent`：送っていない変更が残っているか（前に同期した中身で戻しただけなら、送る物は無い） */
+export function restoredText(count: { restored: number; failed: number; later: number; stuck: number }, unsent: boolean): string {
+  return [
+    `${count.restored}件を戻しました`,
+    ...(count.failed > 0 ? [`${count.failed}件は戻せませんでした`] : []),
+    ...(count.later > 0 ? [`${count.later}件は［あとで］なので戻していません`] : []),
+    ...(count.stuck > 0 ? [`${count.stuck}件は、端末に残っている中身を読めないか書けないので、戻していません。もう一度押してください`] : []),
+    ...(unsent ? ["まだ送信していない変更があります"] : []),
+  ].join("。");
+}
+
 export interface RestoreResult {
   restored: string[];
   /** 戻せなかった物（書けない・その間に在るようになった） */

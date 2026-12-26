@@ -653,3 +653,32 @@ describe("台帳を両側が足したときの受信（編集部と作者が同�
     expect(await read(LEDGER)).toBe('{"id":"a"}\n{"id":"b"}\n{"id":"mine"}\n');
   });
 });
+
+test("同期の画面の中では、いまいる画面の名前を言わない（引継ぎ書 392章）", () => {
+  const outcomes = [{ kind: "rewritten" }, { kind: "mass_delete", found: { stories: ["本文/第1話.txt"], others: [] } }] as unknown as Parameters<typeof outcomeText>[0][];
+  for (const outcome of outcomes) {
+    expect(outcomeText(outcome)).toContain("同期の画面");
+    expect(outcomeText(outcome, true)).not.toContain("同期の画面");
+    expect(outcomeText(outcome, true)).toContain("もう一度［GitHub");
+  }
+});
+
+test("受信の下調べで話を1回読めなかったら、何も動かさずに止まる（自動の受信も）。もう一度で受け取れる（引継ぎ書 392章）", async () => {
+  for (const extra of [{}, { fastForwardOnly: true }]) {
+    const { gh, fs, fetch, read } = await setup();
+    await gh.commitFiles({ "本文/第1話 手紙.txt": "一。パソコンで\n", "新しい章/第3話.txt": "三\n" });
+    const head = await git.resolveRef({ fs, dir: DIR, ref: "HEAD" });
+    const real = fs.promises.readFile.bind(fs.promises);
+    let left = 1;
+    fs.promises.readFile = (async (...args: Parameters<typeof real>) => {
+      if (args[0] === `${DIR}/本文/第1話 手紙.txt` && left-- > 0) throw new Error("読めない（作り物）");
+      return real(...args);
+    }) as typeof fs.promises.readFile;
+    await expect(fetch(extra)).rejects.toThrow("読めない");
+    expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(head);
+    expect(await read("本文/第1話 手紙.txt")).toBe("一\n");
+    expect(await fetch(extra)).toMatchObject({ kind: "fetched", taken: 2 });
+    // こちらに親のフォルダーが無い、新しい話も入る
+    expect(await read("新しい章/第3話.txt")).toBe("三\n");
+  }
+});

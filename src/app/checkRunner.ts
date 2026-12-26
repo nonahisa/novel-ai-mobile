@@ -1,3 +1,4 @@
+import { undecidedSet } from "./undecidedSet";
 import { containsConflictMarkers, formatChapterLabel, type EpisodeFile, type KeepWord } from "../shared";
 import type { FileStore } from "../platform/fileStore";
 import { readTextFile } from "../platform/textFile";
@@ -89,7 +90,7 @@ export async function loadCheckWork(deps: { store: FileStore; root: string; path
   const properNouns = [...own, ...series].map((entry) => entry.text);
   const keepWords = await readKeepWords(deps.store, layout.settings);
   const format = work.format;
-  const undecided = new Set(await (deps.undecidedConflicts?.() ?? Promise.resolve<readonly string[]>([])).catch((): readonly string[] => []));
+  const undecided = await undecidedSet(deps.undecidedConflicts);
   const episodeOf = new Map<string, EpisodeFile>();
   const rows: PickRow[] = work.episodes.flatMap((episode) => {
     const path = toStorePath(episode.filePath);

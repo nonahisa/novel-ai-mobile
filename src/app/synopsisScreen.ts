@@ -1,3 +1,4 @@
+import { undecidedSet } from "./undecidedSet";
 import { containsConflictMarkers, countChars, decideFeatureAI, paidUsageNotice } from "../shared";
 import { readAiChoices } from "../platform/aiAssignment";
 import { loadUsableAis, localMachinesOf } from "../platform/usableAi";
@@ -120,7 +121,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
     try {
       const content = await readTextFile(deps.store, deps.path);
       if (containsConflictMarkers(content.text)) return fail("競合が残っている話には AI を当てません");
-      undecided = new Set(await (deps.undecidedConflicts?.() ?? Promise.resolve<readonly string[]>([])).catch((): readonly string[] => []));
+      undecided = await undecidedSet(deps.undecidedConflicts);
       if (undecided.has(deps.path)) return fail("競合が残っている話には AI を当てません");
       const [scanned, layout] = await Promise.all([scanWorkFolder(deps.store, deps.root), readWorkLayout(deps.store, deps.root)]);
       work = scanned;

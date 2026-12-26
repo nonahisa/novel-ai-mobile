@@ -100,8 +100,8 @@ export type SyncOutcome =
   /** `receiving`：受け取るときの失敗（文が「送れませんでした」にならないように） */
   | { kind: "failed"; reason: ApiFailureKind; receiving?: true };
 
-/** 作者に出す1行（説明の文を並べない。次の操作が分かる短さ） */
-export function outcomeText(outcome: SyncOutcome): string {
+/** 作者に出す1行（説明の文を並べない。次の操作が分かる短さ）。`onSyncScreen`：同期の画面の中に出すとき（いまいる画面の名前を言わない） */
+export function outcomeText(outcome: SyncOutcome, onSyncScreen = false): string {
   switch (outcome.kind) {
     case "pushed":
       return outcome.adopted ? "送りました" : "送りました（手元の印は次の［GitHub から受信］でそろいます）";
@@ -124,13 +124,13 @@ export function outcomeText(outcome: SyncOutcome): string {
     case "editor_work":
       return "編集部として受け取った作品は、ここからは送りません（編集者メニューの「6. 校閲終了・作者へ返却」で送ります）";
     case "mass_delete":
-      return `${massDeletionCount(outcome.found)}、この端末から無くなっているので、送信を止めました。GitHub からは消していません。自分で消したのなら、同期の画面の［GitHub へ送信］から同期できます`;
+      return `${massDeletionCount(outcome.found)}、この端末から無くなっているので、送信を止めました。GitHub からは消していません。自分で消したのなら、${onSyncScreen ? "もう一度［GitHub へ送信］を押すと送れます" : "同期の画面の［GitHub へ送信］から同期できます"}`;
     case "conflict_markers":
       return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
     case "rewound":
       return "GitHub の内容が、この端末で前回同期した内容より古くなっているので、同期していません。端末の話はそのままです。パソコンなどで GitHub の内容を元に戻してから、もう一度同期してください";
     case "rewritten":
-      return "GitHub の内容が、この端末で前回同期した内容の続きになっていないので、同期していません。端末の話はそのままです。GitHub の内容に合わせてよいなら、同期の画面で［GitHub から受信］を押してください";
+      return `GitHub の内容が、この端末で前回同期した内容の続きになっていないので、同期していません。端末の話はそのままです。GitHub の内容に合わせてよいなら、${onSyncScreen ? "もう一度" : "同期の画面で"}［GitHub から受信］を押してください`;
     case "unchecked":
       return "GitHub の内容が前回の続きかどうかを確認できなかったので、受け取っていません。端末の話はそのままです。少し待ってから、もう一度押してください";
     case "half_import":

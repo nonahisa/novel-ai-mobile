@@ -132,8 +132,9 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
     } else if (index < 0) posts.push(placed);
     // 同じ話の印が両側に在る：実際に投稿した印を、「もう出している」の答えより優先する。同じ種類なら、あちら（番号が付いていることがある）
     else if (posts[index]!.importedBaseline === true && placed.importedBaseline !== true) {
-      const { siteEpisodeId } = posts[index]!;
-      posts[index] = { ...(siteEpisodeId === undefined ? {} : { siteEpisodeId }), ...placed };
+      // 番号と、その番号を確かめた印（統合 1.36.0 の `siteEpisodeIdChecked`。番号と同じ値のときだけ効く）を引き継ぐ
+      const { siteEpisodeId, siteEpisodeIdChecked } = posts[index]!;
+      posts[index] = { ...(siteEpisodeId === undefined ? {} : { siteEpisodeId }), ...(siteEpisodeIdChecked === undefined ? {} : { siteEpisodeIdChecked }), ...placed };
     }
   }
   for (const post of left) if (at(keyOf(post)) < 0) posts.push(post);

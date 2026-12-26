@@ -2,7 +2,7 @@ import "../src/platform/bufferShim";
 import git from "isomorphic-git";
 import { describe, expect, it } from "vitest";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
-import { listDeleted, planRestore, restoreDeleted } from "../src/platform/restoreDeleted";
+import { listDeleted, planRestore, restoreDeleted, restoredText } from "../src/platform/restoreDeleted";
 import { noteTouched } from "../src/platform/touchedPaths";
 import { author } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
@@ -84,5 +84,12 @@ describe("戻す", () => {
     await put("甲/本文/第2話.txt", "書き直した二\n");
     expect(await restoreDeleted(where, ["甲/本文/第2話.txt"])).toEqual({ restored: [], failed: ["甲/本文/第2話.txt"] });
     expect(await read("甲/本文/第2話.txt")).toBe("書き直した二\n");
+  });
+});
+
+describe("戻したあとの1行", () => {
+  it("送っていない変更が無ければ「送信していない」と言わない（札は「送り済み」。引継ぎ書 392章）", () => {
+    expect(restoredText({ restored: 2, failed: 0, later: 0, stuck: 0 }, false)).toBe("2件を戻しました");
+    expect(restoredText({ restored: 1, failed: 1, later: 0, stuck: 0 }, true)).toBe("1件を戻しました。1件は戻せませんでした。まだ送信していない変更があります");
   });
 });

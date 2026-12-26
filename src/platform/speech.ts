@@ -108,9 +108,9 @@ const ANDROID_QUALITY_HIGH = 400;
 
 /**
  * Android の声の種類（女声・男声）。端末の名前（`ja-jp-x-htm` の `htm`）からは確かめられないので、作者が［試聴］で聞いて
- * 分かった声だけをここに足す（2026-12-06 作者の答え「見出しを付けて（例：女声1・男声1）」。まだ聞いていないので空）
+ * 分かった声だけをここに足す（2026-12-06 作者の答え「見出しを付けて（例：女声1・男声1）」。いまの4つは 2026-12-26 に作者が AQUOS で聞いた）
  */
-export const ANDROID_VOICE_KINDS: Readonly<Record<string, "女声" | "男声">> = {};
+export const ANDROID_VOICE_KINDS: Readonly<Record<string, "女声" | "男声">> = { htm: "女声", jab: "女声", jac: "男声", jad: "男声" };
 
 /** Google の読み上げの声の名前の形（`ja-jp-x-htm-local`・`ja-jp-x-htm-network`）。声の印（`htm`）と、端末の中かネットか */
 const GOOGLE_VOICE = /^[a-z]{2}-[a-z]{2}-x-([a-z0-9]+)-(local|network)$/i;

@@ -64,6 +64,29 @@ test.describe("原稿エディター（C）の土台", () => {
     expect(await readFakeFile(page, `${folder}/第8話 A.txt`)).toBe("別の話\n");
   });
 
+  test("フォルダーの名前に `#` がある話を一覧から開くと、その話に書く（`#` から後ろを捨てた名前の、隣の話に触れない。引継ぎ書 393章）", async ({ page }) => {
+    const folder = "灯台守_確認用/本文";
+    await openWithWorks(page, `#/work/${encodeURIComponent("灯台守_確認用")}`, { ...FAKE_WORKS, [`${folder}/改稿前/第8話 甲.txt`]: "前の話\n", [`${folder}/改稿前#2/第8話 甲.txt`]: "改稿の話、長いほう\n" });
+    const rows = page.locator(".ep-list .ep", { hasText: "甲" });
+    await expect(rows).toHaveCount(2);
+    // 2つを順に開き、開いた本文がどちらも1度ずつ出ることと、書いた字がその話だけに入ることを見る
+    const seen: string[] = [];
+    for (const index of [0, 1]) {
+      await rows.nth(index).click();
+      const editor = page.locator("#msEditor");
+      await expect(editor).toHaveValue(/話/);
+      const text = await editor.inputValue();
+      seen.push(text);
+      await editor.fill(`${text}足した\n`);
+      await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 5000 });
+      await page.locator(".appbar-back").click();
+      await expect(rows).toHaveCount(2);
+    }
+    expect(seen.sort()).toEqual(["前の話\n", "改稿の話、長いほう\n"].sort());
+    expect(await readFakeFile(page, `${folder}/改稿前/第8話 甲.txt`)).toBe("前の話\n足した\n");
+    expect(await readFakeFile(page, `${folder}/改稿前#2/第8話 甲.txt`)).toBe("改稿の話、長いほう\n足した\n");
+  });
+
   test("打つと「保存待ち」、止めて2秒で保存して「保存済み」。最初の保存で退避を1つ取る", async ({ page }) => {
     await openEpisode(page);
     const editor = page.locator("#msEditor");

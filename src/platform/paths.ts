@@ -15,9 +15,9 @@ import { normalizeStorePath } from "./fileStore";
  *   直してきたこと（日本語の符号化・`..` で始まる名前の取り違えなど）がそのまま効く
  *
  * `toUri`・`fromUri` の代わりは `toStorePath`・`fromStorePath`（置き場の相対パスとの往復）。
- * 組み立ては本体の `pathText.ts` をそのまま使う（写さない）。
+ * 組み立ては本体の `pathText.ts` を使う（写さない。名前の `#`・`?`・`%` のために薄く包む。`./pathText.ts`）。
  */
-export * from "novel-ai-assistant/src/core/pathText";
+export * from "./pathText";
 
 export const DEVICE_SCHEME = "novelai-device";
 /** 置き場（`CapacitorFileStore` の根 `works/`）を指す場所 */

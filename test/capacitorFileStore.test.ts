@@ -142,6 +142,24 @@ describe("同じファイルへの書き込みは1つずつ（引継ぎ書 393�
     expect((gone as PromiseRejectedResult).reason).toBeInstanceOf(FileChangedError);
     expect(device.files.get(`works/${RECORD}`)).toBe(btoa("b"));
   });
+  it("1つめが返らないとき、待っていた2つめと3つめは重ならない（2つめが済んでから3つめが照らす）", async () => {
+    vi.useFakeTimers();
+    try {
+      device.hangOnce = true;
+      void over(98).catch(() => undefined);
+      const second = over(99);
+      await vi.advanceTimersByTimeAsync(5);
+      const third = over(100);
+      const results = Promise.allSettled([second, third]);
+      await vi.advanceTimersByTimeAsync(TURN_WAIT_MS * 2);
+      const [two, three] = await results;
+      expect(two.status).toBe("fulfilled");
+      expect((three as PromiseRejectedResult).reason).toBeInstanceOf(FileChangedError);
+      expect(device.files.get(`works/${RECORD}`)).toBe(btoa("c"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("前の書き込みがしくじっても、次は書ける。前が返らないときも、待つのをやめて書く", async () => {
     device.replaceError = new Error("置けない（作り物）");
     await expect(over(98)).rejects.toThrow("置けない");

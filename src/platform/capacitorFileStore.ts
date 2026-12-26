@@ -48,30 +48,31 @@ function notifyChange(path: string): void {
   }
 }
 
-/** 道ごとの、いちばんあとの書き込み（済んだら外す）。置き場の口はいくつも作られるので、口ごとには持たない */
+/** 道ごとの、いちばんあとの書き込みを待つ口（済んだら外す）。置き場の口はいくつも作られるので、口ごとには持たない */
 const turns = new Map<string, Promise<void>>();
-/** 前の書き込みが返らないとき、いつまでも待たない（保存が止まるほうが困る。待つのをやめても、中身の照らしは今までどおり） */
+/** 書き込みが返らないとき、次をいつまでも待たせない（保存が止まるほうが困る。待つのをやめても、中身の照らしは今までどおり） */
 export const TURN_WAIT_MS = 10_000;
 
 /**
  * 同じファイルを書く・消すのを1つずつにする。中身の照らし（`expectedHash`）から名前を替えるまでの隙に2つ重なると、どちらも「読んだときのまま」
- * と見て、先に書いた字が知らせなく消える（自動保存と、受信・［採る］など。引継ぎ書 393章）
+ * と見て、先に書いた字が知らせなく消える（自動保存と、受信・［採る］など。引継ぎ書 393章）。
+ *
+ * 待つ長さは、並んだ時からではなく**前の1つが書き始めてから**数える。並んだ時から数えると、1つめが返らないとき、2つめと3つめが
+ * ほぼ同時に待つのをやめて重なる
  */
 async function inTurn(path: string, work: () => Promise<void>): Promise<void> {
   const key = path.normalize("NFC");
   const before = turns.get(key);
-  let done!: () => void;
-  const mine = new Promise<void>((resolve) => (done = resolve));
+  let letNext!: () => void;
+  const mine = new Promise<void>((resolve) => (letNext = resolve));
   turns.set(key, mine);
+  await before;
+  const timer = setTimeout(letNext, TURN_WAIT_MS);
   try {
-    if (before) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([before, new Promise<void>((resolve) => (timer = setTimeout(resolve, TURN_WAIT_MS)))]);
-      clearTimeout(timer);
-    }
     await work();
   } finally {
-    done();
+    clearTimeout(timer);
+    letNext();
     if (turns.get(key) === mine) turns.delete(key);
   }
 }

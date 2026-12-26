@@ -74,6 +74,14 @@ describe("写したあとに開く画面：公開済みの話に、新しい話�
     expect(await read(3, [post(1), post(2)])).toEqual({ kind: "new", url: NEW });
     expect(await read(1, [], { nothingPostedYet: { answeredAt: "2026-11-01T00:00:00.000Z", sites: ["kakuyomu"] } })).toEqual({ kind: "new", url: NEW });
   });
+  it("前の話の名前に `%41` があっても、出した記録が見える（引継ぎ書 393章）", async () => {
+    const store = await storeWith(
+      ledgerOf({ sites: [{ site: "kakuyomu", newEpisodeUrl: "https://kakuyomu.jp/my/works/1177354054/episodes/new" }], posts: [{ episodePath: "本文/第1話 %41.txt", site: "kakuyomu", postedAt: "2026-12-01T00:00:00.000Z" }] })
+    );
+    for (const name of ["第1話 %41.txt", "第2話.txt"]) store.putExternally(`${ROOT}/本文/${name}`, enc("本文。\n"));
+    expect((await readPostingPage(store, ROOT, `${ROOT}/本文/第2話.txt`, "kakuyomu", "本文。\n", 1))!.kind).toBe("new");
+  });
+
   it("もう出した話は、直す画面（番号が分かれば話の編集画面）", async () => {
     const page = await read(2, [post(1), post(2, { siteEpisodeId: "1177354099" })]);
     expect(page).toMatchObject({ kind: "posted", page: { kind: "episode" } });

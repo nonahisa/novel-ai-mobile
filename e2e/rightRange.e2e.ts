@@ -297,14 +297,8 @@ for (const build of ["EditContext", "受け口"] as const) {
         const waiting = new Promise<string>((resolve) => ((window as unknown as { givePaste: (text: string) => void }).givePaste = resolve));
         Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: () => waiting } });
       });
-      const p = await page.locator('#msEditor [data-i="4"]').evaluate((el) => {
-        const r = el.getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-      });
-      await page.mouse.move(p.x, p.y);
-      await page.mouse.down();
-      await page.waitForTimeout(700);
-      await page.mouse.up();
+      await caretBefore(page, 3);
+      await extend(page, 2);
       await page.locator('.sel-band [data-band="paste"]').click();
       await page.keyboard.insertText("古い");
       await expect.poll(() => paneText(page)).toBe("姉から古いが届いた。\n// 付箋：ここは後で直す\n");

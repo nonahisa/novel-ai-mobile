@@ -66,8 +66,10 @@ async function flick(page: Page, index: number, dx = 0, dy = 0): Promise<void> {
 }
 /** 原稿の `ch` の字を軽く押す */
 async function tap(page: Page, ch: string): Promise<void> {
-  const box = (await page.locator("#msEditor [data-i]", { hasText: ch }).last().boundingBox())!;
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  // 字は描き直されるので、位置が読めるまで待つ
+  let box = null as { x: number; y: number; width: number; height: number } | null;
+  await expect.poll(async () => (box = await page.locator("#msEditor [data-i]", { hasText: ch }).last().boundingBox())).not.toBeNull();
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
 }
 const learned = (page: Page) => page.evaluate(() => (window as unknown as { learned: { text: string }[] }).learned.map((item) => item.text));
 const marked = (page: Page) => page.locator("#msEditor .clause").allTextContents().then((all) => all.join(""));

@@ -477,6 +477,8 @@ test("打ちかけの質問は、アプリが落ちても次に開いたとき�
   await openFromMore(page);
   await input(page).fill("打ちかけの質問");
   await page.reload();
+  // 試験の画面では、鍵は開き直すと消えるので入れ直す
+  await setUp(page);
   await openEpisode(page);
   await openFromMore(page);
   await expect(input(page)).toHaveValue("打ちかけの質問");

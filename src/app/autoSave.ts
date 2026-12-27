@@ -132,8 +132,11 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
   let toldFailure: string | undefined;
   const detachers = new Set<() => void>();
 
+  /** いま書いている字（書いていなければ undefined） */
+  let writing: string | undefined;
+  // 書いているあいだに前の字へ戻した（取り消し）ときは、ファイルが別の字に替わるところなので「保存済み」と言わない（引継ぎ書 395章）
   const status = (): AutoSaveStatus =>
-    stopped ? "外で変わりました" : draft === savedText ? "保存済み" : "保存待ち";
+    stopped ? "外で変わりました" : draft === savedText && (writing === undefined || writing === draft) ? "保存済み" : "保存待ち";
   let lastStatus = status();
 
   function emit(): void {
@@ -173,6 +176,7 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
       return;
     }
     const text = draft;
+    writing = text;
     try {
       await options.beforeWrite?.(path).catch(() => undefined);
       const result = await writeTextFilePreservingFormat(store, path, text, format, hash, {
@@ -199,6 +203,8 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
       }
     } catch (error) {
       failure = { reason: "path_conflict", detail: error instanceof Error ? error.message : String(error) };
+    } finally {
+      writing = undefined;
     }
     emit();
     tellFailure();

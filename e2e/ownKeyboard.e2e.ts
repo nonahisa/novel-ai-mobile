@@ -250,19 +250,37 @@ test("道具帯の［取り消し］で、打った字が戻る", async ({ page 
   expect(await shown(page)).toBe(BODY);
 });
 
-test("⌫ の長押しは続けて消え、離したときに余分に消えない。動作確認ページの 14. で入れ・切りできる", async ({ page }) => {
+test("⌫ の長押しは続けて消え、離したときに余分に消えない", async ({ page }) => {
   await open(page, PHONE);
   const box = (await act(page, "backspace").boundingBox())!;
   await page.mouse.move(box.x + 10, box.y + 10);
   await page.mouse.down();
-  await page.waitForTimeout(700);
-  const held = (await shown(page)).length;
-  expect(held).toBeLessThan(BODY.length);
+  // 続けて消える（2回）。2回めが消えたところで離せば、そこから減らない
+  const lengths = new Set([BODY.length]);
+  await expect.poll(async () => lengths.add((await shown(page)).length).size, { intervals: [15] }).toBeGreaterThanOrEqual(3);
   await page.mouse.up();
   const after = (await shown(page)).length;
-  expect(held - after).toBeLessThanOrEqual(1);
-  await page.waitForTimeout(300);
+  expect(after).toBeLessThan(BODY.length);
+  await page.waitForTimeout(500);
   expect((await shown(page)).length).toBe(after);
+});
+
+test("変換のデータが無いとき、⌫ の長押しは、打っているかなを1字ずつ速く消す", async ({ page }) => {
+  await open(page, PHONE);
+  const before = await shown(page);
+  for (let i = 0; i < 12; i += 1) await page.locator('.own-kb [data-flick="0"]').first().click();
+  expect(await shown(page)).toBe(before + "あ".repeat(12));
+  const box = (await act(page, "backspace").boundingBox())!;
+  await page.mouse.move(box.x + 10, box.y + 10);
+  await page.mouse.down();
+  // 消し始めまで 450ミリ秒、あとは1字70ミリ秒。1字260ミリ秒なら、ここまでに4字しか消えない
+  await page.waitForTimeout(1500);
+  await page.mouse.up();
+  expect((await shown(page)).length).toBeLessThanOrEqual(before.length + 6);
+});
+
+test("動作確認ページの 14. で、自前のキーボードを入れ・切りできる", async ({ page }) => {
+  await open(page, PHONE);
 
   await page.evaluate(() => (location.hash = "#/check"));
   await expect(page.locator("#ownKeyboardToggle")).toHaveText("切る");

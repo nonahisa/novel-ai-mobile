@@ -57,6 +57,7 @@ const SLIDE_STEP = 12;
 /** ⌫の長押し：消し始めるまでと、続けて消す間 */
 const HOLD_MS = 450;
 const HOLD_NEXT_MS = 260;
+const HOLD_CHAR_MS = 70;
 
 /** 「キーボード」（ローマ字・五十音・JIS かな）の面。12キーの字種は左右が別々に持つ（`prefs.left`・`prefs.right`） */
 type Page = "kana" | "symbol" | "latin";
@@ -328,8 +329,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       ),
     };
   };
-  /** ⌫の長押し：文節を1つ消す。文節が分からなければ、漢字とかなのひとまとまり */
-  const eraseClause = async (held: () => boolean): Promise<void> => {
+  /** ⌫の長押し：文節を1つ消す。文節が分からなければ、漢字とかなのひとまとまり。1字だけ消したなら、次までは短く（{@link HOLD_CHAR_MS}） */
+  const eraseClause = async (held: () => boolean): Promise<number> => {
     if (clause) commit();
     const text = pane.getText();
     const { start, end } = pane.getSelection();
@@ -337,18 +338,26 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     if (pane.isComposing()) {
       const kana = finishRomaji(pane.composition());
       const parts = /[a-z]/.test(kana) ? [] : await (conversion?.segments(pane.shown(), before, toHiragana(kana)) ?? []);
-      if (gone || !held() || pane.getText() !== text) return;
-      if (parts.length === 0) return pane.compose([...pane.composition()].slice(0, -1).join(""));
+      if (gone || !held() || pane.getText() !== text) return HOLD_NEXT_MS;
+      if (parts.length === 0) {
+        pane.compose([...pane.composition()].slice(0, -1).join(""));
+        return HOLD_CHAR_MS;
+      }
       const rest = parts.slice(0, -1);
       pane.compose(kana.slice(0, rest.map((part) => part.reading).join("").length));
-      return pane.show(rest.map((part) => part.text).join(""));
+      pane.show(rest.map((part) => part.text).join(""));
+      return HOLD_NEXT_MS;
     }
     const run = start === end ? runAround(text, start - 1) : undefined;
-    if (!run) return pane.backspace();
+    if (!run) {
+      pane.backspace();
+      return HOLD_CHAR_MS;
+    }
     const body = text.slice(run.start, start);
     const parts = await (conversion?.segments(body, text.slice(0, run.start)) ?? []);
-    if (gone || !held() || pane.getText() !== text || pane.getSelection().start !== start) return;
+    if (gone || !held() || pane.getText() !== text || pane.getSelection().start !== start) return HOLD_NEXT_MS;
     pane.erase(parts.at(-1)?.text.length ?? chunkBefore(body));
+    return HOLD_NEXT_MS;
   };
   const put = (text: string) => {
     commit();
@@ -606,8 +615,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       const held = () => presses.get(event.pointerId) === press;
       const again = async () => {
         press.repeated = true;
-        await eraseClause(held);
-        if (held()) repeat = window.setTimeout(() => void again(), HOLD_NEXT_MS);
+        const next = await eraseClause(held);
+        if (held()) repeat = window.setTimeout(() => void again(), next);
       };
       repeat = window.setTimeout(() => void again(), HOLD_MS);
     }

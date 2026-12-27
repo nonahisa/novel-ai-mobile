@@ -1,4 +1,5 @@
 import type { FileStore } from "../platform/fileStore";
+import { readFormDraft, writeFormDraft } from "./formDraft";
 import type { ReplyCall } from "../platform/consultCallers";
 import { CONSULT_GROUND_PARTS, consultQuote, runConsult, type ConsultGroundPart, type ConsultPlan } from "../platform/consult";
 import { createConsultHistory, type ConsultExchange, type ConsultHistory } from "../platform/consultHistory";
@@ -27,8 +28,7 @@ export interface ConsultSend {
 }
 
 export class ConsultSession {
-  /** 打ちかけの問い */
-  draft = "";
+  private typed = "";
   /** 送る作品の材料（［送る物］の印） */
   include = new Set<ConsultGroundPart>(CONSULT_GROUND_PARTS);
   /** 料金を確かめた AI とモデルの組 */
@@ -45,7 +45,24 @@ export class ConsultSession {
   private abort: AbortController | undefined;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly history: ConsultHistory) {}
+  /** `keep` は、打ちかけの問いを端末に控える所（アプリが落ちても、次に開いたとき欄へ戻る） */
+  constructor(
+    private readonly history: ConsultHistory,
+    private keep?: { read(): string; write(text: string): void }
+  ) {
+    this.typed = keep?.read() ?? "";
+  }
+
+  /** 打ちかけの問い */
+  get draft(): string {
+    return this.typed;
+  }
+  set draft(text: string) {
+    this.typed = text;
+    // 頼んでいる途中で落ちたら、頼んだ問いも戻す（失敗したときと同じ形）
+    const asked = this.pending?.question;
+    this.keep?.write(asked === undefined ? text : text.trim() ? `${asked}\n${text}` : asked);
+  }
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -96,6 +113,8 @@ export class ConsultSession {
     this.abort = undefined;
     if (result.kind === "answered" && answered) {
       this.exchanges = [...this.exchanges, answered];
+      // 答えが届いたので、控えから頼んだ問いを外す
+      this.draft = this.typed;
       if (result.historyError !== undefined) {
         this.unsaved.push(answered);
         this.failure = "答えを端末に残せませんでした。アプリを閉じると、このやり取りは消えます";
@@ -106,6 +125,14 @@ export class ConsultSession {
     }
     this.changed();
     return true;
+  }
+
+  /** 控えるのをやめる（作品を端末から外したとき。待っていた頼みが失敗しても、問いを控えに書き戻さない） */
+  forgetDraft(): void {
+    this.typed = "";
+    // 頼んでいる途中でも空にする（`draft` に入れると、頼んだ問いを書いてしまう）
+    this.keep?.write("");
+    this.keep = undefined;
   }
 
   /** いま頼んでいる1回をやめる（届いても捨てる） */
@@ -131,7 +158,13 @@ const sessions = new WeakMap<FileStore, Map<string, ConsultSession>>();
 export function consultSessionFor(store: FileStore, root: string): ConsultSession {
   const byRoot = sessions.get(store) ?? new Map<string, ConsultSession>();
   sessions.set(store, byRoot);
-  const session = byRoot.get(root) ?? new ConsultSession(createConsultHistory(store, root));
+  const session = byRoot.get(root) ?? new ConsultSession(createConsultHistory(store, root), {
+    read: () => {
+      const kept = readFormDraft(globalThis.localStorage, "consult", root);
+      return typeof kept === "string" ? kept : "";
+    },
+    write: (text) => writeFormDraft(globalThis.localStorage, "consult", root, text),
+  });
   byRoot.set(root, session);
   return session;
 }
@@ -140,5 +173,6 @@ export function consultSessionFor(store: FileStore, root: string): ConsultSessio
 export async function forgetConsult(store: FileStore, root: string): Promise<void> {
   const session = consultSessionFor(store, root);
   sessions.get(store)?.delete(root);
+  session.forgetDraft();
   await session.clear();
 }

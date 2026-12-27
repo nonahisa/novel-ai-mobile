@@ -470,3 +470,14 @@ test("長いやり取り（写真と、答えの読み始めが見えること�
   await expect(send(page)).toBeInViewport();
   await shot(page, "5_長いやり取り");
 });
+
+test("打ちかけの質問は、アプリが落ちても次に開いたとき欄へ戻る", async ({ page }) => {
+  await setUp(page);
+  await openEpisode(page);
+  await openFromMore(page);
+  await input(page).fill("打ちかけの質問");
+  await page.reload();
+  await openEpisode(page);
+  await openFromMore(page);
+  await expect(input(page)).toHaveValue("打ちかけの質問");
+});

@@ -120,6 +120,8 @@ export async function createNewWork(input: {
   createRepo?: typeof createPrivateRepo;
   clone?: CloneFn;
   fetcher?: Fetcher;
+  /** 取り寄せの前の片づけで残した物の道（前に途中で止まった取り直し） */
+  onKept?: (paths: string[]) => void;
 }): Promise<NewWorkResult> {
   const name = input.repoName.trim();
   const problem = repoNameProblem(name);
@@ -135,6 +137,7 @@ export async function createNewWork(input: {
     ...(input.base !== undefined ? { base: input.base } : {}),
     ...(input.clone ? { clone: input.clone } : {}),
   });
+  if (imported.kept) input.onKept?.(imported.kept);
   if (imported.kind !== "imported") {
     return { kind: "half", repo: `${created.repo.owner}/${created.repo.name}`, reason: imported.kind === "failed" ? imported.reason : "unknown" };
   }

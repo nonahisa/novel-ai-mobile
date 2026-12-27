@@ -49,17 +49,24 @@ export async function createLocalWork(input: { backend: GitFsBackend; store: Fil
   if (!backend.renameDirectory) throw new Error("名前を替えられない置き場です");
   // 隠しフォルダーで形を作り終えてから、名前を替えて出す（途中で止まって、話の無い作品が残らないように）
   const making = `${MAKING_PREFIX}${crypto.randomUUID()}`;
+  makingNow.add(making);
   try {
+    // 前に止まった作りかけは、空の形だけなので片づける（いま作っている物には触らない）
+    for (const left of await backend.readdir(base || "/").catch(() => [] as string[])) {
+      if (left.startsWith(MAKING_PREFIX) && !makingNow.has(left)) await removeTree(backend, `${base}/${left}`).catch(() => undefined);
+    }
     await scaffoldNewWork(store, making, title, input.now);
     await backend.renameDirectory(`${base}/${making}`, `${base}/${root}`);
   } finally {
     await removeTree(backend, `${base}/${making}`).catch(() => undefined);
+    makingNow.delete(making);
   }
   return { kind: "created", root };
 }
 
 /** 作りかけの作品の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない） */
 const MAKING_PREFIX = ".novelai-making-";
+const makingNow = new Set<string>();
 
 /** つなぐ途中の `.git` を組み立てる場所の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない） */
 export const LINKING_PREFIX = ".novelai-linking-";

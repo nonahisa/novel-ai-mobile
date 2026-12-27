@@ -78,6 +78,8 @@ export async function joinAsEditor(input: {
   fetcher?: Fetcher;
   clone?: CloneFn;
   onProgress?: ImportProgress;
+  /** 取り寄せの前の片づけで残した物の道（前に途中で止まった取り直し） */
+  onKept?: (paths: string[]) => void;
 }): Promise<JoinResult> {
   const fetcher: Fetcher = input.fetcher ?? ((url, init) => globalThis.fetch(url, init));
   const ref = parseGithubRepoRef(input.link);
@@ -110,6 +112,7 @@ export async function joinAsEditor(input: {
     ...(input.clone ? { clone: input.clone } : {}),
     ...(input.onProgress ? { onProgress: input.onProgress } : {}),
   });
+  if (result.kept) input.onKept?.(result.kept);
   if (result.kind === "exists") return { kind: "already", root: result.root };
   if (result.kind !== "imported") return { kind: "import_failed", result };
   rememberEditorWork(input.storage ?? globalThis.localStorage, result.root);

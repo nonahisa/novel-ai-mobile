@@ -18,9 +18,7 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers
 const clock = { label: "銀の懐中時計", note: "人に言えない事情がある", quote: "千晴は銀の懐中時計を見て、すぐに隠した" };
 const cough = { label: "扉の奥の咳", note: "誰かが隠れている", quote: "扉の奥で、誰かの咳がした" };
 
-/** `register`：［登録］の隠しの仕切りを開ける（既定は閉じている） */
-async function openEstimate(page: Page, text: string, works = WORKS, register = true): Promise<{ bodies: string[] }> {
-  if (register) await page.addInitScript(() => localStorage.setItem("novelai.debug.foreshadowRegister", "on"));
+async function openEstimate(page: Page, text: string, works = WORKS): Promise<{ bodies: string[] }> {
   const bodies: string[] = [];
   await page.route("https://api.anthropic.com/v1/models**", (route) => route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ data: [{ id: "claude-a" }] }) }));
   await page.route("https://api.anthropic.com/v1/messages", (route) => {
@@ -88,7 +86,7 @@ test("電話の幅の全画面でも［登録］できる", async ({ page }) => 
   expect(await readFakeFile(page, `${DIR}/foreshadow_005_銀の懐中時計.json`)).toContain(clock.quote);
 });
 
-test("登録する前に同じ伏線が台帳に入っていたら、二度書かず、そう言う", async ({ page }) => {
+test("読めない伏線の記録があれば、登録せずにそう言い、候補は残る。直れば登録でき、同じ伏線は二度書かない", async ({ page }) => {
   await openEstimate(page, JSON.stringify({ foreshadows: [clock] }), { ...WORKS, [`${DIR}/foreshadow_004_開かない扉.json`]: "{ 壊れ" });
   await runIt(page);
   await expect(page.locator("#typoProgress")).toContainText("1件は読めないので、同じものが候補に出ることがあります");
@@ -96,27 +94,21 @@ test("登録する前に同じ伏線が台帳に入っていたら、二度書�
   const item = page.locator('.proposal[data-kind="foreshadow"]');
   const list = await page.evaluate(() => localStorage.getItem("novelai.proposals.typo"));
   await pressOnNote(page, item, "[data-foreshadow]");
-  // 壊れて読めない 004 の番号は避ける
+  await expect(page.locator("#toast")).toHaveText("読めない伏線の記録が 1件あるので、登録しませんでした。どの記録かは、伏線一覧に出ます");
+  await expect(item).toHaveCount(1);
+  expect((await listFakeFiles(page, `${DIR}/`)).filter((name) => name.endsWith(".json"))).toHaveLength(1);
+  const [fixed, hash] = [`${DIR}/foreshadow_004_開かない扉.json`, new URL(page.url()).hash];
+  await openWithWorks(page, hash, { [fixed]: WORKS[fixed]! });
+  await pressOnNote(page, item, "[data-foreshadow]");
   await expect.poll(() => readFakeFile(page, `${DIR}/foreshadow_005_銀の懐中時計.json`).catch(() => undefined)).toContain(clock.quote);
+  // 候補は、ファイルを書いたあとに一覧から消える。待たずに書き戻すと、あとから消される（2026-12-27 CI）
+  await expect(item).toHaveCount(0);
   // 同じ候補が一覧に戻っても（別の端末で登録したのと同じ形）、二度は書かない
   await page.evaluate((value) => localStorage.setItem("novelai.proposals.typo", value!), list);
   await page.reload();
   await pressOnNote(page, item, "[data-foreshadow]");
   await expect(page.locator("#toast")).toHaveText("もう登録されています（伏線「銀の懐中時計」）");
   expect((await listFakeFiles(page, `${DIR}/`)).filter((name) => name.endsWith(".json"))).toHaveLength(2);
-});
-
-test("既定では［登録］を出さない。候補は見られ、全画面では［開く］、一覧では［見送る］だけ。台帳には何も書かない", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 760 });
-  await openEstimate(page, JSON.stringify({ foreshadows: [clock] }), WORKS, false);
-  await runIt(page);
-  await expect(page.locator("#typoProgress")).toHaveText("候補 1件");
-  await page.locator('#typoAfter [data-tab="proposals"]').click();
-  const item = page.locator('.proposal[data-kind="foreshadow"]');
-  await expect(item.locator(".proposal-actions button")).toHaveText(["見送る"]);
-  await item.click();
-  await expect(page.locator(".note-focus-item .proposal-actions button")).toHaveText(["見送る", "開く"]);
-  expect((await listFakeFiles(page, `${DIR}/`)).filter((name) => name.endsWith(".json"))).toHaveLength(1);
 });
 
 test("0件のときは「候補はありませんでした」", async ({ page }) => {

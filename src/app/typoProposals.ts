@@ -81,25 +81,11 @@ function isLedgerDraft(value: unknown, texts: readonly string[]): boolean {
 }
 
 /**
- * **伏線の［登録］と［回収済み］を出すか。いまは閉じている**（既定は出さない。隠しの仕切り `novelai.debug.foreshadowRegister` が "on" のときだけ）。
- * 2台の端末で同期しないまま足すと、同じ番号の伏線が2つでき、片方が読めなくなる。番号の決め方を統合で決めるまで、
- * 配る APK と iPad に入れる版では書かない（2026-12-12 母艦。引継ぎ書 310章）。決まったら、この仕切りごと外す
- */
-export const FORESHADOW_REGISTER_KEY = "novelai.debug.foreshadowRegister";
-export function canRegisterForeshadow(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): boolean {
-  try {
-    return storage?.getItem(FORESHADOW_REGISTER_KEY) === "on";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 伏線の候補の［登録］と、回収の候補の［回収済み］（無い・閉じているなら空）。一覧の札と、電話の全画面の下で同じ。
+ * 伏線の候補の［登録］と、回収の候補の［回収済み］（無ければ空）。一覧の札と、電話の全画面の下で同じ。
  * どちらも作品の伏線の台帳へ書くので、同じ印（`data-foreshadow`）で受ける（編集部の作品では、まとめて外す）
  */
-export function foreshadowButton(item: Pick<TypoProposal, "id" | "foreshadow" | "resolution">, enabled = canRegisterForeshadow()): string {
-  return enabled && (item.foreshadow || item.resolution) ? `<button data-foreshadow="${escapeHtml(item.id)}">${item.resolution ? "回収済み" : "登録"}</button>` : "";
+export function foreshadowButton(item: Pick<TypoProposal, "id" | "foreshadow" | "resolution">): string {
+  return item.foreshadow || item.resolution ? `<button data-foreshadow="${escapeHtml(item.id)}">${item.resolution ? "回収済み" : "登録"}</button>` : "";
 }
 
 /**

@@ -3,7 +3,8 @@ import { noteFailure } from "../platform/failureLog";
 import type { FileStore } from "../platform/fileStore";
 import { addForeshadow, resolveForeshadow } from "../platform/foreshadowStore";
 import { readWorkLayout } from "../platform/workScan";
-import { canRegisterForeshadow, readProposals, withoutProposal, writeProposals } from "./typoProposals";
+import { hasForeshadowConflict } from "./foreshadowListScreen";
+import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 
 /**
  * **伏線の候補の［登録］**（引継ぎ書 310章）と、**回収の候補の［回収済み］**（313章）。押した1件だけを、作品の伏線の台帳
@@ -15,21 +16,23 @@ export interface RegisterForeshadowDeps {
   toast: (text: string) => void;
   beforeWrite?: (path: string) => Promise<void>;
   /** いま同期している置き場（この作品なら書かない。同期と重なると、番号が重なりうる） */
-  busyRepos?: () => readonly string[];
+  busyRepos: () => readonly string[];
+  /** 取ってきた版と競合していて、まだ選んでいないファイル */
+  undecidedConflicts: (root: string) => Promise<readonly string[]>;
 }
 
 /** 書けた・もう在ったら、候補を一覧から外す。書けなかったら残す。終わったら（どちらでも）返る */
 export async function registerForeshadow(deps: RegisterForeshadowDeps, id: string): Promise<void> {
   const item = readProposals(globalThis.localStorage).find((proposal) => proposal.id === id);
-  // 閉じているあいだは、釦が残っていても書かない（`canRegisterForeshadow`）
-  if (!item || (!item.foreshadow && !item.resolution) || !canRegisterForeshadow()) return;
+  if (!item || (!item.foreshadow && !item.resolution)) return;
   try {
     // 編集部の作品の台帳には書かない（見分けられないときも書かない）
     if ((await isEditorWork(deps.store, item.root)) !== false) return deps.toast("編集部として受け取った作品なので、伏線の記録は書き換えられません");
-    if (deps.busyRepos?.().includes(item.root.split("/")[0]!)) return deps.toast("この作品はいま同期しています。済んでから押してください");
+    if (deps.busyRepos().includes(item.root.split("/")[0]!)) return deps.toast("この作品はいま同期しています。済んでから押してください");
     const { settings } = await readWorkLayout(deps.store, item.root);
     if (item.resolution) {
       const { resolution, root } = item;
+      if (hasForeshadowConflict(await deps.undecidedConflicts(root), settings, resolution.id)) return deps.toast("この伏線は競合が残っています。同期の画面で選んでから押してください");
       const result = await resolveForeshadow(deps.store, settings, resolution, deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {});
       if (result.kind === "missing") return deps.toast(`伏線「${resolution.label}」の記録が見つからないか読めないので、書きませんでした`);
       if (result.kind === "refused") return deps.toast(result.detail);
@@ -42,6 +45,7 @@ export async function registerForeshadow(deps: RegisterForeshadowDeps, id: strin
     }
     if (!item.foreshadow) return;
     const result = await addForeshadow(deps.store, settings, item.foreshadow, deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {});
+    if (result.kind === "unreadable") return deps.toast(`読めない伏線の記録が ${result.count}件あるので、登録しませんでした。どの記録かは、伏線一覧に出ます`);
     writeProposals(globalThis.localStorage, withoutProposal(readProposals(globalThis.localStorage), id));
     deps.toast(result.kind === "added" ? `伏線「${result.record.label}」を登録しました` : `もう登録されています（伏線「${result.record.label}」）`);
   } catch (error) {

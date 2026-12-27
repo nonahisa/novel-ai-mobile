@@ -26,6 +26,8 @@ import { readKind, type WorkTerms } from "./workTerms";
  * 守り：
  * - 「無いときだけ作る」で書く。同じ名前が在れば上書きせず、番号を取り直す
  * - **番号はファイルの名前からも数える**。壊れて読めない1件の番号を、新しい1件に振らない（同じ番号が2つあると、片方が読めなくなる）
+ * - **読めない記録が1件でもあれば足さない**（本体の設計書 5.5.5.1 と同じ。2026-12-27）。同じ伏線がもう在るかも確かめられない
+ * - 2台で別々に足して番号が重なったら、統合の［番号の重なりの修正］で作者が直す（同 5.5.5.1。作者の答え 2026-12-23）
  * - 続けて押しても1件ずつ書く（同時に走ると、同じ番号を2つ取る）
  * - もう台帳に在る（名前か引用が同じ）なら書かない。走らせたあとで同期が届いていることがある
  */
@@ -48,7 +50,11 @@ export function knownForeshadows(ledger: ForeshadowLedger): KnownForeshadow[] {
   return ledger.records.map(({ label, plantedQuote }) => ({ label, plantedQuote }));
 }
 
-export type AddForeshadowResult = { kind: "added"; record: Foreshadow; path: string } | { kind: "already"; record: Foreshadow };
+export type AddForeshadowResult =
+  | { kind: "added"; record: Foreshadow; path: string }
+  | { kind: "already"; record: Foreshadow }
+  /** 読めない記録があるので、足さなかった */
+  | { kind: "unreadable"; count: number };
 
 const queues = new Map<string, Promise<unknown>>();
 
@@ -130,7 +136,7 @@ export type SetOpennessResult =
  * 「未回収」と「意図して開けたまま」を入れ替える。**替えるのはファイルの中の状態の字だけ**で、ほかは1字も動かさない
  * （字下げ・知らない欄・改行も。`jsonFieldEdit.ts`）。書いた時刻（`updatedAt`）も替えない——本体は保存のたびに入れ直すが、
  * 本体でこの時刻を見るのは回収確認の控えの鍵だけで、状態が変わればその鍵も変わる。
- * 番号は増えないので、［登録］の仕切り（`canRegisterForeshadow`）には入れない。元は退避してから書く
+ * 元は退避してから書く
  */
 export function setForeshadowOpenness(
   store: FileStore,
@@ -176,9 +182,10 @@ export function setForeshadowOpenness(
 async function write(store: FileStore, settingsDir: string, draft: ForeshadowDraft, options: { now?: Date; beforeWrite?: (path: string) => Promise<void> }): Promise<AddForeshadowResult> {
   const directory = joinStorePath(settingsDir, DIRECTORY);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { records } = await readForeshadowLedger(store, settingsDir);
+    const { records, errors } = await readForeshadowLedger(store, settingsDir);
     const same = records.find((item) => sameText(item.label, draft.label) || sameText(item.plantedQuote, draft.quote));
     if (same) return { kind: "already", record: same };
+    if (errors.length > 0) return { kind: "unreadable", count: errors.length };
     const now = (options.now ?? new Date()).toISOString();
     const record: Foreshadow = {
       ...emptyForeshadow(nextForeshadowId([...records, ...(await idsFromNames(store, directory))]), draft.label),

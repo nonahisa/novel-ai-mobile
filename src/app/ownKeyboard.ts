@@ -475,7 +475,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     if (state === "ready") book.setConverter(conversion.convert);
     if (state !== "needsModels" || storage?.getItem(MODELS_ASKED_KEY)) return;
     storage?.setItem(MODELS_ASKED_KEY, "1");
-    const answer = await chooseFrom([{ id: "fetch", label: `取り寄せる（${megabytes}MB）` }], "あとで", "漢字に変換するためのデータを取り寄せますか");
+    const answer = await chooseFrom([{ id: "fetch", label: `取り寄せる（${megabytes}MB）` }], "あとで", "漢字に変換するためのデータを取り寄せますか。\n許諾と学習データの注意は、［ほか］→ ヘルプ → ライセンスにあります");
     if (gone) return;
     if (answer === "fetch") void fetchModels();
     pane.focus();

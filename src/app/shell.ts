@@ -121,7 +121,8 @@ import { forgetConsult } from "./consultSession";
 import { markAiOff, pressAiOff, readAiBlocks, type AiAction, type AiBlock } from "./aiReach";
 import type { AssignableFeature } from "../shared";
 import { MINCHO_FONT, downloadFont, readVerifiedFont, useFont } from "../platform/fontDownload";
-import { FONT_FAILURE, renderDisplayScreen, renderFontRow, renderLicenses, renderLineSection, type FontView } from "./displayScreen";
+import { Rittoku } from "../platform/rittoku";
+import { ENGINE_LICENSE_FILE, FONT_FAILURE, renderDisplayScreen, renderFontRow, renderLicenses, renderLineSection, type FontView } from "./displayScreen";
 import { isHalfImported } from "../platform/halfImport";
 import { importWork, importedRoots, listGithubRepos, restoreAsides, settleAsides, progressLabel, type GithubRepo, type ImportResult } from "../platform/workImport";
 import { importResultText, renderImportView, type ImportView } from "./importScreen";
@@ -1298,12 +1299,13 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       case "licenses":
         lastTabHash = "#/other";
         screen.innerHTML = `${renderAppBar("ライセンス", { back: true })}<div id="licenseSlot"></div>`;
-        void fetch(MINCHO_FONT.licenseFile)
-          .then((response) => (response.ok ? response.text() : undefined))
-          .catch(() => undefined)
-          .then((text) => {
-            if (stillHere()) screen.querySelector<HTMLElement>("#licenseSlot")!.innerHTML = renderLicenses(text);
-          });
+        void (async () => {
+          const read = (file: string) => fetch(file).then((response) => (response.ok ? response.text() : undefined)).catch(() => undefined);
+          // 変換のエンジンは、入っているアプリでだけ出す（iOS・ブラウザー・エンジン抜きの組み立てには無い）
+          const engine = await Rittoku.available().then(({ available }) => available, () => false);
+          const texts = await Promise.all([read(MINCHO_FONT.licenseFile), engine ? read(ENGINE_LICENSE_FILE) : undefined]);
+          if (stillHere()) screen.querySelector<HTMLElement>("#licenseSlot")!.innerHTML = renderLicenses(...texts);
+        })();
         return;
       case "import":
         lastTabHash = "#/works";

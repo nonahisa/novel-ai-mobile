@@ -37,12 +37,21 @@ export const FONT_FAILURE = {
   failed: "取り寄せられませんでした",
 } as const;
 
-/** ライセンス（［ほか］→ ヘルプ → ライセンス。`#/licenses`）。取り寄せる書体の許諾の全文を出す */
-export function renderLicenses(text: string | undefined): string {
+/** 変換のエンジンの許諾の全文（`scripts/rittokuLicenses.mjs` が作る） */
+export const ENGINE_LICENSE_FILE = "licenses/rittoku.txt";
+
+/** ライセンス（［ほか］→ ヘルプ → ライセンス。`#/licenses`）。取り寄せる書体と、エンジンの入ったアプリでは変換のエンジンの、許諾の全文を出す */
+export function renderLicenses(text: string | undefined, engine?: string): string {
   return (
     `<section class="menu-section"><h2>${escapeHtml(MINCHO_FONT.label)}</h2>` +
     `<p class="license-meta">${escapeHtml(`${MINCHO_FONT.license}・notofonts/noto-cjk ${MINCHO_FONT.version}`)}</p>` +
-    `<pre class="license-text">${escapeHtml(text ?? "")}</pre></section>`
+    `<pre class="license-text">${escapeHtml(text ?? "")}</pre></section>` +
+    (engine === undefined
+      ? ""
+      : `<section class="menu-section" id="engineLicense"><h2>漢字の変換（Rittoku IME のエンジン）</h2>` +
+        `<p class="license-meta">変換のデータは、作った人の置き場（Hugging Face の esehe）から、この端末が直に取り寄せます。Diphylleia-v1.1-flash と Nandina-v1.0-tiny は Apache-2.0、setsuna-ime-dict は CC BY-SA 4.0 です。</p>` +
+        `<p class="license-meta">Diphylleia の説明に載っている学習データには、非商用の研究に限る物（Amazon Reviews Multi）や、改変禁止の物（livedoor ニュースコーパス）、条件を確かめられていない物（JESC）が含まれています。その条件が、できたモデルや変換した文章に及ぶかは判断できていません。気になる方は、モデルの説明（https://huggingface.co/esehe/Diphylleia-v1.1-flash）を見てから、使うかを決めてください。</p>` +
+        `<pre class="license-text">${escapeHtml(engine)}</pre></section>`)
   );
 }
 

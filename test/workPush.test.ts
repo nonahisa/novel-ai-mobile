@@ -67,6 +67,24 @@ describe("変わった話を集める", () => {
     ]);
   });
 
+  // パソコンの git は、道の `[2]` を「どれか1字」と読み、隣の話まで巻き込む（統合で見つかった形）。こちらの部品は字のとおりに比べる
+  test("名前に半角の [ ]・* のある話は、その話だけを送る・消す（隣の話を巻き込まない）", async () => {
+    const { fs, dir, input } = await setup();
+    const paths = ["原稿/第[1]話.txt", "原稿/第*話.txt"];
+    for (const path of paths) await fs.promises.writeFile(`${dir}/${path}`, `${path}\n`);
+    await fs.promises.writeFile(`${dir}/原稿/第1話.txt`, "直しかけ\r\n");
+    expect(await pushWork(input({ filter: (path: string) => path !== "原稿/第1話.txt", confirmMassDelete: async () => true }))).toMatchObject({ kind: "pushed" });
+    const head = async () => (await git.listFiles({ fs, dir, ref: "HEAD" })).filter((path) => path.startsWith("原稿/")).sort();
+    expect(await head()).toEqual(["原稿/第1話.txt", "原稿/第2話.txt", ...paths].sort());
+    // 送らなかった第1話の直しは、そのまま「変わっている」に残る
+    expect((await collectChanges(fs, dir)).map((change) => change.path)).toEqual(["原稿/第1話.txt"]);
+    for (const path of paths) await fs.promises.unlink(`${dir}/${path}`);
+    expect((await collectChanges(fs, dir)).filter((change) => "deleted" in change).map((change) => change.path).sort()).toEqual([...paths].sort());
+    expect(await pushWork(input({ filter: (path: string) => path !== "原稿/第1話.txt", confirmMassDelete: async () => true }))).toMatchObject({ kind: "pushed" });
+    expect(await head()).toEqual(["原稿/第1話.txt", "原稿/第2話.txt"]);
+    expect(await fs.promises.readFile(`${dir}/原稿/第1話.txt`, "utf8")).toBe("直しかけ\r\n");
+  });
+
   test("同じ秒に同じ大きさで書き換えても、アプリが名指しすれば拾う", async () => {
     const { fs, dir } = await setup(0);
     await fs.promises.writeFile(`${dir}/原稿/第2話.txt`, "名前はもう有る。\n"); // 同じバイト数

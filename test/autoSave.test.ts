@@ -193,6 +193,8 @@ describe("自動保存：退避とハッシュ", () => {
     const saving = autoSave.flush();
     await vi.advanceTimersByTimeAsync(0);
     autoSave.edit("甲\n");
+    // ファイルは、いま「乙」に替わるところ。済んだと答えると、書きかけの控えが消え、画面を離れても書き戻さない
+    expect(autoSave.status()).toBe("保存待ち");
     release();
     holding = false;
     expect(await saving).toBe("保存待ち");

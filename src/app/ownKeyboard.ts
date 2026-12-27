@@ -1,4 +1,6 @@
 import type { DictionaryEntry } from "../shared";
+import { ClauseEdit, chunkBefore, runAround } from "./clauseEdit";
+import { openClauseScreen } from "./clauseScreen";
 import { chooseFrom } from "./dialog";
 import { CandidateBook } from "./kanaCandidates";
 import type { ConversionState, KeyboardConversion } from "./keyboardConversion";
@@ -10,11 +12,13 @@ import {
   PressQueue,
   QWERTY_ROWS,
   cycleKana,
+  finishRomaji,
   flickDirection,
   markKana,
   padKeys,
   pressToggle,
   readKeyboardPrefs,
+  toHiragana,
   toKatakana,
   typeRomaji,
   writeKeyboardPrefs,
@@ -47,12 +51,18 @@ const MODELS_ASKED_KEY = "novelai.ownKeyboard.modelsAsked";
 
 /** この幅と高さがどちらも要る（スマホを横にしても、左右2つにはしない） */
 const TABLET_MIN = 600;
+/** ［空白］を滑らせてカーソルを動かす：動かし始めるまでの長さと、1字分の長さ */
+const SLIDE_START = 14;
+const SLIDE_STEP = 12;
+/** ⌫の長押し：消し始めるまでと、続けて消す間 */
+const HOLD_MS = 450;
+const HOLD_NEXT_MS = 260;
 
 /** 「キーボード」（ローマ字・五十音・JIS かな）の面。12キーの字種は左右が別々に持つ（`prefs.left`・`prefs.right`） */
 type Page = "kana" | "symbol" | "latin";
 /** 12キーの置き場。`board` は「キーボード」の形で［記号］を押したときの面 */
 type PadId = "left" | "right" | "board";
-type Act = "backspace" | "enter" | "space" | "cancel" | "left" | "right" | "cycle" | "voiced" | "semi" | "small" | "symbol" | "latin" | "kana" | "shift" | "settings" | "hide" | "more" | "device";
+type Act = "backspace" | "enter" | "space" | "cancel" | "left" | "right" | "cycle" | "voiced" | "semi" | "small" | "symbol" | "latin" | "kana" | "shift" | "settings" | "hide" | "more" | "device" | "large";
 
 export interface OwnKeyboard {
   /** 作品の設定資料の語を、候補に出す */
@@ -60,7 +70,7 @@ export interface OwnKeyboard {
   destroy(): void;
 }
 
-export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, conversion?: Pick<KeyboardConversion, "open" | "close" | "convert" | "picked" | "fetch">, toast: (text: string) => void = () => {}, toDevice?: () => void): OwnKeyboard {
+export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, conversion?: Pick<KeyboardConversion, "open" | "close" | "convert" | "picked" | "fetch" | "segments">, toast: (text: string) => void = () => {}, toDevice?: () => void): OwnKeyboard {
   const layout = root.closest<HTMLElement>(".ms-layout");
   const parts = { left: document.createElement("div"), right: document.createElement("div"), band: document.createElement("div") };
   for (const [name, part] of Object.entries(parts)) {
@@ -85,11 +95,22 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   let raw = false;
   /** ライブ変換：打つそばから、エンジンの1番目を欄に見せる（作者 2026-12-27「基本はライブ変換にしたい」） */
   const showLive = () => {
-    if (prefs.live && !raw && book.picked === 0 && book.live !== undefined) pane.show(book.live);
+    if (prefs.live && !raw && !clause && book.picked === 0 && book.live !== undefined) pane.show(book.live);
   };
+  /**
+   * 文節ごとに選び直しているところ（選択変換。`clauseEdit.ts`）。`composing` は打っている途中の字、そうでなければ確定した字。
+   * `base` は本文の中の始まり、`length` はいま本文に入っている長さ、`first` は選び直す前の字
+   */
+  let clause: { edit: ClauseEdit; composing: boolean; base: number; length: number; first: string } | undefined;
+  /** 全画面で選んでいるところ。［確定］を押すまで、本文には入れない */
+  let large: { edit: ClauseEdit; screen: ReturnType<typeof openClauseScreen> } | undefined;
+  /** 自分で本文を替えているあいだ（`onState` で、選び直しを終わらせない） */
+  let own = false;
   let converting: ConversionState = "none";
   /** 取り寄せている途中（％）。鍵盤の列に出す */
   let fetching: number | undefined;
+  /** 片づけたあと（待っていた答えを使わない） */
+  let gone = false;
   /** 候補を全部広げているか（［▽］）。鍵盤の所に重ねずに、入れ替えて出す */
   let more = false;
 
@@ -141,8 +162,27 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     }
     return `<div class="kb-rows narrow">${JIS_ROWS.map((line, i) => `<div>${i === 3 ? act("small", "小") : ""}${kana(line)}</div>`).join("")}${bottom(char("ー", "kana") + char("を", "kana") + char("、", "insert") + space + char("。", "insert") + act("backspace", "⌫", "w"))}</div>`;
   };
-  const strip = () => `<div class="kb-strip"><div class="kb-cands"></div>${act("more", "▽")}<span class="kb-fetching"></span>${act("settings", "形")}${act("hide", "閉じる")}${toDevice ? act("device", "端末の⌨") : ""}</div>`;
+  const strip = () => `<div class="kb-strip"><div class="kb-cands"></div>${act("large", "大きく")}${act("more", "▽")}<span class="kb-fetching"></span>${act("settings", "形")}${act("hide", "閉じる")}${toDevice ? act("device", "端末の⌨") : ""}</div>`;
+  const paintClause = ({ edit, base }: NonNullable<typeof clause>) => {
+    const { start, end } = edit.range();
+    pane.mark({ start: base + start, end: base + end });
+    root.dataset.kbCands = "on";
+    const now = edit.clauses[edit.focus]!.text;
+    const html = edit.items.map((text) => `<button type="button" tabindex="-1" class="kb-cand" data-cand="${escapeHtml(text)}" aria-pressed="${text === now}">${escapeHtml(text)}</button>`).join("");
+    for (const box of root.querySelectorAll<HTMLElement>(".own-kb .kb-cands")) {
+      box.innerHTML = html;
+      const chip = box.querySelector<HTMLElement>('[aria-pressed="true"]');
+      const [a, b] = chip ? [chip.getBoundingClientRect(), box.getBoundingClientRect()] : [];
+      if (a && b && (a.left < b.left || a.right > b.right)) box.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
+      if (a && b && (a.top < b.top || a.bottom > b.bottom)) box.scrollTop += a.top - b.top - (b.height - a.height) / 2;
+    }
+  };
   const paintCandidates = () => {
+    root.dataset.kbClause = clause ? "on" : "off";
+    // 確定した字を直しているあいだも、［改行］は改行のまま（打ち続ける手を変えない）
+    for (const key of root.querySelectorAll<HTMLElement>('.own-kb [data-act="enter"]')) key.textContent = pane.isComposing() ? "確定" : "改行";
+    if (clause) return paintClause(clause);
+    pane.mark(undefined);
     const list = book.items;
     if (list.length === 0 && more) showMore(false);
     // 候補が出ているあいだは、［形］［閉じる］の所を候補と［▽］に使う（作者 2026-12-27 の絵の A）
@@ -162,7 +202,6 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       box.scrollLeft = book.picked === 0 ? 0 : chip.offsetLeft - box.offsetLeft - (box.clientWidth - chip.offsetWidth) / 2;
       box.scrollTop = book.picked === 0 ? 0 : chip.offsetTop - box.offsetTop - (box.clientHeight - chip.offsetHeight) / 2;
     }
-    for (const key of root.querySelectorAll<HTMLElement>('.own-kb [data-act="enter"]')) key.textContent = list.length ? "確定" : "改行";
   };
 
   const showMore = (on: boolean) => {
@@ -201,7 +240,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
 
   /** 候補を選んだあとに続けて打ったら、選んだ候補で確定してから打ち始める（［確定］を押さなくてよい。パソコンの Rittoku IME と同じ） */
   const settlePicked = () => {
-    if (book.picked > 0) commit();
+    if (book.picked > 0 || clause?.composing) commit();
   };
   const typeKana = (kana: string) => {
     settlePicked();
@@ -214,8 +253,100 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   };
   /** 選んでいればその候補、選んでいなければ欄に見えている字で確定する */
   const commit = (text = book.picked > 0 ? book.chosen() : undefined) => {
+    if (clause) {
+      const { composing, edit } = clause;
+      endClause();
+      if (composing) return pane.commit(edit.text);
+    }
     if (text !== undefined) conversion?.picked(book.reading, text);
     pane.commit(text);
+  };
+  /** 選び直しを終える。選んだ物を覚える */
+  const endClause = (learn = true) => {
+    if (!clause) return;
+    if (learn) for (const [reading, text] of clause.edit.picks) conversion?.picked(reading, text);
+    clause = undefined;
+    large?.screen.close();
+    large = undefined;
+    pane.mark(undefined);
+  };
+  /** 選び直した字を本文へ入れて、描き直す */
+  const applyClause = () => {
+    if (!clause) return;
+    const { edit, composing, base, length } = clause;
+    own = true;
+    if (composing) pane.show(edit.text, false);
+    else if (pane.getText().slice(base, base + length) !== edit.text) pane.replace(base, base + length, edit.text);
+    own = false;
+    clause.length = edit.text.length;
+    paintCandidates();
+  };
+  /** 本文の `at` の字の文節を選び直す。打っている途中の字なら、その全部を文節に分ける */
+  const openClause = async (at: number): Promise<void> => {
+    if (!conversion || converting !== "ready") return;
+    const text = pane.getText();
+    const caret = pane.getSelection().start;
+    const composing = pane.isComposing();
+    const run = composing ? { start: pane.before().length, end: pane.before().length + pane.shown().length } : runAround(text, at);
+    if (!run) return;
+    const first = text.slice(run.start, run.end);
+    const before = text.slice(0, run.start);
+    const parts = await conversion.segments(first, before, composing ? toHiragana(finishRomaji(pane.composition())) : undefined);
+    // 待つあいだに打った・動かしたら、やめる
+    if (gone || parts.length === 0 || pane.getText() !== text || pane.getSelection().start !== caret || pane.isComposing() !== composing) return;
+    const edit: ClauseEdit = new ClauseEdit(conversion, before, parts, 0, () => {
+      if (clause?.edit === edit) applyClause();
+    });
+    clause = { edit, composing, base: run.start, length: first.length, first };
+    edit.focusOn(edit.indexAt(at - run.start));
+    paintCandidates();
+  };
+  const openLarge = () => {
+    if (!clause || !conversion) return;
+    const from = clause.edit;
+    // 写しの上で選ぶ（［戻る］なら、何も替えない）
+    const edit: ClauseEdit = new ClauseEdit(conversion, pane.getText().slice(0, clause.base), from.clauses, from.focus, () => {
+      if (large?.edit === edit) large.screen.paint();
+    });
+    large = {
+      edit,
+      screen: openClauseScreen(
+        () => large?.edit ?? edit,
+        (settled) => {
+          large?.screen.close();
+          large = undefined;
+          if (!settled || !clause) return;
+          // 帯で選んでから全画面を開いたときの分。全画面で選んだ分は、このあとの確定で覚える
+          for (const [reading, text] of from.picks) if (!edit.picks.has(reading)) conversion.picked(reading, text);
+          clause.edit = edit;
+          applyClause();
+          commit();
+          paintCandidates();
+        }
+      ),
+    };
+  };
+  /** ⌫の長押し：文節を1つ消す。文節が分からなければ、漢字とかなのひとまとまり */
+  const eraseClause = async (held: () => boolean): Promise<void> => {
+    if (clause) commit();
+    const text = pane.getText();
+    const { start, end } = pane.getSelection();
+    const before = pane.before();
+    if (pane.isComposing()) {
+      const kana = finishRomaji(pane.composition());
+      const parts = /[a-z]/.test(kana) ? [] : await (conversion?.segments(pane.shown(), before, toHiragana(kana)) ?? []);
+      if (gone || !held() || pane.getText() !== text) return;
+      if (parts.length === 0) return pane.compose([...pane.composition()].slice(0, -1).join(""));
+      const rest = parts.slice(0, -1);
+      pane.compose(kana.slice(0, rest.map((part) => part.reading).join("").length));
+      return pane.show(rest.map((part) => part.text).join(""));
+    }
+    const run = start === end ? runAround(text, start - 1) : undefined;
+    if (!run) return pane.backspace();
+    const body = text.slice(run.start, start);
+    const parts = await (conversion?.segments(body, text.slice(0, run.start)) ?? []);
+    if (gone || !held() || pane.getText() !== text || pane.getSelection().start !== start) return;
+    pane.erase(parts.at(-1)?.text.length ?? chunkBefore(body));
   };
   const put = (text: string) => {
     commit();
@@ -232,16 +363,28 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const composing = pane.isComposing();
     switch (name) {
       case "backspace":
+        // 選び直した文節を、かなへ戻してしまわない
+        if (clause?.composing) {
+          commit();
+          return pane.backspace();
+        }
         return composing ? pane.compose([...pane.composition()].slice(0, -1).join("")) : pane.backspace();
       case "enter":
         return composing ? commit() : pane.newline();
       case "space":
         if (!composing) return pane.insert("　");
+        if (clause) return clause.edit.next();
         book.next(pane.shown());
         // 選んだ候補を欄にも見せる（打った続きには使わない）
         pane.show(book.chosen()!, false);
         return paintCandidates();
       case "cancel":
+        if (clause) {
+          const { first } = clause;
+          endClause(false);
+          if (composing) pane.show(first);
+          return paintCandidates();
+        }
         // 1回目は打ったかなに戻す（パソコンの Esc と同じ）。かなのときは消す
         if (composing && pane.shown() !== pane.composition()) {
           raw = true;
@@ -273,6 +416,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
         return render();
       case "more":
         return showMore(!more);
+      case "large":
+        return openLarge();
       case "settings":
         return void openSettings();
       case "device":
@@ -350,8 +495,10 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     y: number;
     direction: FlickDirection;
     at: number;
-    /** 長押しで続けて消した（離したときに、もう1回は消さない） */
+    /** 長押しで続けて消した・滑らせてカーソルを動かした（離したときに、もう1回は押さない） */
     repeated?: boolean;
+    /** ［空白］を滑らせて動かした字の数 */
+    slid?: number;
   }
   const fire = ({ key, direction, at, repeated }: Press) => {
     if (repeated) return;
@@ -373,6 +520,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       upper[id] = false;
       render();
     };
+    if (data.cand !== undefined && clause) return clause.edit.choose(data.cand);
     if (data.cand !== undefined) return book.has(data.cand) ? commit(data.cand) : undefined;
     if (data.insert !== undefined) return putOnce(data.insert);
     if (data.letter !== undefined) {
@@ -453,16 +601,29 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     }
     showFlick(press);
     if (key.dataset.act === "backspace") {
-      const again = () => {
+      const held = () => presses.get(event.pointerId) === press;
+      const again = async () => {
         press.repeated = true;
-        run("backspace", "board");
-        repeat = window.setTimeout(again, 70);
+        await eraseClause(held);
+        if (held()) repeat = window.setTimeout(() => void again(), HOLD_NEXT_MS);
       };
-      repeat = window.setTimeout(again, 450);
+      repeat = window.setTimeout(() => void again(), HOLD_MS);
     }
+  };
+  /** ［空白］を滑らせた分だけ、カーソルを動かす。縦書きは、下へ滑らせても進む（字の並ぶ向き） */
+  const slide = (press: Press, dx: number, dy: number) => {
+    const vertical = root.querySelector("#msEditor")?.classList.contains("vertical") === true;
+    const way = vertical && Math.abs(dy) > Math.abs(dx) ? dy : dx;
+    if (!press.repeated && Math.abs(way) < SLIDE_START) return;
+    if (!press.repeated) commit();
+    press.repeated = true;
+    const to = Math.trunc(way / SLIDE_STEP);
+    for (let from = press.slid ?? 0; from !== to; from += Math.sign(to - from)) pane.move(to > from ? 1 : -1);
+    press.slid = to;
   };
   const onMove = (event: PointerEvent) => {
     const press = presses.get(event.pointerId);
+    if (press?.key.dataset.act === "space") return slide(press, event.clientX - press.x, event.clientY - press.y);
     if (!press || (press.key.dataset.flick === undefined && press.key.dataset.typeKey === undefined)) return;
     const direction = flickDirection(event.clientX - press.x, event.clientY - press.y);
     if (direction === press.direction) return;
@@ -496,7 +657,15 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     // 長押しの端末のメニューを出さない
     part.addEventListener("contextmenu", (event) => event.preventDefault());
   }
+  pane.onTap((at) => {
+    if (!shown || converting !== "ready") return false;
+    if (clause?.composing) clause.edit.focusOn(clause.edit.indexAt(at - clause.base));
+    else if (pane.isComposing() && /[a-z]/.test(finishRomaji(pane.composition()))) return false;
+    else void openClause(at);
+    return true;
+  });
   pane.onState(() => {
+    if (!own) endClause();
     const kana = pane.composition();
     if (kana === "") raw = false;
     book.update(kana, kana === "" ? "" : pane.before());
@@ -508,7 +677,6 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   });
   window.addEventListener("resize", render);
   render();
-  let gone = false;
   void conversion?.open().then(async (state) => {
     if (gone) return;
     converting = state;
@@ -535,6 +703,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       delete root.dataset.kb;
       delete root.dataset.kbCands;
       delete root.dataset.kbMore;
+      delete root.dataset.kbClause;
+      large?.screen.close();
       root.style.removeProperty("--kb-h");
       if (layout) delete layout.dataset.kbSides;
       if (layout) delete layout.dataset.kbSymbols;

@@ -57,6 +57,15 @@ export class RittokuEngine {
     return { words, learnKey: typeof answer.learn_key === "string" ? answer.learn_key : "" };
   }
 
+  /** 字を文節に分ける。`reading` を省くと、読みも引く（確定した字を直すとき）。つないで元の字に戻らなければ投げる */
+  async segments(text: string, before: string, reading?: string): Promise<{ text: string; reading: string }[]> {
+    await this.start();
+    const answer = await this.ask({ op: "segments", text, context: before.slice(-BEFORE_MAX), ...(reading === undefined ? {} : { reading }) });
+    const parts = (Array.isArray(answer.segments) ? answer.segments : []) as { text: string; reading: string }[];
+    if (parts.map((part) => part.text).join("") !== text) throw new Error("文節をつないでも、元の字に戻らない");
+    return parts;
+  }
+
   /** 選んだ候補を覚える */
   async learn(reading: string, text: string, learnKey: string): Promise<void> {
     await this.start();

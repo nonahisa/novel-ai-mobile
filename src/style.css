@@ -3429,6 +3429,100 @@ html:has(.pull-zone) body {
   align-self: stretch;
   overflow: hidden auto;
 }
+.kb-strip [data-act="large"] {
+  display: none;
+}
+[data-kb-clause="on"] .kb-strip [data-act="large"] {
+  display: block;
+}
+.ec-pane .clause {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+/* 選択変換の全画面（`src/app/clauseScreen.ts`） */
+.clause-screen {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: calc(24px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.clause-line {
+  flex: none;
+  max-height: 40%;
+  overflow-y: auto;
+  text-align: center;
+  touch-action: none;
+}
+.clause-line button {
+  margin: 0 3px 8px;
+  padding: 6px 3px;
+  border: 0;
+  border-bottom: 3px solid var(--line);
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 30px;
+}
+.clause-line [aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.clause-screen .kana {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+.clause-reading {
+  flex: none;
+  text-align: center;
+  font-size: 22px;
+  color: var(--muted);
+  touch-action: none;
+}
+.clause-reading span {
+  display: inline-block;
+  padding: 6px 5px;
+  border-radius: 4px;
+}
+.clause-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.clause-items {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+.clause-items button,
+.clause-actions button {
+  min-height: 46px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+}
+.clause-items [aria-pressed="true"],
+.clause-actions [data-answer="yes"] {
+  background: var(--accent);
+  color: var(--surface);
+}
+.clause-actions {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
 .kb-cand small {
   margin-left: 4px;
   font-size: 10px;

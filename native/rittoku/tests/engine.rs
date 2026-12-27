@@ -33,6 +33,26 @@ fn 起こして変換し覚えて止める() {
     println!("{name}");
     assert_eq!(words(&name)[0], "風見璃寿");
     assert_eq!(name["learn_key"], "c-0123456789abcdef");
+    // 文節に分ける。読みを渡さなければ、作品の語の読みも引く。つなぐと元に戻る
+    let cut = |text: &str, reading: Option<&str>| {
+        let answer = ask(json!({"op": "segments", "text": text, "context": "霧が港へ下りてくると、", "reading": reading}));
+        println!("{answer}");
+        let parts: Vec<(String, String)> = answer["segments"].as_array().unwrap().iter().map(|s| (s["text"].as_str().unwrap().into(), s["reading"].as_str().unwrap().into())).collect();
+        assert_eq!(parts.iter().map(|p| p.0.as_str()).collect::<String>(), text);
+        if let Some(reading) = reading {
+            assert_eq!(parts.iter().map(|p| p.1.as_str()).collect::<String>(), reading);
+        }
+        parts
+    };
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(cut("灯台の日を落とした", Some("とうだいのひをおとした")), [pair("灯台の", "とうだいの"), pair("日を", "ひを"), pair("落とした", "おとした")]);
+    assert_eq!(cut("風見璃寿は手紙を読んだ", None), [pair("風見璃寿は", "かざみりじゅは"), pair("手紙を", "てがみを"), pair("読んだ", "よんだ")]);
+    for text in ["「待って」と言いかけて、口を閉じた。", "……", "ABCの𠮷野家", "あ"] {
+        cut(text, None);
+    }
+    let started = Instant::now();
+    cut("冷たい風が吹いた", Some("つめたいかぜがふいた"));
+    println!("文節 {:?}", started.elapsed());
     // 作品を替えると、前の作品の語は出ない
     assert_eq!(ask(json!({"op": "work", "id": "c-fedcba9876543210", "title": "別の作品_確認用", "words": []}))["ok"], true);
     assert_ne!(words(&convert(7, "かざみりじゅ"))[0], "風見璃寿");

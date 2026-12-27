@@ -4,6 +4,7 @@
 //! - `{"op":"work","id":"…","title":"…","words":[["風見","かざみ","character"],…]}`：打つ作品と、その設定資料の語（表記・読み・種類）
 //! - `{"op":"ask",…}`：変換を頼む（欄はエンジンの `compat::Request`。`app` はこちらで付ける）
 //! - `{"op":"learn","reading":"…","text":"…","key":"…"}`：選んだ候補を覚える（`key` は答えの `learn_key`）
+//! - `{"op":"segments","text":"…","context":"…","reading":"…"}`：字を文節に分ける（`{"segments":[{"text","reading"},…]}`）。`reading` を省くと、読みも引く（確定した字を直すとき）
 //! - `{"op":"stop"}`：止めて、メモリーを返す
 //!
 //! 頼みは1つずつ順に答える。待たせるので、画面のスレッドからは呼ばない。失敗は `{"error":"…"}` で返す（panic でアプリごと落とさない）
@@ -16,6 +17,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, ensure, Context, Result};
 use novel_ime_core::compat::{load, Args, Engine};
 use serde_json::{json, Value};
+use setsuna_core::{bunsetsu, engine_client::Word, segments::char_starts};
 
 static ENGINE: Mutex<Option<Running>> = Mutex::new(None);
 
@@ -68,6 +70,32 @@ impl Running {
         put(&dictionary, &lines)?;
         self.notice = Some((json!({"v": 1, "id": id, "title": title, "folder": self.place, "dictionary": dictionary, "dictionaryHash": format!("{:x}", hasher.finish()), "vertical": false}), Instant::now()));
         self.announce()
+    }
+}
+
+impl Running {
+    fn analyze(&mut self, item: Value) -> Result<Vec<Word>> {
+        let answer: Value = serde_json::from_str(&self.engine.respond(&json!({"app": APP, "analyze": [item]}).to_string()))?;
+        Ok(serde_json::from_value(answer["analyses"][0].clone())?)
+    }
+
+    /// 字を文節に分ける。分けられなければ、丸ごと1つ。返す字と読みは、つなぐと元に戻る
+    fn segments(&mut self, text: &str, context: &str, reading: Option<&str>) -> Result<Value> {
+        ensure!(!text.is_empty(), "text が空");
+        let reading = match reading {
+            Some(reading) => reading.to_string(),
+            // 作品の語・覚えた語の読みを先に引き、残りは解析器の読み
+            None => {
+                let words = self.analyze(json!({"text": text, "context": context, "reconvert": true}))?;
+                words.into_iter().map(|word| word.reading.unwrap_or(word.surface)).collect()
+            }
+        };
+        let words = self.analyze(json!({"text": text, "context": context, "reading": reading}))?;
+        let cut = char_starts(&reading, text, None).and_then(|starts| bunsetsu::cut(text, &reading, &words, &starts));
+        let Some((_, parts, _)) = cut else { return Ok(json!({"segments": [{"text": text, "reading": reading}]})) };
+        let take = |of: &str, (from, to): (usize, usize)| of.chars().skip(from).take(to - from).collect::<String>();
+        let parts: Vec<Value> = parts.iter().map(|part| json!({"text": take(text, part.text), "reading": take(&reading, part.reading)})).collect();
+        Ok(json!({"segments": parts}))
     }
 }
 
@@ -130,6 +158,12 @@ fn run(line: &str) -> Result<String> {
                 running.announce()?;
             }
             Ok(running.engine.respond(&request.to_string()))
+        }
+        "segments" => {
+            if running.notice.as_ref().is_some_and(|(_, written)| written.elapsed() > NOTICE_AGE) {
+                running.announce()?;
+            }
+            running.segments(text("text")?, request["context"].as_str().unwrap_or(""), request["reading"].as_str()).map(|answer| answer.to_string())
         }
         "learn" => running.engine.core.commit(text("reading")?, text("text")?, text("key")?).map(|_| done()),
         other => bail!("知らない op：{other}"),

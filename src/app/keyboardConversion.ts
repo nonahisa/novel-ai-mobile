@@ -3,6 +3,7 @@ import { noteFailure } from "../platform/failureLog";
 import { joinStorePath, type FileStore } from "../platform/fileStore";
 import { Rittoku, RittokuEngine, type RittokuBridge } from "../platform/rittoku";
 import { MODELS_BYTES, fetchModels, missingModels } from "../platform/rittokuModels";
+import type { Clause } from "./clauseEdit";
 import type { KanaConverter } from "./kanaCandidates";
 
 /**
@@ -16,6 +17,7 @@ export type ConversionState = "none" | "needsModels" | "ready";
 
 /** 鍵盤を閉じてから、エンジンを止めてメモリーを返すまで（話を続けて開き直すときに、起こし直さない） */
 const REST_MS = 30_000;
+const RECENT_MAX = 64;
 
 /** 作品の番号（学習を分ける鍵）。`config.json` の番号 → 作った時刻から → 作品の場所から。ここからは書かない */
 export async function workUidOf(store: FileStore, root: string): Promise<{ id: string; title: string }> {
@@ -33,7 +35,8 @@ export async function workUidOf(store: FileStore, root: string): Promise<{ id: s
 
 export class KeyboardConversion {
   private state: ConversionState = "none";
-  private last: { reading: string; words: string[]; learnKey: string } | undefined;
+  /** 近ごろの答え（読み → 答え）。選ばれた候補を覚えるときに見る。文節ごとに頼むので、1つでは足りない */
+  private readonly recent = new Map<string, { words: string[]; learnKey: string }>();
   private rest: ReturnType<typeof setTimeout> | undefined;
   private failed = false;
   private readonly engine: RittokuEngine;
@@ -46,7 +49,9 @@ export class KeyboardConversion {
     if (this.state !== "ready") return [];
     try {
       const { words, learnKey } = await this.engine.convert(reading, before);
-      this.last = { reading, words, learnKey };
+      this.recent.delete(reading);
+      this.recent.set(reading, { words, learnKey });
+      if (this.recent.size > RECENT_MAX) this.recent.delete(this.recent.keys().next().value!);
       this.failed = false;
       return words;
     } catch (error) {
@@ -57,11 +62,22 @@ export class KeyboardConversion {
     }
   };
 
+  /** 文節に分ける。分けられなければ空 */
+  async segments(text: string, before: string, reading?: string): Promise<readonly Clause[]> {
+    if (this.state !== "ready") return [];
+    try {
+      return await this.engine.segments(text, before, reading);
+    } catch (error) {
+      noteFailure("文節の区切り", error);
+      return [];
+    }
+  }
+
   /** 候補で確定した。エンジンの答えの1番目でなければ覚える */
   picked(reading: string, text: string): void {
-    const { last } = this;
-    if (!last || last.reading !== reading || last.words.indexOf(text) < 1) return;
-    void this.engine.learn(reading, text, last.learnKey).catch((error: unknown) => noteFailure("変換の候補を覚える", error));
+    const answer = this.recent.get(reading);
+    if (!answer || answer.words.indexOf(text) < 1) return;
+    void this.engine.learn(reading, text, answer.learnKey).catch((error: unknown) => noteFailure("変換の候補を覚える", error));
   }
 
   async setWork(work: { id: string; title: string }, words: readonly DictionaryEntry[]): Promise<void> {

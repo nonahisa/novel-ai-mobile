@@ -6,7 +6,7 @@ import { collapseTo, editAtCaret, initialPaneState, rangeOf, renderPaneHtml, sel
 import type { EditContextPane, TermFinder } from "./editContextPane";
 import { finishRomaji } from "./kanaKeys";
 import { isLineKey, lineKeyMove } from "./caretKeys";
-import { caretFromPoint, readCharBoxes } from "./tapCaret";
+import { caretFromPoint, charFromPoint, readCharBoxes } from "./tapCaret";
 
 /**
  * **自前のキーボードで打つ欄**（設計書 5.8・引継ぎ書 293章）。字・カーソル・変換中の線は、右の線の欄（`editContextPane.ts`）と同じく
@@ -38,9 +38,21 @@ export interface OwnKeyboardPane extends EditContextPane {
   move(step: -1 | 1): void;
   /** 欄の大きさが変わったあと、カーソルの行を見える所へ送る */
   reveal(): void;
+  /** カーソルの前の `length` 字を消す */
+  erase(length: number): void;
+  /** [from, to) を替える。カーソルは、同じ字の所に残す */
+  replace(from: number, to: number, text: string): void;
+  /** 直している文節に印を付ける（本文の位置）。無ければ外す */
+  mark(range: { start: number; end: number } | undefined): void;
+  /** 字を軽く押したとき。途中の字を押したときは、真を返せばカーソルを動かさず、確定もしない */
+  onTap(listener: (at: number) => boolean): void;
   /** 途中のかなが変わった・欄に焦点が来たときに呼ぶ所 */
   onState(listener: () => void): void;
 }
+
+/** 軽く押したとみなす長さと、指のぶれ */
+const TAP_MS = 350;
+const TAP_MOVE = 10;
 
 export function mountOwnKeyboardPane(element: HTMLElement, text: string, orientation: Orientation, onChange: (text: string) => void): OwnKeyboardPane {
   let state: PaneState = initialPaneState(text);
@@ -57,6 +69,9 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
     }
     return reading;
   };
+  let marked: { start: number; end: number } | undefined;
+  let tap: ((at: number) => boolean) | undefined;
+  let press: { at: number; x: number; y: number; time: number } | undefined;
   let findTerms: TermFinder = () => [];
   const keeper = termsKeeper(() => (body) => findTerms(body));
   const listeners: (() => void)[] = [];
@@ -75,10 +90,17 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
   };
   setOrientation(orientation);
 
+  const paintMark = () => {
+    for (const span of element.querySelectorAll<HTMLElement>("[data-i]")) {
+      const i = Number(span.dataset.i);
+      span.classList.toggle("clause", marked !== undefined && i >= marked.start && i < marked.end);
+    }
+  };
   const render = () => {
     const composing = start !== undefined;
     state = { ...state, composing, formats: composing ? [{ start: start!, end: state.selection, style: "solid", thickness: "thin" }] : [] };
     element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, composing), tcyOf(state.text));
+    if (marked) paintMark();
     if (document.activeElement === element) revealCaret(element.querySelector(".caret"), element);
   };
   /** [from, to) を替えてカーソルをそのうしろへ */
@@ -157,9 +179,24 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
 
   const onPointerDown = (e: PointerEvent) => {
     element.focus({ preventScroll: true });
-    const to = caretFromPoint(readCharBoxes(element), e.clientX, e.clientY, element.classList.contains("vertical"));
+    const boxes = readCharBoxes(element);
+    const hit = charFromPoint(boxes, e.clientX, e.clientY);
+    press = undefined;
+    if (hit !== undefined) {
+      if (start !== undefined && hit >= start && hit < state.selection && tap?.(hit)) return;
+      press = { at: hit, x: e.clientX, y: e.clientY, time: e.timeStamp };
+    }
+    const to = caretFromPoint(boxes, e.clientX, e.clientY, element.classList.contains("vertical"));
     if (to !== undefined) moveCaret(to);
     else tell();
+  };
+  /** 送る指・長押しの指でなく、軽く押して離したときだけ知らせる */
+  const onPointerUp = (e: PointerEvent) => {
+    const from = press;
+    press = undefined;
+    if (!from || start !== undefined || e.timeStamp - from.time > TAP_MS || Math.hypot(e.clientX - from.x, e.clientY - from.y) > TAP_MOVE) return;
+    const range = rangeOf(state);
+    if (range.start === range.end) tap?.(from.at);
   };
   /** 列をまたぐ矢印を続けて押すあいだ保つ高さ（`caretKeys.ts`）。カーソルがその位置に居るときだけ使う */
   let goal: { at: number; value: number } | undefined;
@@ -195,6 +232,7 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
     tell();
   };
   element.addEventListener("pointerdown", onPointerDown);
+  element.addEventListener("pointerup", onPointerUp);
   element.addEventListener("keydown", onKeyDown);
   element.addEventListener("blur", onBlur);
   element.addEventListener("focus", onFocus);
@@ -247,10 +285,28 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
     backspace: () => edit("backspace"),
     newline: () => edit("newline"),
     move: step,
+    erase(length) {
+      commit();
+      const at = state.selection;
+      settle(splice(Math.max(0, at - length), at, ""));
+    },
+    replace(from, to, text) {
+      const caret = state.selection;
+      const changed = splice(from, to, text);
+      state = collapseTo(state, caret <= from ? caret : caret >= to ? caret + text.length - (to - from) : from + text.length);
+      settle(changed);
+    },
+    mark(range) {
+      if (!marked && !range) return;
+      marked = range;
+      paintMark();
+    },
+    onTap: (listener) => void (tap = listener),
     reveal,
     onState: (listener) => void listeners.push(listener),
     destroy() {
       element.removeEventListener("pointerdown", onPointerDown);
+      element.removeEventListener("pointerup", onPointerUp);
       element.removeEventListener("keydown", onKeyDown);
       element.removeEventListener("blur", onBlur);
       element.removeEventListener("focus", onFocus);

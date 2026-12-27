@@ -14,7 +14,7 @@ import { escapeHtml, renderAppBar } from "./menuScreen";
  * - **「無い」と「在るのに読めない」を分ける**：1件も無い・在るのにどれも読めない・何件かだけ読めない・台帳ごと読めない
  * - 読めない件は、ファイルの名前と訳を下に並べる（黙って減らさない）
  * - 札の［未回収］［意図して開けたまま］で状態を入れ替える（いまの状態に印が付く）。替わるのは状態の字だけ。取り消しは押し直すだけ
- *   なので、確認は出さない。回収済みの伏線には出さない（［回収済み］にするのは、番号の決め方が決まるまで閉じてある。310章）
+ *   なので、確認は出さない。回収済みの伏線には出さない（［回収済み］にするのは、伏線回収確認の候補から。`foreshadowAccept.ts`）
  * - AI は使わない。編集部の作品でも見られるが、状態は変えられない（台帳は作者のもの。見分けられないときも出さない）
  */
 export interface ForeshadowListDeps {
@@ -88,13 +88,18 @@ export function renderForeshadowList(ledger: ForeshadowLedger, editable = false)
   return unreadable + sections.join("") + details;
 }
 
+/** その番号の伏線のファイルに、まだ選んでいない競合があるか */
+export function hasForeshadowConflict(undecided: readonly string[], settings: string, id: string): boolean {
+  const head = `${settings}/foreshadows/${id}`.normalize("NFC");
+  return undecided.some((path) => [`${head}.json`, `${head}_`].some((name) => path.normalize("NFC").startsWith(name)));
+}
+
 /** 状態を入れ替え、知らせの文を返す。書いたかもしれないので、呼ぶ側は読み直して描く */
 export async function changeOpenness(deps: Omit<ForeshadowListDeps, "title" | "stillHere" | "toast">, id: string, change: { from: ForeshadowOpenness; to: ForeshadowOpenness }, label?: string): Promise<string> {
   try {
     if ((await isEditorWork(deps.store, deps.root)) !== false) return "編集部として受け取った作品なので、伏線の記録は書き換えられません";
     const { settings } = await readWorkLayout(deps.store, deps.root);
-    const head = `${settings}/foreshadows/${id}`.normalize("NFC");
-    if ((await deps.undecidedConflicts()).some((path) => [`${head}.json`, `${head}_`].some((name) => path.normalize("NFC").startsWith(name)))) return "この伏線は競合が残っています。同期の画面で選んでから押してください";
+    if (hasForeshadowConflict(await deps.undecidedConflicts(), settings, id)) return "この伏線は競合が残っています。同期の画面で選んでから押してください";
     if (deps.busyRepos().includes(deps.root.split("/")[0]!)) return "この作品はいま同期しています。済んでから押してください";
     const result = await setForeshadowOpenness(deps.store, settings, id, change, { ...(label !== undefined ? { label } : {}), ...(deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {}) });
     switch (result.kind) {

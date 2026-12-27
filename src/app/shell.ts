@@ -61,7 +61,7 @@ import { checkRemovable, removeWorkFolder } from "../platform/workRemove";
 import { buildUnsentExport, unsentExportName } from "../platform/editorWorkExport";
 import { placeTextFile } from "./placeTextFile";
 import { watchLongPress } from "./longPress";
-import { registerForeshadow } from "./foreshadowAccept";
+import { registerForeshadow, type RegisterForeshadowDeps } from "./foreshadowAccept";
 import { dismissProposal } from "./dismissProposal";
 import { keepProposalWord, mountKeepWords, type KeepWordDeps } from "./keepWordScreen";
 import { finishMemo } from "./memoDone";
@@ -1073,6 +1073,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             },
             ...(store instanceof CapacitorFileStore ? { gitFs: () => createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }) } : {}),
             rescue: () => rescueOnce(store, episodeRoot).then(({ restored }) => restored.includes(route.path.normalize("NFC")), () => false),
+            registerForeshadow: (id) => registerForeshadow(keepWordDeps(store, toast, () => busyRepos()), id),
             keepWord: (id) => keepProposalWord({ ...keepWordDeps(store, toast, () => busyRepos()), storage: globalThis.localStorage }, id),
             // 上のバーの［校正］：窓で選んだら、まとめ実行の画面へ（離れるときに書きかけは保存される。引継ぎ書 332章）
             runSuite: () => {
@@ -2196,7 +2197,7 @@ function touchedRecorder(store: FileStore): ((storePath: string) => Promise<void
 }
 
 /** 指摘対象外を書くときに要る物（一覧の画面と、指摘の［対象外］で同じ） */
-function keepWordDeps(store: FileStore, toast: (text: string) => void, busyRepos: () => readonly string[]): KeepWordDeps {
+function keepWordDeps(store: FileStore, toast: (text: string) => void, busyRepos: () => readonly string[]): KeepWordDeps & RegisterForeshadowDeps {
   const beforeWrite = touchedRecorder(store);
   return { store, toast, busyRepos, undecidedConflicts: (root) => undecidedConflictPaths(store, root), ...(beforeWrite ? { beforeWrite } : {}) };
 }
@@ -3866,8 +3867,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     const foreshadow = target.closest<HTMLButtonElement>("[data-foreshadow]");
     if (foreshadow) {
       foreshadow.disabled = true;
-      const beforeWrite = touchedRecorder(store);
-      void registerForeshadow({ store, toast, busyRepos, ...(beforeWrite ? { beforeWrite } : {}) }, foreshadow.dataset.foreshadow!).then(() => void paint());
+      void registerForeshadow(keepWordDeps(store, toast, busyRepos ?? (() => [])), foreshadow.dataset.foreshadow!).then(() => void paint());
       return;
     }
     const accept = target.closest<HTMLElement>("[data-accept]")?.dataset.accept;

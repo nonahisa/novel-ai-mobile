@@ -135,10 +135,10 @@ describe("画面に出す形", () => {
     expect(saved).toHaveLength(1);
     expect(saved[0]!.resolution).toEqual(DRAFT);
     const html = renderProposalItem(saved[0]!);
-    expect(html).not.toContain("data-foreshadow");
+    expect(html).toContain("data-foreshadow=");
     expect(html).not.toContain("data-accept");
     expect(html).toContain("2行・伏線の回収・</span>銀の懐中時計：持ち主が明かされた");
-    expect(foreshadowButton(saved[0]!, true)).toContain("回収済み");
+    expect(foreshadowButton(saved[0]!)).toContain("回収済み");
     expect(parseProposals(JSON.stringify([{ ...saved[0], resolution: { ...DRAFT, id: 1 } }]))).toEqual([]);
   });
   it("1つの文が2つの伏線を回収していても、片方を落とさない", async () => {

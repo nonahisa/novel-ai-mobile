@@ -60,7 +60,6 @@ import { DEFAULT_MEMO_MARKERS, mergeReadingSpans, notationModeFor, parseMemos, p
 import { watchPinchSize } from "./pinchSize";
 import { mountRangeGestures } from "./rangeGestures";
 import { dismissProposal } from "./dismissProposal";
-import { registerForeshadow } from "./foreshadowAccept";
 import { createTrialLog } from "./trialLogFile";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import type { ReadingSentence, ReadingSpan, TermEntry } from "../shared";
@@ -877,6 +876,8 @@ export function mountEpisodeScreen(
     runSuite?: () => void;
     /** 横の板の指摘の［対象外］（その番号の指摘の、直す字を指摘対象外に足す。`keepWordScreen.ts`） */
     keepWord?: (id: string) => Promise<void>;
+    /** 横の板の伏線の候補の［登録］［回収済み］（`foreshadowAccept.ts`） */
+    registerForeshadow?: (id: string) => Promise<void>;
     /** 端末の git（書きかけの控えの、もとの本文を探すのに使う。省けば退避だけを見る。`draftBase.ts`） */
     gitFs?: () => ReturnType<typeof createGitFs>;
     /** 話のファイルを読めなかったとき：前の保存の途中で無くなった物なら戻す（戻せたら true。`rescueLost.ts`） */
@@ -1805,7 +1806,7 @@ export function mountEpisodeScreen(
     const foreshadow = target.closest<HTMLButtonElement>("[data-foreshadow]");
     if (foreshadow) {
       foreshadow.disabled = true;
-      void registerForeshadow({ store, toast: options.toast, ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}) }, foreshadow.dataset.foreshadow!).then(() => {
+      void Promise.resolve(options.registerForeshadow?.(foreshadow.dataset.foreshadow!)).then(() => {
         if (!destroyed) paintBoard();
       });
       return;

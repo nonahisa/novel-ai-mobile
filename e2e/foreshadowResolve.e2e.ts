@@ -3,7 +3,7 @@ import { openWithWorks, pressOnNote, readFakeFile } from "./support/fakeWorks";
 
 /**
  * **伏線回収確認**（引継ぎ書 313章）：話の長押し → 見積もり → ［校正・メモ］に「張った所」「回収した所」→ ［回収済み］で、台帳の1件の
- * 状態と回収の記録だけを替える。書く所は既定で閉じている。Anthropic は偽物（どこにも送らない）。鍵は作り物。作品は作り物だけ
+ * 状態と回収の記録だけを替える。Anthropic は偽物（どこにも送らない）。鍵は作り物。作品は作り物だけ
  */
 const ROOT = "灯台守_確認用";
 const FIRST = `${ROOT}/本文/第1話 時計.txt`;
@@ -25,9 +25,7 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers
 const found = { id: "foreshadow_001", quote: "時計は、沈んだ船の船長のものだった", note: "持ち主が明かされた" };
 const answer = (...resolutions: object[]) => JSON.stringify({ resolutions });
 
-/** `write`：台帳へ書く隠しの仕切りを開ける（既定は閉じている） */
-async function openEstimate(page: Page, text: string, { works = WORKS, write = true, episode = "第2話" } = {}): Promise<{ bodies: string[] }> {
-  if (write) await page.addInitScript(() => localStorage.setItem("novelai.debug.foreshadowRegister", "on"));
+async function openEstimate(page: Page, text: string, { works = WORKS, episode = "第2話" } = {}): Promise<{ bodies: string[] }> {
   const bodies: string[] = [];
   await page.route("https://api.anthropic.com/v1/models**", (route) => route.fulfill({ headers: CORS, contentType: "application/json", body: JSON.stringify({ data: [{ id: "claude-a" }] }) }));
   await page.route("https://api.anthropic.com/v1/messages", (route) => {
@@ -78,20 +76,6 @@ test("候補の［回収済み］で、その伏線の状態と回収の記録�
   expect(written).toEqual({ ...clock, status: "resolved", resolvedChapter: 2, resolvedQuote: found.quote, updatedAt: written.updatedAt });
   expect(await readFakeFile(page, DOOR)).toBe(WORKS[DOOR]);
   expect(await readFakeFile(page, SECOND)).toBe(BODY);
-});
-
-test("既定では［回収済み］を出さない。電話の全画面では［見送る］［開く］だけで、台帳は替わらない", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 760 });
-  await openEstimate(page, answer(found), { write: false });
-  await runIt(page);
-  await expect(page.locator("#typoProgress")).toHaveText("候補 1件");
-  await page.locator('#typoAfter [data-tab="proposals"]').click();
-  await expect(items(page).locator(".proposal-actions button")).toHaveText(["見送る"]);
-  await items(page).click();
-  const focus = page.locator(".note-focus");
-  await expect(focus.locator(".note-focus-mark")).toHaveText(found.quote);
-  await expect(focus.locator(".proposal-actions button")).toHaveText(["見送る", "開く"]);
-  expect(await readFakeFile(page, CLOCK)).toBe(WORKS[CLOCK]);
 });
 
 test("1つの文が2つの伏線を回収していても、どちらの候補も出る", async ({ page }) => {

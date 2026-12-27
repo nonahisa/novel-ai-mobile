@@ -6,19 +6,22 @@ import { escapeHtml } from "./menuScreen";
  *
  * - 文節を上へ弾く（押すだけでもよい）と、下に候補が並ぶ
  * - 文節をなぞると、なぞった分がひらがなに戻って1つになり、離すと変換し直す
+ * - 縦で書いているときは、全画面も縦書き（作者 2026-12-27）。字は右から、候補は左へ並ぶ。なぞるのは上下なので、弾くのは候補のある左（右でもよい）
  * - 選んでいる文節の読みをなぞると、その範囲で区切り直す
  *
  * 焦点は原稿の欄に残す（欄から離れると、打っている途中の字が確定する）。端末の［戻る］は［戻る］を押すのと同じ（`hardwareBack.ts`）
  */
-export function openClauseScreen(edit: () => ClauseEdit | undefined, done: (commit: boolean) => void): { paint(): void; close(): void } {
+export function openClauseScreen(edit: () => ClauseEdit | undefined, done: (commit: boolean) => void, vertical = false): { paint(): void; close(): void } {
   const screen = document.createElement("div");
-  screen.className = "dialog-backdrop clause-screen";
+  screen.className = `dialog-backdrop clause-screen${vertical ? " vertical" : ""}`;
   screen.setAttribute("role", "dialog");
   screen.setAttribute("aria-modal", "true");
   screen.setAttribute("aria-label", "選択変換");
+  const hint = `<p class="clause-hint">${vertical ? "左" : "上"}へ弾く：候補　／　なぞる：範囲を選び直す</p>`;
   screen.innerHTML =
-    '<div class="clause-line"></div><div class="clause-reading" aria-label="読み"></div>' +
-    '<p class="clause-hint">上へ弾く：候補　／　なぞる：範囲を選び直す</p><div class="clause-items"></div>' +
+    '<div class="clause-body"><div class="clause-line"></div><div class="clause-reading" aria-label="読み"></div>' +
+    // 縦書きでは、説明の行が候補の幅を取るので、下へ出す
+    `${vertical ? "" : hint}<div class="clause-items"></div></div>${vertical ? hint : ""}` +
     '<div class="clause-actions"><button type="button" tabindex="-1" data-answer="no">戻る</button><button type="button" tabindex="-1" data-answer="yes">確定</button></div>';
   const line = screen.querySelector<HTMLElement>(".clause-line")!;
   const reading = screen.querySelector<HTMLElement>(".clause-reading")!;
@@ -31,6 +34,8 @@ export function openClauseScreen(edit: () => ClauseEdit | undefined, done: (comm
     if (!now) return;
     const [a, b] = drag?.moved ? [Math.min(drag.from, drag.to), Math.max(drag.from, drag.to)] : [-1, -1];
     const parts = drag?.kind === "part";
+    // 長い文は字を小さくして、候補の場所を残す
+    line.classList.toggle("long", now.text.length > 24);
     line.innerHTML = now.clauses
       .map((clause, i) => {
         const kana = parts && i >= a && i <= b;
@@ -44,11 +49,16 @@ export function openClauseScreen(edit: () => ClauseEdit | undefined, done: (comm
   /** 指の下（描き直すと要素が替わるので、毎回その場の要素で引く） */
   const under = (x: number, y: number, kind: "part" | "kana"): number | undefined => {
     const box = kind === "part" ? line : reading;
-    const hit = [...box.children].find((el) => {
+    // 指が行（列）から少し外れても拾う。何行かあるときは、いちばん近い行の物
+    let best: { el: HTMLElement; off: number } | undefined;
+    for (const el of box.children) {
       const r = el.getBoundingClientRect();
-      return x >= r.left && x < r.right && y >= r.top - 30 && y < r.bottom + 30;
-    }) as HTMLElement | undefined;
-    const value = hit?.dataset[kind];
+      const [along, across] = vertical ? [[y, r.top, r.bottom], [x, r.left, r.right]] : [[x, r.left, r.right], [y, r.top, r.bottom]];
+      if (along[0]! < along[1]! || along[0]! >= along[2]!) continue;
+      const off = Math.max(0, across[1]! - across[0]!, across[0]! - across[2]!);
+      if (off < 30 && (!best || off < best.off)) best = { el: el as HTMLElement, off };
+    }
+    const value = best?.el.dataset[kind];
     return value === undefined ? undefined : Number(value);
   };
 
@@ -66,7 +76,7 @@ export function openClauseScreen(edit: () => ClauseEdit | undefined, done: (comm
   screen.addEventListener("pointermove", (event) => {
     if (!drag || drag.id !== event.pointerId || drag.flicked) return;
     const [dx, dy] = [event.clientX - drag.x, event.clientY - drag.y];
-    if (!drag.moved && drag.kind === "part" && dy < -24 && -dy > Math.abs(dx)) {
+    if (!drag.moved && drag.kind === "part" && (vertical ? Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy) : dy < -24 && -dy > Math.abs(dx))) {
       drag.flicked = true;
       return;
     }

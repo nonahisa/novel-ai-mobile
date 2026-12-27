@@ -224,8 +224,10 @@ test("確定した字を押すと、カーソルが動き、候補も出る。�
   await expect(page.locator("#msEditor .clause")).toHaveCount(0);
 });
 
-test("［大きく］：弾いて候補、なぞってひらがなに戻し、［確定］で入る。［戻る］なら何も替わらない", async ({ page }) => {
+for (const way of ["縦", "横"] as const) test(`${way}書きの［大きく］：弾いて候補、なぞってひらがなに戻し、［確定］で入る。［戻る］なら何も替わらない`, async ({ page }) => {
   await open(page);
+  if (way === "横") await page.getByRole("button", { name: "横で書く" }).first().click();
+  await page.locator("#msEditor").focus();
   await typeRedSlope(page);
   await tap(page, "坂");
   await act(page, "large").click();
@@ -239,12 +241,14 @@ test("［大きく］：弾いて候補、なぞってひらがなに戻し、�
   const [x, y] = await part(0);
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x, y - 60, { steps: 4 });
+  await page.mouse.move(way === "縦" ? x - 60 : x, way === "縦" ? y : y - 60, { steps: 4 });
   await page.mouse.up();
   await screen.locator("[data-item]", { hasText: "明い" }).click();
   await expect(screen.locator(".clause-line")).toHaveText("明い坂");
   expect(await shown(page)).toBe("赤い坂");
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/large.png` });
+  const [red, slope] = [await part(0), await part(1)];
+  expect(way === "縦" ? slope[1] > red[1] && Math.abs(slope[0] - red[0]) < 2 : slope[0] > red[0] && Math.abs(slope[1] - red[1]) < 2).toBe(true);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/large-${way}.png` });
   await screen.getByRole("button", { name: "戻る" }).click();
   await expect(screen).toHaveCount(0);
   expect(await shown(page)).toBe("赤い坂");
@@ -255,7 +259,7 @@ test("［大きく］：弾いて候補、なぞってひらがなに戻し、�
   const [from, to] = [await part(0), await part(1)];
   await page.mouse.move(...from);
   await page.mouse.down();
-  await page.mouse.move(to[0] + 30, to[1], { steps: 8 });
+  await page.mouse.move(to[0] + (way === "縦" ? 0 : 20), to[1] + (way === "縦" ? 20 : 0), { steps: 8 });
   await expect(screen.locator(".clause-line")).toHaveText("あかいさか");
   await page.mouse.up();
   await expect(screen.locator(".clause-line")).toHaveText("赤い坂");
@@ -264,9 +268,9 @@ test("［大きく］：弾いて候補、なぞってひらがなに戻し、�
   // 読みの「いさか」をなぞると、そこで区切り直す
   const kana = async (i: number) => (await screen.locator(`[data-kana="${i}"]`).boundingBox())!;
   const [a, b] = [await kana(2), await kana(4)];
-  await page.mouse.move(a.x + a.width / 2, a.y + 10);
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
   await page.mouse.down();
-  await page.mouse.move(b.x + b.width / 2, b.y + 10, { steps: 6 });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 6 });
   await page.mouse.up();
   await expect(screen.locator("[data-part]")).toHaveText(["赤", "諍"]);
   await screen.getByRole("button", { name: "確定" }).click();

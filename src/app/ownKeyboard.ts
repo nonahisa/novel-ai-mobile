@@ -212,6 +212,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     root.dataset.kbMore = on ? "on" : "off";
     for (const key of parts.band.querySelectorAll<HTMLElement>('[data-act="more"]')) key.textContent = on ? "△" : "▽";
   };
+  const isVertical = () => root.querySelector("#msEditor")?.classList.contains("vertical") === true;
   const tablet = () => Math.min(window.innerWidth, window.innerHeight) >= TABLET_MIN;
   const render = () => {
     const padKind = prefs.kind !== "keys";
@@ -322,7 +323,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
           applyClause();
           commit();
           paintCandidates();
-        }
+        },
+        isVertical()
       ),
     };
   };
@@ -612,8 +614,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   };
   /** ［空白］を滑らせた分だけ、カーソルを動かす。縦書きは、下へ滑らせても進む（字の並ぶ向き） */
   const slide = (press: Press, dx: number, dy: number) => {
-    const vertical = root.querySelector("#msEditor")?.classList.contains("vertical") === true;
-    const way = vertical && Math.abs(dy) > Math.abs(dx) ? dy : dx;
+    const way = isVertical() && Math.abs(dy) > Math.abs(dx) ? dy : dx;
     if (!press.repeated && Math.abs(way) < SLIDE_START) return;
     if (!press.repeated) commit();
     press.repeated = true;

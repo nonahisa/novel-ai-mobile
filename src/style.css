@@ -3450,23 +3450,53 @@ html:has(.pull-zone) body {
   -webkit-user-select: none;
   user-select: none;
 }
+/* 中は字の向きに合わせて並ぶ（縦書きなら右から左へ）ので、大きさ・余白は向きで替わる書き方にする */
+.clause-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vertical > .clause-body {
+  writing-mode: vertical-rl;
+  gap: 6px;
+}
+/* 縦書きは候補を並べる幅が狭いので、列の幅を詰める */
+.vertical .clause-line button {
+  margin-block-end: 2px;
+  padding-block: 2px;
+}
+.vertical .clause-reading span {
+  padding-block: 2px;
+}
+.vertical .clause-items button {
+  padding: 0;
+}
 .clause-line {
   flex: none;
-  max-height: 40%;
-  overflow-y: auto;
+  max-block-size: 40%;
+  overflow: auto;
   text-align: center;
   touch-action: none;
 }
 .clause-line button {
-  margin: 0 3px 8px;
-  padding: 6px 3px;
+  margin-block: 0 8px;
+  margin-inline: 3px;
+  padding-block: 6px;
+  padding-inline: 3px;
   border: 0;
-  border-bottom: 3px solid var(--line);
-  border-radius: 6px 6px 0 0;
+  border-block-end: 3px solid var(--line);
+  border-radius: 6px;
   background: none;
   color: inherit;
   font: inherit;
   font-size: 30px;
+  writing-mode: inherit;
+}
+.clause-line.long button {
+  font-size: 21px;
 }
 .clause-line [aria-pressed="true"] {
   border-color: var(--accent);
@@ -3485,7 +3515,8 @@ html:has(.pull-zone) body {
 }
 .clause-reading span {
   display: inline-block;
-  padding: 6px 5px;
+  padding-block: 6px;
+  padding-inline: 5px;
   border-radius: 4px;
 }
 .clause-hint {
@@ -3496,15 +3527,17 @@ html:has(.pull-zone) body {
 }
 .clause-items {
   flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: grid;
-  align-content: start;
+  min-block-size: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
   gap: 7px;
 }
 .clause-items button,
 .clause-actions button {
-  min-height: 46px;
+  flex: none;
+  min-block-size: 46px;
+  writing-mode: inherit;
   border: 0;
   border-radius: 8px;
   background: var(--surface);

@@ -1,4 +1,6 @@
+import type { DictionaryEntry } from "../shared";
 import { chooseFrom } from "./dialog";
+import { CandidateBook, type KanaConverter } from "./kanaCandidates";
 import {
   GOJUU_ROWS,
   JIS_ROWS,
@@ -7,13 +9,11 @@ import {
   PressQueue,
   QWERTY_ROWS,
   cycleKana,
-  finishRomaji,
   flickDirection,
   markKana,
   padKeys,
   pressToggle,
   readKeyboardPrefs,
-  toHiragana,
   toKatakana,
   typeRomaji,
   writeKeyboardPrefs,
@@ -32,7 +32,7 @@ import type { OwnKeyboardPane } from "./ownKeyboardPane";
  * - 置き方は2つ：**帯**（原稿の下）と、**両脇**（横向きの12キー。左右の端に寄せ、真ん中は下まで原稿。案A）
  * - タブレットの12キーは設定で［左右2つ］［右だけ］［左だけ］。スマホはいつも1つ
  * - **左右の12キーは、字種（かな・カナ・英字・数字）を別々に持つ**（作者の頼み 2026-12-10 夜）。字種キーを押すと次へ、動かす向きで直に選べる
- * - 変換のエンジンはまだ無い。候補には打ったかなと片仮名だけを出す
+ * - 候補の並びは `kanaCandidates.ts`（打ったかな・設定資料の語・かなとカナ）。変換のエンジンはまだ無く、`converter` の口だけがある
  * - 指は1本ずつ番号で追う（両手で同時に押せる）。入れる順は押した順（`PressQueue`）
  */
 
@@ -49,10 +49,12 @@ type PadId = "left" | "right" | "board";
 type Act = "backspace" | "enter" | "space" | "cancel" | "left" | "right" | "cycle" | "voiced" | "semi" | "small" | "symbol" | "latin" | "kana" | "shift" | "settings" | "hide";
 
 export interface OwnKeyboard {
+  /** 作品の設定資料の語を、候補に出す */
+  setDictionary(entries: readonly DictionaryEntry[]): void;
   destroy(): void;
 }
 
-export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined): OwnKeyboard {
+export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, converter?: KanaConverter): OwnKeyboard {
   const layout = root.closest<HTMLElement>(".ms-layout");
   const parts = { left: document.createElement("div"), right: document.createElement("div"), band: document.createElement("div") };
   for (const [name, part] of Object.entries(parts)) {
@@ -68,8 +70,9 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   const upper: Record<PadId, boolean> = { left: false, right: false, board: false };
   const typeOf = (id: PadId): PadType => (id === "board" ? "symbol" : prefs[id]);
   let toggle: ToggleState | undefined;
-  /** 候補の何番目を選んでいるか（［空白］で進む） */
-  let picked = 0;
+  /** 候補の並びと、何番目を選んでいるか（［空白］で進む） */
+  const book = new CandidateBook(() => paintCandidates());
+  book.setConverter(converter);
 
   /* ---------- 描く ---------- */
 
@@ -119,15 +122,11 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     }
     return `<div class="kb-rows narrow">${JIS_ROWS.map((line, i) => `<div>${i === 3 ? act("small", "小") : ""}${kana(line)}</div>`).join("")}${bottom(char("ー", "kana") + char("を", "kana") + char("、", "insert") + space + char("。", "insert") + act("backspace", "⌫", "w"))}</div>`;
   };
-  const candidates = () => {
-    const kana = finishRomaji(pane.composition());
-    return kana === "" ? [] : [...new Set([kana, toHiragana(kana), toKatakana(kana)])];
-  };
   const strip = () => `<div class="kb-strip"><div class="kb-cands"></div>${act("settings", "形")}${act("hide", "閉じる")}</div>`;
   const paintCandidates = () => {
-    const list = candidates();
-    if (picked >= list.length) picked = 0;
-    const html = list.map((item, i) => `<button type="button" tabindex="-1" class="kb-cand" data-cand="${i}" aria-pressed="${i === picked}">${escapeHtml(item)}</button>`).join("");
+    const list = book.items;
+    // 押したときに入れるのは、描いた字そのもの（番号で引き直すと、あとから届いた候補とずれる）
+    const html = list.map((item, i) => `<button type="button" tabindex="-1" class="kb-cand" data-cand="${escapeHtml(item.text)}" aria-pressed="${i === book.picked}">${escapeHtml(item.text)}${item.label ? `<small>${escapeHtml(item.label)}</small>` : ""}</button>`).join("");
     for (const box of root.querySelectorAll<HTMLElement>(".own-kb .kb-cands")) box.innerHTML = html;
     for (const key of root.querySelectorAll<HTMLElement>('.own-kb [data-act="enter"]')) key.textContent = list.length ? "確定" : "改行";
   };
@@ -163,7 +162,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const ch = chars.pop();
     if (ch !== undefined) pane.compose(chars.join("") + change(ch));
   };
-  const commit = () => pane.commit(candidates()[picked]);
+  const commit = () => pane.commit(book.chosen());
   const put = (text: string) => {
     commit();
     pane.insert(text);
@@ -184,7 +183,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
         return composing ? commit() : pane.newline();
       case "space":
         if (!composing) return pane.insert("　");
-        picked = (picked + 1) % Math.max(1, candidates().length);
+        book.next();
         return paintCandidates();
       case "cancel":
         return pane.compose("");
@@ -277,9 +276,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       upper[id] = false;
       render();
     };
-    if (data.cand !== undefined) return pane.commit(candidates()[Number(data.cand)]);
+    if (data.cand !== undefined) return book.has(data.cand) ? pane.commit(data.cand) : undefined;
     if (data.insert !== undefined) return putOnce(data.insert);
-    picked = 0;
     if (data.letter !== undefined) return pane.compose(typeRomaji(pane.composition(), data.letter));
     if (data.kana !== undefined) return typeKana(data.kana);
     if (data.flick === undefined) return;
@@ -386,17 +384,22 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     part.addEventListener("contextmenu", (event) => event.preventDefault());
   }
   pane.onState(() => {
+    const kana = pane.composition();
+    book.update(kana, kana === "" ? "" : pane.getText().slice(0, pane.getSelection().start - kana.length));
     if (!shown && document.activeElement?.matches('[data-keyboard="own"]')) {
       // 原稿の欄を押したら、閉じた鍵盤をまた出す
       shown = true;
       render();
     } else paintCandidates();
-    if (!pane.isComposing()) picked = 0;
   });
   window.addEventListener("resize", render);
   render();
 
   return {
+    setDictionary(entries) {
+      book.setEntries(entries);
+      paintCandidates();
+    },
     destroy() {
       window.removeEventListener("resize", render);
       stopRepeat();

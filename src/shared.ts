@@ -181,6 +181,9 @@ export { parseAbility, type Ability } from "novel-ai-assistant/src/models/abilit
 export { parseLocation, type Location } from "novel-ai-assistant/src/models/location";
 export { parseOrganization, type Organization } from "novel-ai-assistant/src/models/organization";
 
+// 変換の候補に出す設定資料の語（`platform/workDictionary.ts`・`app/kanaCandidates.ts`）。語の選び方は本体の IME 辞書と同じ
+export { buildDictionary, DICTIONARY_KIND_LABELS, type DictionaryEntry } from "novel-ai-assistant/src/core/imeDictionary";
+
 /* 設定資料（E）を見る（読むだけ。`platform/workMaterials.ts`）：欄の並びと名前は本体の `settingsSummary.ts` の describe* と同じ */
 export { membersOf } from "novel-ai-assistant/src/models/organization";
 export { parseWorldItem, WORLD_CATEGORY_LABELS, type WorldItem } from "novel-ai-assistant/src/models/world";

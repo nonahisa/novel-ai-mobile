@@ -1,0 +1,75 @@
+import { expect, test, type Page } from "@playwright/test";
+import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
+const PATH = "灯台守_確認用/本文/第1話 手紙.txt";
+const BODY = "　霧が港へ下りてくると、灯台の硝子は乳色に曇った。\n　姉は油の缶を提げて、百二十段の階段を数えながらのぼった。途中で一度だけ足を止め、窓の外を見た。船の灯りは、まだ見えない。\n「今夜は、来ると思う」\n　弟の声が下から届いた。姉は返事のかわりに、缶の取っ手を二度鳴らした。\n　のぼりきると、";
+const OUT = "docs/試作/漢字変換の案";
+async function open(page: Page, size: [number, number], prefs: object) {
+  await page.setViewportSize({ width: size[0], height: size[1] });
+  await page.addInitScript((saved) => {
+    localStorage.setItem("novelai.debug.ownKeyboard", "on");
+    localStorage.setItem("novelai.ownKeyboard.prefs", JSON.stringify(saved));
+  }, prefs);
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator("#msEditor")).toHaveAttribute("data-keyboard", "own");
+  await page.locator("#msEditor").focus();
+  for (const [i, dx] of [[1, 0], [2, 40]] as const) {
+    const b = (await page.locator(`.own-kb [data-flick="${i}"]`).last().boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    if (dx) await page.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2, { steps: 3 });
+    await page.mouse.up();
+  }
+  await page.locator('.own-kb [data-act="cycle"]').last().click();
+}
+const WORDS = ["風", "風邪", "風見", "かぜ", "カゼ", "風が", "風の", "風に", "加瀬", "風は", "風も", "風で", "風を", "風邪を", "風邪の", "佳世"];
+/** 候補を差し替えて、写真を撮る（形は `style` で） */
+async function shot(page: Page, name: string, o: { html?: string; style?: string; strip?: (string | null)[] }) {
+  await page.evaluate(({ words, o }) => {
+    document.querySelectorAll("#mock").forEach((e) => e.remove());
+    const boxes = [...document.querySelectorAll<HTMLElement>(".own-kb .kb-cands")];
+    for (const box of boxes) box.innerHTML = words.map((w, i) => `<button class="kb-cand" aria-pressed="${i === 0}">${w}${w === "風見" || w === "加瀬" ? '<small style="font-size:9px;opacity:.65;margin-left:4px">人物</small>' : ""}</button>`).join("");
+    const css = document.createElement("style");
+    css.id = "mock";
+    css.textContent = o.style ?? "";
+    document.head.append(css);
+    if (o.html) document.querySelector(".own-kb-band .kb-strip, .own-kb-left .kb-strip")!.insertAdjacentHTML("beforeend", o.html);
+  }, { words: WORDS, o });
+  await page.evaluate(() => {
+    const band = document.querySelector<HTMLElement>(".own-kb-band")!;
+    const main = document.querySelector<HTMLElement>(".ms-main")!;
+    if (!band.hidden) main.style.setProperty("--kb-h", `${Math.ceil(band.getBoundingClientRect().height)}px`);
+  });
+  await page.screenshot({ path: `${OUT}/${name}.png` });
+}
+test("絵", async ({ page }) => {
+  test.setTimeout(120000);
+  const phone = { kind: "flick" };
+  await open(page, [360, 740], phone);
+  const more = '<button class="kb-key sub" id="mockMore" style="min-width:38px;min-height:38px">▽</button>';
+  await shot(page, "候補A_1行", { html: more, style: '.kb-strip [data-act]{display:none!important}' });
+  await page.evaluate(() => document.querySelector("#mockMore")?.remove());
+  await shot(page, "候補A_広げた", { html: more.replace("▽", "△"), style: `.kb-strip [data-act]{display:none!important}
+   .own-kb-band .kb-cands{flex-wrap:wrap;overflow:hidden;align-content:flex-start;height:250px} .own-kb-band .kb-strip{align-items:flex-start} .own-kb-band .kb-one{display:none}` });
+  await page.evaluate(() => document.querySelector("#mockMore")?.remove());
+  await shot(page, "候補B_2行", { html: more, style: `.kb-strip [data-act]{display:none!important}
+   .own-kb-band .kb-cands{flex-wrap:wrap;overflow:hidden;align-content:flex-start;height:81px} .own-kb-band .kb-cand{padding:4px 10px}` });
+  await page.evaluate(() => document.querySelector("#mockMore")?.remove());
+  await page.locator('.own-kb [data-act="cancel"]').last().click();
+  const back = '<button class="kb-key sub" id="mockMore" style="padding:0 8px;min-height:38px;outline:2px solid #b4412c">端末の⌨</button>';
+  await shot(page, "戻すA_鍵盤の上", { html: back, style: '.kb-strip .kb-cands{visibility:hidden}' });
+  await page.evaluate(() => document.querySelector("#mockMore")?.remove());
+  await page.evaluate(() => {
+    const type = document.querySelector<HTMLElement>(".own-kb [data-type-key]")!;
+    type.insertAdjacentHTML("afterend", "");
+    const cancel = document.querySelector<HTMLElement>('.own-kb-band [data-act="cancel"]')!;
+    cancel.textContent = "端末の⌨";
+    cancel.style.outline = "2px solid #b4412c";
+  });
+  await shot(page, "戻すB_左上のキー", { style: '.kb-strip .kb-cands{visibility:hidden}' });
+});
+test("絵 iPad", async ({ page }) => {
+  await open(page, [1133, 744], { kind: "flick", sides: "both", left: "symbol", right: "kana" });
+  await shot(page, "iPad横", { style: ".own-kb-left .kb-cands{max-height:330px;overflow:hidden}" });
+});

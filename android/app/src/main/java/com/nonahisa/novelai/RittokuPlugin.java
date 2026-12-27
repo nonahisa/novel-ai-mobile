@@ -7,13 +7,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
@@ -83,17 +78,10 @@ public class RittokuPlugin extends Plugin {
             return;
         }
         fetcher.execute(() -> {
-            final File target = new File(models(), to);
-            final File draft = new File(target.getPath() + ".part");
             try {
-                final File folder = target.getParentFile();
-                if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("置き場を作れません");
-                if (!sha256.equals(download(url, draft, bytes))) throw new IOException("届いた中身が一覧と合いません");
-                // 中身を照らし終えた物だけが、モデルの名前になる
-                if (!draft.renameTo(target)) throw new IOException("置けませんでした");
+                ModelDownload.place(url, new File(models(), to), bytes, sha256);
                 call.resolve();
             } catch (IOException | GeneralSecurityException | RuntimeException error) {
-                draft.delete();
                 call.reject("取り寄せられませんでした: " + error.getMessage(), error);
             }
         });
@@ -101,37 +89,6 @@ public class RittokuPlugin extends Plugin {
 
     private File models() {
         return new File(getContext().getFilesDir(), "rittoku/models");
-    }
-
-    /** 書きながら数えて、SHA-256 を返す。大きさが違えば投げる */
-    private static String download(String from, File file, long bytes) throws IOException, GeneralSecurityException {
-        final HttpURLConnection connection = (HttpURLConnection) new URL(from).openConnection();
-        connection.setConnectTimeout(20_000);
-        connection.setReadTimeout(60_000);
-        try {
-            final int status = connection.getResponseCode();
-            if (status != 200) throw new IOException("HTTP " + status);
-            if (!"https".equals(connection.getURL().getProtocol())) throw new IOException("https ではありません");
-            final MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            long total = 0;
-            try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(file)) {
-                final byte[] buffer = new byte[64 * 1024];
-                int n;
-                while ((n = in.read(buffer)) > 0) {
-                    total += n;
-                    if (total > bytes) throw new IOException("大きすぎます");
-                    digest.update(buffer, 0, n);
-                    out.write(buffer, 0, n);
-                }
-                out.getFD().sync();
-            }
-            if (total != bytes) throw new IOException("途中で切れました");
-            final StringBuilder hex = new StringBuilder();
-            for (byte b : digest.digest()) hex.append(String.format("%02x", b));
-            return hex.toString();
-        } finally {
-            connection.disconnect();
-        }
     }
 
     @Override

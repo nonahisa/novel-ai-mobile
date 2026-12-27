@@ -438,6 +438,18 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     part.addEventListener("pointermove", onMove);
     part.addEventListener("pointerup", onUp);
     part.addEventListener("pointercancel", onCancel);
+    /*
+      指を離したあとに届く click を出さない。出すと、［形］で開いたばかりの窓の、指の下のボタンに落ちる
+      （2026-12-27 エミュレーター：選んでいないのに取り寄せが始まった）。鍵盤は pointer で動くので click は要らない。
+      候補の列は、止めると指で送れなくなるので除く
+    */
+    part.addEventListener(
+      "touchstart",
+      (event) => {
+        if (!(event.target as HTMLElement).closest(".kb-cands")) event.preventDefault();
+      },
+      { passive: false }
+    );
     // 長押しの端末のメニューを出さない
     part.addEventListener("contextmenu", (event) => event.preventDefault());
   }

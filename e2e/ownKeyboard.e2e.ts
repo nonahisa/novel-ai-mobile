@@ -314,3 +314,25 @@ test("候補が出ているあいだは［形］［閉じる］が［▽］に�
   await expect(act(page, "hide")).toBeVisible();
   expect(await shown(page)).toBe(`${BODY}加瀬八`);
 });
+
+test("指で［形］を押しても、開いた窓のボタンに「押した」が落ちない。候補の列は指で送れる", async ({ page }) => {
+  await open(page, PHONE);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+    window.addEventListener("click", (e) => seen.push((e.target as HTMLElement).className), true);
+  });
+  const box = (await act(page, "settings").boundingBox())!;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(page.locator(".dialog-choices")).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
+  await expect(page.locator(".dialog-choices")).toBeVisible();
+  // 送って見る候補の列では、指の動きを止めない
+  const stopped = (selector: string) =>
+    page.locator(selector).first().evaluate((el) => !el.dispatchEvent(new Event("touchstart", { bubbles: true, cancelable: true })));
+  expect(await stopped(".own-kb .kb-key")).toBe(true);
+  expect(await stopped(".own-kb .kb-cands")).toBe(false);
+});

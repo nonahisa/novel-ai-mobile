@@ -52,6 +52,14 @@ describe("候補の並び", () => {
     expect(book.items[1]).toEqual({ text: "風見", label: "人物" });
   });
 
+  it("見た目が同じで番号の違う字（互換漢字）の候補は、重ねて出さない", async () => {
+    const book = new CandidateBook(() => {});
+    book.setConverter(async () => ["後悔", "公開", "後\u{fa3d}"]);
+    book.update("こうかい", "");
+    await settle();
+    expect(texts(book)).toEqual(["こうかい", "後悔", "公開", "コウカイ"]);
+  });
+
   it("選び始めたあとに届いた答えは末に足し、選んだ字を替えない", async () => {
     const book = new CandidateBook(() => {});
     book.setEntries(WORDS);

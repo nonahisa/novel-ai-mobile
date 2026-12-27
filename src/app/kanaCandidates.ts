@@ -45,7 +45,13 @@ export function termCandidates(reading: string, entries: readonly DictionaryEntr
 
 function unique(items: readonly Candidate[]): Candidate[] {
   const seen = new Set<string>();
-  return items.filter((item) => item.text !== "" && !seen.has(item.text) && seen.add(item.text));
+  return items.filter((item) => {
+    // エンジンは、見た目が同じで番号の違う字（互換漢字の「悔」U+FA3D など）も返す。先に出た方だけを残す
+    const key = item.text.normalize("NFC");
+    if (key === "" || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export class CandidateBook {

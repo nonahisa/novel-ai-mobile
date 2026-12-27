@@ -1,0 +1,98 @@
+import { describe, expect, it, vi } from "vitest";
+import { CandidateBook, termCandidates } from "../src/app/kanaCandidates";
+import type { DictionaryEntry } from "../src/shared";
+
+const entry = (reading: string, surface: string, kind: DictionaryEntry["kind"] = "character"): DictionaryEntry => ({ reading, surface, kind, partOfSpeech: "名詞" });
+const WORDS = [entry("かざみ", "風見"), entry("かざみおか", "風見丘", "location"), entry("かせ", "加瀬"), entry("え", "江")];
+const texts = (book: CandidateBook) => book.items.map((item) => item.text);
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("設定資料の語を引く", () => {
+  it("同じ読み・続きのある読み・打ちかけの読みで出て、種類が付く", () => {
+    expect(termCandidates("かざみ", WORDS)).toEqual([{ text: "風見", label: "人物" }, { text: "風見丘", label: "場所" }]);
+    expect(termCandidates("かざみは", WORDS).map((x) => x.text)).toEqual(["風見は"]);
+    expect(termCandidates("かざみおかで", WORDS).map((x) => x.text)).toEqual(["風見丘で", "風見おかで"]);
+    expect(termCandidates("かざ", WORDS).map((x) => x.text)).toEqual(["風見", "風見丘"]);
+  });
+  it("1字の打ちかけ・関わりの無い読み・1字の読みの語の続きでは出ない", () => {
+    expect(termCandidates("か", WORDS)).toEqual([]);
+    expect(termCandidates("うみ", WORDS)).toEqual([]);
+    expect(termCandidates("えき", WORDS)).toEqual([]);
+    expect(termCandidates("", WORDS)).toEqual([]);
+  });
+});
+
+describe("候補の並び", () => {
+  it("先頭は打ったかな。何も選ばなければ、設定資料の語があってもかなのまま", () => {
+    const book = new CandidateBook(() => {});
+    book.setEntries(WORDS);
+    book.update("かせ", "");
+    expect(texts(book)).toEqual(["かせ", "加瀬", "カセ"]);
+    expect(book.chosen()).toBe("かせ");
+    book.next();
+    expect(book.chosen()).toBe("加瀬");
+  });
+
+  it("エンジンの答えがあとから届いても、何も選ばない確定はかなのまま", async () => {
+    const changed = vi.fn();
+    const book = new CandidateBook(changed);
+    book.setConverter(async () => ["風", "風邪"]);
+    book.update("かぜ", "強い");
+    expect(book.chosen()).toBe("かぜ");
+    await settle();
+    expect(changed).toHaveBeenCalledOnce();
+    expect(texts(book)).toEqual(["かぜ", "風", "風邪", "カゼ"]);
+    expect(book.chosen()).toBe("かぜ");
+  });
+
+  it("選び始めたあとに届いた答えは末に足し、選んだ字を替えない", async () => {
+    const book = new CandidateBook(() => {});
+    book.setEntries(WORDS);
+    book.setConverter(async () => ["枷", "加瀬"]);
+    book.update("かせ", "");
+    book.next();
+    await settle();
+    expect(book.chosen()).toBe("加瀬");
+    expect(texts(book)).toEqual(["かせ", "加瀬", "カセ", "枷"]);
+  });
+
+  it("読みが変わったあとに届いた答えは捨て、待つあいだは最新の読みだけを頼む", async () => {
+    const asked: string[] = [];
+    const answers: ((value: string[]) => void)[] = [];
+    const book = new CandidateBook(() => {});
+    book.setConverter((reading) => {
+      asked.push(reading);
+      return new Promise((resolve) => answers.push(resolve));
+    });
+    for (const kana of ["か", "かぜ", "かぜの"]) book.update(kana, "");
+    expect(asked).toEqual(["か"]);
+    answers[0]!(["蚊"]);
+    await settle();
+    expect(asked).toEqual(["か", "かぜの"]);
+    expect(book.has("蚊")).toBe(false);
+    answers[1]!(["風の"]);
+    await settle();
+    expect(book.has("風の")).toBe(true);
+  });
+
+  it("確定したあとに届いた答えは出さない。エンジンが失敗しても、次の読みを頼める", async () => {
+    const book = new CandidateBook(() => {});
+    let fail = true;
+    book.setConverter(async () => {
+      if (fail) throw new Error("落ちた");
+      return ["風"];
+    });
+    book.update("かぜ", "");
+    await settle();
+    expect(texts(book)).toEqual(["かぜ", "カゼ"]);
+    fail = false;
+    book.update("", "");
+    book.update("かぜ", "");
+    book.update("", "");
+    await settle();
+    expect(book.items).toEqual([]);
+    book.update("かぜ", "");
+    await settle();
+    expect(book.has("風")).toBe(true);
+  });
+});

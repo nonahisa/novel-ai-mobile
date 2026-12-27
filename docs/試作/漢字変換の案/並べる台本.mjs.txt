@@ -1,0 +1,14 @@
+import { createRequire } from "node:module"; import { pathToFileURL } from "node:url"; import path from "node:path"; import fs from "node:fs";
+const require = createRequire(path.resolve("package.json")); const { chromium } = require("@playwright/test");
+const dir = path.resolve("docs/試作/漢字変換の案");
+const b = await chromium.launch({ channel: "msedge" }).catch(() => chromium.launch());
+const page = await b.newPage({ deviceScaleFactor: 1 });
+const make = async (out, items) => {
+  const html = `<body style="margin:0;padding:16px;background:#cfc7ba;font-family:'Yu Gothic UI',sans-serif;display:inline-flex;gap:22px">${items.map(([t, f]) => `<div><div style="font-weight:700;font-size:17px;margin-bottom:8px">${t}</div><img style="border-radius:12px;display:block;border:1px solid #888" src="data:image/png;base64,${fs.readFileSync(path.join(dir, f)).toString("base64")}"></div>`).join("")}</body>`;
+  await page.setViewportSize({ width: 100 + items.length * 1200, height: 1600 }); await page.setContent(html);
+  await page.locator("body").screenshot({ path: path.join(dir, out) });
+};
+const w = (await page.evaluate(() => 1));
+await make("1_候補の並べ方.png", [["A：1行", "候補A_1行.png"], ["A：［▽］で広げたところ", "候補A_広げた.png"], ["B：いつも2行", "候補B_2行.png"]]);
+await make("2_元のキーボードへ戻す所.png", [["A：鍵盤の上の帯", "戻すA_鍵盤の上.png"], ["B：左上のキー（［取消］と入れ替わる）", "戻すB_左上のキー.png"]]);
+await b.close();

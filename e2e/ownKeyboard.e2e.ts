@@ -10,7 +10,7 @@ const PATH = "灯台守_確認用/本文/第1話 手紙.txt";
 const BODY = "姉から手紙が届いた。";
 type Prefs = { kind?: string; layout?: string; sides?: string; left?: string; right?: string };
 
-async function open(page: Page, size: [number, number], prefs: Prefs | null = {}): Promise<void> {
+async function open(page: Page, size: [number, number], prefs: Prefs | null = {}, more: Record<string, string> = {}): Promise<void> {
   await page.setViewportSize({ width: size[0], height: size[1] });
   await page.addInitScript((saved) => {
     if (sessionStorage.getItem("seeded")) return;
@@ -19,7 +19,7 @@ async function open(page: Page, size: [number, number], prefs: Prefs | null = {}
     sessionStorage.setItem("seeded", "1");
     // 両手でかなを打つ試験が多いので、左もかなで始める。null なら覚えの無いはじめの形
   }, prefs === null ? {} : { left: "kana", ...prefs });
-  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY });
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY, ...more });
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
   await page.locator(".ep-list .ep").first().click();
   await expect(page.locator("#msEditor")).toHaveAttribute("data-keyboard", "own");
@@ -272,4 +272,20 @@ test("⌫ の長押しは続けて消え、離したときに余分に消えな�
   await page.locator(".ep-list .ep").first().click();
   await expect(page.locator("textarea#msEditor")).toBeVisible();
   await expect(page.locator(".own-kb")).toHaveCount(0);
+});
+
+test("設定資料の語が候補に出て、押すとその字が本文に入る。押さずに［確定］すればかなのまま", async ({ page }) => {
+  const person = { schemaVersion: "0.1", id: "char_901", name: "加瀬", reading: "かせ", aliases: [], updatedAt: "" };
+  await open(page, PHONE, {}, { "灯台守_確認用/設定/characters/char_901.json": JSON.stringify(person) });
+  await flick(page, 1);
+  await flick(page, 2, 40, 0);
+  await expect(page.locator(".kb-cand")).toHaveText(["かせ", "加瀬人物", "カセ"]);
+  await act(page, "enter").click();
+  expect(await shown(page)).toBe(`${BODY}かせ`);
+  await flick(page, 1);
+  await flick(page, 2, 40, 0);
+  await page.locator(".kb-cand", { hasText: "加瀬" }).click();
+  expect(await composing(page)).toBe("");
+  expect(await shown(page)).toBe(`${BODY}かせ加瀬`);
+  await expect.poll(() => readFakeFile(page, PATH), { timeout: 8000 }).toBe(`${BODY}かせ加瀬`);
 });

@@ -3401,6 +3401,11 @@ html:has(.pull-zone) body {
   font: inherit;
   font-size: 16px;
 }
+.kb-cand small {
+  margin-left: 4px;
+  font-size: 10px;
+  opacity: 0.7;
+}
 .kb-cand[aria-pressed="true"] {
   background: var(--accent);
   color: var(--surface);

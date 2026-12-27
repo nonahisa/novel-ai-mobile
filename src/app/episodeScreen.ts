@@ -3,7 +3,7 @@ import { workRepo } from "../platform/workSync";
 import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { GIT_WAIT_MS, findDraftBase, wasSavedBefore } from "../platform/draftBase";
 import type { createGitFs } from "../platform/gitFs";
-import { decodeBytes } from "../shared";
+import { decodeBytes, type DictionaryEntry } from "../shared";
 import { stillComposing, trackCommitting, waitCommitted, whenSettled } from "./compositionSettle";
 import { PHONE_SHORT_SIDE, watchLandscapeKeyboard } from "./landscapeKeyboard";
 import { materialsHash } from "./materialsScreen";
@@ -42,6 +42,7 @@ import { isCutUtf8, readTextFile, writeTextFilePreservingFormat } from "../platf
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
 import { episodeNameOf, toStorePath } from "../platform/paths";
 import { findTermOccurrences } from "./termOccurrences";
+import { readWorkDictionary } from "../platform/workDictionary";
 import { readSeriesTerms, readWorkTerms } from "../platform/workTerms";
 import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./termHighlight";
 import { charFromPoint, readCharBoxes } from "./tapCaret";
@@ -224,6 +225,8 @@ interface WritingPane {
   refocus?(): void;
   /** 用語の色（右の線の欄と、色を付ける左の線の欄〈テスト中〉。色を付けない textarea は中の字に色を付けられない） */
   setTerms?(find: TermFinder): void;
+  /** 自前のキーボードのときだけ：設定資料の語を変換の候補に出す */
+  setDictionary?(entries: readonly DictionaryEntry[]): void;
   /** カーソルを置いて欄に焦点を当てる（名前が出る行へ飛んだとき）。本文は替えず、手も積まない */
   placeCaret(offset: number): void;
   /**
@@ -752,6 +755,7 @@ function mountRightLinePane(
       );
     },
     setTerms: (find) => pane.setTerms(find),
+    ...(keyboard ? { setDictionary: (entries: readonly DictionaryEntry[]) => keyboard.setDictionary(entries) } : {}),
     destroy() {
       element.removeEventListener("pointerdown", onPressStart, true);
       stopGestures();
@@ -1166,6 +1170,7 @@ export function mountEpisodeScreen(
       >
     | undefined;
   let termEntries: TermEntry[] = [];
+  let dictionary: Promise<DictionaryEntry[]> | undefined;
   const applyWorkTerms = () => {
     if (!options.workRoot || !pane?.setTerms) return;
     const root = options.workRoot;
@@ -1188,6 +1193,11 @@ export function mountEpisodeScreen(
         termOnChar = terms.onChar;
         termEntries = terms.entries;
       }
+    });
+    if (!target.setDictionary) return;
+    dictionary ??= readWorkLayout(store, root).then((layout) => readWorkDictionary(store, layout.settings)).catch(() => []);
+    void dictionary.then((entries) => {
+      if (pane === target && options.stillHere()) target.setDictionary?.(entries);
     });
   };
   /**

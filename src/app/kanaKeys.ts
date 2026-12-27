@@ -281,6 +281,18 @@ export function wantsOwnKeyboard(storage: Pick<Storage, "getItem"> | undefined):
   }
 }
 
+/** 端末のキーボードへ戻しているか（［端末の⌨］。作者 2026-12-13「元のキーボードに戻す道も作っておいて」）。選んだ方を、次に話を開いたときも使う */
+export const DEVICE_KEYBOARD_KEY = "novelai.ownKeyboard.device";
+
+/** いま自前のキーボードで打つか */
+export function usesOwnKeyboard(storage: Pick<Storage, "getItem"> | undefined): boolean {
+  try {
+    return wantsOwnKeyboard(storage) && storage?.getItem(DEVICE_KEYBOARD_KEY) !== "on";
+  } catch {
+    return false;
+  }
+}
+
 const oneOf = <T extends string>(value: unknown, all: readonly T[], fallback: T): T => (all.includes(value as T) ? (value as T) : fallback);
 
 export function readKeyboardPrefs(storage: Pick<Storage, "getItem"> | undefined): KeyboardPrefs {

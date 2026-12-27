@@ -52,7 +52,7 @@ const TABLET_MIN = 600;
 type Page = "kana" | "symbol" | "latin";
 /** 12キーの置き場。`board` は「キーボード」の形で［記号］を押したときの面 */
 type PadId = "left" | "right" | "board";
-type Act = "backspace" | "enter" | "space" | "cancel" | "left" | "right" | "cycle" | "voiced" | "semi" | "small" | "symbol" | "latin" | "kana" | "shift" | "settings" | "hide" | "more";
+type Act = "backspace" | "enter" | "space" | "cancel" | "left" | "right" | "cycle" | "voiced" | "semi" | "small" | "symbol" | "latin" | "kana" | "shift" | "settings" | "hide" | "more" | "device";
 
 export interface OwnKeyboard {
   /** 作品の設定資料の語を、候補に出す */
@@ -60,7 +60,7 @@ export interface OwnKeyboard {
   destroy(): void;
 }
 
-export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, conversion?: Pick<KeyboardConversion, "open" | "close" | "convert" | "picked" | "fetch">, toast: (text: string) => void = () => {}): OwnKeyboard {
+export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, conversion?: Pick<KeyboardConversion, "open" | "close" | "convert" | "picked" | "fetch">, toast: (text: string) => void = () => {}, toDevice?: () => void): OwnKeyboard {
   const layout = root.closest<HTMLElement>(".ms-layout");
   const parts = { left: document.createElement("div"), right: document.createElement("div"), band: document.createElement("div") };
   for (const [name, part] of Object.entries(parts)) {
@@ -132,7 +132,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     }
     return `<div class="kb-rows narrow">${JIS_ROWS.map((line, i) => `<div>${i === 3 ? act("small", "小") : ""}${kana(line)}</div>`).join("")}${bottom(char("ー", "kana") + char("を", "kana") + char("、", "insert") + space + char("。", "insert") + act("backspace", "⌫", "w"))}</div>`;
   };
-  const strip = () => `<div class="kb-strip"><div class="kb-cands"></div>${act("more", "▽")}<span class="kb-fetching"></span>${act("settings", "形")}${act("hide", "閉じる")}</div>`;
+  const strip = () => `<div class="kb-strip"><div class="kb-cands"></div>${act("more", "▽")}<span class="kb-fetching"></span>${act("settings", "形")}${act("hide", "閉じる")}${toDevice ? act("device", "端末の⌨") : ""}</div>`;
   const paintCandidates = () => {
     const list = book.items;
     if (list.length === 0 && more) showMore(false);
@@ -245,6 +245,10 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
         return showMore(!more);
       case "settings":
         return void openSettings();
+      case "device":
+        commit();
+        // 鍵盤ごと片づくので、このあとは触らない
+        return toDevice?.();
       case "hide":
         commit();
         shown = false;

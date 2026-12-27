@@ -336,3 +336,46 @@ test("指で［形］を押しても、開いた窓のボタンに「押した�
   expect(await stopped(".own-kb .kb-key")).toBe(true);
   expect(await stopped(".own-kb .kb-cands")).toBe(false);
 });
+
+test("［端末の⌨］で端末のキーボードの欄に替わり、［アプリの⌨］で戻る。途中のかな・カーソル・取り消しの手は残り、選んだ方を覚えている", async ({ page }) => {
+  await open(page, PHONE);
+  await flick(page, 1);
+  expect(await composing(page)).toBe("か");
+  // 途中のかなは確定してから替わる（候補が出ているあいだは［▽］なので、先に確定する）
+  await act(page, "enter").click();
+  await act(page, "left").click();
+  const box = (await act(page, "device").boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(PHONE[0]);
+  await act(page, "device").click();
+  await expect(page.locator(".own-kb")).toHaveCount(0);
+  const area = page.locator("textarea#msEditor");
+  await expect(area).toHaveValue(`${BODY}か`);
+  await expect(area).toBeFocused();
+  // カーソルは、替える前の所（「か」の前）
+  await page.keyboard.type("x");
+  await expect(area).toHaveValue(`${BODY}xか`);
+  await page.locator('#msTools [data-tool="undo"]').click();
+  await page.locator('#msTools [data-tool="undo"]').click();
+  await expect(area).toHaveValue(BODY);
+  await page.locator('#msTools [data-tool="redo"]').click();
+  await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 5000 });
+  expect(await readFakeFile(page, PATH)).toBe(`${BODY}か`);
+  // 開き直しても端末のキーボードのまま。［アプリの⌨］で戻る
+  await page.reload();
+  await expect(page.locator("textarea#msEditor")).toHaveValue(`${BODY}か`);
+  await page.locator("#msTools [data-own-keyboard]").click();
+  await expect(page.locator("#msEditor")).toHaveAttribute("data-keyboard", "own");
+  await expect(page.locator("#msTools [data-own-keyboard]")).toBeHidden();
+  await expect(page.locator(".own-kb-band")).toBeVisible();
+  await flick(page, 1);
+  await act(page, "enter").click();
+  expect(await shown(page)).toHaveLength(BODY.length + 2);
+});
+
+test("自前のキーボードを入れていなければ、［アプリの⌨］は出ない", async ({ page }) => {
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator('#msTools [data-tool="undo"]')).toBeVisible();
+  await expect(page.locator("#msTools [data-own-keyboard]")).toBeHidden();
+});

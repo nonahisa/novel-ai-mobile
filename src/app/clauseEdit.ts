@@ -42,6 +42,17 @@ export function chunkBefore(text: string): number {
   return /[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text) ? 2 : Math.min(1, text.length);
 }
 
+/**
+ * 文節だけを渡すと、エンジンは終わりの助詞まで別の字に読むことがある（「かなを」→「果何」。2026-12-27 AQUOS）。
+ * 「を」は助詞にしか使わないので、消える候補は出さない。ほかは、いまと同じかなで終わる物を先に並べる（「きょうは」の「教派」は後ろ）
+ */
+export function keepEnding(words: readonly string[], text: string, reading: string): string[] {
+  const kept = reading.endsWith("を") ? words.filter((word) => /[をヲ]$/.test(word)) : words;
+  const last = text.at(-1) ?? "";
+  if (!/[ぁ-ゖ]/.test(last)) return [...kept];
+  return [...kept.filter((word) => word.endsWith(last)), ...kept.filter((word) => !word.endsWith(last))];
+}
+
 export class ClauseEdit {
   private parts: Clause[];
   private at: number;
@@ -138,7 +149,7 @@ export class ClauseEdit {
       const part = this.parts[i]!;
       const answer = await this.tools.convert(part.reading, this.before + this.lead(i)).catch(() => []);
       if (turn !== this.turn) return;
-      if (answer[0]) part.text = answer[0];
+      part.text = keepEnding(answer, part.reading, part.reading)[0] ?? part.reading;
     }
     this.changed();
     await this.ask();
@@ -151,7 +162,7 @@ export class ClauseEdit {
     const answer = await this.tools.convert(reading, this.before + this.lead(this.at)).catch(() => []);
     if (turn !== this.turn) return;
     const seen = new Set<string>();
-    this.list = [text, ...answer, toHiragana(reading), toKatakana(reading)].filter((item) => {
+    this.list = [text, ...keepEnding(answer, text, reading), toHiragana(reading), toKatakana(reading)].filter((item) => {
       const key = item.normalize("NFC");
       if (item === "" || seen.has(key)) return false;
       seen.add(key);

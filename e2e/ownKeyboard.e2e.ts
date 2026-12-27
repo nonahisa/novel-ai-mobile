@@ -53,7 +53,7 @@ test("フリック：か → ぜ と打つと線の付いた「かぜ」にな�
   await act(page, "cycle").click();
   expect(await composing(page)).toBe("かぜ");
   await expect(act(page, "enter")).toHaveText("確定");
-  await expect(page.locator(".kb-cand")).toHaveText(["かぜ", "カゼ"]);
+  await expect(page.locator(".kb-cand")).toHaveText(["カゼ", "かぜ"]);
   await act(page, "enter").click();
   expect(await composing(page)).toBe("");
   expect(await shown(page)).toBe(`${BODY}かぜ`);
@@ -280,7 +280,7 @@ test("設定資料の語が候補に出て、押すとその字が本文に入�
   await open(page, PHONE, {}, { "灯台守_確認用/設定/characters/char_901.json": JSON.stringify(person) });
   await flick(page, 1);
   await flick(page, 2, 40, 0);
-  await expect(page.locator(".kb-cand")).toHaveText(["かせ", "加瀬人物", "カセ"]);
+  await expect(page.locator(".kb-cand")).toHaveText(["加瀬人物", "カセ", "かせ"]);
   await act(page, "enter").click();
   expect(await shown(page)).toBe(`${BODY}かせ`);
   await flick(page, 1);
@@ -300,6 +300,9 @@ test("候補が出ているあいだは［形］［閉じる］が［▽］に�
   await flick(page, 2, 40, 0);
   await expect(page.locator(".kb-cand")).toHaveCount(10);
   await expect(act(page, "hide")).toBeHidden();
+  await expect(act(page, "device")).toBeHidden();
+  // 打ったかなは欄に見えているので、列の頭は漢字の候補（長く打つと、かなだけで列が埋まった。2026-12-27 AQUOS）
+  await expect(page.locator(".kb-cand").first()).toHaveText("加瀬一人物");
   const height = () => page.locator(".own-kb-band").evaluate((el) => el.getBoundingClientRect().height);
   const before = await height();
   // 1行では、おしりの候補は見えない

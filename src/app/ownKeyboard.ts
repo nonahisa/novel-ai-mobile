@@ -140,10 +140,12 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     root.dataset.kbCands = list.length > 0 ? "on" : "off";
     for (const box of root.querySelectorAll<HTMLElement>(".own-kb .kb-fetching")) box.textContent = fetching === undefined ? "" : `変換のデータ ${fetching}%`;
     // 押したときに入れるのは、描いた字そのもの（番号で引き直すと、あとから届いた候補とずれる）
-    const html = list.map((item, i) => `<button type="button" tabindex="-1" class="kb-cand" data-cand="${escapeHtml(item.text)}" aria-pressed="${i === book.picked}">${escapeHtml(item.text)}${item.label ? `<small>${escapeHtml(item.label)}</small>` : ""}</button>`).join("");
+    const chips = list.map((item, i) => `<button type="button" tabindex="-1" class="kb-cand" data-cand="${escapeHtml(item.text)}" aria-pressed="${i === book.picked}">${escapeHtml(item.text)}${item.label ? `<small>${escapeHtml(item.label)}</small>` : ""}</button>`);
+    // 先頭の「打ったかな」は欄に見えているので、列では末に置く（長く打つと、かなだけで列が埋まって漢字の候補が見えなかった。2026-12-27 AQUOS）
+    const html = [...chips.slice(1), ...chips.slice(0, 1)].join("");
     for (const box of root.querySelectorAll<HTMLElement>(".own-kb .kb-cands")) {
       box.innerHTML = html;
-      const now = box.children[book.picked] as HTMLElement | undefined;
+      const now = box.children[book.picked === 0 ? list.length - 1 : book.picked - 1] as HTMLElement | undefined;
       if (!now) continue;
       // ［空白］で選んだ候補を見える所へ（はじめに戻れば頭へ）
       box.scrollLeft = book.picked === 0 ? 0 : now.offsetLeft - box.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;

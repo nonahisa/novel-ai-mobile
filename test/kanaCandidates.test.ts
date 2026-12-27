@@ -9,16 +9,13 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("設定資料の語を引く", () => {
   it("同じ読み・続きのある読み・打ちかけの読みで出て、種類が付く", () => {
-    expect(termCandidates("かざみ", WORDS)).toEqual([{ text: "風見", label: "人物" }, { text: "風見丘", label: "場所" }]);
-    expect(termCandidates("かざみは", WORDS).map((x) => x.text)).toEqual(["風見は"]);
-    expect(termCandidates("かざみおかで", WORDS).map((x) => x.text)).toEqual(["風見丘で", "風見おかで"]);
-    expect(termCandidates("かざ", WORDS).map((x) => x.text)).toEqual(["風見", "風見丘"]);
+    expect(termCandidates("かざみ", WORDS)).toEqual({ hits: [{ text: "風見", label: "人物" }], begun: [{ text: "風見丘", label: "場所" }] });
+    expect(termCandidates("かざみは", WORDS).hits.map((x) => x.text)).toEqual(["風見は"]);
+    expect(termCandidates("かざみおかで", WORDS).hits.map((x) => x.text)).toEqual(["風見丘で", "風見おかで"]);
+    expect(termCandidates("かざ", WORDS).begun.map((x) => x.text)).toEqual(["風見", "風見丘"]);
   });
   it("1字の打ちかけ・関わりの無い読み・1字の読みの語の続きでは出ない", () => {
-    expect(termCandidates("か", WORDS)).toEqual([]);
-    expect(termCandidates("うみ", WORDS)).toEqual([]);
-    expect(termCandidates("えき", WORDS)).toEqual([]);
-    expect(termCandidates("", WORDS)).toEqual([]);
+    for (const reading of ["か", "うみ", "えき", ""]) expect(termCandidates(reading, WORDS)).toEqual({ hits: [], begun: [] });
   });
 });
 
@@ -43,6 +40,16 @@ describe("候補の並び", () => {
     expect(changed).toHaveBeenCalledOnce();
     expect(texts(book)).toEqual(["かぜ", "風", "風邪", "カゼ"]);
     expect(book.chosen()).toBe("かぜ");
+  });
+
+  it("エンジンの答えは、読みの合う設定資料の語の後ろ・打ちかけの語の前", async () => {
+    const book = new CandidateBook(() => {});
+    book.setEntries(WORDS);
+    book.setConverter(async () => ["風見", "風味"]);
+    book.update("かざみ", "");
+    await settle();
+    expect(texts(book)).toEqual(["かざみ", "風見", "風味", "風見丘", "カザミ"]);
+    expect(book.items[1]).toEqual({ text: "風見", label: "人物" });
   });
 
   it("選び始めたあとに届いた答えは末に足し、選んだ字を替えない", async () => {

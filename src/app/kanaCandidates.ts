@@ -5,7 +5,8 @@ import { finishRomaji, toHiragana, toKatakana } from "./kanaKeys";
  * **変換の候補の並び**（設計書 5.8）。画面に触れない部品。描くのは `ownKeyboard.ts`。
  *
  * - 先頭はいつも打ったかな。何も選ばずに確定すると、欄に見えている字がそのまま入る。エンジンの答えの早い遅いでは変わらない
- * - そのあとに、作品の設定資料の語（作者 2026-12-13「漢字変換の実装と辞書連携」の①）、エンジンの答え、ひらがな・カタカナ
+ * - そのあとに、読みの合う設定資料の語（作者 2026-12-13「漢字変換の実装と辞書連携」の①）、エンジンの答え、打ちかけの設定資料の語、
+ *   ひらがな・カタカナ
  * - エンジンの答えはあとから届く。読みが変わったあとに届いた物は捨てる。選び始めたあとに届いた物は末に足し、選んだ所を動かさない
  */
 export interface Candidate {
@@ -22,11 +23,11 @@ const PREFIX_MIN = 2;
 const TERMS_MAX = 12;
 
 /**
- * 設定資料の語を引く：読みが同じ語 → 語のあとに続きがある形（「かざみは」→「風見は」。長い語から）→ 打ちかけの語。
+ * 設定資料の語を引く。`hits` は、読みが同じ語 → 語のあとに続きがある形（「かざみは」→「風見は」。長い語から）。`begun` は、打ちかけの語。
  * `reading` はひらがな
  */
-export function termCandidates(reading: string, entries: readonly DictionaryEntry[]): Candidate[] {
-  if (reading === "") return [];
+export function termCandidates(reading: string, entries: readonly DictionaryEntry[]): { hits: Candidate[]; begun: Candidate[] } {
+  if (reading === "") return { hits: [], begun: [] };
   const same: Candidate[] = [];
   const led: { length: number; item: Candidate }[] = [];
   const begun: { length: number; item: Candidate }[] = [];
@@ -39,7 +40,7 @@ export function termCandidates(reading: string, entries: readonly DictionaryEntr
   }
   led.sort((a, b) => b.length - a.length);
   begun.sort((a, b) => a.length - b.length);
-  return unique([...same, ...led.map((x) => x.item), ...begun.map((x) => x.item)]).slice(0, TERMS_MAX);
+  return { hits: unique([...same, ...led.map((x) => x.item)]).slice(0, TERMS_MAX), begun: unique(begun.map((x) => x.item)).slice(0, TERMS_MAX) };
 }
 
 function unique(items: readonly Candidate[]): Candidate[] {
@@ -65,6 +66,11 @@ export class CandidateBook {
   }
   get picked(): number {
     return this.at;
+  }
+
+  /** いまの読み（ひらがな） */
+  get reading(): string {
+    return toHiragana(this.typed);
   }
 
   setEntries(entries: readonly DictionaryEntry[]): void {
@@ -106,7 +112,8 @@ export class CandidateBook {
   private build(converted: readonly string[]): Candidate[] {
     if (this.typed === "") return [];
     const reading = toHiragana(this.typed);
-    return unique([{ text: this.typed }, ...termCandidates(reading, this.entries), ...converted.map((text) => ({ text })), { text: reading }, { text: toKatakana(this.typed) }]);
+    const { hits, begun } = termCandidates(reading, this.entries);
+    return unique([{ text: this.typed }, ...hits, ...converted.map((text) => ({ text })), ...begun, { text: reading }, { text: toKatakana(this.typed) }]);
   }
 
   /** エンジンへ頼むのは1つずつ。待つあいだに打った分は、いちばん新しい読みだけを頼む */

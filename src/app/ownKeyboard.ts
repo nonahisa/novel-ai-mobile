@@ -1,6 +1,7 @@
 import type { DictionaryEntry } from "../shared";
 import { chooseFrom } from "./dialog";
-import { CandidateBook, type KanaConverter } from "./kanaCandidates";
+import { CandidateBook } from "./kanaCandidates";
+import type { ConversionState, KeyboardConversion } from "./keyboardConversion";
 import {
   GOJUU_ROWS,
   JIS_ROWS,
@@ -22,6 +23,8 @@ import {
   type PadType,
   type ToggleState,
 } from "./kanaKeys";
+import { noteFailure } from "../platform/failureLog";
+import { MODELS_BYTES } from "../platform/rittokuModels";
 import { escapeHtml } from "./menuScreen";
 import type { OwnKeyboardPane } from "./ownKeyboardPane";
 
@@ -32,12 +35,15 @@ import type { OwnKeyboardPane } from "./ownKeyboardPane";
  * - 置き方は2つ：**帯**（原稿の下）と、**両脇**（横向きの12キー。左右の端に寄せ、真ん中は下まで原稿。案A）
  * - タブレットの12キーは設定で［左右2つ］［右だけ］［左だけ］。スマホはいつも1つ
  * - **左右の12キーは、字種（かな・カナ・英字・数字）を別々に持つ**（作者の頼み 2026-12-10 夜）。字種キーを押すと次へ、動かす向きで直に選べる
- * - 候補の並びは `kanaCandidates.ts`（打ったかな・設定資料の語・かなとカナ）。変換のエンジンはまだ無く、`converter` の口だけがある
+ * - 候補の並びは `kanaCandidates.ts`（打ったかな・設定資料の語・かなとカナ）。変換のエンジンとのつなぎは `keyboardConversion.ts`
  * - 指は1本ずつ番号で追う（両手で同時に押せる）。入れる順は押した順（`PressQueue`）
  */
 
 /** キーに見せる字。空白は見えないので名前で、2つ分の印は1つ分で（真ん中の数字に触れるため。入るのは2つ分） */
 const keyFace = (ch: string): string => (ch === "　" ? "空" : ch === "……" || ch === "――" ? ch[0]! : ch);
+
+/** 取り寄せるかを1度訊いた（訊き直さない。あとからは［形］で） */
+const MODELS_ASKED_KEY = "novelai.ownKeyboard.modelsAsked";
 
 /** この幅と高さがどちらも要る（スマホを横にしても、左右2つにはしない） */
 const TABLET_MIN = 600;
@@ -46,7 +52,7 @@ const TABLET_MIN = 600;
 type Page = "kana" | "symbol" | "latin";
 /** 12キーの置き場。`board` は「キーボード」の形で［記号］を押したときの面 */
 type PadId = "left" | "right" | "board";
-type Act = "backspace" | "enter" | "space" | "cancel" | "left" | "right" | "cycle" | "voiced" | "semi" | "small" | "symbol" | "latin" | "kana" | "shift" | "settings" | "hide";
+type Act = "backspace" | "enter" | "space" | "cancel" | "left" | "right" | "cycle" | "voiced" | "semi" | "small" | "symbol" | "latin" | "kana" | "shift" | "settings" | "hide" | "more";
 
 export interface OwnKeyboard {
   /** 作品の設定資料の語を、候補に出す */
@@ -54,7 +60,7 @@ export interface OwnKeyboard {
   destroy(): void;
 }
 
-export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, converter?: KanaConverter): OwnKeyboard {
+export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, conversion?: Pick<KeyboardConversion, "open" | "close" | "convert" | "picked" | "fetch">, toast: (text: string) => void = () => {}): OwnKeyboard {
   const layout = root.closest<HTMLElement>(".ms-layout");
   const parts = { left: document.createElement("div"), right: document.createElement("div"), band: document.createElement("div") };
   for (const [name, part] of Object.entries(parts)) {
@@ -72,7 +78,11 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   let toggle: ToggleState | undefined;
   /** 候補の並びと、何番目を選んでいるか（［空白］で進む） */
   const book = new CandidateBook(() => paintCandidates());
-  book.setConverter(converter);
+  let converting: ConversionState = "none";
+  /** 取り寄せている途中（％）。鍵盤の列に出す */
+  let fetching: number | undefined;
+  /** 候補を全部広げているか（［▽］）。鍵盤の所に重ねずに、入れ替えて出す */
+  let more = false;
 
   /* ---------- 描く ---------- */
 
@@ -122,15 +132,34 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     }
     return `<div class="kb-rows narrow">${JIS_ROWS.map((line, i) => `<div>${i === 3 ? act("small", "小") : ""}${kana(line)}</div>`).join("")}${bottom(char("ー", "kana") + char("を", "kana") + char("、", "insert") + space + char("。", "insert") + act("backspace", "⌫", "w"))}</div>`;
   };
-  const strip = () => `<div class="kb-strip"><div class="kb-cands"></div>${act("settings", "形")}${act("hide", "閉じる")}</div>`;
+  const strip = () => `<div class="kb-strip"><div class="kb-cands"></div>${act("more", "▽")}<span class="kb-fetching"></span>${act("settings", "形")}${act("hide", "閉じる")}</div>`;
   const paintCandidates = () => {
     const list = book.items;
+    if (list.length === 0 && more) showMore(false);
+    // 候補が出ているあいだは、［形］［閉じる］の所を候補と［▽］に使う（作者 2026-12-27 の絵の A）
+    root.dataset.kbCands = list.length > 0 ? "on" : "off";
+    for (const box of root.querySelectorAll<HTMLElement>(".own-kb .kb-fetching")) box.textContent = fetching === undefined ? "" : `変換のデータ ${fetching}%`;
     // 押したときに入れるのは、描いた字そのもの（番号で引き直すと、あとから届いた候補とずれる）
     const html = list.map((item, i) => `<button type="button" tabindex="-1" class="kb-cand" data-cand="${escapeHtml(item.text)}" aria-pressed="${i === book.picked}">${escapeHtml(item.text)}${item.label ? `<small>${escapeHtml(item.label)}</small>` : ""}</button>`).join("");
-    for (const box of root.querySelectorAll<HTMLElement>(".own-kb .kb-cands")) box.innerHTML = html;
+    for (const box of root.querySelectorAll<HTMLElement>(".own-kb .kb-cands")) {
+      box.innerHTML = html;
+      const now = box.children[book.picked] as HTMLElement | undefined;
+      if (!now) continue;
+      // ［空白］で選んだ候補を見える所へ（はじめに戻れば頭へ）
+      box.scrollLeft = book.picked === 0 ? 0 : now.offsetLeft - box.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
+      box.scrollTop = book.picked === 0 ? 0 : now.offsetTop - box.offsetTop - (box.clientHeight - now.offsetHeight) / 2;
+    }
     for (const key of root.querySelectorAll<HTMLElement>('.own-kb [data-act="enter"]')) key.textContent = list.length ? "確定" : "改行";
   };
 
+  const showMore = (on: boolean) => {
+    more = on;
+    // 広げても鍵盤の高さは変えない（原稿の欄が動かない）
+    if (on) parts.band.style.height = `${parts.band.getBoundingClientRect().height}px`;
+    else parts.band.style.removeProperty("height");
+    root.dataset.kbMore = on ? "on" : "off";
+    for (const key of parts.band.querySelectorAll<HTMLElement>('[data-act="more"]')) key.textContent = on ? "△" : "▽";
+  };
   const tablet = () => Math.min(window.innerWidth, window.innerHeight) >= TABLET_MIN;
   const render = () => {
     const padKind = prefs.kind !== "keys";
@@ -147,6 +176,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     parts.left.innerHTML = shown && sides && onLeft ? strip() + pad("left") : "";
     parts.right.innerHTML = shown && sides && onRight ? (two ? '<div class="kb-strip"></div>' : strip()) + pad("right") : "";
     parts.band.innerHTML = !shown || sides ? "" : two ? `<div class="kb-two">${pad("left")}<div class="kb-mid">${strip()}</div>${pad("right")}</div>` : `${strip()}${padKind ? `<div class="kb-one ${onLeft ? "left" : "right"}">${pad(onLeft ? "left" : "right")}</div>` : board()}`;
+    showMore(false);
     for (const part of Object.values(parts)) part.hidden = part.innerHTML === "";
     paintCandidates();
     root.style.setProperty("--kb-h", `${Math.ceil(parts.band.hidden ? 0 : parts.band.getBoundingClientRect().height)}px`);
@@ -162,7 +192,10 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const ch = chars.pop();
     if (ch !== undefined) pane.compose(chars.join("") + change(ch));
   };
-  const commit = () => pane.commit(book.chosen());
+  const commit = (text = book.chosen()) => {
+    if (text !== undefined) conversion?.picked(book.reading, text);
+    pane.commit(text);
+  };
   const put = (text: string) => {
     commit();
     pane.insert(text);
@@ -208,12 +241,35 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       case "shift":
         upper[id] = !upper[id];
         return render();
+      case "more":
+        return showMore(!more);
       case "settings":
         return void openSettings();
       case "hide":
         commit();
         shown = false;
         return render();
+    }
+  };
+  const megabytes = Math.ceil(MODELS_BYTES / 1_000_000);
+  const fetchModels = async (): Promise<void> => {
+    if (!conversion || fetching !== undefined) return;
+    fetching = 0;
+    paintCandidates();
+    try {
+      await conversion.fetch((percent) => {
+        fetching = percent;
+        paintCandidates();
+      });
+      converting = "ready";
+      book.setConverter(conversion.convert);
+      toast("漢字に変換できるようになりました");
+    } catch (error) {
+      noteFailure("変換のデータの取り寄せ", error);
+      toast("変換のデータを取り寄せられませんでした。［形］から、続きを取り寄せられます");
+    } finally {
+      fetching = undefined;
+      paintCandidates();
     }
   };
   const openSettings = async (): Promise<void> => {
@@ -236,7 +292,9 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       ["jis", "キーボード：JIS かな", { kind: "keys", layout: "jis" }],
     ];
     const items = kinds.map(([id, label, change]) => ({ id, change, label: label + now(Object.entries(change).every(([key, value]) => key === "left" || key === "right" || prefs[key as keyof KeyboardPrefs] === value)) }));
-    const answer = await chooseFrom(items, "やめる", "キーボードの形");
+    const data = converting === "needsModels" && fetching === undefined ? [{ id: "models", label: `変換のデータの取り寄せ（${megabytes}MB）` }] : [];
+    const answer = await chooseFrom([...items, ...data], "やめる", "キーボードの形");
+    if (answer === "models") void fetchModels();
     const change = items.find((item) => item.id === answer)?.change;
     if (change) {
       prefs = { ...prefs, ...change };
@@ -276,7 +334,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       upper[id] = false;
       render();
     };
-    if (data.cand !== undefined) return book.has(data.cand) ? pane.commit(data.cand) : undefined;
+    if (data.cand !== undefined) return book.has(data.cand) ? commit(data.cand) : undefined;
     if (data.insert !== undefined) return putOnce(data.insert);
     if (data.letter !== undefined) return pane.compose(typeRomaji(pane.composition(), data.letter));
     if (data.kana !== undefined) return typeKana(data.kana);
@@ -394,6 +452,18 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   });
   window.addEventListener("resize", render);
   render();
+  let gone = false;
+  void conversion?.open().then(async (state) => {
+    if (gone) return;
+    converting = state;
+    if (state === "ready") book.setConverter(conversion.convert);
+    if (state !== "needsModels" || storage?.getItem(MODELS_ASKED_KEY)) return;
+    storage?.setItem(MODELS_ASKED_KEY, "1");
+    const answer = await chooseFrom([{ id: "fetch", label: `取り寄せる（${megabytes}MB）` }], "あとで", "漢字に変換するためのデータを取り寄せますか");
+    if (gone) return;
+    if (answer === "fetch") void fetchModels();
+    pane.focus();
+  });
 
   return {
     setDictionary(entries) {
@@ -401,10 +471,14 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       paintCandidates();
     },
     destroy() {
+      gone = true;
+      conversion?.close();
       window.removeEventListener("resize", render);
       stopRepeat();
       for (const part of Object.values(parts)) part.remove();
       delete root.dataset.kb;
+      delete root.dataset.kbCands;
+      delete root.dataset.kbMore;
       root.style.removeProperty("--kb-h");
       if (layout) delete layout.dataset.kbSides;
       if (layout) delete layout.dataset.kbSymbols;

@@ -105,9 +105,10 @@ test("五十音と JIS かな：かなをそのまま打ち、濁点が付く。
   await key(page, "か").click();
   await act(page, "cycle").click();
   expect(await composing(page)).toBe("が");
+  // 候補が出ているあいだ、［形］は［▽］に替わっている
+  await act(page, "enter").click();
   await act(page, "settings").click();
   await page.locator(".dialog-choices button", { hasText: "JIS かな" }).click();
-  // 窓を開くと欄から離れるので、途中のかなは確定している
   expect(await shown(page)).toBe(`${BODY}が`);
   await key(page, "は").click();
   await act(page, "semi").click();
@@ -288,4 +289,28 @@ test("設定資料の語が候補に出て、押すとその字が本文に入�
   expect(await composing(page)).toBe("");
   expect(await shown(page)).toBe(`${BODY}かせ加瀬`);
   await expect.poll(() => readFakeFile(page, PATH), { timeout: 8000 }).toBe(`${BODY}かせ加瀬`);
+});
+
+test("候補が出ているあいだは［形］［閉じる］が［▽］に替わり、広げても鍵盤の高さは同じ。選ぶと鍵盤に戻る", async ({ page }) => {
+  const person = (i: number) => [`灯台守_確認用/設定/characters/char_90${i}.json`, JSON.stringify({ schemaVersion: "0.1", id: `char_90${i}`, name: `加瀬${"一二三四五六七八"[i]}`, reading: `かせ${"あいうえおかきく"[i]}`, aliases: [], updatedAt: "" })];
+  await open(page, PHONE, {}, Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map(person)));
+  await expect(act(page, "more")).toBeHidden();
+  await expect(act(page, "hide")).toBeVisible();
+  await flick(page, 1);
+  await flick(page, 2, 40, 0);
+  await expect(page.locator(".kb-cand")).toHaveCount(10);
+  await expect(act(page, "hide")).toBeHidden();
+  const height = () => page.locator(".own-kb-band").evaluate((el) => el.getBoundingClientRect().height);
+  const before = await height();
+  // 1行では、おしりの候補は見えない
+  const inside = () => page.locator(".kb-cand").last().evaluate((el) => el.getBoundingClientRect().right <= el.closest(".kb-cands")!.getBoundingClientRect().right);
+  expect(await inside()).toBe(false);
+  await act(page, "more").click();
+  await expect(page.locator(".kb-pad")).toBeHidden();
+  expect(await inside()).toBe(true);
+  expect(Math.abs((await height()) - before)).toBeLessThan(1);
+  await page.locator(".kb-cand", { hasText: "加瀬八" }).click();
+  await expect(page.locator(".kb-pad")).toBeVisible();
+  await expect(act(page, "hide")).toBeVisible();
+  expect(await shown(page)).toBe(`${BODY}加瀬八`);
 });

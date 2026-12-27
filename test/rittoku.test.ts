@@ -6,6 +6,8 @@ function fake(answers: Record<string, unknown> = {}) {
   const asked: Record<string, unknown>[] = [];
   const bridge: RittokuBridge = {
     available: async () => ({ available: true }),
+    modelSizes: async ({ paths }) => ({ sizes: paths.map(() => -1) }),
+    fetchModel: async () => {},
     call: async ({ line }) => {
       const request = JSON.parse(line) as Record<string, unknown>;
       asked.push(request);

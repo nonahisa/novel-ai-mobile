@@ -51,6 +51,7 @@ import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
 import { AMBIGUOUS_AI_REASON, CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, UNSURE_TARGET_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
 import { reviewLockNoticeFor } from "../platform/reviewLockGate";
 import { wantsOwnKeyboard } from "./kanaKeys";
+import { keyboardConversion, workUidOf } from "./keyboardConversion";
 import { mountOwnKeyboard } from "./ownKeyboard";
 import { mountOwnKeyboardPane } from "./ownKeyboardPane";
 import { acceptMarkersFor, decideEditorProposal, decisionFailedText, handPlaceOf, isAppliedUnrecorded, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
@@ -640,7 +641,8 @@ function mountRightLinePane(
   /** 範囲の近くの帯の押し口（［ルビ］［傍点］［資料を見る］。設計書 4.4.1） */
   onBand?: (id: BandId) => void,
   /** 端末のキーボードを使わず、自前のキーボードで打つ（試し。設計書 5.8。`ownKeyboard.ts`） */
-  own = false
+  own = false,
+  toast: (text: string) => void = () => {}
 ): WritingPane {
   const element = document.createElement("div");
   element.className = `ms-editor ms-editor-right ${orientation}`;
@@ -678,7 +680,7 @@ function mountRightLinePane(
   // 受け口の行（キー・変換・選び）も同じ記録へ書く。打った字は伏せる（2026-12-04。0.2.49 の Mac の記録で、
   // 原稿の画面の行が「範囲」しか出ず、字が消えた順を追えなかった。引継ぎ書 248章。`sinkLogRedact.ts`）
   const ownPane = own ? mountOwnKeyboardPane(element, "", orientation, (text) => onChange(text, "type")) : undefined;
-  const keyboard = ownPane ? mountOwnKeyboard(host.parentElement!, ownPane, globalThis.localStorage) : undefined;
+  const keyboard = ownPane ? mountOwnKeyboard(host.parentElement!, ownPane, globalThis.localStorage, keyboardConversion(), toast) : undefined;
   const pane = ownPane ?? (support.ok
     ? mountEditContextPane(element, "", orientation, (text) => onChange(text, "type"))
     : mountImeSinkPane(element, "", orientation, (text) => onChange(text, "type"), (line) => log(redactSinkLog(line)), readSinkTrial()));
@@ -1198,7 +1200,9 @@ export function mountEpisodeScreen(
     if (!target.setDictionary) return;
     dictionary ??= readWorkLayout(store, root).then((layout) => readWorkDictionary(store, layout.settings)).catch(() => []);
     void dictionary.then((entries) => {
-      if (pane === target && options.stillHere()) target.setDictionary?.(entries);
+      if (pane !== target || !options.stillHere()) return;
+      target.setDictionary?.(entries);
+      void workUidOf(store, root).then((work) => keyboardConversion().setWork(work, entries));
     });
   };
   /**
@@ -2478,7 +2482,7 @@ export function mountEpisodeScreen(
           ownCaret: Capacitor.getPlatform() === "ios" || globalThis.localStorage?.getItem("novelai.debug.ownCaret") === "on",
         })
       : wantsOwnKeyboard(globalThis.localStorage) || readCompositionLine() === "right"
-        ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), wantsOwnKeyboard(globalThis.localStorage))
+        ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), wantsOwnKeyboard(globalThis.localStorage), options.toast)
         : mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
     // 前に縦書きの入力が崩れた端末なら、開いたときに一度だけ知らせる（勝手に横へは開かない。設計書 5.3）
     if (!remindedVerticalBroken && readCompositionLine() !== "right" && orientation === "vertical" && rememberedBroken(window.localStorage, navigator.userAgent)) {

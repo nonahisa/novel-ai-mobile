@@ -11,6 +11,10 @@ import type { DictionaryEntry } from "../shared";
 export interface RittokuBridge {
   available(): Promise<{ available: boolean }>;
   call(options: { line: string }): Promise<{ answer: string }>;
+  /** モデルの置き場にあるファイルの大きさ（無ければ -1）。頼んだ順 */
+  modelSizes(options: { paths: string[] }): Promise<{ sizes: number[] }>;
+  /** 1つ取り寄せ、大きさと SHA-256 が合えば置く。合わなければ何も置かずに投げる */
+  fetchModel(options: { to: string; url: string; bytes: number; sha256: string }): Promise<void>;
 }
 
 export const Rittoku = registerPlugin<RittokuBridge>("Rittoku");

@@ -1,0 +1,29 @@
+# Rittoku IME のエンジンを、モバイル版のアプリの中で動かすための口（設計書 5.8）。エンジンは公開リポジトリの決まったコミットから取る
+[package]
+name = "novelai-rittoku"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "novelai_rittoku"
+# Android は cdylib（JNI）、iOS は staticlib、試験は rlib
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+# v0.12.4
+novel-ime-core = { git = "https://github.com/nonahisa/rittoku-ime", rev = "695fd5cf" }
+serde_json = "1"
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[workspace]

@@ -16,6 +16,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(GitHttpPlugin.class);
         // 保存で、在るファイルを1手で置き換える口（AtomicFilePlugin。引継ぎ書 360章）
         registerPlugin(AtomicFilePlugin.class);
+        // かな漢字変換のエンジンの口（RittokuPlugin。設計書 5.8）
+        registerPlugin(RittokuPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

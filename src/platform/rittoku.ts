@@ -1,0 +1,93 @@
+import { registerPlugin } from "@capacitor/core";
+import type { DictionaryEntry } from "../shared";
+
+/**
+ * **端末の中の変換のエンジン（Rittoku IME）を呼ぶ**（設計書 5.8）。Android は `RittokuPlugin.java`、中身は `native/rittoku`。
+ *
+ * - 1行の JSON を渡し、1行の JSON を受ける。頼みはエンジンの側で1つずつ順に答える
+ * - モデルの置き場とエンジンの書く所は、アプリの側が決める（ここからは渡さない）
+ * - 作品の設定資料の語は {@link RittokuEngine.setWork} で渡す。エンジンが読みと合わせて候補の上に出す
+ */
+export interface RittokuBridge {
+  available(): Promise<{ available: boolean }>;
+  call(options: { line: string }): Promise<{ answer: string }>;
+}
+
+export const Rittoku = registerPlugin<RittokuBridge>("Rittoku");
+
+/** エンジンに見せる、カーソルの前の字の長さ */
+const BEFORE_MAX = 200;
+
+export interface RittokuWork {
+  /** 作品の番号（学習を分ける鍵） */
+  id: string;
+  title: string;
+  words: readonly DictionaryEntry[];
+}
+
+export interface Conversion {
+  words: string[];
+  /** 覚えるときに渡す鍵（作品ごとに分かれる） */
+  learnKey: string;
+}
+
+export class RittokuEngine {
+  private started: Promise<void> | undefined;
+  private work: RittokuWork | undefined;
+  private id = 0;
+
+  constructor(private readonly bridge: RittokuBridge = Rittoku) {}
+
+  /** 打つ作品を替える。まだ起きていなければ、起きたときに渡す */
+  async setWork(work: RittokuWork): Promise<void> {
+    this.work = work;
+    if (!this.started) return;
+    await this.started;
+    await this.sendWork();
+  }
+
+  async convert(reading: string, before: string): Promise<Conversion> {
+    await this.start();
+    const answer = await this.ask({ op: "ask", id: ++this.id, reading, context: before.slice(-BEFORE_MAX) });
+    const words = Array.isArray(answer.candidates) ? answer.candidates.filter((word): word is string => typeof word === "string") : [];
+    return { words, learnKey: typeof answer.learn_key === "string" ? answer.learn_key : "" };
+  }
+
+  /** 選んだ候補を覚える */
+  async learn(reading: string, text: string, learnKey: string): Promise<void> {
+    await this.start();
+    await this.ask({ op: "learn", reading, text, key: learnKey });
+  }
+
+  /** 止めて、メモリーを返す。次に頼めば、また起きる */
+  async stop(): Promise<void> {
+    if (!this.started) return;
+    this.started = undefined;
+    await this.ask({ op: "stop" });
+  }
+
+  private start(): Promise<void> {
+    this.started ??= (async () => {
+      await this.ask({ op: "start" });
+      await this.sendWork();
+    })().catch((error: unknown) => {
+      // 起きられなかったことを覚え続けない（モデルを取り寄せたあとに、もう一度起こせる）
+      this.started = undefined;
+      throw error;
+    });
+    return this.started;
+  }
+
+  private async sendWork(): Promise<void> {
+    if (!this.work) return;
+    const { id, title, words } = this.work;
+    await this.ask({ op: "work", id, title, words: words.map((word) => [word.surface, word.reading, word.kind]) });
+  }
+
+  private async ask(request: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const { answer } = await this.bridge.call({ line: JSON.stringify(request) });
+    const value = JSON.parse(answer) as Record<string, unknown>;
+    if (typeof value.error === "string") throw new Error(value.error);
+    return value;
+  }
+}

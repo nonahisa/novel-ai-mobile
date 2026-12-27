@@ -1,6 +1,7 @@
 import { revealCaret, watchVisibleBand } from "./caretVisible";
 import { termsKeeper } from "./composingTerms";
 import { tcyRuns } from "../shared";
+import { isLineKey, lineKeyMove } from "./caretKeys";
 import { caretFromPoint, readCharBoxes } from "./tapCaret";
 import type { TermSpan } from "./termHighlight";
 import {
@@ -193,9 +194,22 @@ export function mountEditContextPane(
     tellSelection();
     render();
   };
+  /** 列をまたぐ矢印を続けて押すあいだ保つ高さ（`caretKeys.ts`）。カーソルがその位置に居るときだけ使う */
+  let goal: { at: number; value: number } | undefined;
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.isComposing || e.keyCode === 229) return; // 変換中のキーは IME のもの
+    // 変換中のキーは IME のもの。EditContext の欄では、変換中でも `isComposing` が false のことがあるので、自前の印も見る（引継ぎ書 394章）
+    if (state.composing || e.isComposing || e.keyCode === 229) return;
     const vertical = element.classList.contains("vertical");
+    if (isLineKey(e, vertical)) {
+      const page = vertical ? element.clientWidth : element.clientHeight;
+      const move = lineKeyMove(e, { boxes: readCharBoxes(element), at: state.selection, length: state.text.length, vertical, page, ...(goal?.at === state.selection ? { goal: goal.value } : {}) });
+      if (!move) return;
+      if (e.shiftKey) setRange(state.anchor, move.to);
+      else moveCaret(move.to);
+      goal = move.goal === undefined ? undefined : { at: state.selection, value: move.goal };
+      e.preventDefault();
+      return;
+    }
     if (e.key === "Backspace") edit("backspace");
     else if (e.key === "Delete") edit("delete");
     else if (e.key === "Enter") edit("newline");

@@ -4,6 +4,7 @@ import { termsKeeper } from "./composingTerms";
 import { collapseTo, editAtCaret, initialPaneState, rangeOf, renderPaneHtml, selectRange, snapOutOfRuns, type Orientation, type PaneState } from "./editContextModel";
 import type { EditContextPane, TermFinder } from "./editContextPane";
 import { finishRomaji } from "./kanaKeys";
+import { isLineKey, lineKeyMove } from "./caretKeys";
 import { caretFromPoint, readCharBoxes } from "./tapCaret";
 
 /**
@@ -122,9 +123,20 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
     if (to !== undefined) moveCaret(to);
     else tell();
   };
+  /** 列をまたぐ矢印を続けて押すあいだ保つ高さ（`caretKeys.ts`）。カーソルがその位置に居るときだけ使う */
+  let goal: { at: number; value: number } | undefined;
   /** つないだキーボード（iPad の外付けなど）。かなは打てないので、移動と削除・改行だけを受ける */
   const onKeyDown = (e: KeyboardEvent) => {
     const vertical = element.classList.contains("vertical");
+    if (isLineKey(e, vertical)) {
+      const page = vertical ? element.clientWidth : element.clientHeight;
+      const move = lineKeyMove(e, { boxes: readCharBoxes(element), at: state.selection, length: state.text.length, vertical, page, ...(goal?.at === state.selection ? { goal: goal.value } : {}) });
+      if (!move) return;
+      moveCaret(move.to);
+      goal = move.goal === undefined ? undefined : { at: state.selection, value: move.goal };
+      e.preventDefault();
+      return;
+    }
     if (e.key === "Backspace") {
       if (start !== undefined) compose([...state.text.slice(start, state.selection)].slice(0, -1).join(""));
       else edit("backspace");

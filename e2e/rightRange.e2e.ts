@@ -68,6 +68,28 @@ for (const build of ["EditContext", "受け口"] as const) {
       });
     }
 
+    test("つないだキーボード：行をまたぐ矢印・Home・End で動き、Shift と一緒なら選ぶ。動いた所に打てる", async ({ page }) => {
+      await openRight(page);
+      const at = () => page.locator("#msEditor").evaluate((el) => (el.querySelector(".caret")?.nextElementSibling as HTMLElement | null)?.dataset.i);
+      const vertical = await page.locator("#msEditor").evaluate((el) => el.classList.contains("vertical"));
+      const [next, back] = vertical ? ["ArrowLeft", "ArrowRight"] : ["ArrowDown", "ArrowUp"];
+      await caretBefore(page, 3);
+      await page.keyboard.press(next!);
+      // 1行目は「姉から手紙が届いた。⏎」の11字。2行目は「// 」が半角なので、同じ高さの字は端末の字の幅で変わる
+      await expect.poll(async () => Number(await at())).toBeGreaterThan(11);
+      await page.keyboard.press(back!);
+      await expect.poll(at).toBe("3");
+      await page.keyboard.press("End");
+      await expect.poll(at).toBe("10");
+      await page.keyboard.press("Home");
+      await expect.poll(at).toBe("0");
+      await page.keyboard.press("Shift+End");
+      await expect.poll(() => page.evaluate(() => document.querySelectorAll("#msEditor .sel, #msEditor [class*='sel']").length)).toBeGreaterThan(0);
+      await page.keyboard.press("Control+Home");
+      await page.keyboard.press("Enter");
+      await expect.poll(() => paneText(page)).toMatch(/^\n姉から/);
+    });
+
     test("選んだ字に印。選んだ字にルビと傍点を振れる", async ({ page }) => {
       await openRight(page);
       expect(await page.evaluate(() => "EditContext" in window)).toBe(build === "EditContext");

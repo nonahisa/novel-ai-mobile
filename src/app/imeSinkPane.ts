@@ -1,4 +1,5 @@
 import { revealCaret, watchVisibleBand } from "./caretVisible";
+import { isLineKey, lineKeyMove } from "./caretKeys";
 import { caretFromPoint, readCharBoxes } from "./tapCaret";
 import { collapseTo, editAtCaret, rangeOf, selectRange, snapOutOfRuns, type Orientation } from "./editContextModel";
 import type { EditContextPane, TermFinder } from "./editContextPane";
@@ -373,12 +374,25 @@ export function mountImeSinkPane(
     state = selectRange(state, snapOutOfRuns(runs, anchor, 0), snapOutOfRuns(runs, focus, focus - state.selection));
     render();
   };
+  /** 列をまたぐ矢印を続けて押すあいだ保つ高さ（`caretKeys.ts`）。カーソルがその位置に居るときだけ使う */
+  let goal: { at: number; value: number } | undefined;
   sink.addEventListener("keydown", (e) => {
     // シフトは指2本の始めにも押されるので、待っている空白を入れない（ほかのキーなら入れてから）
     if (e.key !== "Shift") flushSpace();
     if (trial !== "hold") log(`キー ${e.key}${e.shiftKey ? "（Shift）" : ""}${e.isComposing ? "（変換中）" : ""}・${Math.round(performance.now())}ms`);
     if (e.isComposing || e.keyCode === 229 || sink.value !== idle) return;
     const vertical = element.classList.contains("vertical");
+    // キーの知らせが来るのは、つないだキーボードだけ（指2本・空白の長押しは受け口の選びの知らせで来る）
+    if (isLineKey(e, vertical)) {
+      const page = vertical ? element.clientWidth : element.clientHeight;
+      const move = lineKeyMove(e, { boxes: readCharBoxes(view), at: state.selection, length: state.text.length, vertical, page, ...(goal?.at === state.selection ? { goal: goal.value } : {}) });
+      if (!move) return;
+      if (e.shiftKey) setRange(state.anchor, move.to);
+      else moveCaret(move.to);
+      goal = move.goal === undefined ? undefined : { at: state.selection, value: move.goal };
+      e.preventDefault();
+      return;
+    }
     const step = e.key === (vertical ? "ArrowUp" : "ArrowLeft") ? -1 : e.key === (vertical ? "ArrowDown" : "ArrowRight") ? 1 : 0;
     if (step === 0) return;
     // Shift を押しながらなら範囲をのばす（ハードのキーボード）。押さずに範囲があれば、範囲のその側の端へ

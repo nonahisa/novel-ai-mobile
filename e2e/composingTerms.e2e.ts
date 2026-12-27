@@ -82,6 +82,27 @@ for (const build of ["sink", "ec"] as const) {
   });
 }
 
+// 引継ぎ書 394章：EditContext の欄では、変換中でもキーの知らせに「変換中」の印が付かない
+test("EditContext の作り：変換中に届いた改行・矢印は、本文を変えず、変換も切らない。確定したあとは、ふつうに効く", async ({ page }) => {
+  await openRight(page, "ec");
+  await tapAfterArrived(page);
+  const text = async () => (await page.locator("#msEditor [data-i]").allTextContents()).join("");
+  const plain = await text();
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "あいう", selectionStart: 3, selectionEnd: 3 });
+  await expect(page.locator("#msEditor")).toContainText("あいう");
+  const during = await text();
+  // 削除のキーは、作り物の変換ではブラウザーが自分で読みを消すので、ここでは見ない
+  for (const key of ["Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]) await page.keyboard.press(key);
+  expect(await text()).toBe(during);
+  await cdp.send("Input.insertText", { text: "愛鵜" });
+  await cdp.detach();
+  await expect(page.locator("#msEditor")).toContainText("愛鵜");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await expect.poll(text).toBe(plain);
+});
+
 // 引継ぎ書 375章：変換中の字が、道具を押す・裏に回るで消えていた
 test("受け口の作り：変換中に道具帯の［――］を押しても、打っていた字が残り、そのうしろに入る", async ({ page }) => {
   await openRight(page, "sink");

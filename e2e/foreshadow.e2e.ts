@@ -101,6 +101,8 @@ test("読めない伏線の記録があれば、登録せずにそう言い、�
   await openWithWorks(page, hash, { [fixed]: WORKS[fixed]! });
   await pressOnNote(page, item, "[data-foreshadow]");
   await expect.poll(() => readFakeFile(page, `${DIR}/foreshadow_005_銀の懐中時計.json`).catch(() => undefined)).toContain(clock.quote);
+  // 候補は、ファイルを書いたあとに一覧から消える。待たずに書き戻すと、あとから消される（2026-12-27 CI）
+  await expect(item).toHaveCount(0);
   // 同じ候補が一覧に戻っても（別の端末で登録したのと同じ形）、二度は書かない
   await page.evaluate((value) => localStorage.setItem("novelai.proposals.typo", value!), list);
   await page.reload();

@@ -2306,6 +2306,10 @@ export function mountEpisodeScreen(
         if (step) {
           shown = step.text;
           target.apply({ text: step.text, selStart: step.caret, selEnd: step.caret });
+          // 離れた所を読んでいるときに押しても、変わった所を見せる（見えていれば動かない。統合の 1.36.0 と同じ直し）
+          const element = host.querySelector<HTMLElement>("#msEditor");
+          const measure = element ? keepMeasureOf(element) : undefined;
+          if (element && measure) showKeepAnchor(element, measure, { offset: step.caret, place: "caret" });
         }
         // apply は手を積まない（shown を先に合わせた）
         refreshTools();

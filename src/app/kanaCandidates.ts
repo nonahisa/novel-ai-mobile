@@ -60,6 +60,8 @@ export class CandidateBook {
   private typed = "";
   private list: Candidate[] = [];
   private at = 0;
+  /** エンジンの1番目（ライブ変換で欄に見せる字）。読みが変われば無くなる */
+  private top: string | undefined;
   private converter: KanaConverter | undefined;
   private asking = false;
   private waiting: { typed: string; before: string } | undefined;
@@ -79,6 +81,11 @@ export class CandidateBook {
     return toHiragana(this.typed);
   }
 
+  /** ライブ変換で見せる字。まだ答えが無い・カナの面で打った（漢字にしたくない）なら undefined */
+  get live(): string | undefined {
+    return this.typed === this.reading ? this.top : undefined;
+  }
+
   setEntries(entries: readonly DictionaryEntry[]): void {
     this.entries = entries;
     // 選んでいる途中なら、いまの並びのまま。次に打ったときから効く
@@ -95,14 +102,23 @@ export class CandidateBook {
     if (typed === this.typed) return;
     this.typed = typed;
     this.at = 0;
+    this.top = undefined;
     this.list = this.build([]);
     // ローマ字の打ちかけ（「かz」）が残っているあいだは、エンジンに頼まない
     this.waiting = typed === "" || /[a-z]/.test(typed) || !this.converter ? undefined : { typed, before };
     void this.ask();
   }
 
-  next(): void {
-    if (this.list.length > 0) this.at = (this.at + 1) % this.list.length;
+  /** 次の候補へ。`shown` は、まだ選んでいないときに欄に見えている字（ライブ変換）。その次から選ぶ（1回目の［空白］が空振りにならない） */
+  next(shown?: string): void {
+    if (this.list.length === 0) return;
+    const from = this.at === 0 && shown !== undefined ? Math.max(0, this.list.findIndex((item) => item.text === shown)) : this.at;
+    this.at = (from + 1) % this.list.length;
+  }
+
+  /** 選んだ所を、はじめに戻す */
+  reset(): void {
+    this.at = 0;
   }
 
   /** 何も選んでいなければ打ったかな。候補が無ければ undefined */
@@ -138,6 +154,7 @@ export class CandidateBook {
           continue;
         }
         if (typed !== this.typed || answer.length === 0) continue;
+        this.top = answer[0];
         this.list = this.at === 0 ? this.build(answer) : unique([...this.list, ...answer.map((text) => ({ text }))]);
         this.changed();
       }

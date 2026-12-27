@@ -77,7 +77,16 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   const typeOf = (id: PadId): PadType => (id === "board" ? "symbol" : prefs[id]);
   let toggle: ToggleState | undefined;
   /** 候補の並びと、何番目を選んでいるか（［空白］で進む） */
-  const book = new CandidateBook(() => paintCandidates());
+  const book = new CandidateBook(() => {
+    showLive();
+    paintCandidates();
+  });
+  /** ［取消］でかなへ戻した読み。この途中のかなでは、もう変換した字を見せない */
+  let raw = false;
+  /** ライブ変換：打つそばから、エンジンの1番目を欄に見せる（作者 2026-12-27「基本はライブ変換にしたい」） */
+  const showLive = () => {
+    if (prefs.live && !raw && book.picked === 0 && book.live !== undefined) pane.show(book.live);
+  };
   let converting: ConversionState = "none";
   /** 取り寄せている途中（％）。鍵盤の列に出す */
   let fetching: number | undefined;
@@ -140,16 +149,18 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     root.dataset.kbCands = list.length > 0 ? "on" : "off";
     for (const box of root.querySelectorAll<HTMLElement>(".own-kb .kb-fetching")) box.textContent = fetching === undefined ? "" : `変換のデータ ${fetching}%`;
     // 押したときに入れるのは、描いた字そのもの（番号で引き直すと、あとから届いた候補とずれる）
-    const chips = list.map((item, i) => `<button type="button" tabindex="-1" class="kb-cand" data-cand="${escapeHtml(item.text)}" aria-pressed="${i === book.picked}">${escapeHtml(item.text)}${item.label ? `<small>${escapeHtml(item.label)}</small>` : ""}</button>`);
+    // いま欄に見えている字に印を付ける
+    const now = book.picked > 0 ? book.picked : Math.max(0, list.findIndex((item) => item.text === pane.shown()));
+    const chips = list.map((item, i) => `<button type="button" tabindex="-1" class="kb-cand" data-cand="${escapeHtml(item.text)}" aria-pressed="${i === now}">${escapeHtml(item.text)}${item.label ? `<small>${escapeHtml(item.label)}</small>` : ""}</button>`);
     // 先頭の「打ったかな」は欄に見えているので、列では末に置く（長く打つと、かなだけで列が埋まって漢字の候補が見えなかった。2026-12-27 AQUOS）
     const html = [...chips.slice(1), ...chips.slice(0, 1)].join("");
     for (const box of root.querySelectorAll<HTMLElement>(".own-kb .kb-cands")) {
       box.innerHTML = html;
-      const now = box.children[book.picked === 0 ? list.length - 1 : book.picked - 1] as HTMLElement | undefined;
-      if (!now) continue;
+      const chip = box.children[book.picked === 0 ? list.length - 1 : book.picked - 1] as HTMLElement | undefined;
+      if (!chip) continue;
       // ［空白］で選んだ候補を見える所へ（はじめに戻れば頭へ）
-      box.scrollLeft = book.picked === 0 ? 0 : now.offsetLeft - box.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
-      box.scrollTop = book.picked === 0 ? 0 : now.offsetTop - box.offsetTop - (box.clientHeight - now.offsetHeight) / 2;
+      box.scrollLeft = book.picked === 0 ? 0 : chip.offsetLeft - box.offsetLeft - (box.clientWidth - chip.offsetWidth) / 2;
+      box.scrollTop = book.picked === 0 ? 0 : chip.offsetTop - box.offsetTop - (box.clientHeight - chip.offsetHeight) / 2;
     }
     for (const key of root.querySelectorAll<HTMLElement>('.own-kb [data-act="enter"]')) key.textContent = list.length ? "確定" : "改行";
   };
@@ -188,13 +199,21 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
 
   /* ---------- 押したことを字に ---------- */
 
-  const typeKana = (kana: string) => pane.compose(pane.composition() + kana);
+  /** 候補を選んだあとに続けて打ったら、選んだ候補で確定してから打ち始める（［確定］を押さなくてよい。パソコンの Rittoku IME と同じ） */
+  const settlePicked = () => {
+    if (book.picked > 0) commit();
+  };
+  const typeKana = (kana: string) => {
+    settlePicked();
+    pane.compose(pane.composition() + kana);
+  };
   const last = (change: (ch: string) => string) => {
     const chars = [...pane.composition()];
     const ch = chars.pop();
     if (ch !== undefined) pane.compose(chars.join("") + change(ch));
   };
-  const commit = (text = book.chosen()) => {
+  /** 選んでいればその候補、選んでいなければ欄に見えている字で確定する */
+  const commit = (text = book.picked > 0 ? book.chosen() : undefined) => {
     if (text !== undefined) conversion?.picked(book.reading, text);
     pane.commit(text);
   };
@@ -218,9 +237,18 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
         return composing ? commit() : pane.newline();
       case "space":
         if (!composing) return pane.insert("　");
-        book.next();
+        book.next(pane.shown());
+        // 選んだ候補を欄にも見せる（打った続きには使わない）
+        pane.show(book.chosen()!, false);
         return paintCandidates();
       case "cancel":
+        // 1回目は打ったかなに戻す（パソコンの Esc と同じ）。かなのときは消す
+        if (composing && pane.shown() !== pane.composition()) {
+          raw = true;
+          book.reset();
+          pane.show(pane.composition(), false);
+          return paintCandidates();
+        }
         return pane.compose("");
       case "left":
       case "right":
@@ -298,9 +326,14 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       ["jis", "キーボード：JIS かな", { kind: "keys", layout: "jis" }],
     ];
     const items = kinds.map(([id, label, change]) => ({ id, change, label: label + now(Object.entries(change).every(([key, value]) => key === "left" || key === "right" || prefs[key as keyof KeyboardPrefs] === value)) }));
+    const live = converting === "ready" ? [{ id: "live", label: prefs.live ? "ライブ変換の停止" : "ライブ変換の再開" }] : [];
     const data = converting === "needsModels" && fetching === undefined ? [{ id: "models", label: `変換のデータの取り寄せ（${megabytes}MB）` }] : [];
-    const answer = await chooseFrom([...items, ...data], "やめる", "キーボードの形");
+    const answer = await chooseFrom([...items, ...live, ...data], "やめる", "キーボードの形");
     if (answer === "models") void fetchModels();
+    if (answer === "live") {
+      prefs = { ...prefs, live: !prefs.live };
+      writeKeyboardPrefs(storage, prefs);
+    }
     const change = items.find((item) => item.id === answer)?.change;
     if (change) {
       prefs = { ...prefs, ...change };
@@ -342,7 +375,10 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     };
     if (data.cand !== undefined) return book.has(data.cand) ? commit(data.cand) : undefined;
     if (data.insert !== undefined) return putOnce(data.insert);
-    if (data.letter !== undefined) return pane.compose(typeRomaji(pane.composition(), data.letter));
+    if (data.letter !== undefined) {
+      settlePicked();
+      return pane.compose(typeRomaji(pane.composition(), data.letter));
+    }
     if (data.kana !== undefined) return typeKana(data.kana);
     if (data.flick === undefined) return;
     const i = Number(data.flick);
@@ -363,6 +399,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const kata = (ch: string) => (type === "kata" ? toKatakana(ch) : ch);
     if (prefs.kind === "toggle") {
       // 途中のかなが無くなっていれば（確定した・消した）、替える字が無いので新しく始める
+      settlePicked();
       const next = pressToggle(pane.isComposing() ? before : undefined, i, at);
       if (next.replace) pane.compose([...pane.composition()].slice(0, -1).join("") + kata(next.char));
       else typeKana(kata(next.char));
@@ -461,7 +498,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   }
   pane.onState(() => {
     const kana = pane.composition();
-    book.update(kana, kana === "" ? "" : pane.getText().slice(0, pane.getSelection().start - kana.length));
+    if (kana === "") raw = false;
+    book.update(kana, kana === "" ? "" : pane.before());
     if (!shown && document.activeElement?.matches('[data-keyboard="own"]')) {
       // 原稿の欄を押したら、閉じた鍵盤をまた出す
       shown = true;

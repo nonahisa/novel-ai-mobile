@@ -23,6 +23,8 @@ export interface KeyboardPrefs {
   kind: KeyboardKind;
   layout: KeysLayout;
   sides: KeyboardSides;
+  /** 打つそばから漢字にして見せる（ライブ変換。変換のデータがあるときだけ効く） */
+  live: boolean;
 }
 
 /** フリックの向き。0 は動かさない（真ん中） */
@@ -310,6 +312,7 @@ export function readKeyboardPrefs(storage: Pick<Storage, "getItem"> | undefined)
     // 左右2つのはじめは、左が数字記号・右がかな（2026-12-20 夜 作者の答え）
     left: oneOf(saved.left, PAD_TYPES, "symbol"),
     right: oneOf(saved.right, PAD_TYPES, "kana"),
+    live: saved.live !== false,
   };
 }
 

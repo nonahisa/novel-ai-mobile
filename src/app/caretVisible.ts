@@ -87,6 +87,28 @@ export function revealCaret(caret: Pick<Element, "getBoundingClientRect"> | null
 }
 
 /**
+ * **打った・カーソルを動かしたあと、欄の中をカーソルの所まで送る**（2026-12-27 作者が AQUOS で「カーソルにスクロールは追従してほしい」）。
+ * {@link revealCaret} が送るのはページだけなので、鍵盤などで低くした欄から本文があふれると、カーソルが欄の外へ出たままになった。
+ * はみ出した分に少しの余白を足して送る。描き直すたびには呼ばない（離れた所を読んでいるときに画面が飛ぶ）
+ */
+export function followCaretInside(element: HTMLElement): void {
+  const caret = element.querySelector(".caret")?.getBoundingClientRect();
+  if (!caret) return;
+  const box = element.getBoundingClientRect();
+  const left = box.left + element.clientLeft;
+  const top = box.top + element.clientTop;
+  const over = (from: number, to: number, low: number, high: number) => {
+    // 余白が入らないほど低い欄では、カーソルが入るだけ送る
+    const gap = Math.max(0, Math.min(16, (high - low - (to - from)) / 2));
+    return to > high - gap ? to - high + gap : from < low + gap ? from - low - gap : 0;
+  };
+  const dx = over(caret.left, caret.right, left, left + element.clientWidth);
+  const dy = over(caret.top, caret.bottom, top, top + element.clientHeight);
+  if (element.scrollWidth > element.clientWidth && dx) element.scrollLeft += dx;
+  if (element.scrollHeight > element.clientHeight && dy) element.scrollTop += dy;
+}
+
+/**
  * **欄が見える範囲に入りきる高さなら、欄の下の端を見える範囲の下の端にそろえる**送りの量（正なら下へ）。入りきらなければ undefined。
  * キーボードが出て見える所が低いとき（`compactMode`）、組んで書く面（C）の欄は「見える高さ − 細いバー − 道具の段」の高さにしてある。
  * カーソルの所までしか送らないと、欄の下の端がキーボードの裏に、上の説明の行がバーと道具の段のあいだに半端に残った

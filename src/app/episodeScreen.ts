@@ -2287,8 +2287,13 @@ export function mountEpisodeScreen(
       const clip = await navigator.clipboard.readText();
       if (destroyed || pane !== target) return;
       if (!clip) return options.toast("貼り付ける字がありません");
-      const caret = start + clip.length;
-      target.apply({ text: text.slice(0, start) + clip + text.slice(end), selStart: caret, selEnd: caret });
+      // 写しを待つあいだ（許可の窓・遅い端末）に打った字・合わせた本文を、待つ前の本文で上書きしない。替わっていたら、いまのカーソルへ貼る
+      if (typingOutsideText(target)) await settleTyping(target);
+      if (destroyed || pane !== target) return;
+      const now = target.value();
+      const at = now === text ? { start, end } : target.selection();
+      const caret = at.start + clip.length;
+      target.apply({ text: now.slice(0, at.start) + clip + now.slice(at.end), selStart: caret, selEnd: caret });
     } catch {
       options.toast(id === "copy" ? "コピーできませんでした" : "貼り付けられませんでした（端末の写しを読めません）");
     }

@@ -49,7 +49,9 @@ export function lineKeyMove(e: CaretKey, view: CaretKeyView): CaretMove | undefi
   const here = next ?? boxes[boxes.length - 1];
   if (!here) return undefined;
   const middle = (c: CharBox) => (vertical ? (c.left + c.right) / 2 : (c.top + c.bottom) / 2);
-  const size = vertical ? here.right - here.left : here.bottom - here.top;
+  const width = (c: CharBox) => (vertical ? c.right - c.left : c.bottom - c.top);
+  // 改行の字は大きさ0で返る端末がある。列の幅は、大きさのある字から取る
+  const size = width(here) || Math.max(...boxes.map(width));
   // 改行で終わる本文の末は、字の無い列に居る（最後の字の1つ先の列）。最後の字の列と取ると、→ で列を1つ飛ばす
   const empty = !next && here.newline;
   const across = middle(here) + (empty ? (vertical ? -size : size) : 0);

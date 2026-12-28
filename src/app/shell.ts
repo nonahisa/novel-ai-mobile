@@ -1345,7 +1345,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   // アプリの中で1行を替えたら、同じ行に残った表記ゆれの「見つけたときの行の文」も追って直す（まとめて採るとき、行が同じかを見る）
   setLineChangeFollower((path, change) => {
     const list = readProposals(globalThis.localStorage);
-    if (list.some((item) => item.lineText === change.lineBefore)) writeProposals(globalThis.localStorage, followLineText(list, path, change.line, change.lineBefore, lineAfter(change)));
+    if (list.some((item) => item.lineText === change.lineBefore || item.onlyLine === change.lineBefore)) writeProposals(globalThis.localStorage, followLineText(list, path, change.line, change.lineBefore, lineAfter(change), change.alone === true));
   });
   setBodyWriteGuard(reviewLockGuard(store, () => readEditorMode(globalThis.localStorage)));
   // 話の画面にいるあいだに作り直されたら、その話へ戻す（`episodeCaret.ts`。引継ぎ書 331章）。最初の render の前に画面を替える：

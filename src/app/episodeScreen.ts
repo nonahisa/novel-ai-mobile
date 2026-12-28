@@ -48,7 +48,7 @@ import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./term
 import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
-import { AMBIGUOUS_AI_REASON, CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, UNSURE_TARGET_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
+import { AMBIGUOUS_AI_REASON, CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, UNSURE_TARGET_REASON, acceptProposalCarrying, applyFindingCarrying, lineNow, recordLineChange } from "../platform/sameLine";
 import { reviewLockNoticeFor } from "../platform/reviewLockGate";
 import { DEVICE_KEYBOARD_KEY, usesOwnKeyboard, wantsOwnKeyboard } from "./kanaKeys";
 import { keyboardConversion, workUidOf } from "./keyboardConversion";
@@ -1700,7 +1700,9 @@ export function mountEpisodeScreen(
   const relPath = options.workRoot && path.startsWith(`${options.workRoot}/`) ? path.slice(options.workRoot.length + 1) : path;
   const paintBoard = () => {
     const memos = boardMarkers && pane ? parseMemos(pane.value(), path, boardMarkers).filter((memo) => !memo.unclosed) : [];
-    const ai = readProposals(globalThis.localStorage).filter((item) => item.path === path);
+    // 上に行を足したあとも、いまの行で並べる（押すとその行へ動く）
+    const shownLines = pane ? pane.value().split("\n") : [];
+    const ai = readProposals(globalThis.localStorage).filter((item) => item.path === path).map((item) => ({ ...item, line: pane ? lineNow(item, shownLines) : item.line }));
     boardBody.innerHTML = renderNoteBoard(mergeNoteRows(memos, editorProposals, ai));
     // 編集部の作品では、AI の指摘は本文に当てず提案として置く（ボタンの名前もそう言う）
     if (readOnly) for (const button of boardBody.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";

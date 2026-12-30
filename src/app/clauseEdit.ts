@@ -35,13 +35,6 @@ export function runAround(text: string, at: number): { start: number; end: numbe
   return { start, end };
 }
 
-/** カーソルの前を、ひとまとまり消す長さ（文節が分からないとき）。漢字・カタカナ・英数の並びと、そのうしろのかな */
-export function chunkBefore(text: string): number {
-  const hit = /(?:[\p{Script=Han}々〆ヶ]+|[ァ-ヺー]+|[A-Za-z0-9Ａ-Ｚａ-ｚ０-９]+)?[ぁ-ゖー]*$/u.exec(text)?.[0] ?? "";
-  if (hit !== "") return hit.length;
-  return /[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text) ? 2 : Math.min(1, text.length);
-}
-
 /**
  * 文節だけを渡すと、エンジンは終わりの助詞まで別の字に読むことがある（「かなを」→「果何」。2026-12-27 AQUOS）。
  * 「を」は助詞にしか使わないので、消える候補は出さない。ほかは、いまと同じかなで終わる物を先に並べる（「きょうは」の「教派」は後ろ）

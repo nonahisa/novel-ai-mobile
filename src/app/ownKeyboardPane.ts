@@ -38,8 +38,6 @@ export interface OwnKeyboardPane extends EditContextPane {
   move(step: -1 | 1): void;
   /** 欄の大きさが変わったあと、カーソルの行を見える所へ送る */
   reveal(): void;
-  /** カーソルの前の `length` 字を消す */
-  erase(length: number): void;
   /** [from, to) を替える。カーソルは、同じ字の所に残す */
   replace(from: number, to: number, text: string): void;
   /** 直している文節に印を付ける（本文の位置）。無ければ外す */
@@ -285,11 +283,6 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
     backspace: () => edit("backspace"),
     newline: () => edit("newline"),
     move: step,
-    erase(length) {
-      commit();
-      const at = state.selection;
-      settle(splice(Math.max(0, at - length), at, ""));
-    },
     replace(from, to, text) {
       const caret = state.selection;
       const changed = splice(from, to, text);

@@ -90,6 +90,28 @@ describe("候補の並び", () => {
     expect(book.has("風の")).toBe(true);
   });
 
+  it("変換できるようになる前に打ち終えた字も、できるようになったら頼む。打ちかけのローマ字・何も無いときは頼まない", async () => {
+    const asked: [string, string][] = [];
+    const converter = async (reading: string, before: string) => {
+      asked.push([reading, before]);
+      return ["冷たい"];
+    };
+    const book = new CandidateBook(() => {});
+    book.update("つめたい", "霧。");
+    expect(book.live).toBeUndefined();
+    book.setConverter(converter);
+    await settle();
+    expect(asked).toEqual([["つめたい", "霧。"]]);
+    expect(book.live).toBe("冷たい");
+    for (const typed of ["", "つm"]) {
+      const other = new CandidateBook(() => {});
+      other.update(typed, "");
+      other.setConverter(converter);
+    }
+    await settle();
+    expect(asked).toHaveLength(1);
+  });
+
   it("確定したあとに届いた答えは出さない。エンジンが失敗しても、次の読みを頼める", async () => {
     const book = new CandidateBook(() => {});
     let fail = true;

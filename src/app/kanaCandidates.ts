@@ -58,6 +58,8 @@ export class CandidateBook {
   private entries: readonly DictionaryEntry[] = [];
   /** 打ったままのかな（末の n は「ん」にした形）。候補はこの読みの物 */
   private typed = "";
+  /** その前の本文 */
+  private before = "";
   private list: Candidate[] = [];
   private at = 0;
   /** エンジンの1番目（ライブ変換で欄に見せる字）。読みが変われば無くなる */
@@ -92,8 +94,10 @@ export class CandidateBook {
     if (this.at === 0) this.list = this.build([]);
   }
 
+  /** 渡す前から打っていた字も、ここで頼む（変換の準備が済む前に打ち終えた字が、かなのまま残らないように） */
   setConverter(converter: KanaConverter | undefined): void {
     this.converter = converter;
+    this.request();
   }
 
   /** 途中のかなに合わせて並びを作る。読みが同じなら何もしない（選んだ所も残る） */
@@ -101,9 +105,15 @@ export class CandidateBook {
     const typed = finishRomaji(composition);
     if (typed === this.typed) return;
     this.typed = typed;
+    this.before = before;
     this.at = 0;
     this.top = undefined;
     this.list = this.build([]);
+    this.request();
+  }
+
+  private request(): void {
+    const { typed, before } = this;
     // ローマ字の打ちかけ（「かz」）が残っているあいだは、エンジンに頼まない
     this.waiting = typed === "" || /[a-z]/.test(typed) || !this.converter ? undefined : { typed, before };
     void this.ask();

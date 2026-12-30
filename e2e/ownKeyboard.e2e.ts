@@ -273,8 +273,8 @@ test("変換のデータが無いとき、⌫ の長押しは、打っている�
   const box = (await act(page, "backspace").boundingBox())!;
   await page.mouse.move(box.x + 10, box.y + 10);
   await page.mouse.down();
-  // 消し始めまで 450ミリ秒、あとは1字70ミリ秒。1字260ミリ秒なら、ここまでに4字しか消えない
-  await page.waitForTimeout(1500);
+  // だんだん速くなるので、2秒で打った12字のほとんどが消える
+  await page.waitForTimeout(2000);
   await page.mouse.up();
   expect((await shown(page)).length).toBeLessThanOrEqual(before.length + 6);
 });

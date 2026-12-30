@@ -72,10 +72,12 @@ describe("字数・AI の名前・失敗の訳", () => {
 });
 
 describe("端末の［戻る］", () => {
-  const doc = (...present: string[]) => ({ querySelector: (selector: string) => (present.includes(selector) ? {} : null) }) as unknown as Document;
+  const doc = (...present: string[]) => ({ querySelector: (selector: string) => (present.includes(selector) ? {} : null), querySelectorAll: (selector: string) => (present.includes(selector) ? [{ getClientRects: () => [{}] }] : []) }) as unknown as Document;
   it("相談が出ていれば、話を離れずに相談を閉じる。窓が出ていれば窓が先", () => {
     expect(hardwareBackAction(doc(".consult:not([hidden])", ".appbar-back"), "#/episode/a/b")).toBe("consult");
     expect(hardwareBackAction(doc(".dialog-backdrop", ".consult:not([hidden])", ".appbar-back"), "#/episode/a/b")).toBe("dialog");
+    expect(hardwareBackAction(doc(".consult:not([hidden])", ".own-kb", ".appbar-back"), "#/episode/a/b")).toBe("consult");
+    expect(hardwareBackAction(doc(".own-kb", ".appbar-back"), "#/episode/a/b")).toBe("keyboard");
     expect(hardwareBackAction(doc(".appbar-back"), "#/episode/a/b")).toBe("back");
   });
 });

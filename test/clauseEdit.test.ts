@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ClauseEdit, chunkBefore, keepEnding, runAround } from "../src/app/clauseEdit";
+import { ClauseEdit, keepEnding, runAround } from "../src/app/clauseEdit";
 
 const ANSWERS: Record<string, string[]> = { ひを: ["日を", "火を", "灯を"], おとした: ["落とした"], ひをおとした: ["火を落とした", "日を落とした"], ひ: ["日", "火"], を: ["を"] };
 const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -80,8 +80,5 @@ describe("文節ごとの選び直し", () => {
     expect(keepEnding(["果何", "仮名を", "カナヲ", "加奈を"], "仮名を", "かなを")).toEqual(["仮名を", "加奈を", "カナヲ"]);
     expect(keepEnding(["今日は", "教派", "京は"], "今日は", "きょうは")).toEqual(["今日は", "京は", "教派"]);
     expect(keepEnding(["返還", "変換"], "変換", "へんかん")).toEqual(["返還", "変換"]);
-  });
-  it("文節が分からないときの、ひとまとまり", () => {
-    expect(["灯を落とした", "カモメが", "ABC", "あ。", "𠮷", "🐦", ""].map(chunkBefore)).toEqual([4, 4, 3, 1, 2, 2, 0]);
   });
 });

@@ -79,7 +79,8 @@ export class RittokuEngine {
     await this.ask({ op: "stop" });
   }
 
-  private start(): Promise<void> {
+  /** 起こす。起きていれば何もしない（呼ばなくても、はじめて頼んだときに起きる） */
+  start(): Promise<void> {
     this.started ??= (async () => {
       await this.ask({ op: "start" });
       await this.sendWork();

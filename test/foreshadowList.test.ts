@@ -53,7 +53,7 @@ describe("「無い」と「在るのに読めない」", () => {
   it("番号の重なった2つめも、読めない件として出す", async () => {
     const html = await listOf({ "foreshadow_005_扉.json": record("005", "扉"), "foreshadow_005_時計.json": record("005", "時計") });
     expect(html).toContain("ほかに、読めない伏線が 1件あります");
-    expect(html).toContain("重複しています");
+    expect(html).toContain("「扉」と番号（foreshadow_005）が同じです。消えてはいません");
   });
   it("台帳のフォルダーごと読めないときは「無い」にせず投げる（画面は「読めませんでした」と出す）", async () => {
     const store = new MemoryFileStore();

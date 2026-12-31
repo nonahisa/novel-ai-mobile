@@ -802,6 +802,15 @@ function describe(error: unknown): string {
 
 /** 取ってきたのに、まだ取り込んでいない版が在るか（競合を選ぶ前・受信が途中で止まった）。在るあいだ、手元の話の並びと投稿の記録は食い違いうる */
 export async function hasIncoming(fs: GitFs, dir: string): Promise<boolean> {
+  // git で持っていない作品（この端末だけ）には、あちらの版が無い。調べられないとき（ENOENT でない失敗）は投げる
+  const none = await fs.promises.stat(`${dir}/.git`).then(
+    () => false,
+    (error: { code?: string }) => {
+      if (error.code === "ENOENT") return true;
+      throw error;
+    }
+  );
+  if (none) return false;
   const branch = await git.currentBranch({ fs, dir });
   const at = (ref: string) => git.resolveRef({ fs, dir, ref }).catch(() => undefined);
   const [head, theirs] = [await at("HEAD"), branch ? await at(`refs/remotes/origin/${branch}`) : undefined];

@@ -1,3 +1,4 @@
+import { githubFetch } from "./githubFetch";
 import "./bufferShim";
 import git from "isomorphic-git";
 import { gitCache } from "./gitCache";
@@ -49,7 +50,7 @@ const enc = encodeURIComponent;
 /** 答えの中身。無い（404）なら null、聞けなければ undefined */
 async function apiGet(input: IncrementalFetchInput, path: string): Promise<unknown | null | undefined> {
   if (!input.token) return undefined;
-  const fetcher = input.fetcher ?? ((url, init) => globalThis.fetch(url, init));
+  const fetcher = input.fetcher ?? ((url, init) => githubFetch(url, init));
   try {
     const response = await fetcher(`${input.apiBase ?? GITHUB_API}${path}`, {
       method: "GET",

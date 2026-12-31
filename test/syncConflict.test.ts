@@ -1041,6 +1041,13 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
     expect(await hasIncoming(fs, DIR)).toBe(false);
   });
 
+  test("この端末だけの作品（.git が無い）には、取り込んでいない版は無い。調べられなければ投げる", async () => {
+    const { fs } = await setup();
+    expect(await hasIncoming(fs, `${DIR}/無い作品`)).toBe(false);
+    const broken = { ...fs, promises: { ...fs.promises, stat: () => Promise.reject(Object.assign(new Error("読めない"), { code: "EIO" })) } } as unknown as Fs;
+    await expect(hasIncoming(broken, DIR)).rejects.toThrow("読めない");
+  });
+
   // 第2話の前へ差し込み：旧い第2話・第3話は、中身ごと1つずつ後ろへ動く
   const own = { "本文/第2話.txt": story("乙"), "本文/第3話.txt": story("丙") };
   const shifted = { "本文/第2話.txt": story("差し込み"), "本文/第3話.txt": story("乙"), "本文/第4話.txt": story("丙") };

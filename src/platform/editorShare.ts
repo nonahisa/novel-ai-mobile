@@ -1,3 +1,4 @@
+import { githubFetch } from "./githubFetch";
 import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import "./bufferShim";
 import git from "isomorphic-git";
@@ -89,7 +90,7 @@ export interface ShareDeps {
 type Answer = { ok: true; status: number; data: unknown } | { ok: false; failure: ShareFailure; status?: number };
 
 function call(deps: Pick<ShareDeps, "token" | "fetcher" | "apiBase">) {
-  const fetcher: ApiFetch = deps.fetcher ?? ((url, init) => globalThis.fetch(url, init));
+  const fetcher: ApiFetch = deps.fetcher ?? ((url, init) => githubFetch(url, init));
   const base = deps.apiBase ?? GITHUB_API;
   return async (method: string, path: string, body?: unknown): Promise<Answer> => {
     let response;

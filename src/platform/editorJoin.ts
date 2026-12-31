@@ -1,3 +1,4 @@
+import { githubFetch } from "./githubFetch";
 import { parseGithubRepoRef } from "novel-ai-assistant/src/core/githubRepoRef";
 import { rememberEditorWork } from "./editorWorkspace";
 import type { GitFsBackend } from "./gitFs";
@@ -26,7 +27,7 @@ const API = "https://api.github.com";
 const headers = (token: string) => ({ Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" });
 
 /** 届いている招待の一覧 */
-export async function readInvitations(token: string, fetcher: Fetcher = (url, init) => globalThis.fetch(url, init)): Promise<{ ok: true; invitations: RepositoryInvitation[] } | { ok: false; offline: boolean }> {
+export async function readInvitations(token: string, fetcher: Fetcher = (url, init) => githubFetch(url, init)): Promise<{ ok: true; invitations: RepositoryInvitation[] } | { ok: false; offline: boolean }> {
   try {
     const response = await fetcher(`${API}/user/repository_invitations?per_page=100`, { headers: headers(token) });
     if (!response.ok) return { ok: false, offline: false };
@@ -79,7 +80,7 @@ export async function joinAsEditor(input: {
   clone?: CloneFn;
   onProgress?: ImportProgress;
 }): Promise<JoinResult> {
-  const fetcher: Fetcher = input.fetcher ?? ((url, init) => globalThis.fetch(url, init));
+  const fetcher: Fetcher = input.fetcher ?? ((url, init) => githubFetch(url, init));
   const ref = parseGithubRepoRef(input.link);
   if (!ref) return { kind: "bad_link" };
   const accepted = await acceptInvitation(input.token, ref.owner, ref.repo, fetcher);

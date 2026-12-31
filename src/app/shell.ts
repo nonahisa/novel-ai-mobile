@@ -3670,12 +3670,13 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     slot.removeAttribute("aria-busy");
     // 1件を出したまま一覧が替わったら、同じ1件を出し直す。その1件をここで決めたのなら次の1件へ（最後なら閉じる）。決めていないのに
     // 無くなった（iPad の横でまとめて採ったときなど）なら閉じる
-    if (shownNote && host.querySelector(".note-focus")) {
-      const { path, key } = shownNote;
+    const current = opening ?? shownNote;
+    if (current && host.querySelector(".note-focus")) {
+      const { path, key } = current;
       const rows = groups.find((item) => item.path === path)?.rows ?? [];
       const next = decided?.key === key && !rows.some((row) => noteKey(row) === key) ? nextAfterDecision(rows, decided.before) : undefined;
       if (next) void openNote(path, noteKey(next), true);
-      else void openNote(path, key);
+      else void openNote(path, key, opening?.advanced);
     }
     // 編集部の作品：AI の指摘は［提案として置く］、編集者の提案（自分が置いたもの）に採否のボタンは出さない
     for (const group of slot.querySelectorAll<HTMLElement>("[data-editor-work]")) {
@@ -3695,6 +3696,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     if (shownNote) decided = { key: shownNote.key, before: new Set(keys.slice(0, Math.max(0, keys.indexOf(shownNote.key)))) };
   };
   let focusSeq = 0;
+  /** 本文を読んでいて、これから出す行。描き直しは、出ている行よりこちらを出す（決めてすぐ別の行を押したとき、押したほうを消さない） */
+  let opening: { path: string; key: string; advanced: boolean } | undefined;
   /** iPad の横では一覧が左に残るので、出している行に印を付ける */
   const markShown = () => {
     for (const on of slot?.querySelectorAll(".note-row.on") ?? []) on.classList.remove("on");
@@ -3705,6 +3708,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
   };
   const closeNote = () => {
     focusSeq++;
+    opening = undefined;
     shownNote = undefined;
     host.querySelector(".note-focus")?.remove();
     markShown();
@@ -3719,6 +3723,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     const index = shown?.rows.findIndex((row) => noteKey(row) === key) ?? -1;
     const row = shown?.rows[index];
     if (!shown || !row) return closeNote();
+    opening = { path, key, advanced };
     try {
       // 編集者の提案は、［採る］と同じメモの印で行を決めて光らせる
       const [content, markers] = await Promise.all([
@@ -3729,8 +3734,10 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       host.querySelector(".note-focus")?.remove();
       host.insertAdjacentHTML("beforeend", renderNoteFocus(shown, content.text.replace(/\r\n?/g, "\n"), row, markers, { index, total: shown.rows.length }));
     } catch {
+      if (seq === focusSeq) opening = undefined;
       return toast("本文を読めませんでした");
     }
+    opening = undefined;
     const panel = host.querySelector<HTMLElement>(".note-focus")!;
     if (shown.editorWork) {
       for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();

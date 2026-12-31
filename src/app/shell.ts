@@ -2688,15 +2688,12 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, options: ScanOp
   const sections = [...slot.querySelectorAll<HTMLElement>("section.library[data-library]")];
   const cards = [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")].filter((card) => libraryOf(card.dataset.work!) === undefined);
   const [sectionGit, cardGit] = await Promise.all([Promise.all(sections.map((section) => hasGit(section.dataset.library!))), Promise.all(cards.map((card) => hasGit(card.dataset.work!)))]);
+  // 調べているあいだに離れていても覚える（次に開いたとき、札があとから足されて行が動かないように）
+  sections.forEach((section, index) => rememberedMarks.git.set(section.dataset.library!, sectionGit[index]));
+  cards.forEach((card, index) => rememberedMarks.git.set(card.dataset.work!, cardGit[index]));
   if (!stillHere()) return;
-  sections.forEach((section, index) => {
-    rememberedMarks.git.set(section.dataset.library!, sectionGit[index]);
-    putGitFlag(section, sectionGit[index]);
-  });
-  cards.forEach((card, index) => {
-    rememberedMarks.git.set(card.dataset.work!, cardGit[index]);
-    putGitFlag(card, cardGit[index]);
-  });
+  sections.forEach((section, index) => putGitFlag(section, sectionGit[index]));
+  cards.forEach((card, index) => putGitFlag(card, cardGit[index]));
   // 書庫と、書庫の外の作品は、並べて数える（2026-12-05 iPad：18作品の書庫を数え終わるまで、ほかの作品の札も出なかった。
   // 引継ぎ書 261章）。書庫の外の作品から先に始める（1作品ずつで、早く済む）
   await Promise.all([fillSingleWorks(), fillLibraries()]);
@@ -2814,11 +2811,11 @@ async function fillWorkUnposted(slot: HTMLElement, store: FileStore, items: read
   for (const item of items) {
     if (!item.ok) continue;
     const { episodes } = await readUnpostedEpisodes(store, item.work);
-    if (!stillHere()) return;
     const flag = unpostedWorkFlag(episodes.size);
-    const card = [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")].find((el) => el.dataset.work === item.work.root);
     const html = flag ? `<span class="flag ${flag.tone}" data-unposted-flag>${escapeHtml(flag.text)}</span>` : "";
     rememberedMarks.unposted.set(item.work.root, html);
+    if (!stillHere()) return;
+    const card = [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")].find((el) => el.dataset.work === item.work.root);
     if (card) putUnpostedFlag(card, html);
   }
 }

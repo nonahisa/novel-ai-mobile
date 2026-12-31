@@ -13,6 +13,7 @@ import {
   TIMELINE_SCHEMA_VERSION,
   containsConflictMarkers,
   detectJsonFileFormat,
+  isKnownNonManuscript,
   formatJsonForFile,
   normalizeEpisodePath,
   parseEpisodeFileName,
@@ -27,6 +28,7 @@ import {
 } from "../shared";
 import { lockOfFile } from "./reviewLockGate";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
+import { fromStorePath } from "./paths";
 import { ledgerShapeProblem } from "./ledgerShapeGate";
 import { readTextFile, writeTextFilePreservingFormat, type TextFileContent } from "./textFile";
 import { readWorkLayout, scanWorkFolder } from "./workScan";
@@ -40,6 +42,9 @@ import { journalPathsFor } from "../app/draftJournal";
  *
  * 名前：`<元の名前>_<サブタイトル><拡張子>`（本体と同じく区切りは `_`。話数の部分は元のまま・既にある名前にはしない・
  * **本文には一切触れない**）。本体の `sanitizeFileName` でファイル名に使えない字を替える。
+ *
+ * 自分で打って変えるとき（`name`。作者の決定 D0210）は、拡張子より前の全部を打った字にする。**話数は変えない**：あらすじ・登場話・
+ * 伏線などは話数で話を指すので、名前だけ話数が替わると、別の話の物になる（{@link typedNameProblem}）。
  *
  * 付け替える台帳（本体の6つ。決まりは本体の `core/episodeRenumber.ts`・`core/readingDictionaryPlace.ts`）：
  * 章立て（`chapters[].startEpisodePath`）・本の設計図（`書籍/book.json` の挿絵と改ページ）・年表（`timeline.json`）・
@@ -62,7 +67,8 @@ export interface EpisodeRenameInput {
   root: string;
   /** 話（置き場の中の場所） */
   path: string;
-  subtitle: string;
+  /** 足すサブタイトルか、自分で打った名前（拡張子なし）のどちらか */
+  rename: { subtitle: string } | { name: string };
   /** 選んでいない競合の話（置き場の中の場所） */
   undecidedConflicts?: readonly string[];
   /** 書く直前に、その道をアプリが書いた控えへ（`touchedPaths.ts`。git が同じ秒・同じ大きさの書き換えを見落とさないように） */
@@ -81,6 +87,38 @@ export function renamedEpisodeFileName(fileName: string, subtitle: string): stri
   const cleaned = sanitizeFileName(subtitle).trim();
   if (!cleaned) return undefined;
   return `${base}_${cleaned}${ext}`;
+}
+
+const splitName = (fileName: string): [string, string] => {
+  const dot = fileName.lastIndexOf(".");
+  return dot > 0 ? [fileName.slice(0, dot), fileName.slice(dot)] : [fileName, ""];
+};
+/** 打って変える窓に、はじめに入れておく名前（拡張子なし） */
+export const editableEpisodeName = (fileName: string): string => splitName(fileName)[0];
+
+/** 端末のファイルの名前は UTF-8 で255バイトまで。GitHub から受け取る機械（Windows の道の長さ）も考えて、その手前で断る */
+const NAME_BYTES_MAX = 200;
+
+/** 打った名前から、付けるファイル名。拡張子は元のまま（打ってあっても重ねない）。使えない字は替える。空なら undefined */
+export function typedEpisodeFileName(fileName: string, typed: string): string | undefined {
+  const [, ext] = splitName(fileName);
+  const raw = typed.trim();
+  const base = ext !== "" && raw.toLowerCase().endsWith(ext.toLowerCase()) ? raw.slice(0, -ext.length) : raw;
+  const cleaned = sanitizeFileName(base);
+  return cleaned ? cleaned + ext : undefined;
+}
+
+/** 打った名前にできない訳（窓に出す）。よければ undefined */
+export function typedNameProblem(fileName: string, typed: string): string | undefined {
+  const next = typedEpisodeFileName(fileName, typed);
+  if (!next) return "名前を入れてください";
+  if (next.startsWith(".")) return "「.」で始まる名前にはできません（話の一覧に出なくなります）";
+  if (new TextEncoder().encode(next).length > NAME_BYTES_MAX) return "名前が長すぎます。短くしてください";
+  const [was, now] = [parseEpisodeFileName(fileName), parseEpisodeFileName(next)];
+  if (was.chapterStart === now.chapterStart && was.chapterEnd === now.chapterEnd) return undefined;
+  return was.chapterStart === null
+    ? "名前の数字が話数として読まれます。話数の無い話に、話数は付けられません"
+    : "話数は変えられません（あらすじや登場話などが、話数でこの話を指しています）。話数の所は元のまま残してください";
 }
 
 /** 読んだ台帳（JSON をそのまま）と、書くときの照らし合わせ */
@@ -163,7 +201,10 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
   if (!path.startsWith(`${root}/`)) return { ok: false, message: "この話は作品の中にありません" };
   const slash = path.lastIndexOf("/");
   const fileName = path.slice(slash + 1);
-  const newFileName = renamedEpisodeFileName(fileName, input.subtitle);
+  const { rename } = input;
+  const problem = "name" in rename ? typedNameProblem(fileName, rename.name) : undefined;
+  if (problem) return { ok: false, message: problem };
+  const newFileName = "name" in rename ? typedEpisodeFileName(fileName, rename.name) : renamedEpisodeFileName(fileName, rename.subtitle);
   if (!newFileName) return { ok: false, message: "サブタイトルが空になりました" };
   const newPath = `${path.slice(0, slash)}/${newFileName}`;
   if (newPath === path) return { ok: false, message: "すでに同じ名前です" };
@@ -187,6 +228,10 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
   }
   const relative = path.slice(root.length + 1);
   const newRelative = newPath.slice(root.length + 1);
+  // 作品の直下の README など、話に数えない名前にすると、一覧から消える
+  const settingsLoc = fromStorePath(layout.settings);
+  const rootLoc = fromStorePath(root);
+  if (isKnownNonManuscript(fromStorePath(newPath), path.slice(0, slash) === root ? rootLoc : undefined, settingsLoc)) return { ok: false, message: `「${newFileName}」は話に数えない名前なので、付けられません` };
   if (lockOfFile(work.locks, relative)) return { ok: false, message: "校閲中の話なので、名前を変えません" };
 
   // 台帳を先に全部読む（1つでも書けないなら、名前を変えない）
@@ -260,11 +305,14 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
     for (const name of unnumbered.collisions) notes.push(`各話あらすじ「${name}」：新しい名前のあらすじが既にあるため、付け替えませんでした`);
     // 話数のある話は鍵が話数なので動かないが、ファイル名と題が古いまま残る（本体はあとで追随させる。ここでその場で直す）
     const parsed = parseEpisodeFileName(newFileName);
+    const oldSubtitle = parseEpisodeFileName(fileName).subtitle;
     let changed = unnumbered.changed;
     const next = (unnumbered.episodes as Record<string, unknown>[]).map((episode) => {
       if (episode.chapter === null || episode.fileName !== fileName) return episode;
       changed++;
-      const title = parsed.subtitle && episode.chapter === parsed.chapterStart && !episode.title ? { title: parsed.subtitle } : {};
+      // 題が無いか、前の名前から取った題のままなら、新しい名前の題へ。作者が別に付けた題は触らない
+      const follows = !episode.title || episode.title === oldSubtitle;
+      const title = parsed.subtitle && episode.chapter === parsed.chapterStart && follows ? { title: parsed.subtitle } : {};
       return { ...episode, fileName: newFileName, ...title };
     });
     return changed > 0 ? { ...value, episodes: next } : undefined;

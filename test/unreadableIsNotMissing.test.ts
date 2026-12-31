@@ -141,7 +141,7 @@ describe("話の名前替え", () => {
   it("写したあとの読み直しに失敗したら、新しいほうを片づける（同じ話を2つ残さない）", async () => {
     const store = storeOf({ "本文/第1話 手紙.txt": "一" });
     failRead(store, "灯台.txt");
-    await renameEpisodeWithLedgers({ store, root: "作品", path: "作品/本文/第1話 手紙.txt", subtitle: "灯台" }).catch(() => undefined);
+    await renameEpisodeWithLedgers({ store, root: "作品", path: "作品/本文/第1話 手紙.txt", rename: { subtitle: "灯台" } }).catch(() => undefined);
     expect(await store.listFiles("作品/本文")).toEqual(["第1話 手紙.txt"]);
   });
 });

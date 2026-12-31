@@ -15,6 +15,7 @@ import { KEEP_WORDS_FILE } from "./proofreadCheck";
 import { changedPostPaths, mergePostingLedgers, sameLedger, type FollowStory } from "./postingLedgerMerge";
 import { followStories } from "./postingStoryFollow";
 import { isSettingsJsonPath, mergeSettingsTexts } from "./settingsMerge";
+import { clearReceived, forgetReceived, readReceived, receivedRecorder } from "./receivedNote";
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
 import { collectChanges } from "./workPush";
 
@@ -60,6 +61,9 @@ import { collectChanges } from "./workPush";
  *   統合と同じ部品。`settingsMerge.ts`）。扱いは投稿の台帳と同じ「合わせると決めた」形。作者が決めた値が両側で違う・片側がファイルごと
  *   消した・合わせた結果を読めないなら、いつもどおり選ぶ
  *
+ * - **途中で止まった受信で、もう受け取り終えた設定資料は、受け取った中身を「分かれる前」とみる**（`receivedNote.ts`）。HEAD のままで比べると、
+ *   止まっているあいだに前の値へ戻した欄に、あちらの直しがまた入る。受け取ったあとにこちらで消した物は、いつも選ぶ
+ *
  * 選んだ結果（［こちら］［両方残す］）は、端末の中だけの控え（`.git/novelai-conflict-choices.json`。
  * 送らない）に、あちらの版とこちらの中身の名前と一緒に残す。どちらかが変われば控えは効かなくなり、
  * もう一度選んでもらう。全部選び終えたら `integrateIncoming` が取り込む。
@@ -75,6 +79,9 @@ const isPosting = (path: string): boolean => path.slice(path.lastIndexOf("/") + 
 
 /** 項目ごとに合わせる設定資料か（決まりを別に持つ投稿の台帳と指摘対象外の記録は除く） */
 const isPlainSettings = (path: string): boolean => isSettingsJsonPath(path) && !isKeepWords(path) && !isPosting(path);
+
+/** 受け取り終えたことを控える物（話を全部書いたあとに書く、設定資料と指摘対象外の記録） */
+const isReceivable = (path: string): boolean => isKeepWords(path) || isPlainSettings(path);
 
 /** 話ごとの分け方 */
 export type IncomingKind =
@@ -94,7 +101,7 @@ export interface IncomingEntry {
   /** 作品フォルダーからの道（`/` 区切り） */
   path: string;
   kind: IncomingKind;
-  /** 祖先の中身の名前（無ければ null） */
+  /** 祖先の中身の名前（無ければ null）。途中で止まった受信で受け取り終えた設定資料は、受け取った中身 */
   base: string | null;
   /** 作業の木の中身の名前（消えていれば null） */
   ours: string | null;
@@ -224,13 +231,21 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
     if (baseFiles.get(path) !== theirsFiles.get(path)) theirsChanged.add(path);
   }
 
+  // 前の回に受け取り終えた物は、あちらがそのあと取り下げて HEAD と同じになっていても見る（見ないと、取り下げた直しが「こちらの直し」になる）
+  const received = await readReceived(fs, dir, base);
+  for (const path of received.keys()) if (!theirsChanged.has(path) && (await worktreeOid(fs, dir, path)) !== null) theirsChanged.add(path);
+
   const record = await readChoices(fs, dir);
   const entries: IncomingEntry[] = [];
   for (const path of [...theirsChanged].sort()) {
-    const b = baseFiles.get(path) ?? null;
     const t = theirsFiles.get(path) ?? null;
     const o = await worktreeOid(fs, dir, path);
-    const kind: IncomingKind = o === b ? "theirs_only" : o === t ? "same" : "conflict";
+    const taken = o === null ? undefined : received.get(path);
+    const b = taken === undefined ? (baseFiles.get(path) ?? null) : taken;
+    // 「こちらだけ」は、受け取ったあとにこちらで直した物だけ（ここに来るのは、あちらが HEAD から変えた道か、受け取り終えた道）
+    // 新しく増えた資料を受け取ったあとに消したなら、黙って作り直さない
+    const removed = o === null && t !== null && typeof received.get(path) === "string";
+    const kind: IncomingKind = removed ? "conflict" : o === t ? "same" : o === b ? "theirs_only" : t === b ? "ours_only" : "conflict";
     const entry: IncomingEntry = { path, kind, base: b, ours: o, theirs: t };
     const chosen = record?.theirs === theirs ? record.entries[path] : undefined;
     if (kind === "conflict" && chosen && chosen.ours === o) entry.decision = chosen.choice;
@@ -373,58 +388,70 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   for (const { path, ours } of plan.entries) if (isPosting(path) && ours !== null) ledgers[path] = { before: await store.readFile(joinStorePath(storeDir, path)).then((bytes) => decodeBytes(bytes).text, () => "") };
   if (!(await readTaking(fs, dir, plan.base))) await noteTaking(fs, dir, plan.base, ledgers);
   const taken: string[] = [];
-  // あとで書く物は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
-  const incoming = plan.entries.filter((entry) => entry.kind === "theirs_only");
-  for (const entry of [...incoming.filter((item) => !late(item.path)), ...incoming.filter((item) => late(item.path))]) {
-    // 書く直前にもう一度読む（分けたあとに打った字を潰さない）。照らしたバイト列のハッシュを添え、置き場が置く直前にも照らす
-    const storePath = joinStorePath(storeDir, entry.path);
-    let expectedHash: string | undefined;
-    if (entry.base === null) {
-      if ((await worktreeOid(fs, dir, entry.path).catch(() => undefined)) !== null) return { kind: "changed_meanwhile", path: entry.path };
-    } else {
-      let now: Uint8Array;
+  const received = receivedRecorder(fs, dir, plan.base, await readReceived(fs, dir, plan.base));
+  try {
+    // 前の回に書けて、控える前に止まった物（もうあちらと同じ）
+    for (const entry of plan.entries) if (entry.kind === "same" && isReceivable(entry.path)) await received.add(entry.path, entry.theirs);
+    // あとで書く物は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
+    const incoming = plan.entries.filter((entry) => entry.kind === "theirs_only");
+    for (const entry of [...incoming.filter((item) => !late(item.path)), ...incoming.filter((item) => late(item.path))]) {
+      // 書く直前にもう一度読む（分けたあとに打った字を潰さない）。照らしたバイト列のハッシュを添え、置き場が置く直前にも照らす
+      const storePath = joinStorePath(storeDir, entry.path);
+      let expectedHash: string | undefined;
+      if (entry.base === null) {
+        if ((await worktreeOid(fs, dir, entry.path).catch(() => undefined)) !== null) return { kind: "changed_meanwhile", path: entry.path };
+      } else {
+        let now: Uint8Array;
+        try {
+          now = await store.readFile(storePath);
+        } catch (error) {
+          if (error instanceof FileNotFoundError) return { kind: "changed_meanwhile", path: entry.path };
+          throw error;
+        }
+        if ((await git.hashBlob({ object: now })).oid !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
+        expectedHash = hashBytes(now);
+      }
+      if (isReceivable(entry.path)) await received.forget(entry.path);
       try {
-        now = await store.readFile(storePath);
+        if (entry.theirs === null) {
+          await store.deleteFile(storePath, { expectedHash });
+        } else {
+          // あちらの中身をそのまま書く（取り込んだ版の木と作業の木を同じにするため。形を変えると「変わった話」になる）
+          const { blob } = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: entry.theirs });
+          // 書いたあとで止まったとき、もうあちらの並びだと分かるように
+          if (isPosting(entry.path)) await noteTaking(fs, dir, plan.base, { [entry.path]: { merged: decodeBytes(blob).text, theirs: plan.theirs } });
+          if (entry.base === null) {
+            await store.createDirectory(dirname(storePath));
+            await store.writeFile(storePath, blob, { mode: "create" });
+          } else {
+            await store.writeFile(storePath, blob, { mode: "overwrite", expectedHash });
+          }
+        }
       } catch (error) {
-        if (error instanceof FileNotFoundError) return { kind: "changed_meanwhile", path: entry.path };
+        if (error instanceof FileChangedError || error instanceof FileNotFoundError) return { kind: "changed_meanwhile", path: entry.path };
         throw error;
       }
-      if ((await git.hashBlob({ object: now })).oid !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
-      expectedHash = hashBytes(now);
+      taken.push(entry.path);
+      if (isReceivable(entry.path)) await received.add(entry.path, entry.theirs);
     }
-    try {
-      if (entry.theirs === null) {
-        await store.deleteFile(storePath, { expectedHash });
-      } else {
-        // あちらの中身をそのまま書く（取り込んだ版の木と作業の木を同じにするため。形を変えると「変わった話」になる）
-        const { blob } = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: entry.theirs });
-        // 書いたあとで止まったとき、もうあちらの並びだと分かるように
-        if (isPosting(entry.path)) await noteTaking(fs, dir, plan.base, { [entry.path]: { merged: decodeBytes(blob).text, theirs: plan.theirs } });
-        if (entry.base === null) {
-          await store.createDirectory(dirname(storePath));
-          await store.writeFile(storePath, blob, { mode: "create" });
-        } else {
-          await store.writeFile(storePath, blob, { mode: "overwrite", expectedHash });
-        }
-      }
-    } catch (error) {
-      if (error instanceof FileChangedError || error instanceof FileNotFoundError) return { kind: "changed_meanwhile", path: entry.path };
-      throw error;
-    }
-    taken.push(entry.path);
-  }
 
-  // 指摘対象外の記録と設定資料は、話を全部書いたあとに合わせる。先に書いて途中で止まると、次の受信では、あちらの語が「こちらで足した語」に見え、
-  // 止まっているあいだに外した語が戻る（足す・外すを、分かれる前の記録と比べて決めるため）
-  for (const entry of merges) {
-    if (late(entry.path) && !(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
-  }
-  // こちらだけが投稿の印を足した回：台帳はぶつからないが、あちらが話を差し込んでいれば、印は別の話を指す。話の行き先へ移す
-  for (const entry of plan.entries.filter((one) => one.kind === "ours_only" && isPosting(one.path) && one.ours !== null)) {
-    const merged = await mergePosting(fs, dir, entry, plan.base, plan.theirs);
-    const now = await store.readFile(joinStorePath(storeDir, entry.path)).then((bytes) => decodeBytes(bytes).text, () => undefined);
-    if (merged === undefined || now === undefined || sameLedger(merged, now)) continue;
-    if (!(await writeMerged({ ...entry, merged }))) return { kind: "changed_meanwhile", path: entry.path };
+    // 指摘対象外の記録と設定資料は、話を全部書いたあとに合わせる。先に書いて途中で止まると、次の受信では、あちらの語が「こちらで足した語」に見え、
+    // 止まっているあいだに外した語が戻る（足す・外すを、分かれる前の記録と比べて決めるため）
+    for (const entry of merges) {
+      if (!late(entry.path)) continue;
+      if (isReceivable(entry.path)) await received.forget(entry.path);
+      if (!(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
+      if (isReceivable(entry.path)) await received.add(entry.path, entry.theirs);
+    }
+    // こちらだけが投稿の印を足した回：台帳はぶつからないが、あちらが話を差し込んでいれば、印は別の話を指す。話の行き先へ移す
+    for (const entry of plan.entries.filter((one) => one.kind === "ours_only" && isPosting(one.path) && one.ours !== null)) {
+      const merged = await mergePosting(fs, dir, entry, plan.base, plan.theirs);
+      const now = await store.readFile(joinStorePath(storeDir, entry.path)).then((bytes) => decodeBytes(bytes).text, () => undefined);
+      if (merged === undefined || now === undefined || sameLedger(merged, now)) continue;
+      if (!(await writeMerged({ ...entry, merged }))) return { kind: "changed_meanwhile", path: entry.path };
+    }
+  } finally {
+    await received.flush();
   }
   lap(`書き込み（${taken.length}件）`);
   const branch = (await git.currentBranch({ fs, dir })) ?? "main";
@@ -432,6 +459,8 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   // 途中で調べに失敗して止まっても、もう一度受信すればそろえ直せる。先に進めると「最新」になって索引が古いまま残り、
   // 以後ずっと送れなくなった（中身の名前が合わない。2026-12-23）
   for (const entry of plan.entries) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: entry.path, ref: plan.theirs });
+  // HEAD を進める前に消す。あとだと、消す前に止まった控えが、HEAD が同じ版へ戻ったときに効いてしまう
+  await clearReceived(fs, dir);
   await git.writeRef({ fs, dir, ref: `refs/heads/${branch}`, value: plan.theirs, force: true });
   await git.writeRef({ fs, dir, ref: `refs/remotes/origin/${branch}`, value: plan.theirs, force: true });
   lap(`索引のそろえ（${plan.entries.length}件）`);
@@ -655,12 +684,24 @@ export async function applyConflictChoice(
 
   if (choice === "theirs") {
     const original = material.ours.content;
+    // これから書く中身が「分かれる前」になる。書く前に古い控えを外し、書けてから控え直す
+    if (isReceivable(material.path)) await forgetReceived(fs, dir, plan.base, material.path);
+    const noteTheirs = async () => {
+      if (!isReceivable(material.path)) return;
+      const received = receivedRecorder(fs, dir, plan.base, await readReceived(fs, dir, plan.base));
+      await received.add(material.path, material.theirs.oid);
+      await received.flush();
+    };
     if (!material.theirs.exists) {
       // あちらは消した。こちらの中身が見たときのままなら、退避へ写してから消す（こちらの送っていない直しは
       // git に記録していないので、退避が無いと戻らない。写せなければ消さない。引継ぎ書 62章）
-      if (!original) return { ok: true, choice, exact: true };
+      if (!original) {
+        await noteTheirs();
+        return { ok: true, choice, exact: true };
+      }
       const deleted = await deleteTextFileWithRecovery(store, storePath, original.hash);
       if (!deleted.ok) return { ok: false, reason: deleted.reason, ...(deleted.detail ? { detail: deleted.detail } : {}) };
+      await noteTheirs();
       return { ok: true, choice, exact: true, recoveryPath: deleted.recoveryPath };
     }
     if (!original) {
@@ -672,10 +713,12 @@ export async function applyConflictChoice(
       } catch (error) {
         return { ok: false, reason: error instanceof FileExistsError ? "modified_externally" : "path_conflict", detail: describe(error) };
       }
+      await noteTheirs();
       return { ok: true, choice, exact: true };
     }
     const written = await writeTextFilePreservingFormat(store, storePath, material.theirs.text, original, original.hash);
     if (!written.ok) return { ok: false, reason: written.reason, ...(written.detail ? { detail: written.detail } : {}) };
+    await noteTheirs();
     const now = await worktreeOid(fs, dir, material.path).catch(() => null);
     if (now === material.theirs.oid) return { ok: true, choice, exact: true };
     // こちらの形（文字コード・改行）で書いたので、中身の名前はあちらと違う＝まだ「競合」に見える。

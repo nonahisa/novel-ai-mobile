@@ -10,6 +10,7 @@ import { CapacitorFileStore, onStoreChange, setDeletionRecorder } from "../platf
 import { createDeletedRecorder } from "../platform/deletedPaths";
 import { createWorkListCache, type WorkListCache } from "../platform/workListCache";
 import { createSharedCount, type SharedCount } from "../platform/sharedCount";
+import { forgetLineChecked } from "../platform/postingLine";
 import type { FileStore } from "../platform/fileStore";
 import { readTextFile, setBodyWriteGuard, type TextFileContent } from "../platform/textFile";
 import { lockOfFile, reviewLockGuard, reviewLockNoticeFor } from "../platform/reviewLockGate";
@@ -689,6 +690,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     forgetExport(workRoot);
     writeProposals(globalThis.localStorage, readProposals(globalThis.localStorage).filter((proposal) => proposal.root !== workRoot));
     followBulkRecords(globalThis.localStorage, workRoot);
+    forgetLineChecked(globalThis.localStorage, workRoot);
     // 相談のやり取りも消す（消せなくても、作品はもう外れている）
     await forgetConsult(store, workRoot).catch((error: unknown) => noteFailure("相談のやり取りの消去", error));
     // 編集部として受け取った作品なら、その覚えも外す（「この作品の編集終了」。設計書 13.4）

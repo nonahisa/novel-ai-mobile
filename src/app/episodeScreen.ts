@@ -16,6 +16,7 @@ import { nameReadingSpansForWork } from "../platform/nameReadings";
 import { markPosted, markRevised, readPostingMark, readRevisionNeeds, type RevisionNeedsRead } from "../platform/postingMark";
 import { mountSeeingPane, wantsSeeingPane } from "./seeingPane";
 import { readPostingPage, readPostingSites, revisionPageLabel, type RevisionPage } from "../platform/postingSites";
+import { rememberLineChecked } from "../platform/postingLine";
 import { readAloudPrefs } from "./aloudSettings";
 import { aloudStartIndex, readingMemoEdit, readingPlanFor, resumeIndexAt, runAloud, type AloudPlan, type AloudRun } from "./readAloud";
 import { deviceSpeaker } from "../platform/speech";
@@ -76,6 +77,13 @@ import { caretAcross } from "../platform/caretAcross";
 import { markAiOff, pressAiOff, type AiAction, type AiBlock } from "./aiReach";
 import { mountConsultPanel, type ConsultServices } from "./consultPanel";
 import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
+
+/** 「もう出していますか」と訊く訳（統合 1.37.3 と同じ文） */
+const ASK_REASON = {
+  unsure: "投稿の記録からは分かりませんでした",
+  oldLine: "まとめて付けた「投稿済み」が正しいかを確かめます",
+  readerStats: "読者の反応の話数では、もう公開されているようです",
+} as const;
 
 /**
  * **原稿エディター（C）の土台**：話の一覧から押した話を開いて書く画面（設計書 5.1〜5.4）。
@@ -2128,10 +2136,12 @@ export function mountEpisodeScreen(
             { id: "new", label: "まだ出していない" },
           ],
           "閉じる",
-          `${result.message}\nコピーした話を、${label}へもう出していますか（投稿の記録からは分かりませんでした）`
+          `${result.message}\nコピーした話を、${label}へもう出していますか（${ASK_REASON[page.why ?? "unsure"]}）`
         );
         if (answer === undefined || destroyed) return;
         already = answer === "posted";
+        // まとめて付けた印のすぐ先の話に「まだ」と答えたら、その印は正しい。次からは訊かない
+        if (!already && page.why === "oldLine") rememberLineChecked(globalThis.localStorage, options.workRoot!, site);
         if (already) await openPosted("この話を直す画面を開きます", page.revision);
         else await openNew("新しい話の投稿ページを開きます");
       }

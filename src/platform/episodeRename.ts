@@ -143,6 +143,8 @@ async function moveFile(store: FileStore, from: string, to: string): Promise<voi
     // 写したあとに書かれた字を、旧い名前ごと消さない（違えば投げて、下で新しいほうを片づける）
     await store.deleteFile(from, { expectedHash: hashBytes(bytes) });
   } catch (error) {
+    // 元はもう無い：新しいほうが、残っているただ1つの写し。片づけると話が無くなる（引継ぎ書 404章）
+    if (error instanceof FileNotFoundError) return;
     await store.deleteFile(to).catch(() => undefined);
     throw error;
   }

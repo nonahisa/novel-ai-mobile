@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
  * **長く止まった古い書き込み・消去が、あとから動いて新しい字を壊さない**（引継ぎ書 404章）。
  *
  * 端末の部品は偽物。頼みを受けてから実際に動くまでを止められる（`stall`）。自前の口（`AtomicFilePlugin`）は、Java・Swift と同じく
- * **動く直前に**中身を照らす。部品の消去（`Filesystem.deleteFile`）は、照らしを持たない
+ * **動く直前に**中身を照らす。本物は頼みを1本の列で順に動かすので、`replace` だけが長く止まって追い越されることは無い。ここではどこで
+ * 追い越されても守れるかを見るため、本物より厳しく止める。部品の消去（`Filesystem.deleteFile`）は、照らしを持たない
  */
 const device = vi.hoisted(() => ({
   files: new Map<string, string>(),
@@ -28,7 +29,8 @@ vi.mock("@capacitor/core", () => ({
     replace: async ({ from, to, target, expected }: { from: string; to: string; target?: string; expected?: string }) => {
       await wait();
       const now = device.files.get(to);
-      if (target === "missing" ? now !== undefined : now === undefined) throw new Error("置き先が違います");
+      if (target === "missing" && now !== undefined) throw new Error("同じ名前のファイルがすでにあります");
+      if (target === "exists" && now === undefined) throw failed("MISSING", "置き先のファイルがありません");
       if (expected !== undefined && sha(now!) !== expected) throw failed("CHANGED", "中身が変わっています");
       device.files.set(to, device.files.get(from)!);
       device.files.delete(from);
@@ -101,6 +103,17 @@ describe("長く止まった物が、あとから動いたとき", () => {
     expect(now()).toBe("新しい字");
     // 一時ファイルも残さない
     expect([...device.files.keys()]).toEqual([`works/${PATH}`]);
+  });
+
+  it("置き換え：止まっているあいだに消えていたら、「無い」と断り、作り直さない", async () => {
+    device.stall = [100];
+    const late = over("古い字", "元の字");
+    late.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(50);
+    device.files.delete(`works/${PATH}`);
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(late).rejects.toBeInstanceOf(FileNotFoundError);
+    expect(device.files.size).toBe(0);
   });
 
   it("消去：次の書き込みが済んでいたら、「変わっていた」と断り、新しい字を消さない", async () => {

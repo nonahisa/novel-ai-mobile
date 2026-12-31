@@ -8,6 +8,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 
 /**
  * 書き終えた一時ファイルで、在るファイルを1手で置き換える口（`src/platform/atomicReplace.ts`。引継ぎ書 360章）。
@@ -34,7 +35,7 @@ public class AtomicFilePlugin extends Plugin {
         }
         try {
             final File root = getContext().getFilesDir().getCanonicalFile();
-            AtomicPlacer.replace(inside(root, from), inside(root, to), wanted, sync, expected, (source, target) -> {
+            AtomicPlacer.replace(inside(root, from), inside(root, to), wanted, sync ? AtomicFilePlugin::sync : null, expected, (source, target) -> {
                 try {
                     Os.rename(source.getPath(), target.getPath());
                 } catch (ErrnoException error) {
@@ -65,6 +66,12 @@ public class AtomicFilePlugin extends Plugin {
             call.reject(refused.getMessage(), refused.code);
         } catch (IOException | RuntimeException error) {
             call.reject("ファイルを消せませんでした: " + error.getMessage(), error);
+        }
+    }
+
+    private static void sync(File written) throws IOException {
+        try (RandomAccessFile file = new RandomAccessFile(written, "rw")) {
+            file.getFD().sync();
         }
     }
 

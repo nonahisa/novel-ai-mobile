@@ -4,7 +4,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
@@ -32,22 +31,23 @@ final class AtomicPlacer {
         void rename(File from, File to) throws IOException;
     }
 
+    /** 中身を記憶域へ書き切る口（省くなら null）。長く止まりうる */
+    interface Syncer {
+        void sync(File file) throws IOException;
+    }
+
     static final String CHANGED = "CHANGED";
     static final String MISSING = "MISSING";
 
     private AtomicPlacer() {}
 
     /** この口どうしは1つずつ（照らしてから動くまでに、別の呼び出しを挟まない） */
-    static synchronized void replace(File source, File target, String wanted, boolean sync, String expected, Renamer renamer)
+    static synchronized void replace(File source, File target, String wanted, Syncer syncer, String expected, Renamer renamer)
         throws IOException, Refused {
         // 無い一時ファイルを "rw" で開くと、空のファイルができてしまい、それで原稿を置き換える
         if (!source.isFile()) throw new Refused(null, "書いた一時ファイルがありません");
         // 中身を記憶域へ書き切ってから名前を変える（電源が切れたとき、名前だけが先に替わって空にならないように）
-        if (sync) {
-            try (RandomAccessFile file = new RandomAccessFile(source, "rw")) {
-                file.getFD().sync();
-            }
-        }
+        if (syncer != null) syncer.sync(source);
         // 無い物は作り直さない（外で消された話を、保存で生き返らせない）
         if ("exists".equals(wanted) && !target.isFile()) throw new Refused(MISSING, "置き先のファイルがありません");
         // 作るときは、在る物に重ねない

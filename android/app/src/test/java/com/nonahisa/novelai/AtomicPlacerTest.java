@@ -29,6 +29,7 @@ public class AtomicPlacerTest {
 
     private static final AtomicPlacer.Renamer RENAME = (from, to) ->
         Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    private static final AtomicPlacer.Syncer SYNC = (file) -> {};
     private File target;
 
     @Before
@@ -69,7 +70,7 @@ public class AtomicPlacerTest {
     @Test
     public void 読んだときのままなら置き換える() throws Exception {
         final File temp = file("tmp", "新しい字");
-        AtomicPlacer.replace(temp, target, "exists", true, AtomicPlacer.sha256(target), RENAME);
+        AtomicPlacer.replace(temp, target, "exists", SYNC, AtomicPlacer.sha256(target), RENAME);
         assertEquals("新しい字", read(target));
         assertFalse(temp.exists());
     }
@@ -79,22 +80,35 @@ public class AtomicPlacerTest {
         final String before = AtomicPlacer.sha256(target);
         file("第1話.txt", "外で書いた字");
         final File temp = file("tmp", "古い字");
-        assertEquals("CHANGED", refusedCode(() -> AtomicPlacer.replace(temp, target, "exists", true, before, RENAME)));
+        assertEquals("CHANGED", refusedCode(() -> AtomicPlacer.replace(temp, target, "exists", SYNC, before, RENAME)));
         assertEquals("CHANGED", refusedCode(() -> AtomicPlacer.remove(target, before)));
         assertEquals("外で書いた字", read(target));
+    }
+
+    /** 書き切りは長く止まりうる。そのあいだに変わった・消えた物を、古い字で上書き・作り直ししない */
+    @Test
+    public void 書き切りのあいだに変わっても触らない() throws Exception {
+        final String before = AtomicPlacer.sha256(target);
+        final File temp = file("tmp", "古い字");
+        assertEquals("CHANGED", refusedCode(() ->
+            AtomicPlacer.replace(temp, target, "exists", (file) -> file("第1話.txt", "新しい字"), before, RENAME)));
+        assertEquals("新しい字", read(target));
+        assertEquals("MISSING", refusedCode(() ->
+            AtomicPlacer.replace(temp, target, "exists", (file) -> assertTrue(target.delete()), before, RENAME)));
+        assertFalse(target.exists());
     }
 
     @Test
     public void 無い物は作り直さず_在る物には重ねない() throws Exception {
         final File temp = file("tmp", "字");
         final File gone = new File(folder.getRoot(), "無い.txt");
-        assertEquals("MISSING", refusedCode(() -> AtomicPlacer.replace(temp, gone, "exists", false, null, RENAME)));
+        assertEquals("MISSING", refusedCode(() -> AtomicPlacer.replace(temp, gone, "exists", null, null, RENAME)));
         assertEquals("MISSING", refusedCode(() -> AtomicPlacer.remove(gone, "")));
-        assertEquals("null", refusedCode(() -> AtomicPlacer.replace(temp, target, "missing", false, null, RENAME)));
-        assertEquals("null", refusedCode(() -> AtomicPlacer.replace(gone, target, "exists", true, null, RENAME)));
+        assertEquals("null", refusedCode(() -> AtomicPlacer.replace(temp, target, "missing", null, null, RENAME)));
+        assertEquals("null", refusedCode(() -> AtomicPlacer.replace(gone, target, "exists", SYNC, null, RENAME)));
         assertFalse(gone.exists());
         assertEquals("元の字", read(target));
-        AtomicPlacer.replace(temp, gone, "missing", true, null, RENAME);
+        AtomicPlacer.replace(temp, gone, "missing", SYNC, null, RENAME);
         assertEquals("字", read(gone));
     }
 
@@ -122,7 +136,7 @@ public class AtomicPlacerTest {
                         try {
                             Files.copy(target.toPath(), read.toPath(), StandardCopyOption.REPLACE_EXISTING);
                             Files.write(temp.toPath(), (read(read) + mark).getBytes(StandardCharsets.UTF_8));
-                            AtomicPlacer.replace(temp, target, "exists", false, AtomicPlacer.sha256(read), RENAME);
+                            AtomicPlacer.replace(temp, target, "exists", null, AtomicPlacer.sha256(read), RENAME);
                             written.add(mark);
                             break;
                         } catch (AtomicPlacer.Refused refused) {

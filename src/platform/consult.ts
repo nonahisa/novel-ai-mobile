@@ -15,7 +15,7 @@ import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import { loadSynopses } from "./synopsisStore";
 import { readTextFile } from "./textFile";
 import { readWorkMaterials, type MaterialItem, type WorkMaterials } from "./workMaterials";
-import { readErrorMessage } from "./workTerms";
+import { readErrorMessage, sameIdMessage } from "./workTerms";
 
 /**
  * **AIに相談**の1往復（画面なし。2026-12-23。`docs/AIに相談の調べ.md`・`docs/AIに相談の案.md`）。
@@ -115,7 +115,10 @@ export async function readConsultGround(store: FileStore, settingsDir: string): 
     failed("chapter_synopses.json", error);
   }
   const materials = await readWorkMaterials(store, settingsDir);
-  return { ...(plot === undefined ? {} : { plot }), synopses, materials: materials.groups, errors: [...errors, ...materials.errors] };
+  // 番号が同じ資料のうち使われていないほうは、ほかの AI の機能と同じく渡さない（渡さなかったことは知らせる）
+  const groups = materials.groups.map((group) => ({ ...group, items: group.items.filter((item) => !item.unused) }));
+  const unused = materials.groups.flatMap((group) => group.items.filter((item) => item.unused).map((item) => ({ file: item.key ?? item.id, message: sameIdMessage(item.id, item.sameIdAs?.[0] ?? "") })));
+  return { ...(plot === undefined ? {} : { plot }), synopses, materials: groups, errors: [...errors, ...materials.errors, ...unused] };
 }
 
 /* ---------- 頼みを組む ---------- */

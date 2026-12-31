@@ -22,7 +22,7 @@ import {
   type SettingsKind,
 } from "../shared";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
-import { readErrorMessage, readKind, type WorkTerms } from "./workTerms";
+import { readErrorMessage, readKind, type SameIdRecord, type WorkTerms } from "./workTerms";
 
 /**
  * **作品の設定資料を、見る形にして読む**（設計書 4章の画面 E。2026-11-21。読むだけで `設定/` へは書かない）。
@@ -36,6 +36,8 @@ import { readErrorMessage, readKind, type WorkTerms } from "./workTerms";
  * - 作者が足した項目（`設定/custom_fields.json`。本体の `parseCustomFieldSet`・`fieldsFor`）は、定義の順に登場話・作者メモの前へ
  *   並べる（本体の describeCharacter と同じ所）。値の無い項目は出さない。見出しが作者メモと同じでも作者の印は付けない。
  *   ファイルが壊れていれば「読めなかった資料」に訳を出し、足した項目なしで読む（直さない）
+ * - **番号が同じ資料が2つ以上在れば、どれも並べて中身を見せる**（2台で別々に足すと出来る。片方が見えないと、消えたように見える）。
+ *   本文の色や AI へ渡す資料に使うのは、名前の順で先の1件だけなので、ほかは見るだけにする（`sameIdAs`）。直すのはパソコンの統合
  * - 能力の体系は、まだ読まない
  */
 
@@ -92,6 +94,12 @@ export interface MaterialItem {
   summary: string;
   byAuthor: boolean;
   isMob: boolean;
+  /** 番号が同じ2件めからの、画面の道に使う印（ファイルの名前）。無ければ番号を使う */
+  key?: string;
+  /** 番号が同じ、ほかの資料の名前 */
+  sameIdAs?: string[];
+  /** 番号が同じ資料のうち、使われていないほう（見るだけ） */
+  unused?: true;
   /** 1件を開いたときの欄（見出しの名前の行は除く） */
   lines: MaterialLine[];
 }
@@ -141,12 +149,18 @@ export function foreshadowLines(item: Foreshadow): MaterialLine[] {
 
 export async function readWorkMaterials(store: FileStore, settingsDir: string): Promise<WorkMaterials> {
   const errors: WorkTerms["errors"] = [];
-  const characters = await readKind(store, settingsDir, "characters", parseCharacter, errors);
-  const abilities = await readKind(store, settingsDir, "abilities", parseAbility, errors);
-  const organizations = await readKind(store, settingsDir, "organizations", parseOrganization, errors);
-  const locations = await readKind(store, settingsDir, "locations", parseLocation, errors);
-  const world = await readKind(store, settingsDir, "world", parseWorldItem, errors);
-  const foreshadows = await readKind(store, settingsDir, "foreshadows", parseForeshadow, errors);
+  /** 種類を読み、番号が同じ2件めからも一緒に返す */
+  const read = async <T extends { id: string }>(directory: string, parse: (raw: unknown) => T) => {
+    const sameId: SameIdRecord<T>[] = [];
+    return { used: await readKind(store, settingsDir, directory, parse, errors, sameId), sameId };
+  };
+  const people = await read("characters", parseCharacter);
+  const abilities = await read("abilities", parseAbility);
+  const organizations = await read("organizations", parseOrganization);
+  const locations = await read("locations", parseLocation);
+  const world = await read("world", parseWorldItem);
+  const foreshadows = await read("foreshadows", parseForeshadow);
+  const characters = people.used;
   const customFieldSet = await readCustomFieldSet(store, settingsDir, errors);
 
   const item = (
@@ -169,23 +183,34 @@ export async function readWorkMaterials(store: FileStore, settingsDir: string): 
     };
   };
 
+  /** 使う1件ずつのうしろに、番号が同じ資料を並べる */
+  const itemsOf = <T extends { id: string }>({ used, sameId }: { used: T[]; sameId: SameIdRecord<T>[] }, toItem: (record: T) => MaterialItem): MaterialItem[] =>
+    used.flatMap((record) => {
+      const twins = sameId.filter((one) => one.record.id === record.id);
+      const all: MaterialItem[] = [
+        toItem(record),
+        ...twins.map((one) => ({ ...toItem(one.record), key: one.file.slice(one.file.lastIndexOf("/") + 1), unused: true as const })),
+      ];
+      return twins.length === 0 ? all : all.map((one) => ({ ...one, sameIdAs: all.filter((other) => other !== one).map((other) => other.name) }));
+    });
+
   const byKind: Record<SettingsKind, MaterialItem[]> = {
-    character: characters.map((c) => item("character", c, c.name, linesOfDescription(describeCharacter(c, [], { omitChanges: true, characters })), c.isMob)),
-    ability: abilities.map((a) => item("ability", a, a.name, linesOfDescription(describeAbility(a)))),
-    organization: organizations.map((o) => item("organization", o, o.name, linesOfDescription(describeOrganization(o, membersOf(o, characters))))),
-    location: locations.map((l) => item("location", l, l.name, linesOfDescription(describeLocation(l)))),
-    world: world.map((w) => item("world", { ...w, summary: w.description }, w.name, linesOfDescription(describeWorldItem(w)))),
+    character: itemsOf(people, (c) => item("character", c, c.name, linesOfDescription(describeCharacter(c, [], { omitChanges: true, characters })), c.isMob)),
+    ability: itemsOf(abilities, (a) => item("ability", a, a.name, linesOfDescription(describeAbility(a)))),
+    organization: itemsOf(organizations, (o) => item("organization", o, o.name, linesOfDescription(describeOrganization(o, membersOf(o, characters))))),
+    location: itemsOf(locations, (l) => item("location", l, l.name, linesOfDescription(describeLocation(l)))),
+    world: itemsOf(world, (w) => item("world", { ...w, summary: w.description }, w.name, linesOfDescription(describeWorldItem(w)))),
   };
   const groups: MaterialGroup[] = SETTINGS_KINDS.map((kind) => ({ kind, label: KIND_LABELS[kind], items: byKind[kind] }));
   groups.push({
     kind: "foreshadow",
     label: FORESHADOW_LABEL,
-    items: foreshadows.map((f) => item("foreshadow", { ...f, summary: f.note }, f.label, foreshadowLines(f))),
+    items: itemsOf(foreshadows, (f) => item("foreshadow", { ...f, summary: f.note }, f.label, foreshadowLines(f))),
   });
   return { groups: groups.filter((group) => group.items.length > 0), errors };
 }
 
-/** 道（`#/materials/<作品>/<種類>/<id>`）の種類と id から、読んだ資料の1件を探す（id から置き場の道は作らない） */
+/** 道（`#/materials/<作品>/<種類>/<id>`）の種類と id（番号が同じ2件めからはファイルの名前）から、読んだ資料の1件を探す（置き場の道は作らない） */
 export function findMaterial(materials: WorkMaterials, kind: string, id: string): MaterialItem | undefined {
-  return materials.groups.find((group) => group.kind === kind)?.items.find((entry) => entry.id === id);
+  return materials.groups.find((group) => group.kind === kind)?.items.find((entry) => (entry.key ?? entry.id) === id);
 }

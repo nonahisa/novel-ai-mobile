@@ -15,7 +15,7 @@ import { KEEP_WORDS_FILE } from "./proofreadCheck";
 import { changedPostPaths, mergePostingLedgers, sameLedger, type FollowStory } from "./postingLedgerMerge";
 import { followStories } from "./postingStoryFollow";
 import { isSettingsJsonPath, mergeSettingsTexts } from "./settingsMerge";
-import { clearReceived, readReceived, receivedRecorder } from "./receivedNote";
+import { clearReceived, forgetReceived, readReceived, receivedRecorder } from "./receivedNote";
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
 import { collectChanges } from "./workPush";
 
@@ -62,7 +62,7 @@ import { collectChanges } from "./workPush";
  *   消した・合わせた結果を読めないなら、いつもどおり選ぶ
  *
  * - **途中で止まった受信で、もう受け取り終えた設定資料は、受け取った中身を「分かれる前」とみる**（`receivedNote.ts`）。HEAD のままで比べると、
- *   止まっているあいだに前の値へ戻した欄に、あちらの直しがまた入る。こちらで消した物には使わない（いつもどおり選ぶ）
+ *   止まっているあいだに前の値へ戻した欄に、あちらの直しがまた入る。受け取ったあとにこちらで消した物は、いつも選ぶ
  *
  * 選んだ結果（［こちら］［両方残す］）は、端末の中だけの控え（`.git/novelai-conflict-choices.json`。
  * 送らない）に、あちらの版とこちらの中身の名前と一緒に残す。どちらかが変われば控えは効かなくなり、
@@ -243,7 +243,9 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
     const taken = o === null ? undefined : received.get(path);
     const b = taken === undefined ? (baseFiles.get(path) ?? null) : taken;
     // 「こちらだけ」は、受け取ったあとにこちらで直した物だけ（ここに来るのは、あちらが HEAD から変えた道か、受け取り終えた道）
-    const kind: IncomingKind = o === t ? "same" : o === b ? "theirs_only" : t === b ? "ours_only" : "conflict";
+    // 新しく増えた資料を受け取ったあとに消したなら、黙って作り直さない
+    const removed = o === null && t !== null && typeof received.get(path) === "string";
+    const kind: IncomingKind = removed ? "conflict" : o === t ? "same" : o === b ? "theirs_only" : t === b ? "ours_only" : "conflict";
     const entry: IncomingEntry = { path, kind, base: b, ours: o, theirs: t };
     const chosen = record?.theirs === theirs ? record.entries[path] : undefined;
     if (kind === "conflict" && chosen && chosen.ours === o) entry.decision = chosen.choice;
@@ -388,6 +390,8 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   const taken: string[] = [];
   const received = receivedRecorder(fs, dir, plan.base, await readReceived(fs, dir, plan.base));
   try {
+    // 前の回に書けて、控える前に止まった物（もうあちらと同じ）
+    for (const entry of plan.entries) if (entry.kind === "same" && isReceivable(entry.path)) await received.add(entry.path, entry.theirs);
     // あとで書く物は、あちらだけが変えたときも最後に（訳は下の合わせと同じ）
     const incoming = plan.entries.filter((entry) => entry.kind === "theirs_only");
     for (const entry of [...incoming.filter((item) => !late(item.path)), ...incoming.filter((item) => late(item.path))]) {
@@ -407,6 +411,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
         if ((await git.hashBlob({ object: now })).oid !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
         expectedHash = hashBytes(now);
       }
+      if (isReceivable(entry.path)) await received.forget(entry.path);
       try {
         if (entry.theirs === null) {
           await store.deleteFile(storePath, { expectedHash });
@@ -434,6 +439,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     // 止まっているあいだに外した語が戻る（足す・外すを、分かれる前の記録と比べて決めるため）
     for (const entry of merges) {
       if (!late(entry.path)) continue;
+      if (isReceivable(entry.path)) await received.forget(entry.path);
       if (!(await writeMerged(entry))) return { kind: "changed_meanwhile", path: entry.path };
       if (isReceivable(entry.path)) await received.add(entry.path, entry.theirs);
     }
@@ -678,12 +684,24 @@ export async function applyConflictChoice(
 
   if (choice === "theirs") {
     const original = material.ours.content;
+    // これから書く中身が「分かれる前」になる。書く前に古い控えを外し、書けてから控え直す
+    if (isReceivable(material.path)) await forgetReceived(fs, dir, plan.base, material.path);
+    const noteTheirs = async () => {
+      if (!isReceivable(material.path)) return;
+      const received = receivedRecorder(fs, dir, plan.base, await readReceived(fs, dir, plan.base));
+      await received.add(material.path, material.theirs.oid);
+      await received.flush();
+    };
     if (!material.theirs.exists) {
       // あちらは消した。こちらの中身が見たときのままなら、退避へ写してから消す（こちらの送っていない直しは
       // git に記録していないので、退避が無いと戻らない。写せなければ消さない。引継ぎ書 62章）
-      if (!original) return { ok: true, choice, exact: true };
+      if (!original) {
+        await noteTheirs();
+        return { ok: true, choice, exact: true };
+      }
       const deleted = await deleteTextFileWithRecovery(store, storePath, original.hash);
       if (!deleted.ok) return { ok: false, reason: deleted.reason, ...(deleted.detail ? { detail: deleted.detail } : {}) };
+      await noteTheirs();
       return { ok: true, choice, exact: true, recoveryPath: deleted.recoveryPath };
     }
     if (!original) {
@@ -695,10 +713,12 @@ export async function applyConflictChoice(
       } catch (error) {
         return { ok: false, reason: error instanceof FileExistsError ? "modified_externally" : "path_conflict", detail: describe(error) };
       }
+      await noteTheirs();
       return { ok: true, choice, exact: true };
     }
     const written = await writeTextFilePreservingFormat(store, storePath, material.theirs.text, original, original.hash);
     if (!written.ok) return { ok: false, reason: written.reason, ...(written.detail ? { detail: written.detail } : {}) };
+    await noteTheirs();
     const now = await worktreeOid(fs, dir, material.path).catch(() => null);
     if (now === material.theirs.oid) return { ok: true, choice, exact: true };
     // こちらの形（文字コード・改行）で書いたので、中身の名前はあちらと違う＝まだ「競合」に見える。

@@ -897,6 +897,71 @@ describe("設定資料を何件か受け取って途中で止まったあと（�
     expect(await read(fs, FIRST)).toMatchObject({ summary: "灯台を継いだ" });
   });
 
+  /** 1回目に受け取ったあと、こちらで直し、あちらも進んで競合した資料で［あちら］を選ぶ。話も競合していて、取り込みはまだ */
+  const choseTheirs = async () => {
+    const ctx = await stopped();
+    await writeWork(ctx.fs, FIRST, person("char_001", { authorNotes: "こちらのメモ" }));
+    await writeWork(ctx.fs, "本文/第1話.txt", "スマホで直した\n");
+    await ctx.theirs({ ...ctx.changes, [FIRST]: person("char_001", { authorNotes: "あちらのメモ" }), "本文/第1話.txt": "パソコンで直した\n" });
+    const material = (await readConflict({ ...ctx.io, path: FIRST }))!;
+    expect(await applyConflictChoice({ ...ctx.io, material, choice: "theirs" })).toMatchObject({ ok: true });
+    return ctx;
+  };
+
+  test("［あちら］を選んだ資料は、選んだ中身から数える。あとであちらが取り下げても、取り下げた直しを送り返さない", async () => {
+    const { fs, io, theirs, changes } = await choseTheirs();
+    await theirs(changes);
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await read(fs, FIRST)).toMatchObject({ authorNotes: "没にした案" });
+    expect((await collectChanges(fs, DIR, [])).map((change) => change.path)).toEqual(["本文/第1話.txt"]);
+  });
+
+  test("［あちら］を選んだあと、1回目に受け取った中身へ戻しても、訊かずに上書きしない", async () => {
+    const { fs, io, changes } = await choseTheirs();
+    await writeWork(fs, FIRST, changes[FIRST]!);
+    expect(kinds(await planIncoming(io))[FIRST]).toBe("ours_only");
+  });
+
+  test("控える前に止まった資料は、続きの受信で控える", async () => {
+    const { fs, io, store } = await stopped();
+    await fs.promises.unlink(NOTE);
+    const writeFile = store.writeFile.bind(store);
+    store.writeFile = async (path, bytes, options) => (path.endsWith("char_002.json") ? Promise.reject(new Error("端末の部品の失敗")) : writeFile(path, bytes, options));
+    await expect(integrateIncoming(io)).rejects.toThrow("端末の部品の失敗");
+    store.writeFile = writeFile;
+    await writeWork(fs, FIRST, person("char_001"));
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated", kept: [FIRST] });
+    expect(await read(fs, FIRST)).toMatchObject({ summary: "弟" });
+  });
+
+  test("新しい版を書いて控える前に止まっても、前の回の控えは残さない", async () => {
+    const { fs, io, store, theirs, changes } = await stopped();
+    await theirs({ ...changes, [FIRST]: person("char_001", { authorNotes: "あちらのメモ" }) });
+    const writeFile = store.writeFile.bind(store);
+    let noted: unknown = "書いていない";
+    store.writeFile = async (path, bytes, options) => {
+      if (path.endsWith("char_001.json")) noted = JSON.parse((await fs.promises.readFile(NOTE, "utf8")) as string);
+      return writeFile(path, bytes, options);
+    };
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(noted).toMatchObject({ files: {} });
+  });
+
+  test("新しく増えた資料を受け取ったあとに消したら、黙って作り直さずに選ぶ", async () => {
+    const ctx = await setup();
+    await ctx.theirs({ [FIRST]: person("char_001"), [SECOND]: person("char_002") });
+    const writeFile = ctx.store.writeFile.bind(ctx.store);
+    ctx.store.writeFile = async (path, bytes, options) => (path.endsWith("char_002.json") ? Promise.reject(new Error("端末の部品の失敗")) : writeFile(path, bytes, options));
+    await expect(integrateIncoming(ctx.io)).rejects.toThrow("端末の部品の失敗");
+    ctx.store.writeFile = writeFile;
+    await ctx.fs.promises.unlink(`${DIR}/${FIRST}`);
+    expect(await integrateIncoming(ctx.io)).toMatchObject({ kind: "conflicts", plan: { undecided: [{ path: FIRST, ours: null }] } });
+    const material = (await readConflict({ ...ctx.io, path: FIRST }))!;
+    await applyConflictChoice({ ...ctx.io, material, choice: "ours" });
+    expect(await integrateIncoming(ctx.io)).toMatchObject({ kind: "integrated" });
+    expect(await readWork(ctx.fs, FIRST)).toBeUndefined();
+  });
+
   test("別の版から始めた回の控えは使わない", async () => {
     const { fs, io } = await stopped();
     const note = JSON.parse((await fs.promises.readFile(NOTE, "utf8")) as string) as { base: string; files: Record<string, string> };

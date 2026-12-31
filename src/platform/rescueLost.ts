@@ -6,6 +6,7 @@ import { decodeBytes } from "../shared";
 import { FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 import { gitCache } from "./gitCache";
 import type { createGitFs } from "./gitFs";
+import { forgetReceived } from "./receivedNote";
 import { RECOVERY_DIRECTORY_NAME } from "./textFile";
 import { readTouched } from "./touchedPaths";
 
@@ -308,7 +309,9 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
       continue;
     }
     try {
-      await store.writeFile(path, await store.readFile(file), { mode: "create" });
+      const bytes = await store.readFile(file);
+      await forgetReceived(fs, dir, head, inHead.get(path) ?? path.slice(repo.length + 1));
+      await store.writeFile(path, bytes, { mode: "create" });
       restored.push(path);
     } catch {
       // 訊いているあいだに同じ所へ書かれたのなら、そちらを残す。書けなかったのなら、次の機会にもう一度

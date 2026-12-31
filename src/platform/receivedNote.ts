@@ -8,7 +8,9 @@ import type { createGitFs } from "./gitFs";
  * 控え、次の受信ではそれを「分かれる前」とみる（`syncConflict.ts` の `planIncoming`）。
  *
  * - **控えるのは書けたあと**。先に控えると、書く前に止まった資料が「受け取ったのに戻した」に見え、あちらの直しを黙って捨てる。
- *   書いてから控えるまでに止まった分は、控えの無い前の形になるだけ
+ *   書いてから控えるまでに止まった分は、控えの無い前の形になる（次の受信でもう同じ中身なら、そこで控える）
+ * - **控えが手元の中身より古くならないようにする**。控えの在る道へ書く前には、必ず控えを外す（`forgetReceived`・`forget`）。古いまま残ると、
+ *   あちらが取り下げた直しが「こちらの直し」に見えて送り返され、作者が戻した欄が訊かれずに上書きされる
  * - 効くのは、始めたときの HEAD が同じあいだだけ。受信が済んだら、HEAD を進める前に消す
  * - 投稿の記録は別の控え（`syncConflict.ts` の `TAKING_NOTE`）。話は控えない（守りは前と同じ）
  */
@@ -62,6 +64,11 @@ export function receivedRecorder(fs: GitFs, dir: string, head: string, files: Re
       files.set(path, oid);
       pending = true;
       if (now() - last >= EVERY_MS) await flush();
+    },
+    /** これから書く道の控えを外す。外せなければ投げる（古い控えを残したまま書かない） */
+    forget: async (path: string): Promise<void> => {
+      files.delete(path);
+      await forgetReceived(fs, dir, head, path);
     },
     flush,
   };

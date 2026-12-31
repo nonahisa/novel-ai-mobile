@@ -3,6 +3,7 @@ import git from "isomorphic-git";
 import { FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 import { gitCache } from "./gitCache";
 import type { createGitFs } from "./gitFs";
+import { forgetReceived } from "./receivedNote";
 import type { RescueResult } from "./rescueLost";
 import { readTouched } from "./touchedPaths";
 import { isRecoveryPath } from "./workPush";
@@ -137,6 +138,7 @@ export async function restoreDeleted({ store, fs, root, base = "" }: Where, path
       const { blob } = await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath: path });
       await store.createDirectory(dirname(target));
       await beforeWrite?.(target);
+      await forgetReceived(fs, dir, head, path);
       await store.writeFile(target, blob, { mode: "create" });
       result.restored.push(path);
     } catch {

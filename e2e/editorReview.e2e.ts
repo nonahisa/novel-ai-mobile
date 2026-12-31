@@ -197,8 +197,8 @@ test("作者：校閲中の話を開くと帯が出て読むだけ。板の［�
   await page.locator(".ep-list .ep").first().click();
   const banner = page.locator("#reviewLockBanner");
   await expect(banner).toBeVisible();
-  // 時刻は端末の時計で書く（CI は UTC）。字の形は本体の文のまま
-  await expect(banner).toHaveText(/^この話は校閲中です（編集者 henshu・12月8日 \d{1,2}:00 から）。編集者が返すと書けます。$/);
+  // 時刻は端末の時計で書く（CI は UTC）。字の形は本体の文のまま。年が替わると「2026年」が付く
+  await expect(banner).toHaveText(/^この話は校閲中です（編集者 henshu・(2026年)?12月8日 \d{1,2}:00 から）。編集者が返すと書けます。$/);
   const editor = page.locator("textarea#msEditor");
   await expect(editor).toHaveValue(BODY);
   await expect(editor).toHaveAttribute("readonly", "");
@@ -206,7 +206,7 @@ test("作者：校閲中の話を開くと帯が出て読むだけ。板の［�
 
   await page.locator("#msBoardBody [data-accept]").click();
   const ask = page.locator(".dialog[role=alertdialog]");
-  await expect(ask.locator(".dialog-message")).toContainText("は編集者が校閲中のため、書き込めません（編集者 henshu・12月8日");
+  await expect(ask.locator(".dialog-message")).toContainText(/は編集者が校閲中のため、書き込めません（編集者 henshu・(2026年)?12月8日/);
   await expect(ask.locator(".dialog-message")).toContainText("［校閲の鍵を外す］");
   await ask.locator("button").first().click();
   expect(await readFakeFile(page, EPISODE)).toBe(BODY);

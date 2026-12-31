@@ -49,9 +49,10 @@ import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./term
 import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
-import { AMBIGUOUS_AI_REASON, CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, UNSURE_TARGET_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
+import { AMBIGUOUS_AI_REASON, CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, UNSURE_TARGET_REASON, acceptProposalCarrying, applyFindingCarrying, lineNow, recordLineChange } from "../platform/sameLine";
 import { reviewLockNoticeFor } from "../platform/reviewLockGate";
-import { wantsOwnKeyboard } from "./kanaKeys";
+import { DEVICE_KEYBOARD_KEY, usesOwnKeyboard, wantsOwnKeyboard } from "./kanaKeys";
+import { keyboardConversion, workUidOf } from "./keyboardConversion";
 import { mountOwnKeyboard } from "./ownKeyboard";
 import { mountOwnKeyboardPane } from "./ownKeyboardPane";
 import { acceptMarkersFor, decideEditorProposal, decisionFailedText, handPlaceOf, isAppliedUnrecorded, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
@@ -193,7 +194,7 @@ export function episodeScreenTitle(path: string): string {
 /** 道具帯（話を開くまで隠す） */
 function renderToolStrip(): string {
   const buttons = TOOL_STRIP.map((tool) => `<button type="button" data-tool="${tool.id}"${tool.id === "consult" ? " hidden" : ""}>${escapeHtml(tool.label)}</button>`).join("");
-  return `<div class="ms-tools" id="msTools" role="toolbar" aria-label="編集の操作" hidden>${buttons}</div>`;
+  return `<div class="ms-tools" id="msTools" role="toolbar" aria-label="編集の操作" hidden><button type="button" data-own-keyboard hidden>アプリの⌨</button>${buttons}</div>`;
 }
 
 /** 前に崩れた端末の知らせは、アプリを開いているあいだに一度だけ */
@@ -648,7 +649,10 @@ function mountRightLinePane(
   /** 範囲の近くの帯の押し口（［ルビ］［傍点］［資料を見る］。設計書 4.4.1） */
   onBand?: (id: BandId) => void,
   /** 端末のキーボードを使わず、自前のキーボードで打つ（試し。設計書 5.8。`ownKeyboard.ts`） */
-  own = false
+  own = false,
+  toast: (text: string) => void = () => {},
+  /** ［端末の⌨］：端末のキーボードで打つ欄へ替える */
+  toDevice?: () => void
 ): WritingPane {
   const element = document.createElement("div");
   element.className = `ms-editor ms-editor-right ${orientation}`;
@@ -686,7 +690,7 @@ function mountRightLinePane(
   // 受け口の行（キー・変換・選び）も同じ記録へ書く。打った字は伏せる（2026-12-04。0.2.49 の Mac の記録で、
   // 原稿の画面の行が「範囲」しか出ず、字が消えた順を追えなかった。引継ぎ書 248章。`sinkLogRedact.ts`）
   const ownPane = own ? mountOwnKeyboardPane(element, "", orientation, (text) => onChange(text, "type")) : undefined;
-  const keyboard = ownPane ? mountOwnKeyboard(host.parentElement!, ownPane, globalThis.localStorage) : undefined;
+  const keyboard = ownPane ? mountOwnKeyboard(host.parentElement!, ownPane, globalThis.localStorage, keyboardConversion(), toast, toDevice) : undefined;
   const pane = ownPane ?? (support.ok
     ? mountEditContextPane(element, "", orientation, (text) => onChange(text, "type"))
     : mountImeSinkPane(element, "", orientation, (text) => onChange(text, "type"), (line) => log(redactSinkLog(line)), readSinkTrial()));
@@ -1206,7 +1210,9 @@ export function mountEpisodeScreen(
     if (!target.setDictionary) return;
     dictionary ??= readWorkLayout(store, root).then((layout) => readWorkDictionary(store, layout.settings)).catch(() => []);
     void dictionary.then((entries) => {
-      if (pane === target && options.stillHere()) target.setDictionary?.(entries);
+      if (pane !== target || !options.stillHere()) return;
+      target.setDictionary?.(entries);
+      void workUidOf(store, root).then((work) => keyboardConversion().setWork(work, entries));
     });
   };
   /**
@@ -1406,6 +1412,7 @@ export function mountEpisodeScreen(
   const refreshTools = () => {
     button("undo").disabled = !history.canUndo();
     button("redo").disabled = !history.canRedo();
+    strip.querySelector<HTMLElement>("[data-own-keyboard]")!.hidden = !wantsOwnKeyboard(globalThis.localStorage) || usesOwnKeyboard(globalThis.localStorage) || wantsSeeingPane(globalThis.localStorage);
   };
   const onEdit = (text: string, kind: "type" | "other") => {
     hideTag();
@@ -1701,7 +1708,9 @@ export function mountEpisodeScreen(
   const relPath = options.workRoot && path.startsWith(`${options.workRoot}/`) ? path.slice(options.workRoot.length + 1) : path;
   const paintBoard = () => {
     const memos = boardMarkers && pane ? parseMemos(pane.value(), path, boardMarkers).filter((memo) => !memo.unclosed) : [];
-    const ai = readProposals(globalThis.localStorage).filter((item) => item.path === path);
+    // 上に行を足したあとも、いまの行で並べる（押すとその行へ動く）
+    const shownLines = pane ? pane.value().split("\n") : [];
+    const ai = readProposals(globalThis.localStorage).filter((item) => item.path === path).map((item) => ({ ...item, line: pane ? lineNow(item, shownLines) : item.line }));
     boardBody.innerHTML = renderNoteBoard(mergeNoteRows(memos, editorProposals, ai));
     // 編集部の作品では、AI の指摘は本文に当てず提案として置く（ボタンの名前もそう言う）
     if (readOnly) for (const button of boardBody.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
@@ -1867,6 +1876,7 @@ export function mountEpisodeScreen(
     paintBoard();
   });
   strip.addEventListener("click", (event) => {
+    if ((event.target as HTMLElement).closest("[data-own-keyboard]")) return switchKeyboard(true);
     const id = (event.target as HTMLElement).closest<HTMLElement>("[data-tool]")?.dataset.tool as ToolId | undefined;
     const writing = writingAtToolPress;
     writingAtToolPress = false;
@@ -2289,8 +2299,13 @@ export function mountEpisodeScreen(
       const clip = await navigator.clipboard.readText();
       if (destroyed || pane !== target) return;
       if (!clip) return options.toast("貼り付ける字がありません");
-      const caret = start + clip.length;
-      target.apply({ text: text.slice(0, start) + clip + text.slice(end), selStart: caret, selEnd: caret });
+      // 写しを待つあいだ（許可の窓・遅い端末）に打った字・合わせた本文を、待つ前の本文で上書きしない。替わっていたら、いまのカーソルへ貼る
+      if (typingOutsideText(target)) await settleTyping(target);
+      if (destroyed || pane !== target) return;
+      const now = target.value();
+      const at = now === text ? { start, end } : target.selection();
+      const caret = at.start + clip.length;
+      target.apply({ text: now.slice(0, at.start) + clip + now.slice(at.end), selStart: caret, selEnd: caret });
     } catch {
       options.toast(id === "copy" ? "コピーできませんでした" : "貼り付けられませんでした（端末の写しを読めません）");
     }
@@ -2470,6 +2485,46 @@ export function mountEpisodeScreen(
       ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
     };
   };
+  /** 打つ欄を作る（見たまま・自前のキーボード・右の線・ふつうの欄） */
+  const mountPane = (): WritingPane =>
+    wantsSeeingPane(globalThis.localStorage)
+      ? mountSeeingPane(host, shownOrientation(), {
+          onChange: onEdit,
+          onHistoryKey: (which) => void runTool(which, pane!),
+          onGuard: (message) => options.toast(message),
+          mode: notationModeFor(path),
+          // iPad は縦書き・横書きともカーソルの印をずれた所に描くので、こちらで描く（試しの画面と同じ。試しは novelai.debug.ownCaret）
+          ownCaret: Capacitor.getPlatform() === "ios" || globalThis.localStorage?.getItem("novelai.debug.ownCaret") === "on",
+        })
+      : usesOwnKeyboard(globalThis.localStorage) || readCompositionLine() === "right"
+        ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), usesOwnKeyboard(globalThis.localStorage), options.toast, () => switchKeyboard(false))
+        : mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
+  /**
+   * 自前のキーボードと端末のキーボードを替える。欄ごと作り直し、本文・カーソル・取り消しの手はそのまま持つ。
+   * 押した操作のうちに焦点を当てる（あとからでは、端末のキーボードが出ない）
+   */
+  const switchKeyboard = (own: boolean): void => {
+    if (!pane || !session || destroyed || readOnly || reviewLock) return;
+    pane.settleHeld?.();
+    pane.takeComposition?.();
+    const text = pane.value();
+    const caret = pane.selection().end;
+    try {
+      if (own) globalThis.localStorage.removeItem(DEVICE_KEYBOARD_KEY);
+      else globalThis.localStorage.setItem(DEVICE_KEYBOARD_KEY, "on");
+    } catch (error) {
+      noteFailure("キーボードの切り替え", error);
+      return options.toast("キーボードを切り替えられませんでした");
+    }
+    pane.destroy();
+    pane = mountPane();
+    pane.setText(text);
+    pane.placeCaret(caret);
+    pane.restoreCaret?.(caret);
+    applyWorkTerms();
+    markConsultBand();
+    refreshTools();
+  };
   /**
    * 開いた係を画面につなぐ。`from` は、外の変更と合わせて書いたあとの開き直しのとき、合わせる元にした書きかけ（そのあとに打ち足した字を、
    * 合わせた本文へもう一度合わせる）
@@ -2482,18 +2537,7 @@ export function mountEpisodeScreen(
       host.querySelector("textarea")?.setAttribute("readonly", "");
     }
     // 見たまま（段2の後半。隠しの仕切り `novelai.debug.seeing` が on のときだけ。会員に見える設定は置かない。引継ぎ書 212章）
-    pane ??= wantsSeeingPane(globalThis.localStorage)
-      ? mountSeeingPane(host, shownOrientation(), {
-          onChange: onEdit,
-          onHistoryKey: (which) => void runTool(which, pane!),
-          onGuard: (message) => options.toast(message),
-          mode: notationModeFor(path),
-          // iPad は縦書き・横書きともカーソルの印をずれた所に描くので、こちらで描く（試しの画面と同じ。試しは novelai.debug.ownCaret）
-          ownCaret: Capacitor.getPlatform() === "ios" || globalThis.localStorage?.getItem("novelai.debug.ownCaret") === "on",
-        })
-      : wantsOwnKeyboard(globalThis.localStorage) || readCompositionLine() === "right"
-        ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), wantsOwnKeyboard(globalThis.localStorage))
-        : mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
+    pane ??= mountPane();
     // 前に縦書きの入力が崩れた端末なら、開いたときに一度だけ知らせる（勝手に横へは開かない。設計書 5.3）
     if (!remindedVerticalBroken && readCompositionLine() !== "right" && orientation === "vertical" && rememberedBroken(window.localStorage, navigator.userAgent)) {
       remindedVerticalBroken = true;

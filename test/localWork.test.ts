@@ -73,6 +73,13 @@ test("この端末だけの作品は git を持たず、同じ名前があれば
   expect(await createLocalWork({ backend, store, title: TITLE })).toEqual({ kind: "local_exists" });
   expect(await checkRemovable(store, createGitFs(backend), TITLE)).toMatchObject({ ok: false });
 });
+test("前に止まった作りかけの隠しフォルダーは、次に作るときに片づける", async () => {
+  const { backend, store } = await setup();
+  await backend.mkdir("/.novelai-making-tukurimono");
+  await backend.writeFile("/.novelai-making-tukurimono/plot.md", utf8("空の形\n"));
+  expect(await createLocalWork({ backend, store, title: "別の題_確認用" })).toEqual({ kind: "created", root: "別の題_確認用" });
+  expect((await backend.readdir("/")).sort()).toEqual(["別の題_確認用", TITLE].sort());
+});
 test("つなぐ：在るファイルは1字も変わらず、足すのは README だけ。全部の話が「送っていない」になり、「消した」は無い", async () => {
   const { backend, link } = await setup();
   const before = await contents(backend);

@@ -1,4 +1,4 @@
-import { revealCaret, watchVisibleBand } from "./caretVisible";
+import { followCaretInside, revealCaret, watchVisibleBand } from "./caretVisible";
 import { termsKeeper } from "./composingTerms";
 import { tcyRuns } from "../shared";
 import { isLineKey, lineKeyMove } from "./caretKeys";
@@ -134,6 +134,7 @@ export function mountEditContextPane(
   });
   const changed = () => {
     render();
+    if (!state.composing) followCaretInside(element);
     onChange(state.text);
   };
 
@@ -150,6 +151,7 @@ export function mountEditContextPane(
     state = { ...state, composing: false, formats: [] };
     log("B 確定");
     render();
+    followCaretInside(element);
   });
   ec.addEventListener("textformatupdate", (event) => {
     const formats = (event as unknown as { getTextFormats(): TextFormatLike[] }).getTextFormats();
@@ -186,6 +188,7 @@ export function mountEditContextPane(
     state = collapseTo(state, snapOutOfRuns(tcyOf(state.text), to, to - state.selection));
     tellSelection();
     render();
+    followCaretInside(element);
   };
   /** 範囲を選ぶ。縦中横の字の中では止まらない */
   const setRange = (anchor: number, focus: number) => {

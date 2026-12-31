@@ -53,7 +53,7 @@ test("フリック：か → ぜ と打つと線の付いた「かぜ」にな�
   await act(page, "cycle").click();
   expect(await composing(page)).toBe("かぜ");
   await expect(act(page, "enter")).toHaveText("確定");
-  await expect(page.locator(".kb-cand")).toHaveText(["かぜ", "カゼ"]);
+  await expect(page.locator(".kb-cand")).toHaveText(["カゼ", "かぜ"]);
   await act(page, "enter").click();
   expect(await composing(page)).toBe("");
   expect(await shown(page)).toBe(`${BODY}かぜ`);
@@ -105,9 +105,10 @@ test("五十音と JIS かな：かなをそのまま打ち、濁点が付く。
   await key(page, "か").click();
   await act(page, "cycle").click();
   expect(await composing(page)).toBe("が");
+  // 候補が出ているあいだ、［形］は［▽］に替わっている
+  await act(page, "enter").click();
   await act(page, "settings").click();
   await page.locator(".dialog-choices button", { hasText: "JIS かな" }).click();
-  // 窓を開くと欄から離れるので、途中のかなは確定している
   expect(await shown(page)).toBe(`${BODY}が`);
   await key(page, "は").click();
   await act(page, "semi").click();
@@ -249,19 +250,37 @@ test("道具帯の［取り消し］で、打った字が戻る", async ({ page 
   expect(await shown(page)).toBe(BODY);
 });
 
-test("⌫ の長押しは続けて消え、離したときに余分に消えない。動作確認ページの 14. で入れ・切りできる", async ({ page }) => {
+test("⌫ の長押しは続けて消え、離したときに余分に消えない", async ({ page }) => {
   await open(page, PHONE);
   const box = (await act(page, "backspace").boundingBox())!;
   await page.mouse.move(box.x + 10, box.y + 10);
   await page.mouse.down();
-  await page.waitForTimeout(700);
-  const held = (await shown(page)).length;
-  expect(held).toBeLessThan(BODY.length);
+  // 続けて消える（2回）。2回めが消えたところで離せば、そこから減らない
+  const lengths = new Set([BODY.length]);
+  await expect.poll(async () => lengths.add((await shown(page)).length).size, { intervals: [15] }).toBeGreaterThanOrEqual(3);
   await page.mouse.up();
   const after = (await shown(page)).length;
-  expect(held - after).toBeLessThanOrEqual(1);
-  await page.waitForTimeout(300);
+  expect(after).toBeLessThan(BODY.length);
+  await page.waitForTimeout(500);
   expect((await shown(page)).length).toBe(after);
+});
+
+test("変換のデータが無いとき、⌫ の長押しは、打っているかなを1字ずつ速く消す", async ({ page }) => {
+  await open(page, PHONE);
+  const before = await shown(page);
+  for (let i = 0; i < 12; i += 1) await page.locator('.own-kb [data-flick="0"]').first().click();
+  expect(await shown(page)).toBe(before + "あ".repeat(12));
+  const box = (await act(page, "backspace").boundingBox())!;
+  await page.mouse.move(box.x + 10, box.y + 10);
+  await page.mouse.down();
+  // だんだん速くなるので、2秒で打った12字のほとんどが消える
+  await page.waitForTimeout(2000);
+  await page.mouse.up();
+  expect((await shown(page)).length).toBeLessThanOrEqual(before.length + 6);
+});
+
+test("動作確認ページの 14. で、自前のキーボードを入れ・切りできる", async ({ page }) => {
+  await open(page, PHONE);
 
   await page.evaluate(() => (location.hash = "#/check"));
   await expect(page.locator("#ownKeyboardToggle")).toHaveText("切る");
@@ -279,7 +298,7 @@ test("設定資料の語が候補に出て、押すとその字が本文に入�
   await open(page, PHONE, {}, { "灯台守_確認用/設定/characters/char_901.json": JSON.stringify(person) });
   await flick(page, 1);
   await flick(page, 2, 40, 0);
-  await expect(page.locator(".kb-cand")).toHaveText(["かせ", "加瀬人物", "カセ"]);
+  await expect(page.locator(".kb-cand")).toHaveText(["加瀬人物", "カセ", "かせ"]);
   await act(page, "enter").click();
   expect(await shown(page)).toBe(`${BODY}かせ`);
   await flick(page, 1);
@@ -288,4 +307,96 @@ test("設定資料の語が候補に出て、押すとその字が本文に入�
   expect(await composing(page)).toBe("");
   expect(await shown(page)).toBe(`${BODY}かせ加瀬`);
   await expect.poll(() => readFakeFile(page, PATH), { timeout: 8000 }).toBe(`${BODY}かせ加瀬`);
+});
+
+test("候補が出ているあいだは［形］［閉じる］が［▽］に替わり、広げても鍵盤の高さは同じ。選ぶと鍵盤に戻る", async ({ page }) => {
+  const person = (i: number) => [`灯台守_確認用/設定/characters/char_90${i}.json`, JSON.stringify({ schemaVersion: "0.1", id: `char_90${i}`, name: `加瀬${"一二三四五六七八"[i]}`, reading: `かせ${"あいうえおかきく"[i]}`, aliases: [], updatedAt: "" })];
+  await open(page, PHONE, {}, Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map(person)));
+  await expect(act(page, "more")).toBeHidden();
+  await expect(act(page, "hide")).toBeVisible();
+  await flick(page, 1);
+  await flick(page, 2, 40, 0);
+  await expect(page.locator(".kb-cand")).toHaveCount(10);
+  await expect(act(page, "hide")).toBeHidden();
+  await expect(act(page, "device")).toBeHidden();
+  // 打ったかなは欄に見えているので、列の頭は漢字の候補（長く打つと、かなだけで列が埋まった。2026-12-27 AQUOS）
+  await expect(page.locator(".kb-cand").first()).toHaveText("加瀬一人物");
+  const height = () => page.locator(".own-kb-band").evaluate((el) => el.getBoundingClientRect().height);
+  const before = await height();
+  // 1行では、おしりの候補は見えない
+  const inside = () => page.locator(".kb-cand").last().evaluate((el) => el.getBoundingClientRect().right <= el.closest(".kb-cands")!.getBoundingClientRect().right);
+  expect(await inside()).toBe(false);
+  await act(page, "more").click();
+  await expect(page.locator(".kb-pad")).toBeHidden();
+  expect(await inside()).toBe(true);
+  expect(Math.abs((await height()) - before)).toBeLessThan(1);
+  await page.locator(".kb-cand", { hasText: "加瀬八" }).click();
+  await expect(page.locator(".kb-pad")).toBeVisible();
+  await expect(act(page, "hide")).toBeVisible();
+  expect(await shown(page)).toBe(`${BODY}加瀬八`);
+});
+
+test("指で［形］を押しても、開いた窓のボタンに「押した」が落ちない。候補の列は指で送れる", async ({ page }) => {
+  await open(page, PHONE);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+    window.addEventListener("click", (e) => seen.push((e.target as HTMLElement).className), true);
+  });
+  const box = (await act(page, "settings").boundingBox())!;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(page.locator(".dialog-choices")).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
+  await expect(page.locator(".dialog-choices")).toBeVisible();
+  // 送って見る候補の列では、指の動きを止めない
+  const stopped = (selector: string) =>
+    page.locator(selector).first().evaluate((el) => !el.dispatchEvent(new Event("touchstart", { bubbles: true, cancelable: true })));
+  expect(await stopped(".own-kb .kb-key")).toBe(true);
+  expect(await stopped(".own-kb .kb-cands")).toBe(false);
+});
+
+test("［端末の⌨］で端末のキーボードの欄に替わり、［アプリの⌨］で戻る。途中のかな・カーソル・取り消しの手は残り、選んだ方を覚えている", async ({ page }) => {
+  await open(page, PHONE);
+  await flick(page, 1);
+  expect(await composing(page)).toBe("か");
+  // 途中のかなは確定してから替わる（候補が出ているあいだは［▽］なので、先に確定する）
+  await act(page, "enter").click();
+  await act(page, "left").click();
+  const box = (await act(page, "device").boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(PHONE[0]);
+  await act(page, "device").click();
+  await expect(page.locator(".own-kb")).toHaveCount(0);
+  const area = page.locator("textarea#msEditor");
+  await expect(area).toHaveValue(`${BODY}か`);
+  await expect(area).toBeFocused();
+  // カーソルは、替える前の所（「か」の前）
+  await page.keyboard.type("x");
+  await expect(area).toHaveValue(`${BODY}xか`);
+  await page.locator('#msTools [data-tool="undo"]').click();
+  await page.locator('#msTools [data-tool="undo"]').click();
+  await expect(area).toHaveValue(BODY);
+  await page.locator('#msTools [data-tool="redo"]').click();
+  await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 5000 });
+  expect(await readFakeFile(page, PATH)).toBe(`${BODY}か`);
+  // 開き直しても端末のキーボードのまま。［アプリの⌨］で戻る
+  await page.reload();
+  await expect(page.locator("textarea#msEditor")).toHaveValue(`${BODY}か`);
+  await page.locator("#msTools [data-own-keyboard]").click();
+  await expect(page.locator("#msEditor")).toHaveAttribute("data-keyboard", "own");
+  await expect(page.locator("#msTools [data-own-keyboard]")).toBeHidden();
+  await expect(page.locator(".own-kb-band")).toBeVisible();
+  await flick(page, 1);
+  await act(page, "enter").click();
+  expect(await shown(page)).toHaveLength(BODY.length + 2);
+});
+
+test("自前のキーボードを入れていなければ、［アプリの⌨］は出ない", async ({ page }) => {
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await expect(page.locator('#msTools [data-tool="undo"]')).toBeVisible();
+  await expect(page.locator("#msTools [data-own-keyboard]")).toBeHidden();
 });

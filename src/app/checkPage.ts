@@ -14,7 +14,7 @@ import { askChoice } from "./dialog";
 import { pickTestWorkFolders } from "./testWorks";
 
 /** 動作確認ページを描く（開発用。下のタブの［ほか］→ ヘルプから開く） */
-import { OWN_KEYBOARD_KEY, wantsOwnKeyboard } from "./kanaKeys";
+import { DEVICE_KEYBOARD_KEY, OWN_KEYBOARD_KEY, wantsOwnKeyboard } from "./kanaKeys";
 import { SEEING_DEBUG_KEY, wantsSeeingPane } from "./seeingPane";
 export function mountCheckPage(app: HTMLElement): void {
 /**
@@ -153,7 +153,7 @@ app.innerHTML = `
 
   <section class="card">
     <h2>14. 自前のキーボード（作りかけ）</h2>
-    <p class="note">入れると、話を開いたときに端末のキーボードでなく、アプリのキーボード（フリック・トグル・ローマ字・五十音・JIS かな）で打ちます。漢字への変換はまだありません（かなと片仮名だけ）。作品は「_確認用」で試してください。形は、キーボードの［形］で選びます。</p>
+    <p class="note">入れると、話を開いたときに端末のキーボードでなく、アプリのキーボード（フリック・トグル・ローマ字・五十音・JIS かな）で打ちます。漢字への変換は、Android で変換のデータを取り寄せると使えます。端末のキーボードへは［端末の⌨］、アプリのキーボードへは［アプリの⌨］で、いつでも替えられます。作品は「_確認用」で試してください。形は、キーボードの［形］で選びます。</p>
     <button id="ownKeyboardToggle">入れる</button>
     <pre id="ownKeyboardResult" class="result"></pre>
   </section>
@@ -484,7 +484,10 @@ paintOwnKeyboard();
 ownKeyboardToggle.addEventListener("click", () => {
   try {
     if (wantsOwnKeyboard(window.localStorage)) window.localStorage.removeItem(OWN_KEYBOARD_KEY);
-    else window.localStorage.setItem(OWN_KEYBOARD_KEY, "on");
+    else {
+      window.localStorage.setItem(OWN_KEYBOARD_KEY, "on");
+      window.localStorage.removeItem(DEVICE_KEYBOARD_KEY);
+    }
   } catch (error) {
     ownKeyboardResult.textContent = `❌ 覚えられませんでした：${error instanceof Error ? error.message : String(error)}`;
     return;

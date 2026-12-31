@@ -463,3 +463,17 @@ test("原稿の札 →［資料を開く］→［直す］で紹介を書き換�
   await expect(page.locator("#termSheet")).toContainText("岬で灯を守る姉");
   await expect(page.locator("#termSheet")).not.toContainText("灯台に住む姉");
 });
+
+test("［直す］の書きかけは、アプリが落ちても次に開いたとき欄へ戻る。訊いて捨てたら戻らない", async ({ page }) => {
+  await openWithWorks(page, "#/materials/" + encodeURIComponent("灯台守_確認用") + "/character/char_001/edit", MATERIALS);
+  const summary = page.locator('.edit-field[data-key="summary"] .edit-input');
+  await expect(summary).toHaveValue("灯台に住む姉");
+  await summary.fill("書きかけの紹介");
+  await page.reload();
+  await expect(summary).toHaveValue("書きかけの紹介");
+  await pressBack(page);
+  await page.getByRole("button", { name: "保存しないで戻る" }).click();
+  await expect(page).toHaveURL(/char_001$/);
+  await page.locator("#materialEdit").click();
+  await expect(summary).toHaveValue("灯台に住む姉");
+});

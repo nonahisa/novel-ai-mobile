@@ -121,19 +121,18 @@ export interface ScanOptions {
 export async function findWorkRoots(store: FileStore): Promise<string[]> {
   const top = await listDirectories(store, "");
   if (top === undefined) return [];
-  const roots: string[] = [];
-  for (const name of top) {
-    if (name.startsWith(".")) continue;
-    const inside = (await listDirectories(store, name)) ?? [];
-    const libraryWorks: string[] = [];
-    for (const child of inside) {
-      if (child.startsWith(".")) continue;
-      if ((await listDirectories(store, joinStorePath(name, child)))?.includes(AIWRITER_DIR)) libraryWorks.push(`${name}/${child}`);
-    }
-    if (libraryWorks.length > 0) roots.push(...libraryWorks);
-    else if (inside.includes(".git") || inside.includes(AIWRITER_DIR)) roots.push(name);
-  }
-  return roots.sort((a, b) => a.localeCompare(b, "ja"));
+  // 1つずつ答えを待たずに並べて頼む（端末では、1回ごとに待つと作品の数だけ遅くなる）
+  const found = await Promise.all(
+    top.filter((name) => !name.startsWith(".")).map(async (name): Promise<string[]> => {
+      const inside = (await listDirectories(store, name)) ?? [];
+      const children = inside.filter((child) => !child.startsWith("."));
+      const isWork = await Promise.all(children.map(async (child) => (await listDirectories(store, joinStorePath(name, child)))?.includes(AIWRITER_DIR) ?? false));
+      const libraryWorks = children.filter((_, index) => isWork[index]).map((child) => `${name}/${child}`);
+      if (libraryWorks.length > 0) return libraryWorks;
+      return inside.includes(".git") || inside.includes(AIWRITER_DIR) ? [name] : [];
+    })
+  );
+  return found.flat().sort((a, b) => a.localeCompare(b, "ja"));
 }
 
 /** フォルダーの中のフォルダーの名前。読めなければ undefined */

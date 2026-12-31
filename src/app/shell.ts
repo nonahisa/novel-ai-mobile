@@ -9,6 +9,7 @@ import { SHARED_VERSION } from "../shared";
 import { CapacitorFileStore, onStoreChange, setDeletionRecorder } from "../platform/capacitorFileStore";
 import { createDeletedRecorder } from "../platform/deletedPaths";
 import { createWorkListCache, type WorkListCache } from "../platform/workListCache";
+import { createSharedCount, type SharedCount } from "../platform/sharedCount";
 import type { FileStore } from "../platform/fileStore";
 import { readTextFile, setBodyWriteGuard, type TextFileContent } from "../platform/textFile";
 import { lockOfFile, reviewLockGuard, reviewLockNoticeFor } from "../platform/reviewLockGate";
@@ -684,7 +685,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
 
   /** 端末の中のフォルダーと、この端末の覚えを消す（確かめてから呼ぶ） */
   const removeFromDevice = async (backend: CapacitorGitFsBackend, workRoot: string, editor: boolean): Promise<void> => {
-    await removeWorkFolder(backend, workRoot);
+    await removeWorkFolder(backend, workRoot).finally(() => workListCache?.cache.clear()); // 外した作品を、覚えた一覧から出さない
     forgetExport(workRoot);
     writeProposals(globalThis.localStorage, readProposals(globalThis.localStorage).filter((proposal) => proposal.root !== workRoot));
     followBulkRecords(globalThis.localStorage, workRoot);
@@ -982,7 +983,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         if (route.tab.id === "proposals") wireProposals(screen, store, toast, () => busyRepos());
         if (route.tab.id === "works") {
           if (shownList) screen.querySelector<HTMLElement>("#workListSlot")!.innerHTML = shownList;
-          mountWorkList(screen.querySelector<HTMLElement>("#workListSlot")!, store, scanOptions, stillHere);
+          mountWorkList(screen.querySelector<HTMLElement>("#workListSlot")!, store, scanOptions, stillHere, !shownList);
           // 上のバーの［全体同期］（2026-12-03 作者「上のバーに全体同期のボタン」。引継ぎ書 247章。`syncAll.ts`）
           const syncAll = document.createElement("button");
           syncAll.className = "appbar-action";
@@ -2624,6 +2625,14 @@ async function timed<T extends { kind: string }>(label: string, run: () => Promi
   }
 }
 
+/** 札の数え（同じ書庫は1つにまとめる。`sharedCount.ts`）。書いた所は一覧の覚えが知らせる */
+let flagCounts: { store: FileStore; shared: SharedCount<[WorkSyncView, number]> } | undefined;
+function countFlag(store: FileStore, options: ScanOptions, repo: string): Promise<[WorkSyncView, number]> {
+  workListOf(store, options); // 書いた所の知らせを受け始める
+  if (flagCounts?.store !== store) flagCounts = { store, shared: createSharedCount((root) => Promise.all([syncStateOf(store, root), undecidedCountOf(store, root)])) };
+  return flagCounts.shared.count(repo);
+}
+
 /** 札を数える前に待つ（自動の受信がその作品を触っているあいだ。`runShell` が差し替える。引継ぎ書 264章） */
 let waitBeforeCount: (repo: string) => Promise<void> = async () => undefined;
 
@@ -2654,7 +2663,7 @@ function replaceChecking(holder: Element | null, html: string): void {
  * 一覧を描いたあとで、札ごとに同期の状態を足す（数えるのに作品のファイルを全部見るので、描くのを待たせない）。
  * 送っていない話があれば、「最後に書いた日」はその話を書いた日にする（2026-11-16 作者の答え。引継ぎ書 48章）
  */
-async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () => boolean): Promise<void> {
+async function fillWorkSync(slot: HTMLElement, store: FileStore, options: ScanOptions, stillHere: () => boolean): Promise<void> {
   /** 「最後に書いた日」を新しくする（無ければ足す） */
   const setLastWritten = (meta: HTMLElement | null, latest: number | undefined) => {
     if (latest === undefined || !meta) return;
@@ -2679,14 +2688,12 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
   const sections = [...slot.querySelectorAll<HTMLElement>("section.library[data-library]")];
   const cards = [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")].filter((card) => libraryOf(card.dataset.work!) === undefined);
   const [sectionGit, cardGit] = await Promise.all([Promise.all(sections.map((section) => hasGit(section.dataset.library!))), Promise.all(cards.map((card) => hasGit(card.dataset.work!)))]);
+  // 調べているあいだに離れていても覚える（次に開いたとき、札があとから足されて行が動かないように）
+  sections.forEach((section, index) => rememberedMarks.git.set(section.dataset.library!, sectionGit[index]));
+  cards.forEach((card, index) => rememberedMarks.git.set(card.dataset.work!, cardGit[index]));
   if (!stillHere()) return;
-  sections.forEach((section, index) => {
-    if (sectionGit[index]) section.querySelector(".library-fold")?.insertAdjacentHTML("beforebegin", checkingFlagHtml(section.dataset.library!, false));
-  });
-  cards.forEach((card, index) => {
-    if (cardGit[index]) card.insertAdjacentHTML("beforeend", checkingFlagHtml(card.dataset.work!, true));
-    else if (cardGit[index] === false) card.insertAdjacentHTML("beforeend", localOnlyFlagHtml(card.dataset.work!));
-  });
+  sections.forEach((section, index) => putGitFlag(section, sectionGit[index]));
+  cards.forEach((card, index) => putGitFlag(card, cardGit[index]));
   // 書庫と、書庫の外の作品は、並べて数える（2026-12-05 iPad：18作品の書庫を数え終わるまで、ほかの作品の札も出なかった。
   // 引継ぎ書 261章）。書庫の外の作品から先に始める（1作品ずつで、早く済む）
   await Promise.all([fillSingleWorks(), fillLibraries()]);
@@ -2699,7 +2706,7 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
       await waitBeforeCount(library);
       if (!stillHere()) return;
       const counting = performance.now();
-      const [state, undecided] = await Promise.all([syncStateOf(store, library), undecidedCountOf(store, library)]);
+      const [state, undecided] = await countFlag(store, options, library);
       worksTiming(
         `作品一覧：書庫の札を数える ${Math.round(performance.now() - counting)}ms（${typeof state === "string" ? "数えられない" : state ? `送っていない話 ${state.unsent.length}・ほかの変更 ${state.otherCount}` : "git で持っていない"}・競合 ${undecided}）`
       );
@@ -2725,11 +2732,51 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, stillHere: () =
       if (libraryOf(card.dataset.work!) !== undefined) continue;
       await waitBeforeCount(card.dataset.work!);
       if (!stillHere()) return;
-      const [state, undecided] = await Promise.all([syncStateOf(store, card.dataset.work!), undecidedCountOf(store, card.dataset.work!)]);
+      const [state, undecided] = await countFlag(store, options, card.dataset.work!);
       if (!stillHere()) return;
       replaceChecking(card, flagButtonHtml(state, card.dataset.work!, undecided, true));
       setLastWritten(card.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(countedState(state)));
     }
+  }
+}
+
+/**
+ * 前に出した印（今日の字数の行・「未投稿」・git で持っているか）。覚えた一覧をすぐ出すとき、これも一緒に出す：あとから足すと行の高さが
+ * 変わり、押そうとした指の下に別の作品が来る（#290）。**送っていない話の数と同期の状態は入れない**（古い数を今の数に見せない。「確認中…」）
+ */
+const rememberedMarks = { today: "", unposted: new Map<string, string>(), git: new Map<string, boolean | undefined>() };
+
+/** 「確認中…」か「この端末だけ」の札を付ける（もう札があれば付けない） */
+function putGitFlag(holder: HTMLElement, git: boolean | undefined): void {
+  const library = holder.dataset.library;
+  if (library !== undefined) {
+    if (git && !holder.querySelector(".library-head [data-sync]")) holder.querySelector(".library-fold")?.insertAdjacentHTML("beforebegin", checkingFlagHtml(library, false));
+    return;
+  }
+  if (holder.querySelector("[data-sync]")) return;
+  if (git) holder.insertAdjacentHTML("beforeend", checkingFlagHtml(holder.dataset.work!, true));
+  else if (git === false) holder.insertAdjacentHTML("beforeend", localOnlyFlagHtml(holder.dataset.work!));
+}
+
+function putUnpostedFlag(card: HTMLElement, html: string): void {
+  const old = card.querySelector("[data-unposted-flag]");
+  if (old) old.outerHTML = html;
+  else if (html) card.insertAdjacentHTML("beforeend", html);
+}
+
+function putTodayLine(slot: HTMLElement, html: string): void {
+  const old = slot.querySelector(".today-amount");
+  if (old) old.outerHTML = html;
+  else if (html) slot.insertAdjacentHTML("afterbegin", html);
+}
+
+/** 描いたばかりの一覧に、前に出した印を付ける */
+function putRememberedMarks(slot: HTMLElement): void {
+  putTodayLine(slot, rememberedMarks.today);
+  for (const section of slot.querySelectorAll<HTMLElement>("section.library[data-library]")) putGitFlag(section, rememberedMarks.git.get(section.dataset.library!));
+  for (const card of slot.querySelectorAll<HTMLElement>(".work-card[data-work]")) {
+    if (libraryOf(card.dataset.work!) === undefined) putGitFlag(card, rememberedMarks.git.get(card.dataset.work!));
+    putUnpostedFlag(card, rememberedMarks.unposted.get(card.dataset.work!) ?? "");
   }
 }
 
@@ -2764,10 +2811,12 @@ async function fillWorkUnposted(slot: HTMLElement, store: FileStore, items: read
   for (const item of items) {
     if (!item.ok) continue;
     const { episodes } = await readUnpostedEpisodes(store, item.work);
-    if (!stillHere()) return;
     const flag = unpostedWorkFlag(episodes.size);
+    const html = flag ? `<span class="flag ${flag.tone}" data-unposted-flag>${escapeHtml(flag.text)}</span>` : "";
+    rememberedMarks.unposted.set(item.work.root, html);
+    if (!stillHere()) return;
     const card = [...slot.querySelectorAll<HTMLElement>(".work-card[data-work]")].find((el) => el.dataset.work === item.work.root);
-    if (flag && card) card.insertAdjacentHTML("beforeend", `<span class="flag ${flag.tone}" data-unposted-flag>${escapeHtml(flag.text)}</span>`);
+    if (card) putUnpostedFlag(card, html);
   }
 }
 
@@ -2814,7 +2863,7 @@ async function readAllWriting(store: FileStore): Promise<WorkWriting[]> {
 const EDITOR_READY_STEPS: ReadonlySet<string> = new Set(["receive", "range", "detect", "propose", "review", "return", "decisions"]);
 
 /** 作品を読み終えたら一覧を描く（読む間は空の枠のまま） */
-function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions, stillHere: () => boolean): void {
+function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions, stillHere: () => boolean, mayQuick: boolean): void {
   const show = (html: string) => {
     if (!stillHere()) return false;
     slot.innerHTML = html;
@@ -2837,16 +2886,43 @@ function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions
     button.textContent = close ? "広げる" : "たたむ";
   });
   const started = performance.now();
-  workListOf(store, options).list().then(
-    async ({ items: all, scanned, reused }) => {
+  const editorMode = readEditorMode(globalThis.localStorage);
+  const rootOf = (item: WorkListItem) => (item.ok ? item.work.root : item.root);
+  let drawn: string | undefined;
+  /** 一覧を描く。すぐ出した物と同じなら触らない（印を付け直さない・押している指の下を替えない） */
+  const draw = (items: readonly WorkListItem[]): boolean => {
+    const html = (editorMode ? renderEditorMenu({ ready: EDITOR_READY_STEPS, works: items.length }) : "") + renderWorkList(items, new Date(), readFoldedLibraries());
+    if (html === drawn) return stillHere();
+    if (!show(html)) return false;
+    drawn = html;
+    putRememberedMarks(slot);
+    return true;
+  };
+  const cache = workListOf(store, options);
+  /*
+    覚えた一覧をすぐ出し、そのあと下でいつもどおり確かめる（2027-01-01 作者「タブ切り替えで一覧が出るまで3秒ぐらい」）。
+    札は確かめたあとに1回だけ数える
+  */
+  const quick = async (): Promise<void> => {
+    if (!mayQuick || lastWorkRoots?.editorMode !== editorMode) return;
+    const wanted = lastWorkRoots.roots;
+    const items = (await cache.quick())?.filter((item) => wanted.has(rootOf(item)));
+    if (!items || !draw(items)) return;
+    worksTiming(`作品一覧：覚えた一覧を出すまで ${Math.round(performance.now() - started)}ms（作品 ${items.length}）`);
+  };
+  quick().catch(() => undefined).then(() => cache.list()).then(
+    async ({ items: all, scanned, reused, findMs }) => {
       /*
         一覧はモードでまるごと替える（設計書 13.2。2026-12-06 作者の答え「編集者画面では編集のために受け取った作品だけ、作者モードでは
         自分の作品だけ」）。編集者モードでは上に編集者メニュー。見分けられない作品（印の組がありえない）はどちらにも出さない
       */
-      const editorMode = readEditorMode(globalThis.localStorage);
-      const kinds = await classifyWorks(store, all.map((item) => (item.ok ? item.work.root : item.root)));
+      const sorting = performance.now();
+      const kinds = await classifyWorks(store, all.map(rootOf));
+      const sortMs = performance.now() - sorting;
       const wanted = new Set(editorMode ? kinds.editor : kinds.author);
-      const items = all.filter((item) => wanted.has(item.ok ? item.work.root : item.root));
+      const items = all.filter((item) => wanted.has(rootOf(item)));
+      lastWorkRoots = { editorMode, roots: wanted };
+      if (drawn !== undefined) await fingerLifted(slot);
       if (!stillHere()) return;
       for (const item of items) {
         const library = libraryOf(item.ok ? item.work.root : item.root);
@@ -2854,16 +2930,35 @@ function mountWorkList(slot: HTMLElement, store: FileStore, options: ScanOptions
       }
       const episodes = items.reduce((sum, item) => sum + (item.ok ? item.work.episodes.length : 0), 0);
       worksTiming(`作品一覧：描くまで ${Math.round(performance.now() - started)}ms（作品 ${items.length}・読み直し ${scanned}・覚えていた ${reused}・話 ${episodes}）`);
-      if (!show((editorMode ? renderEditorMenu({ ready: EDITOR_READY_STEPS, works: items.length }) : "") + renderWorkList(items, new Date(), readFoldedLibraries()))) return;
-      void fillWorkSync(slot, store, stillHere).then(() => worksTiming(`作品一覧：札まで ${Math.round(performance.now() - started)}ms`));
+      worksTiming(`作品一覧：内訳 探す ${Math.round(findMs)}ms・見分ける ${Math.round(sortMs)}ms`);
+      if (!draw(items)) return;
+      void fillWorkSync(slot, store, options, stillHere).then(() => worksTiming(`作品一覧：札まで ${Math.round(performance.now() - started)}ms`));
       void fillWorkUnposted(slot, store, items, stillHere);
       void writingOf(store, items).then((rows) => {
-        const line = todayLineHtml(rows);
-        if (line && stillHere()) slot.insertAdjacentHTML("afterbegin", line);
+        rememberedMarks.today = todayLineHtml(rows) ?? "";
+        if (stillHere()) putTodayLine(slot, rememberedMarks.today);
       });
     },
     (error) => show(renderWorkError(error instanceof Error ? error.message : String(error)))
   );
+}
+
+/** 前に並べた作品（作者モードと編集者モードで違うので、モードも覚える） */
+let lastWorkRoots: { editorMode: boolean; roots: ReadonlySet<string> } | undefined;
+
+/** 一覧を押している指が離れるまで待つ（押している途中で描き直すと、押したことにならない・別の作品に当たる） */
+let pressing = false;
+globalThis.addEventListener?.("pointerdown", () => (pressing = true), true); // 単体の試験には画面が無い
+for (const type of ["pointerup", "pointercancel"] as const) globalThis.addEventListener?.(type, () => (pressing = false), true);
+async function fingerLifted(slot: HTMLElement): Promise<void> {
+  if (!pressing) return;
+  await new Promise<void>((resolve) => {
+    const done = () => setTimeout(resolve, 0); // 離したあとの click が届いてから
+    window.addEventListener("pointerup", done, { once: true, capture: true });
+    window.addEventListener("pointercancel", done, { once: true, capture: true });
+    // 画面が替わって離した知らせが来なくても、待ち続けない
+    setTimeout(resolve, slot.isConnected ? 3_000 : 0);
+  });
 }
 
 /**
@@ -2908,6 +3003,7 @@ function workListOf(store: FileStore, options: ScanOptions): WorkListCache {
         return findWorkRoots(store);
       },
       scan: (root) => scanWorkItem(store, root, options),
+      onTouch: (path) => flagCounts?.shared.touch(path),
     });
     onStoreChange((path) => cache.touch(path));
     workListCache = { store, cache };
@@ -2976,7 +3072,7 @@ function mountEpisodeList(screen: HTMLElement, store: FileStore, root: string, o
       show(renderEpisodeList(work));
       afterShown?.(slot);
       void fillEpisodeUnposted(slot, store, work, stillHere);
-      void Promise.all([syncStateOf(store, root), undecidedCountOf(store, root)]).then(([state, undecided]) => {
+      void countFlag(store, options, root).then(([state, undecided]) => {
         const flag = flagButtonHtml(state, root, undecided);
         if (flag && stillHere()) slot.insertAdjacentHTML("afterbegin", flag);
       });
@@ -3574,12 +3670,13 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     slot.removeAttribute("aria-busy");
     // 1件を出したまま一覧が替わったら、同じ1件を出し直す。その1件をここで決めたのなら次の1件へ（最後なら閉じる）。決めていないのに
     // 無くなった（iPad の横でまとめて採ったときなど）なら閉じる
-    if (shownNote && host.querySelector(".note-focus")) {
-      const { path, key } = shownNote;
+    const current = opening ?? shownNote;
+    if (current && host.querySelector(".note-focus")) {
+      const { path, key } = current;
       const rows = groups.find((item) => item.path === path)?.rows ?? [];
       const next = decided?.key === key && !rows.some((row) => noteKey(row) === key) ? nextAfterDecision(rows, decided.before) : undefined;
       if (next) void openNote(path, noteKey(next), true);
-      else void openNote(path, key);
+      else void openNote(path, key, opening?.advanced);
     }
     // 編集部の作品：AI の指摘は［提案として置く］、編集者の提案（自分が置いたもの）に採否のボタンは出さない
     for (const group of slot.querySelectorAll<HTMLElement>("[data-editor-work]")) {
@@ -3599,6 +3696,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     if (shownNote) decided = { key: shownNote.key, before: new Set(keys.slice(0, Math.max(0, keys.indexOf(shownNote.key)))) };
   };
   let focusSeq = 0;
+  /** 本文を読んでいて、これから出す行。描き直しは、出ている行よりこちらを出す（決めてすぐ別の行を押したとき、押したほうを消さない） */
+  let opening: { path: string; key: string; advanced: boolean } | undefined;
   /** iPad の横では一覧が左に残るので、出している行に印を付ける */
   const markShown = () => {
     for (const on of slot?.querySelectorAll(".note-row.on") ?? []) on.classList.remove("on");
@@ -3609,6 +3708,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
   };
   const closeNote = () => {
     focusSeq++;
+    opening = undefined;
     shownNote = undefined;
     host.querySelector(".note-focus")?.remove();
     markShown();
@@ -3623,6 +3723,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     const index = shown?.rows.findIndex((row) => noteKey(row) === key) ?? -1;
     const row = shown?.rows[index];
     if (!shown || !row) return closeNote();
+    opening = { path, key, advanced };
     try {
       // 編集者の提案は、［採る］と同じメモの印で行を決めて光らせる
       const [content, markers] = await Promise.all([
@@ -3633,8 +3734,10 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       host.querySelector(".note-focus")?.remove();
       host.insertAdjacentHTML("beforeend", renderNoteFocus(shown, content.text.replace(/\r\n?/g, "\n"), row, markers, { index, total: shown.rows.length }));
     } catch {
+      if (seq === focusSeq) opening = undefined;
       return toast("本文を読めませんでした");
     }
+    opening = undefined;
     const panel = host.querySelector<HTMLElement>(".note-focus")!;
     if (shown.editorWork) {
       for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();

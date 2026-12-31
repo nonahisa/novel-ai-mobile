@@ -1,4 +1,5 @@
 import { bytesToBase64 } from "./capacitorFileStore";
+import { githubFetch } from "./githubFetch";
 
 /**
  * **GitHub の API で版を作って送る**（原稿を持ち帰る道 A。`docs/原稿を持ち帰る道の比べ.md`。
@@ -205,7 +206,7 @@ const enc = (part: string) => encodeURIComponent(part);
 /** 変わったファイルを1つの版にして、枝を早送りで進める */
 export async function pushViaGitHubApi(
   input: PushInput,
-  fetcher: ApiFetch = (url, init) => globalThis.fetch(url, init),
+  fetcher: ApiFetch = (url, init) => githubFetch(url, init),
   base = GITHUB_API
 ): Promise<PushResult> {
   if (input.changes.length === 0) return { kind: "nothing_to_push" };

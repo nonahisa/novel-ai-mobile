@@ -1,3 +1,4 @@
+import { githubFetch } from "./githubFetch";
 import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { decodeLedger } from "./ledgerText";
 import {
@@ -55,7 +56,7 @@ export async function readCopyFile(
   ref: GithubRepoRef,
   path: string,
   token: string,
-  fetcher: RawFetch = (url, init) => globalThis.fetch(url, init),
+  fetcher: RawFetch = (url, init) => githubFetch(url, init),
   base = GITHUB_API
 ): Promise<CopyReadResult> {
   const url = `${base}/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/contents/${path.split("/").map(encodeURIComponent).join("/")}`;

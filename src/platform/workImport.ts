@@ -1,3 +1,4 @@
+import { githubFetch } from "./githubFetch";
 import "./bufferShim";
 import git, { Errors } from "isomorphic-git";
 import { createGitFs, type GitFsBackend } from "./gitFs";
@@ -31,7 +32,7 @@ export type RepoListResult = { kind: "repos"; repos: GithubRepo[] } | { kind: "f
 
 export type Fetcher = (url: string, init: { headers: Record<string, string> }) => Promise<{ status: number; json(): Promise<unknown> }>;
 
-const defaultFetcher: Fetcher = (url, init) => fetch(url, init);
+const defaultFetcher: Fetcher = (url, init) => githubFetch(url, init);
 
 /** 送る・取ってくると同じ分け方 */
 export function statusFailure(status: number): ApiFailureKind {

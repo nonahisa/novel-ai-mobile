@@ -56,6 +56,7 @@ import { mountForeshadowList } from "./foreshadowListScreen";
 import { mountNotation } from "./notationScreen";
 import { acceptBulk, bulkGroupsOf, followBulkRecords, readBulkRecords, renderBulkRows, undoBulk, type BulkGroup } from "./bulkAccept";
 import { followRenameOnDevice } from "./episodeRenameFollow";
+import { editableEpisodeName, renameEpisodeWithLedgers, typedEpisodeFileName, typedNameProblem } from "../platform/episodeRename";
 import { createWritingRecorder, type WritingRecorder } from "../platform/writingStatsRecord";
 import { deviceId as readDeviceId } from "../platform/deviceSettings";
 import { readWorkSeries, seriesNeighbors, writeWorkSeries } from "../platform/workSeries";
@@ -589,8 +590,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       { id: "foreshadow", label: "伏線検知", off: blocks.has("foreshadow") },
       { id: "resolution", label: "伏線回収確認", off: blocks.has("resolution") },
       { id: "synopsis", label: "あらすじ", off: editorWork || blocks.has("synopsis") },
+      { id: "rename", label: "名前の変更", off: editorWork },
     ]).then(async (picked) => {
-      if (editorWork && picked === "synopsis") return toast(EDITOR_BLOCKED_TEXT);
+      if (editorWork && (picked === "synopsis" || picked === "rename")) return toast(EDITOR_BLOCKED_TEXT);
       if (picked === "unlock" && inWork) {
         const sure = await askChoice(
           `${episodeName(episode)}の校閲中を外します。編集部が直している途中なら、編集部に一言伝えてから外してください。外したことは台帳に残り、次の同期で編集部にも届きます。`,
@@ -608,6 +610,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         if (!leaveGuard) render();
         return;
       }
+      if (picked === "rename") return void renameEpisode(workRoot, episode);
       if (picked !== "synopsis" && !isCheckKind(picked)) return;
       const go = () => {
         location.hash = picked === "synopsis" ? synopsisHash(workRoot, episode) : checkHash(picked, workRoot, episode);
@@ -871,6 +874,52 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       noteFailure("新しい話を作る", error);
       toast(`新しい話を作れませんでした（${error instanceof Error ? error.message : String(error)}）`);
     }
+  };
+  /** 話の名前を変えたあと：端末の中の記録を新しい名前へ・字数の基準を置き直す（名前だけでは字は増えない） */
+  const episodeRenamed = async (root: string, from: string, to: string) => {
+    followRenameOnDevice(globalThis.localStorage, root, from, to);
+    await recorderOf(store).rebaseline(root);
+  };
+  /** 話の長押し → 名前の変更（作者の決定 D0210）。台帳の付け替えは、サブタイトル案と同じ道（`episodeRename.ts`） */
+  const renameEpisode = async (root: string, path: string): Promise<void> => {
+    const here = location.hash;
+    const openPath = (): string | undefined => {
+      const route = parseRoute(location.hash);
+      return route.kind === "episode" ? route.path : undefined;
+    };
+    // 開いたまま名前を変えると、欄の保存が前の名前へ書きに行く
+    if (openPath() === path) return tell("いま開いている話です。話の一覧に戻ってから、名前を変えてください");
+    const busy = () => busyRepos().includes(root.split("/")[0]!);
+    const busyText = "この作品はいま同期しています。済んでから押してください";
+    if (busy()) return toast(busyText);
+    const fileName = path.slice(path.lastIndexOf("/") + 1);
+    const name = await askText("話の名前", {
+      initial: editableEpisodeName(fileName),
+      okLabel: "名前の変更",
+      note: "本文は変わりません。章立てや投稿状態など、この話を指す記録も新しい名前に合わせます。",
+      validate: (value) => typedNameProblem(fileName, value),
+    });
+    if (name === undefined || typedEpisodeFileName(fileName, name) === fileName) return;
+    if (location.hash !== here) return;
+    if (busy()) return toast(busyText);
+    let undecided: string[];
+    try {
+      undecided = await undecidedConflictPaths(store, root);
+    } catch {
+      return tell("競合が残っていないかを調べられなかったので、名前を変えませんでした。もう一度押してください");
+    }
+    const beforeWrite = touchedRecorder(store);
+    const outcome = await renameEpisodeWithLedgers({ store, root, path, rename: { name }, undecidedConflicts: undecided, ...(beforeWrite ? { beforeWrite } : {}) });
+    if (!outcome.ok) return tell(outcome.message);
+    await episodeRenamed(root, path, outcome.newPath).catch((error: unknown) => noteFailure("名前を変えたあとの記録", error));
+    const done = `「${editableEpisodeName(outcome.newFileName)}」に変えました`;
+    if (outcome.notes.length > 0) void tell([done, ...outcome.notes].join("。\n"));
+    else toast(done);
+    if (location.hash !== here) return;
+    const open = openPath();
+    const seq = renderSeq;
+    if (open !== undefined) fillEpisodeSide(screen, store, root, open, scanOptions, () => seq === renderSeq);
+    else render();
   };
   /** ［…］→ 章を立てる（`newChapter.ts`）。その話から始まる章があれば改名 */
   const addChapter = async (root: string, path: string, stillHere: () => boolean) => {
@@ -1192,10 +1241,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           undecidedConflicts: () => undecidedConflictPaths(store, route.root),
           ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
           // サブタイトル案でファイル名を変えたら、端末の中の記録を新しい名前へ・字数の基準を置き直す（名前だけでは字は増えない）
-          afterRename: async (from, to) => {
-            followRenameOnDevice(globalThis.localStorage, route.root, from, to);
-            await recorderOf(store).rebaseline(route.root);
-          },
+          afterRename: (from, to) => episodeRenamed(route.root, from, to),
           // 画面の試験だけ、iOS の「裏に回ったら止める」を確かめられるようにする（端末では使わない）
           ...(!Capacitor.isNativePlatform() && (globalThis as { __novelaiTestPauseWhenHidden?: boolean }).__novelaiTestPauseWhenHidden ? { pauseWhenHidden: true } : {}),
           store,

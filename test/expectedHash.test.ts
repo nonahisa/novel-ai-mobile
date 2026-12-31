@@ -88,7 +88,7 @@ describe("使う側", () => {
     store.putExternally("作品/.aiwriter/config.json", utf8("{}"));
     store.putExternally(STORY, utf8("前\n"));
     store.race = { path: STORY, text: "外で書いた字\n" };
-    const outcome = await renameEpisodeWithLedgers({ store, root: "作品", path: STORY, subtitle: "灯台" }).catch(() => ({ ok: false }));
+    const outcome = await renameEpisodeWithLedgers({ store, root: "作品", path: STORY, rename: { subtitle: "灯台" } }).catch(() => ({ ok: false }));
     expect(outcome.ok).toBe(false);
     expect(await store.listFiles("作品/本文")).toEqual(["第1話.txt"]);
     expect(textOf(store.peek(STORY))).toBe("外で書いた字\n");

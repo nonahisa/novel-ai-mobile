@@ -93,7 +93,7 @@ describe("名前を変えて台帳を付け替える", () => {
         }
         return remove(path, options);
       };
-      const result = await renameEpisodeWithLedgers({ store, root: ROOT, path: EP, subtitle: "灯台の朝" });
+      const result = await renameEpisodeWithLedgers({ store, root: ROOT, path: EP, rename: { subtitle: "灯台の朝" } });
       expect(result.ok).toBe(outside === "消えた");
       expect(text(store, NEW)).toBe(outside === "消えた" ? BODY : undefined);
       expect(text(store, EP)).toBe(outside === "消えた" ? undefined : "外で足した字。");

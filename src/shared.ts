@@ -141,6 +141,7 @@ export { addCounts, emptyCounts } from "novel-ai-assistant/src/core/charCount";
 export { compareEpisodes } from "novel-ai-assistant/src/core/episodeOrder";
 export { detectEol } from "novel-ai-assistant/src/core/eolAudit";
 export { parsePlotMarkdown, updatePlotMarkdown, writtenPlotSections, type PlotSections } from "novel-ai-assistant/src/core/plotDoc";
+export { isNoteStyleTarget } from "novel-ai-assistant/src/core/noteStyle";
 export { matchWorkFormat, selectableWorkFormats, suggestWorkFormat, type WorkFormatDef, type WorkFormatKey } from "novel-ai-assistant/src/core/workFormat";
 /* 形式・ジャンル（作品の設定。本体の `features/setPlotBasics.ts`）：投稿先ごとのジャンル体系 */
 export { GENRE_SITES, formatGenres, listGenres, type GenreChoice, type GenreSite } from "novel-ai-assistant/src/core/genre";

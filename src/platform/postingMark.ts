@@ -213,7 +213,7 @@ export async function readPostingMark(
 }
 
 /** 作品の数え方（話・本目など。合本の見出しに使う）。作品の設定だけを読む。読めなければ既定 */
-async function formatOf(store: FileStore, workRoot: string): Promise<WorkFormatKey | undefined> {
+export async function formatOf(store: FileStore, workRoot: string): Promise<WorkFormatKey | undefined> {
   try {
     return await readFormat(store, (await readWorkLayout(store, workRoot)).settings);
   } catch {

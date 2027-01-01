@@ -350,6 +350,61 @@ test("焦点が外れる端末（iOS）で、灰色の［取り消し］やボ�
   expect(await text(page)).toBe("冬xに\n");
 });
 
+/** 行をまたいで選ぶ（2度押しは、行の終わりの改行まで選ぶ） */
+const selectAcross = (page: Page, from: [number, number], to: [number, number]) =>
+  page.locator("#msEditor").evaluate(
+    (el, { from, to }) => {
+      (el as HTMLElement).focus();
+      const point = ([line, at]: [number, number]): [Node, number] => {
+        if (at === 0) return [el.children[line]!, 0];
+        const walker = document.createTreeWalker(el.children[line]!, 4);
+        let node = walker.nextNode();
+        while (node && at > (node as Text).length) (at -= (node as Text).length), (node = walker.nextNode());
+        return [node!, at];
+      };
+      getSelection()!.setBaseAndExtent(...point(from), ...point(to));
+      return new Promise((done) => setTimeout(done, 200));
+    },
+    { from, to }
+  );
+
+test("行の終わりの改行まで選んで［太字］［取り消し線］［リンク］［引用］：次の行は変わらず、［取り消し］1回で戻る", async ({ page }) => {
+  const body = "## 用意\n- 厚紙\n\n冬に、紙を\n";
+  await open(page, body);
+  const undo = page.locator('[data-tool="undo"]');
+  for (const [id, want] of [["bold", "## **用意**\n- 厚紙\n\n冬に、紙を\n"], ["strike", "## ~~用意~~\n- 厚紙\n\n冬に、紙を\n"], ["link", "## [用意](https://)\n- 厚紙\n\n冬に、紙を\n"]] as const) {
+    await selectAcross(page, [0, 3], [1, 0]);
+    await press(page, id);
+    expect(await text(page), id).toBe(want);
+    await expect(page.locator("#msEditor > div").nth(1)).toHaveClass(/nl-bullet/);
+    await undo.click();
+    expect(await text(page), `${id} を戻す`).toBe(body);
+    await expect(undo).toBeDisabled();
+  }
+  // もう一度押すと外れる
+  await selectAcross(page, [0, 3], [1, 0]);
+  await press(page, "bold");
+  await expect(note(page, "bold")).toHaveAttribute("aria-pressed", "true");
+  await press(page, "bold");
+  expect(await text(page)).toBe(body);
+  // 何行かをまたいだら、行ごとに付く。1回で戻る
+  await selectAcross(page, [0, 3], [3, 2]);
+  await press(page, "bold");
+  expect(await text(page)).toBe("## **用意**\n- **厚紙**\n\n**冬に**、紙を\n");
+  await undo.click();
+  expect(await text(page)).toBe(body);
+  // 行の書式は、選んだ行だけ
+  await selectAcross(page, [0, 3], [1, 2]);
+  await press(page, "numbered");
+  expect(await text(page)).toContain("\n- 厚紙\n");
+  await undo.click();
+  // リンクは1行の中だけ
+  await selectAcross(page, [0, 3], [1, 4]);
+  await press(page, "link");
+  expect(await text(page)).toBe(body);
+  await expect(page.getByText("リンクは、1行の中の文字を選んでください").first()).toBeVisible();
+});
+
 test("［見出し］をもう一度押すと一覧が閉じる。横向きで低い画面では、上のバーに重ならない", async ({ page }) => {
   await open(page, "用意した物\n");
   await select(page, 0, 2);

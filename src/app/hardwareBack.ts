@@ -6,6 +6,7 @@ import { HIDE_KEYBOARD } from "./ownKeyboard";
  * 押したときは、画面の中で押すのと同じ道を通す（別の戻り方を作らない）。
  *
  * 1. 真ん中の窓が出ていれば、窓を閉じる側（［とどまる］［やめる］［閉じる］）を押す。捨てる側は押さない
+ * 1a. note の記事の［見出し］の一覧（`noteTools.ts`）が出ていれば、それを閉じる
  * 1b. 色の付いた名前の資料（`.term-sheet`。設計書 5.7）が出ていれば、それを閉じる（原稿は離れない）
  * 1c. AIに相談の画面（`.consult`。`consultPanel.ts`）が出ていれば、それを閉じる（原稿は離れない）
  * 1d. 自前のキーボードが出ていれば、それを閉じるだけ（途中の字は確定する。原稿は離れない。端末のキーボードと同じ。2026-12-30 作者の試し）
@@ -17,7 +18,7 @@ import { HIDE_KEYBOARD } from "./ownKeyboard";
  * ［←］が `location.replace` で移る作りと食い違い、戻らないことがあった（2026-11-16 エミュレーター）。
  * 配線は `main.ts`
  */
-export type HardwareBackAction = "dialog" | "sheet" | "consult" | "keyboard" | "back" | "home" | "minimize";
+export type HardwareBackAction = "dialog" | "menu" | "sheet" | "consult" | "keyboard" | "back" | "home" | "minimize";
 
 /** 見えている自前のキーボード（ほかのタブの下に隠れている物は数えない） */
 function shownKeyboard(doc: Document): HTMLElement | undefined {
@@ -26,6 +27,7 @@ function shownKeyboard(doc: Document): HTMLElement | undefined {
 
 export function hardwareBackAction(doc: Document, hash: string): HardwareBackAction {
   if (doc.querySelector(".dialog-backdrop")) return "dialog";
+  if (doc.querySelector(".note-heading-menu")) return "menu";
   if (doc.querySelector(".term-sheet:not([hidden])")) return "sheet";
   if (doc.querySelector(".consult:not([hidden])")) return "consult";
   if (shownKeyboard(doc)) return "keyboard";
@@ -43,6 +45,9 @@ export function handleHardwareBack(doc: Document, minimize: () => void): Hardwar
       (top.querySelector<HTMLElement>('[data-answer="no"]') ?? top.querySelector<HTMLElement>('[data-answer="ok"]'))?.click();
       break;
     }
+    case "menu":
+      doc.querySelector(".note-heading-menu")?.dispatchEvent(new Event("close"));
+      break;
     case "sheet":
       doc.querySelector<HTMLElement>(".term-sheet:not([hidden]) #termSheetClose")?.click();
       break;

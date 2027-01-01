@@ -237,7 +237,7 @@ describe("取り込む", () => {
 
   test("索引をそろえる途中で調べに失敗して止まっても、もう一度受信すればそろい、そのあとの話を送れる", async () => {
     const { backend, fs, base, theirs, io } = await setup();
-    const remote = await theirs({ "本文/第1話.txt": "パソコンで直した\n", "本文/第2話.txt": "こちらも\n", "本文/第5話.txt": "五\n" });
+    const remote = await theirs({ "本文/第1話.txt": "パソコンで直した\n", "本文/第2話.txt": "この端末も\n", "本文/第5話.txt": "五\n" });
     const stat = backend.stat.bind(backend);
     let broken = false;
     backend.stat = async (path) => {
@@ -275,7 +275,7 @@ describe("取り込む", () => {
 
   test("競合が残っているあいだは何も動かさず、送ると「向こうが先」のまま", async () => {
     const { fs, base, theirs, io } = await setup();
-    const remote = await theirs({ "本文/第1話.txt": "パソコン\n", "本文/第2話.txt": "あちらだけ\n" });
+    const remote = await theirs({ "本文/第1話.txt": "パソコン\n", "本文/第2話.txt": "GitHubだけ\n" });
     await writeWork(fs, "本文/第1話.txt", "スマホ\n");
     expect(await integrateIncoming(io)).toMatchObject({ kind: "conflicts" });
     expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(base);
@@ -376,7 +376,7 @@ describe("競合を選ぶ", () => {
   const unreadable = (fs: Fs, path: string, times = Infinity) => {
     const real = fs.promises.readFile.bind(fs.promises);
     return vi.spyOn(fs.promises, "readFile").mockImplementation((async (...args: Parameters<typeof real>) => {
-      if (args[0] === `${DIR}/${path}` && times-- > 0) throw new Error("読めない（作り物）");
+      if (args[0] === `${DIR}/${path}` && times-- > 0) throw new Error("読み込めない（作り物）");
       return real(...args);
     }) as typeof fs.promises.readFile);
   };
@@ -388,7 +388,7 @@ describe("競合を選ぶ", () => {
     const third = (await readConflict({ ...io, path: "本文/第3話.txt" }))!;
     const before = await store.listFiles(`${WORK}/本文`);
     const broken = unreadable(fs, ".git/novelai-conflict-choices.json");
-    await expect(applyConflictChoice({ ...io, material: third, choice: "both" })).rejects.toThrow("読めない");
+    await expect(applyConflictChoice({ ...io, material: third, choice: "both" })).rejects.toThrow("読み込めない");
     broken.mockRestore();
     expect(await store.listFiles(`${WORK}/本文`)).toEqual(before);
     const decision = async (path: string) => (await planIncoming(io)).conflicts.find((entry) => entry.path === path)?.decision;
@@ -400,7 +400,7 @@ describe("競合を選ぶ", () => {
     const { fs, io } = await conflicted();
     // 1回だけ読めない（ずっと読めなければ、こちらの変更を数える所が先に投げる）
     const broken = unreadable(fs, "本文/第1話.txt", 1);
-    await expect(planIncoming(io)).rejects.toThrow("読めない");
+    await expect(planIncoming(io)).rejects.toThrow("読み込めない");
     broken.mockRestore();
     expect((await planIncoming(io)).conflicts.find((entry) => entry.path === "本文/第1話.txt")?.ours).not.toBeNull();
   });
@@ -463,16 +463,16 @@ describe("競合を選ぶ", () => {
 
   test("こちらが消してあちらが変えた話：［あちら］で作り直す。あちらが消した話：［あちら］で消す", async () => {
     const ctx = await setup();
-    await ctx.theirs({ "本文/第1話.txt": "あちらで直した\n", "本文/第2話.txt": null });
+    await ctx.theirs({ "本文/第1話.txt": "GitHubで直した\n", "本文/第2話.txt": null });
     await ctx.fs.promises.unlink(`${DIR}/本文/第1話.txt`);
-    await writeWork(ctx.fs, "本文/第2話.txt", "こちらで直した\n");
+    await writeWork(ctx.fs, "本文/第2話.txt", "この端末で直した\n");
     const first = (await readConflict({ ...ctx.io, path: "本文/第1話.txt" }))!;
     const second = (await readConflict({ ...ctx.io, path: "本文/第2話.txt" }))!;
     expect(first.choices).toEqual(["ours", "theirs"]);
     expect(second.choices).toEqual(["ours", "theirs"]);
     expect(await applyConflictChoice({ ...ctx.io, material: first, choice: "theirs" })).toMatchObject({ ok: true, exact: true });
     expect(await applyConflictChoice({ ...ctx.io, material: second, choice: "theirs" })).toMatchObject({ ok: true });
-    expect(textOf(await readWork(ctx.fs, "本文/第1話.txt"))).toBe("あちらで直した\n");
+    expect(textOf(await readWork(ctx.fs, "本文/第1話.txt"))).toBe("GitHubで直した\n");
     expect(await readWork(ctx.fs, "本文/第2話.txt")).toBeUndefined();
     expect(await integrateIncoming(ctx.io)).toMatchObject({ kind: "integrated", fastForward: true });
     expect(await collectChanges(ctx.fs, DIR)).toEqual([]);
@@ -481,7 +481,7 @@ describe("競合を選ぶ", () => {
   test("あちらが消した話を［あちら］で消すとき、こちらの送っていない直しを退避に残す（git にも無いので、退避が無いと二度と戻らない）", async () => {
     const ctx = await setup();
     await ctx.theirs({ "本文/第2話.txt": null });
-    await writeWork(ctx.fs, "本文/第2話.txt", "こちらで直した。まだ送っていない\n");
+    await writeWork(ctx.fs, "本文/第2話.txt", "この端末で直した。まだ送っていない\n");
     const material = (await readConflict({ ...ctx.io, path: "本文/第2話.txt" }))!;
     const result = await applyConflictChoice({ ...ctx.io, material, choice: "theirs" });
     expect(result).toMatchObject({ ok: true, choice: "theirs" });
@@ -489,19 +489,19 @@ describe("競合を選ぶ", () => {
     const recovery = `${DIR}/本文/${RECOVERY_DIRECTORY_NAME}`;
     const names = (await ctx.fs.promises.readdir(recovery)) as string[];
     expect(names).toHaveLength(1);
-    expect(textOf(new Uint8Array((await ctx.fs.promises.readFile(`${recovery}/${names[0]}`)) as Uint8Array))).toBe("こちらで直した。まだ送っていない\n");
+    expect(textOf(new Uint8Array((await ctx.fs.promises.readFile(`${recovery}/${names[0]}`)) as Uint8Array))).toBe("この端末で直した。まだ送っていない\n");
     expect(result).toMatchObject({ recoveryPath: `${WORK}/本文/${RECOVERY_DIRECTORY_NAME}/${names[0]}` });
   });
 
   test("退避を作れなければ、消さずに止める", async () => {
     const ctx = await setup();
     await ctx.theirs({ "本文/第2話.txt": null });
-    await writeWork(ctx.fs, "本文/第2話.txt", "こちらで直した\n");
+    await writeWork(ctx.fs, "本文/第2話.txt", "この端末で直した\n");
     const material = (await readConflict({ ...ctx.io, path: "本文/第2話.txt" }))!;
     // 退避のフォルダーの名前の所にファイルがあって、フォルダーを作れない
     await writeWork(ctx.fs, `本文/${RECOVERY_DIRECTORY_NAME}`, "じゃま\n");
     expect(await applyConflictChoice({ ...ctx.io, material, choice: "theirs" })).toMatchObject({ ok: false, reason: "path_conflict" });
-    expect(textOf(await readWork(ctx.fs, "本文/第2話.txt"))).toBe("こちらで直した\n");
+    expect(textOf(await readWork(ctx.fs, "本文/第2話.txt"))).toBe("この端末で直した\n");
   });
 });
 
@@ -782,8 +782,8 @@ describe("設定資料がぶつかったら、項目ごとに合わせる（2026
 
   test("作者のメモが両側で違う・片側が消した・両方の端末で別々に作ったなら、いつもどおり選ぶまで何も動かさない", async () => {
     const both = await withPerson();
-    await both.theirs({ [PERSON]: person({ authorNotes: "あちら" }) });
-    await writeWork(both.fs, PERSON, person({ authorNotes: "こちら" }));
+    await both.theirs({ [PERSON]: person({ authorNotes: "GitHub" }) });
+    await writeWork(both.fs, PERSON, person({ authorNotes: "この端末" }));
     const fresh = await setup();
     await fresh.theirs({ [PERSON]: person({ name: "別の人" }) });
     await writeWork(fresh.fs, PERSON, person());
@@ -900,9 +900,9 @@ describe("設定資料を何件か受け取って途中で止まったあと（�
   /** 1回目に受け取ったあと、こちらで直し、あちらも進んで競合した資料で［あちら］を選ぶ。話も競合していて、取り込みはまだ */
   const choseTheirs = async () => {
     const ctx = await stopped();
-    await writeWork(ctx.fs, FIRST, person("char_001", { authorNotes: "こちらのメモ" }));
+    await writeWork(ctx.fs, FIRST, person("char_001", { authorNotes: "この端末のメモ" }));
     await writeWork(ctx.fs, "本文/第1話.txt", "スマホで直した\n");
-    await ctx.theirs({ ...ctx.changes, [FIRST]: person("char_001", { authorNotes: "あちらのメモ" }), "本文/第1話.txt": "パソコンで直した\n" });
+    await ctx.theirs({ ...ctx.changes, [FIRST]: person("char_001", { authorNotes: "GitHubのメモ" }), "本文/第1話.txt": "パソコンで直した\n" });
     const material = (await readConflict({ ...ctx.io, path: FIRST }))!;
     expect(await applyConflictChoice({ ...ctx.io, material, choice: "theirs" })).toMatchObject({ ok: true });
     return ctx;
@@ -936,7 +936,7 @@ describe("設定資料を何件か受け取って途中で止まったあと（�
 
   test("新しい版を書いて控える前に止まっても、前の回の控えは残さない", async () => {
     const { fs, io, store, theirs, changes } = await stopped();
-    await theirs({ ...changes, [FIRST]: person("char_001", { authorNotes: "あちらのメモ" }) });
+    await theirs({ ...changes, [FIRST]: person("char_001", { authorNotes: "GitHubのメモ" }) });
     const writeFile = store.writeFile.bind(store);
     let noted: unknown = "書いていない";
     store.writeFile = async (path, bytes, options) => {
@@ -1044,8 +1044,8 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
   test("この端末だけの作品（.git が無い）には、取り込んでいない版は無い。調べられなければ投げる", async () => {
     const { fs } = await setup();
     expect(await hasIncoming(fs, `${DIR}/無い作品`)).toBe(false);
-    const broken = { ...fs, promises: { ...fs.promises, stat: () => Promise.reject(Object.assign(new Error("読めない"), { code: "EIO" })) } } as unknown as Fs;
-    await expect(hasIncoming(broken, DIR)).rejects.toThrow("読めない");
+    const broken = { ...fs, promises: { ...fs.promises, stat: () => Promise.reject(Object.assign(new Error("読み込めない"), { code: "EIO" })) } } as unknown as Fs;
+    await expect(hasIncoming(broken, DIR)).rejects.toThrow("読み込めない");
   });
 
   // 第2話の前へ差し込み：旧い第2話・第3話は、中身ごと1つずつ後ろへ動く
@@ -1169,7 +1169,7 @@ describe("投稿の台帳がぶつかったら、話数で呼ばない話の印�
 
   test("投稿の記録は、話を書いたあとに書く：話の書き込みで止まったら、記録は前のまま", async () => {
     const { fs, store, theirs, io, base } = await setup();
-    await theirs({ [LEDGER]: ledgerText([p1, pc]), "本文/第1話.txt": "あちらの直し。\n" });
+    await theirs({ [LEDGER]: ledgerText([p1, pc]), "本文/第1話.txt": "GitHubの直し。\n" });
     const ours = ledgerText([p1, mine]);
     await writeWork(fs, LEDGER, ours);
     const write = store.writeFile.bind(store);

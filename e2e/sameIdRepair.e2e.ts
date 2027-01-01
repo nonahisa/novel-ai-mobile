@@ -42,11 +42,11 @@ test("別の人物：名前のある記録は先に選んであり、残りを�
   await expect(page.locator(".same-id-ids")).toContainText("char_013 のまま");
   await expect(page.locator(".same-id-ids")).toContainText("char_013 → char_021");
   await expect(run).toBeDisabled();
-  await expect(page.locator("#sameIdLeft")).toHaveText("あと2件選ぶと、押せます");
+  await expect(page.locator("#sameIdLeft")).toHaveText("あと2件を選択してください");
   const card = (text: string) => page.locator(".same-id-ref", { hasText: text });
   await expect(card("朗読の声の割り当て").getByRole("button", { name: "鐘つき" })).toHaveAttribute("aria-pressed", "true");
   await card("能力の使い手").getByRole("button", { name: "渡し守" }).click();
-  await expect(page.locator("#sameIdLeft")).toHaveText("あと1件選ぶと、押せます");
+  await expect(page.locator("#sameIdLeft")).toHaveText("あと1件を選択してください");
   await page.screenshot({ path: info.outputPath("3.png") });
   await card("呼称の相手").getByRole("button", { name: "鐘つき" }).click();
   await expect(run).toBeEnabled();
@@ -58,7 +58,7 @@ test("別の人物：名前のある記録は先に選んであり、残りを�
   await expect(page.locator(".materials-detail h2")).toHaveText("鐘つき");
   await expect(page.locator("#materialEdit")).toBeVisible();
   const notice = page.locator(".same-id-notice");
-  await expect(notice).toContainText("番号の重なりを直しました。ほかで直す前に、同期してください。");
+  await expect(notice).toContainText("番号の重なりを直しました。ほかの端末やパソコンで直す前に、同期してください。");
   await page.screenshot({ path: info.outputPath("4.png") });
   const names = (await listFakeFiles(page, `${SET}/characters/`)).filter((path) => !path.includes(".novelai-recovery")).map((path) => path.split("/").pop());
   expect(names.sort()).toEqual(["char_013_渡し守.json", "char_020_トウジ.json", "char_021_鐘つき.json"].sort());
@@ -126,7 +126,7 @@ test("番号で開いた資料のほうに新しい番号が付いても、直�
 
 test("読めないファイルに同じ番号が在れば、訳を出して止まる", async ({ page }) => {
   await open(page, { ...FILES, [VOICES]: "{ char_013 こわれている" });
-  await expect(page.locator(".same-id-ask")).toContainText("読めないファイルに同じ番号が書いてあります（voices.json）");
+  await expect(page.locator(".same-id-ask")).toContainText("読み込めないファイルに同じ番号が書いてあります（voices.json）");
   await page.locator("#sameIdClose").click();
   await expect(page.locator(".materials-detail")).toBeVisible();
 });
@@ -147,7 +147,7 @@ for (const own of [true, false]) {
     if (!own) return;
     await expect(page.locator(".enrich-note").first()).toHaveText("番号の重なりの修正が、途中で止まっています。");
     await page.locator("#materialSameId").click();
-    await expect(page.locator(".same-id-lead")).toHaveText("前に途中で止まった分の続きです。");
+    await expect(page.locator(".same-id-lead")).toHaveText("前回、途中で停止した分の続きです。");
     // 前に「別」と答えてあるので、記録を選ぶ所から
     await page.locator(".same-id-ref", { hasText: "呼称の相手" }).getByRole("button", { name: "鐘つき" }).click();
     await page.locator(".same-id-ref", { hasText: "能力の使い手" }).getByRole("button", { name: "渡し守" }).click();

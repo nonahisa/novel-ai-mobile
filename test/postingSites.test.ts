@@ -139,7 +139,7 @@ describe("写したあとに開く画面：公開済みの話に、新しい話�
     const kind = async (incoming?: () => Promise<boolean>) => (await readPostingPage(store, ROOT, `${ROOT}/本文/第3話.txt`, "kakuyomu", "本文。\n", 1, incoming))!.kind;
     expect(await kind(async () => false)).toBe("new");
     expect(await kind(async () => true)).toBe("ask");
-    expect(await kind(async () => Promise.reject(new Error("読めない")))).toBe("ask");
+    expect(await kind(async () => Promise.reject(new Error("読み込めない")))).toBe("ask");
   });
   it("台帳が無い・壊れている・開ける URL が無ければ、何も出さない", async () => {
     expect(await readPostingPage(await storeWith(), ROOT, `${ROOT}/本文/第1話.txt`, "kakuyomu", "あ")).toBeUndefined();

@@ -60,7 +60,7 @@ test("見積もりの4行 → 確認で設定資料も送ると出る → 確か
   const { bodies } = await openEstimate(page, WORKS, [found([issue]), keep]);
   await expect(page.locator(".appbar-title")).toContainText("矛盾検知");
   await expect(page.locator(".estimate dt")).toHaveText(["話", "字数", "AI", "料金"]);
-  await expect(page.locator(".estimate")).toContainText("指摘1件ごとに、確かめがもう1回");
+  await expect(page.locator(".estimate")).toContainText("指摘1件ごとに、確認がもう1回");
   await page.locator("#typoRun").click();
   await expect(page.locator(".paid-lines")).toContainText("本文に出てくる設定資料");
   await page.locator('[data-answer="yes"]').click();
@@ -82,13 +82,13 @@ test("確かめで取り下げた指摘は出さず、取り下げた数を言�
   await openEstimate(page, WORKS, [found([issue]), drop]);
   await page.locator("#typoRun").click();
   await page.locator('[data-answer="yes"]').click();
-  await expect(page.locator("#typoProgress")).toHaveText("指摘はありませんでした。もう一度確かめて、1件を取り下げました");
+  await expect(page.locator("#typoProgress")).toHaveText("指摘はありませんでした。もう一度確認し、1件を取り下げました");
 });
 
 test("設定資料が無ければ走らせず、訳を出す。AI は呼ばない", async ({ page }) => {
   const { [`${ROOT}/設定/characters/char_001.json`]: _person, ...without } = WORKS;
   const { bodies } = await openEstimate(page, without, []);
-  await expect(page.locator("#typoProblem")).toContainText("照らす設定資料がまだありません");
+  await expect(page.locator("#typoProblem")).toContainText("照合する設定資料がありません");
   await expect(page.locator("#typoRun")).toHaveCount(0);
   expect(bodies).toEqual([]);
 });
@@ -102,7 +102,7 @@ test("設定資料の名前が本文に出てこないなら走らせず、そ�
 
 test("設定資料が在るのに読めないときは、「まだありません」と言わず、読めない訳を出す。AI は呼ばない", async ({ page }) => {
   const { bodies } = await openEstimate(page, { ...WORKS, [`${ROOT}/設定/characters/char_001.json`]: "{ 壊れ" }, []);
-  await expect(page.locator("#typoSlot")).toContainText("設定資料が読めないので、照らせません（1件。characters/char_001.json：JSON の書き方が崩れていて読めません）");
+  await expect(page.locator("#typoSlot")).toContainText("設定資料を読み込めないため、照合できません（1件。characters/char_001.json：JSON の形式が正しくないため読み込めません）");
   expect(bodies).toEqual([]);
 });
 
@@ -110,5 +110,5 @@ test("答えが読めないときは、0件とは違う文を出す", async ({ p
   await openEstimate(page, WORKS, ["お答えできません"]);
   await page.locator("#typoRun").click();
   await page.locator('[data-answer="yes"]').click();
-  await expect(page.locator("#typoProgress")).toHaveText("AI に見てもらえませんでした：AI の答えが読めませんでした");
+  await expect(page.locator("#typoProgress")).toHaveText("AI に見てもらえませんでした：AI の回答を読み込めませんでした");
 });

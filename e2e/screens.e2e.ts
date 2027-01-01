@@ -177,7 +177,7 @@ test.describe("上のバーと下のタブ（見本の並び）", () => {
     // （`force` の押し方は、やり直さずに落ちる。2026-12-11 に160回で8回）。押せて知らせが出るまで繰り返す
     await expect(async () => {
       await row("プロット逆算").click({ force: true });
-      await expect(page.locator("#toast")).toContainText("まだ作っていません", { timeout: 500 });
+      await expect(page.locator("#toast")).toContainText("未対応の機能です", { timeout: 500 });
     }).toPass();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe("#/all");
   });
@@ -228,7 +228,7 @@ test.describe("一覧の画面", () => {
     // aria-disabled の項目も押せる形（押すと知らせる）。Playwright は押せないものと見るので force で押す
     await item.click({ force: true });
     await expect(page.locator("#toast")).toHaveClass(/shown/);
-    await expect(page.locator("#toast")).toContainText("まだ作っていません");
+    await expect(page.locator("#toast")).toContainText("未対応の機能です");
   });
 
   test("試しの画面は、すべての機能のいちばん下から開く", async ({ page }) => {
@@ -341,7 +341,7 @@ test.describe("作品一覧（A）と話の一覧（B）", () => {
     // 競合の話は aria-disabled なので、Playwright は押せないものと見る。force で押す
     await rows.nth(3).click({ force: true });
     await expect(page.locator("#toast")).toHaveClass(/shown/);
-    await expect(page.locator("#toast")).toHaveText("競合が残っているので開けません");
+    await expect(page.locator("#toast")).toHaveText("競合が残っているため開けません");
     await expect(page).toHaveURL(/#\/work\//);
 
     await rows.nth(0).click();

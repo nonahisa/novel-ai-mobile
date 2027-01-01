@@ -71,7 +71,7 @@ test.describe("更新", () => {
     await fakeRelease(page, "0.0.1");
     await openWithWorks(page, "#/update");
     await page.locator('[data-update="check"]').click();
-    await expect(page.locator(".update-result")).toContainText("いまのバージョンが最新です");
+    await expect(page.locator(".update-result")).toContainText("現在のバージョンが最新です");
     await expect(page.locator(".update-notice")).toHaveCount(0);
   });
 
@@ -114,7 +114,7 @@ test.describe("更新", () => {
     await page.route(`${PREFIX}**`, (route) => route.fulfill({ headers: CORS, body: '{"product":"novel-ai-mobile","version":"9.9.9"}' }));
     await openWithWorks(page, "#/update");
     await page.locator('[data-update="check"]').click();
-    await expect(page.locator(".update-result")).toContainText("確かめられませんでした");
+    await expect(page.locator(".update-result")).toContainText("確認できませんでした");
     await expect(page.locator(".update-notice")).toHaveCount(0);
   });
 
@@ -126,11 +126,11 @@ test.describe("更新", () => {
     );
     await openWithWorks(page, "#/update");
     await page.locator('[data-update="check"]').click();
-    await expect(page.locator(".update-result")).toHaveText("まだ配布したバージョンがありません。いまのバージョンのままで大丈夫です");
+    await expect(page.locator(".update-result")).toHaveText("配布中のバージョンがありません。現在のバージョンをそのままお使いください");
     await expect(page.locator(".update-notice")).toHaveCount(0);
     offline = true;
     await page.locator('[data-update="check"]').click();
-    await expect(page.locator(".update-result")).toHaveText("確かめられませんでした。通信のあるところで、もう一度押してください");
+    await expect(page.locator(".update-result")).toHaveText("確認できませんでした。インターネットに接続してから、もう一度お試しください");
   });
 });
 

@@ -8,15 +8,15 @@ describe("見積もりと結果の1行", () => {
     expect([...html.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1])).toEqual(["話", "字数", "AI", "料金"]);
     expect(html).toContain("約12,345字");
     expect(html).toContain('id="typoRun"');
-    const blocked = renderTypoEstimate({ episode: "第1話", chars: 1, ai: undefined, priceLine: undefined, problem: "誤字脱字に使う AI がまだありません" });
+    const blocked = renderTypoEstimate({ episode: "第1話", chars: 1, ai: undefined, priceLine: undefined, problem: "誤字脱字に使う AI が登録されていません" });
     expect(blocked).not.toContain('id="typoRun"');
     expect(blocked).toContain('data-screen="ai"');
   });
 
   test("失敗は0件にしない", () => {
     expect(typoResultText({ findings: [], failures: [], calls: 1, rejected: 0 })).toBe("指摘はありませんでした");
-    expect(typoResultText({ findings: [], failures: [{ chunk: 1, reason: "AI の答えが途中で切れました" }], calls: 1, rejected: 2 })).toBe(
-      "AI に見てもらえませんでした：AI の答えが途中で切れました"
+    expect(typoResultText({ findings: [], failures: [{ chunk: 1, reason: "AI の回答が途中で終了しました" }], calls: 1, rejected: 2 })).toBe(
+      "AI に見てもらえませんでした：AI の回答が途中で終了しました"
     );
   });
 });

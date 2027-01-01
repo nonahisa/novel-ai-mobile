@@ -60,6 +60,6 @@ describe("関係を見る", () => {
     expect(html).toContain("灯から：姉・『姉さん』（第2話から）");
     expect(html).not.toContain("unresolved:");
     expect(html).toContain("資料に無い相手");
-    expect(renderMaterialRelations(ROOT, { name: "旅人", rows: [] })).toContain("つながっている人は、まだ資料にありません");
+    expect(renderMaterialRelations(ROOT, { name: "旅人", rows: [] })).toContain("関係のある人物は、資料に登録されていません");
   });
 });

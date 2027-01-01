@@ -223,8 +223,8 @@ export function editContextSupport(win: object, platform: string): { ok: true } 
     return {
       ok: false,
       reason:
-        "iOS の WebView（WKWebView）には EditContext が無いので、B は「見えない受け口」の形で動きます。",
+        "iOS の WebView（WKWebView）には EditContext が無いため、B は「見えない受け口」の形で動きます。",
     };
   }
-  return { ok: false, reason: "この画面の部品（WebView）には EditContext が無いので、B は「見えない受け口」の形で動きます。" };
+  return { ok: false, reason: "この画面の部品（WebView）には EditContext が無いため、B は「見えない受け口」の形で動きます。" };
 }

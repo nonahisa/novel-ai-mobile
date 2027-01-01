@@ -46,8 +46,8 @@ export async function seriesNeighbors(store: FileStore, root: string): Promise<S
 
 export type SeriesRead = { kind: "ok"; series: WorkSeries | undefined } | { kind: "failed"; message: string };
 
-const CONFIG_MISSING = "作品の設定ファイルが無いので、つなげません（先に作品の長押し →［題の変更］で題を決めると作られます）";
-const CONFIG_BROKEN = "作品の設定ファイルを読めないので、つなげません";
+const CONFIG_MISSING = "作品の設定ファイルが無いため、つなげません（先に作品の長押し →［題の変更］で題を決めると作られます）";
+const CONFIG_BROKEN = "作品の設定ファイルを読み込めないため、つなげません";
 
 export async function readWorkSeries(store: FileStore, root: string): Promise<SeriesRead> {
   try {
@@ -81,7 +81,7 @@ export async function writeWorkSeries(store: FileStore, root: string, series: Wo
   const text = formatJsonForFile(value, detectJsonFileFormat(await store.readFile(configPath)));
   const written = await writeTextFilePreservingFormat(store, configPath, text, existing, existing.hash);
   if (!written.ok) {
-    return { ok: false, message: written.reason === "modified_externally" ? "読んだあとで作品の設定ファイルが変わったので、書きませんでした" : "作品の設定ファイルに書けませんでした" };
+    return { ok: false, message: written.reason === "modified_externally" ? "読み込んだあとで作品の設定ファイルが変わったため、保存しませんでした" : "作品の設定ファイルを保存できませんでした" };
   }
   return { ok: true };
 }

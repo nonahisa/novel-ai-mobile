@@ -77,8 +77,8 @@ export async function checkLocations(store: FileStore, root: string, undecidedCo
 /** 照らした結果の1行 */
 export function locationCheckText(check: LocationCheck): string {
   const notes = [
-    ...(check.unreadable > 0 ? [`読めない場所の資料 ${check.unreadable}件は照らしていません`] : []),
-    ...(check.skippedEpisodes > 0 ? [`読めない・競合の残る話 ${check.skippedEpisodes}話は、根拠を探していません`] : []),
+    ...(check.unreadable > 0 ? [`読み込めない場所の資料 ${check.unreadable}件は照合していません`] : []),
+    ...(check.skippedEpisodes > 0 ? [`読み込めない・競合の残る話 ${check.skippedEpisodes}話は、根拠を確認していません`] : []),
   ];
   const count = check.findings.length + check.records.length;
   const head = count > 0 ? `位置関係の食い違い ${count}件` : check.withRelations === 0 ? "位置関係を書いた場所の資料がありません" : "位置関係の食い違いはありませんでした";

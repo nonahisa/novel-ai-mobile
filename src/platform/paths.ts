@@ -27,7 +27,7 @@ export const DEVICE_ROOT = `${DEVICE_SCHEME}:/works`;
 export function fromStorePath(storePath: string): string {
   const normalized = normalizeStorePath(storePath);
   if (normalized.split("/").includes("..")) {
-    throw new Error(`置き場の外を指しています: ${storePath}`);
+    throw new Error(`保存先の外を指しています: ${storePath}`);
   }
   return normalized === "" ? DEVICE_ROOT : `${DEVICE_ROOT}/${normalized}`;
 }

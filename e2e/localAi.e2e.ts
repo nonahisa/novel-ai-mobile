@@ -19,16 +19,16 @@ test("［パソコンの登録］：Tailscale の住所でなければ断る。�
   const section = page.locator(".menu-section", { has: page.locator("h2", { hasText: "ローカルLLM" }) });
   await expect(section.locator("h2")).toHaveText("ローカルLLM");
   await section.locator("[data-local-add]").click();
-  await expect(page.locator(".dialog-message")).toHaveText("パソコンの住所");
+  await expect(page.locator(".dialog-message")).toHaveText("パソコンのアドレス");
   await expect(page.locator("#dialogInput")).toHaveAttribute("placeholder", "https://mypc.tail1234.ts.net");
   // http・ほかの住所は断る
   await page.locator("#dialogInput").fill("http://mypc.tail1234.ts.net");
   await page.locator('[data-answer="yes"]').click();
-  await expect(page.locator(".dialog-note")).toHaveText("Tailscale の住所（https://〜.ts.net）だけ登録できます");
+  await expect(page.locator(".dialog-note")).toHaveText("Tailscale のアドレス（https://〜.ts.net）だけ登録できます");
   await page.locator("#dialogInput").fill("https://mypc.tail1234.ts.net");
   await page.locator('[data-answer="yes"]').click();
   await page.locator(".dialog-choices button", { hasText: "Ollama" }).click();
-  await expect(page.locator(".dialog-message")).toContainText("つながりました（モデル 3個）");
+  await expect(page.locator(".dialog-message")).toContainText("接続しました（モデル 3個）");
   await page.locator('[data-answer="yes"]').click();
   const row = section.locator('.ai-row[data-local="https://mypc.tail1234.ts.net"]');
   await expect(row.locator(".name")).toHaveText("Ollama（mypc.tail1234.ts.net）");
@@ -37,7 +37,7 @@ test("［パソコンの登録］：Tailscale の住所でなければ断る。�
   // つながらなくなったら、確かめでそう出す
   up = false;
   await row.locator("[data-local-check]").click();
-  await expect(row.locator(".ai-result")).toHaveText("つながりませんでした。パソコンと Tailscale がついているか、住所を確かめてください");
+  await expect(row.locator(".ai-result")).toHaveText("接続できませんでした。パソコンと Tailscale が起動しているか、アドレスが正しいかを確認してください");
 
   await row.locator("[data-local-remove]").click();
   await expect(page.locator(".dialog-message")).toContainText("Ollama（mypc.tail1234.ts.net） の登録を解除します");
@@ -52,7 +52,7 @@ test("つながらない住所は登録しない", async ({ page }) => {
   await page.locator("#dialogInput").fill("https://nobody.tail1234.ts.net");
   await page.locator('[data-answer="yes"]').click();
   await page.locator(".dialog-choices button", { hasText: "LM Studio" }).click();
-  await expect(page.locator("#toast")).toHaveText("つながりませんでした。パソコンと Tailscale がついているか、住所を確かめてください");
+  await expect(page.locator("#toast")).toHaveText("接続できませんでした。パソコンと Tailscale が起動しているか、アドレスが正しいかを確認してください");
   await expect(page.locator("#aiLocal .ai-row")).toHaveCount(0);
 });
 

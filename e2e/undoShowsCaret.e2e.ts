@@ -23,7 +23,7 @@ for (const pane of ["ふつうの欄", "右の欄", "自前のキーボード"] 
       const editor = page.locator("#msEditor");
       await expect(editor).toBeVisible();
       const vertical = await editor.evaluate((el) => getComputedStyle(el).writingMode.startsWith("vertical"));
-      if (vertical !== (orientation === "縦")) await page.getByRole("button", { name: vertical ? "横で書く" : "縦で書く" }).first().click();
+      if (vertical !== (orientation === "縦")) await page.getByRole("button", { name: vertical ? "横書き" : "縦書き" }).first().click();
       await editor.focus();
       await page.keyboard.press("Control+Home");
       // どの幅・どの欄にもある押し口で、本文の頭を書き換える（［「」］は、鍵盤に記号の面があると出ない）

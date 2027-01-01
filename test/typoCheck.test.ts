@@ -33,11 +33,11 @@ describe("誤字脱字の流れ", () => {
   });
 
   test("読めない答え・断り・失敗は「0件」にせず、区切りごとの失敗として返す", async () => {
-    expect((await checkEpisodeTypos(INPUT, async () => "すみません")).failures).toEqual([{ chunk: 1, reason: "AI の答えが読めませんでした" }]);
+    expect((await checkEpisodeTypos(INPUT, async () => "すみません")).failures).toEqual([{ chunk: 1, reason: "AI の回答を読み込めませんでした" }]);
     const failed = await checkEpisodeTypos(INPUT, async () => {
-      throw new Error("AI の答えが途中で切れました");
+      throw new Error("AI の回答が途中で終了しました");
     });
-    expect(failed.failures).toEqual([{ chunk: 1, reason: "AI の答えが途中で切れました" }]);
+    expect(failed.failures).toEqual([{ chunk: 1, reason: "AI の回答が途中で終了しました" }]);
     expect(failed.findings).toEqual([]);
   });
 
@@ -101,9 +101,9 @@ describe("Claude へ頼む口", () => {
 
   test("断り・途中で切れた答えは失敗にする", async () => {
     const refused = async () => ({ content: [], stop_reason: "refusal" });
-    await expect(claudeCaller("k", "m", refused as never)({ system: "S", user: "U", schema: {} })).rejects.toThrow(/断りました/);
+    await expect(claudeCaller("k", "m", refused as never)({ system: "S", user: "U", schema: {} })).rejects.toThrow(/拒否しました/);
     const cut = async () => ({ content: [{ type: "text", text: "{" }], stop_reason: "max_tokens" });
-    await expect(claudeCaller("k", "m", cut as never)({ system: "S", user: "U", schema: {} })).rejects.toThrow(/途中で切れました/);
+    await expect(claudeCaller("k", "m", cut as never)({ system: "S", user: "U", schema: {} })).rejects.toThrow(/途中で終了しました/);
   });
 
   test("決まった形にならなかった答え（schema_enforcement_failed）は、読める形でも使わず、もう一度の案内を出す", async () => {
@@ -112,7 +112,7 @@ describe("Claude へ頼む口", () => {
       const fetcher = vi.fn(async () => ({ content, stop_reason: "schema_enforcement_failed", stop_details: null }));
       const result = await checkEpisodeTypos(INPUT, claudeCaller("k", "m", fetcher as never));
       expect(result.findings).toEqual([]);
-      expect(result.failures).toEqual([{ chunk: 1, reason: "AI の答えが決まった形になりませんでした。もう一度実行すると、できることがあります" }]);
+      expect(result.failures).toEqual([{ chunk: 1, reason: "AI の回答が決まった形式になりませんでした。もう一度お試しください" }]);
       // 1回ごとに料金がかかるので、黙って出し直さない
       expect(fetcher).toHaveBeenCalledTimes(1);
     }

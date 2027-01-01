@@ -254,7 +254,7 @@ export async function saveMaterialEdits(
         break;
     }
   } catch (error) {
-    if (error instanceof SettingsEditError) return { ok: false, notice: `${error.message}（書いていません）` };
+    if (error instanceof SettingsEditError) return { ok: false, notice: `${error.message}（保存していません）` };
     throw error;
   }
   await beforeWrite?.(file.path).catch(() => undefined);

@@ -70,7 +70,7 @@ async function check(place: { path: string; directory: Directory }, size: number
     back.add(part);
     at += part.length;
   }
-  if (at !== size || back.value() !== expected) throw new Error("書き出したファイルを読み戻すと、中身が違いました");
+  if (at !== size || back.value() !== expected) throw new Error("書き出したファイルの内容が、元の内容と一致しませんでした");
 }
 
 /** 決まった大きさの切れに詰め直す */

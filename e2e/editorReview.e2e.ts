@@ -16,11 +16,11 @@ test("校閲中の話を長押しすると［校閲の鍵を外す］があり�
   const first = page.locator(".ep-list .ep").first();
   await expect(first).toContainText("校閲中");
   await first.click({ button: "right" });
-  await page.locator(".dialog-choices button", { hasText: "校閲の鍵を外す" }).click();
+  await page.locator(".dialog-choices button", { hasText: "校閲中の解除" }).click();
   const ask = page.locator(".dialog[role=alertdialog]");
   await expect(ask.locator(".dialog-message")).toContainText("校閲中を外します");
   await ask.locator('[data-answer="yes"]').click();
-  await expect(page.locator("#toast")).toHaveText("校閲中を外しました");
+  await expect(page.locator("#toast")).toHaveText("校閲中を解除しました");
   const lines = (await readFakeFile(page, LOCKS)).trim().split("\n");
   expect(lines[0]).toBe(ACQUIRE.trim());
   expect(JSON.parse(lines[1]!)).toMatchObject({ kind: "release", file: "本文/第1話 手紙.txt", holderKind: "author" });
@@ -32,7 +32,7 @@ test("校閲中でない話の長押しには［校閲の鍵を外す］を出�
   await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
   await page.locator(".ep-list .ep").nth(1).click({ button: "right" });
   await expect(page.locator(".dialog-choices")).toHaveCount(1);
-  await expect(page.locator(".dialog-choices button", { hasText: "校閲の鍵を外す" })).toHaveCount(0);
+  await expect(page.locator(".dialog-choices button", { hasText: "校閲中の解除" })).toHaveCount(0);
 });
 
 /** 編集部の写し（招待から受け取った作品の代わりに、写しの印で編集部の作品にする） */
@@ -69,7 +69,7 @@ test("編集部：原稿で字を選び［…］→［修正提案］で、案�
   await expect(page.locator(".dialog .dialog-message")).toContainText("修正提案（2/2）");
   await page.locator("#dialogInput").fill("旧字で");
   await page.locator('.dialog [data-answer="yes"]').click();
-  await expect(page.locator("#toast")).toContainText("2行目に提案を置きました");
+  await expect(page.locator("#toast")).toContainText("2行目に提案を追加しました");
   const ledger = JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim());
   expect(ledger).toMatchObject({ kind: "proposal", proposer: "henshu", file: "本文/第1話 霧笛.txt", line: 2, target: "灯台", suggestion: "燈台", reason: "旧字で" });
   expect(JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/history/edits.jsonl`)).trim())).toMatchObject({ actor: "editor", action: "修正を提案した" });
@@ -110,9 +110,9 @@ test("編集部：［提案］の画面の AI の指摘は［提案として置�
     }
   }, [finding]);
   await openWithWorks(page, "#/proposals", COPY_WORKS);
-  await expect(page.locator('.note-group [data-accept="t1"]')).toHaveText("提案として置く");
-  await pressOnNote(page, page.locator('.note-group [data-proposal="t1"]'), '[data-accept="t1"]:text-is("提案として置く")');
-  await expect(page.locator("#toast")).toContainText("提案として置きました");
+  await expect(page.locator('.note-group [data-accept="t1"]')).toHaveText("提案に追加");
+  await pressOnNote(page, page.locator('.note-group [data-proposal="t1"]'), '[data-accept="t1"]:text-is("提案に追加")');
+  await expect(page.locator("#toast")).toContainText("提案を追加しました");
   expect(JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim())).toMatchObject({ kind: "proposal", category: "誤字脱字", target: "灯台", suggestion: "燈台", proposer: "henshu" });
   expect(await readFakeFile(page, COPY_EPISODE)).toBe("霧笛が鳴った。\n姉は灯台へ登った。\n");
 });
@@ -135,7 +135,7 @@ test("編集部：何も選ばずに［…］→［メモ］で、その行へ�
   await expect(page.locator(".dialog .dialog-message")).toContainText("「霧笛が鳴った。」の行への意見");
   await page.locator("#dialogInput").fill("ここは良い");
   await page.locator('.dialog [data-answer="yes"]').click();
-  await expect(page.locator("#toast")).toContainText("1行目に提案を置きました");
+  await expect(page.locator("#toast")).toContainText("1行目に提案を追加しました");
   const ledger = JSON.parse((await readFakeFile(page, `${COPY}/.aiwriter/proposals/proposals.jsonl`)).trim());
   expect(ledger).toMatchObject({ kind: "proposal", line: 1, target: "霧笛が鳴った。", suggestion: "", reason: "ここは良い", category: "編集部のメモ" });
 });
@@ -207,7 +207,7 @@ test("作者：校閲中の話を開くと帯が出て読むだけ。板の［�
   await page.locator("#msBoardBody [data-accept]").click();
   const ask = page.locator(".dialog[role=alertdialog]");
   await expect(ask.locator(".dialog-message")).toContainText(/は編集者が校閲中のため、書き込めません（編集者 henshu・(2026年)?12月8日/);
-  await expect(ask.locator(".dialog-message")).toContainText("［校閲の鍵を外す］");
+  await expect(ask.locator(".dialog-message")).toContainText("［校閲中の解除］");
   await ask.locator("button").first().click();
   expect(await readFakeFile(page, EPISODE)).toBe(BODY);
   // 指摘は残る
@@ -218,9 +218,9 @@ test("作者：校閲中の話を開くと帯が出て読むだけ。板の［�
   const first = page.locator(".ep-list .ep").first();
   await expect(first).toContainText("校閲中");
   await first.click({ button: "right" });
-  await page.locator(".dialog-choices button", { hasText: "校閲の鍵を外す" }).click();
+  await page.locator(".dialog-choices button", { hasText: "校閲中の解除" }).click();
   await page.locator('.dialog[role=alertdialog] [data-answer="yes"]').click();
-  await expect(page.locator("#toast")).toHaveText("校閲中を外しました");
+  await expect(page.locator("#toast")).toHaveText("校閲中を解除しました");
   await page.locator(".ep-list .ep").first().click();
   await expect(page.locator("textarea#msEditor")).toHaveValue(BODY);
   await expect(page.locator("#reviewLockBanner")).toBeHidden();
@@ -356,7 +356,7 @@ test("作者：作品の設定が読めないときは［採る］を断り、�
   await openShifted(page, body);
   await breakConfig(page);
   await pressAccept(page);
-  await expect(page.locator(".dialog .dialog-message")).toContainText("作品の設定ファイル（.aiwriter/config.json）が読めない");
+  await expect(page.locator(".dialog .dialog-message")).toContainText("作品の設定ファイル（.aiwriter/config.json）が読み込めない");
   await page.locator(".dialog [data-answer]").first().click();
   await expect(page.locator("textarea#msEditor")).toHaveValue(body);
   await expect(page.locator("#msBoardBody .note-editor")).toHaveCount(1);

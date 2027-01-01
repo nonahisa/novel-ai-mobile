@@ -95,7 +95,7 @@ export async function loadUsableAis(deps: UsableAiDeps): Promise<UsableAis> {
           const models = await localModels(machine);
           return { ok: true, models };
         } catch {
-          return { ok: false, message: "パソコンからモデルの一覧を読めませんでした。パソコンと Tailscale がついているかを確かめてください" };
+          return { ok: false, message: "パソコンからモデルの一覧を読み込めませんでした。パソコンと Tailscale が起動しているかを確認してください" };
         }
       }
       const provider = cloudOf(id);

@@ -59,7 +59,7 @@ export function renderTypoEstimate(view: {
   const rows = [
     ["話", view.episode],
     ["字数", `約${view.chars.toLocaleString("ja-JP")}字`],
-    ["AI", view.ai ?? "まだ選んでいません"],
+    ["AI", view.ai ?? "未選択"],
     ["料金", view.priceLine ?? "—"],
   ]
     .map(([label, value]) =>
@@ -211,7 +211,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
       let done = 0;
       /** 進みの分母。矛盾検知は、指摘の数だけ確かめの回が増える */
       let planned = calls;
-      progress.textContent = `AI に見せています（0/${calls}）`;
+      progress.textContent = `AI が処理しています（0/${calls}）`;
       // 止める印：画面を離れた（abort）か、iOS で裏に回った（paused）
       const stopRun = new AbortController();
       const stopWithScreen = () => stopRun.abort();
@@ -235,7 +235,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
               done++;
               // 通知の分母は始めの回数のまま（増えたぶんは頭打ちにする）
               step(Math.min(done, calls));
-              if (deps.stillHere()) progress.textContent = `AI に見せています（${done}/${Math.max(planned, done)}）`;
+              if (deps.stillHere()) progress.textContent = `AI が処理しています（${done}/${Math.max(planned, done)}）`;
             }
           };
           outcome = await plan.run({
@@ -260,7 +260,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
         // 残りの話だけを選び直して、見積もりから（払う前にもう一度確かめる）
         selected = list.slice(outcome.interrupted).map((input) => input.path);
         resolvedBefore = outcome.resolved;
-        return showEstimate(`裏に回したので「${episodeName(list[outcome.interrupted]!.path)}」の途中で止めました。続きを実行しますか`);
+        return showEstimate(`アプリがバックグラウンドに移ったため、「${episodeName(list[outcome.interrupted]!.path)}」の途中で停止しました。続きを実行しますか`);
       }
       for (const failure of outcome.total.failures) {
         noteFailure(label, failure.reason, {
@@ -284,7 +284,7 @@ export function mountTypoRun(screen: HTMLElement, deps: TypoRunDeps): () => void
       const conflicted = loaded.some((item) => item.conflicted);
       const calls = loaded.reduce((sum, item) => sum + plan.callsFor(item.input), 0);
       const chars = loaded.reduce((sum, item) => sum + countChars(item.input.text, true, item.input.memoMarkers).net, 0);
-      const problem = conflicted ? "競合が残っている話には AI を当てません" : plan.problem(loaded, calls) ?? (!choice || !provider ? `${label}に使う AI がまだありません` : undefined);
+      const problem = conflicted ? "競合が残っている話は、AI の処理の対象外です" : plan.problem(loaded, calls) ?? (!choice || !provider ? `${label}に使う AI が登録されていません` : undefined);
       const priceLine = choice && provider ? paidUsageNotice(provider.displayName, choice.model, { sends: "", calls }).lines[2]?.replace(/^料金[:：]\s*/, "").concat(plan.priceNote(calls)) : undefined;
       slot.removeAttribute("aria-busy");
       slot.innerHTML =

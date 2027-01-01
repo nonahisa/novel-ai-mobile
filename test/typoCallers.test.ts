@@ -92,18 +92,18 @@ describe("Gemini", () => {
   test("止められた・切れた・空の答えは投げる。思考の部分は答えに入れない", () => {
     expect(() => geminiText({ promptFeedback: { blockReason: "SAFETY" } })).toThrow("受け付けませんでした");
     expect(() => geminiText({ candidates: [{ finishReason: "RECITATION" }] })).toThrow("引用");
-    expect(() => geminiText({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "{" }] } }] })).toThrow("途中で切れました");
-    expect(() => geminiText({ candidates: [{ content: { parts: [] } }] })).toThrow("空");
+    expect(() => geminiText({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "{" }] } }] })).toThrow("途中で終了しました");
+    expect(() => geminiText({ candidates: [{ content: { parts: [] } }] })).toThrow("回答がありませんでした");
     expect(geminiText({ candidates: [{ content: { parts: [{ text: "考え", thought: true }, { text: "{}" }] } }] })).toBe("{}");
   });
 });
 
 describe("答えの読み方（OpenAI の形）", () => {
   test("断り・途中で切れた・空は投げる", () => {
-    expect(() => chatText({ choices: [{ message: { refusal: "できません" } }] })).toThrow("断りました");
-    expect(() => chatText({ choices: [{ message: { content: "{" }, finish_reason: "length" }] })).toThrow("途中で切れました");
-    expect(() => chatText({ choices: [{ message: { content: "  " } }] })).toThrow("空");
-    expect(() => chatText({})).toThrow("読めませんでした");
+    expect(() => chatText({ choices: [{ message: { refusal: "できません" } }] })).toThrow("拒否しました");
+    expect(() => chatText({ choices: [{ message: { content: "{" }, finish_reason: "length" }] })).toThrow("途中で終了しました");
+    expect(() => chatText({ choices: [{ message: { content: "  " } }] })).toThrow("回答がありませんでした");
+    expect(() => chatText({})).toThrow("読み込めませんでした");
   });
 });
 

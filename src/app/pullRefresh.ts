@@ -65,7 +65,7 @@ export async function refreshWorks(deps: RefreshDeps): Promise<RefreshResult> {
   const repos = await deps.listRepos();
   if (repos.length === 0) return { message: undefined, failures: [] };
   const token = await deps.token();
-  if (!token) return { message: "GitHub にサインインしていないので、受け取っていません", failures: [] };
+  if (!token) return { message: "GitHub にサインインしていないため、受信していません", failures: [] };
   let fetched = 0;
   let conflicts = 0;
   let offline = 0;
@@ -86,16 +86,16 @@ export async function refreshWorks(deps: RefreshDeps): Promise<RefreshResult> {
     } else if (outcome.kind === "unchecked_loss" || outcome.kind === "rewound" || outcome.kind === "rewritten" || outcome.kind === "unchecked" || outcome.kind === "half_import") {
       failures.push({ root, text: outcomeText(outcome), kind: outcome.kind });
     } else if (outcome.kind === "changed_meanwhile" || outcome.kind === "no_remote") {
-      failures.push({ root, text: outcome.kind === "no_remote" ? "この作品の GitHub の置き場が分かりません" : "取り込む途中で書き換わったので止めました", kind: outcome.kind });
+      failures.push({ root, text: outcome.kind === "no_remote" ? "この作品の GitHub のリポジトリが見つかりません" : "受信中にファイルが変更されたため、中止しました", kind: outcome.kind });
     }
   }
-  if (conflicts > 0) return { message: "両方で書き換えた話があります。作品の一覧の「競合」を押して選んでください", failures };
+  if (conflicts > 0) return { message: "この端末と GitHub の両方で変更された話があります。作品の一覧の「競合」を押して選んでください", failures };
   if (failures.length > 0 && fetched === 0) {
-    if (offline === failures.length) return { message: "通信できないので、前のままです", failures };
+    if (offline === failures.length) return { message: "通信できないため、更新していません", failures };
     const reasons = [...new Set(failures.map((failure) => failure.text))];
     return { message: reasons.length === 1 ? reasons[0] : `取れなかった作品：${failures.length}`, failures };
   }
-  const head = fetched > 0 ? `受け取りました（${fetched}作品）` : "新しい変更はありません";
+  const head = fetched > 0 ? `${fetched}作品を受信しました` : "新しい変更はありません";
   return { message: failures.length > 0 ? `${head}。取れなかった作品：${failures.length}` : head, failures };
 }
 

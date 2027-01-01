@@ -95,7 +95,7 @@ function renderForm(): string {
   ).join("");
   return (
     `<div class="report">` +
-    `<p class="report-lead">不具合を知らせるための記録を作ります。原稿と相談のやり取りは入れません。</p>` +
+    `<p class="report-lead">不具合を知らせるための記録を作ります。原稿と相談の会話は含めません。</p>` +
     `<fieldset class="report-range"><legend>範囲</legend>${ranges}</fieldset>` +
     `<label class="check-row"><input type="checkbox" id="reportMask" checked> 人物名・作品名を伏せる</label>` +
     `<div class="menu-items"><button class="menu-item built" id="reportMake">記録の作成</button></div>` +
@@ -128,7 +128,7 @@ export function renderReportSteps(steps: readonly string[], where: string, warnS
   return (
     `<p class="report-where" id="reportWhere">${escapeHtml(where)}</p>` +
     (warnShare
-      ? `<p class="flag warn long" id="reportShareWarn">共有の画面では「"ファイル"に保存」を選んでください。Discord を選ぶと、ふつうの投稿になって会員みんなに見えます</p>`
+      ? `<p class="flag warn long" id="reportShareWarn">共有の画面では「"ファイル"に保存」を選んでください。Discord を選ぶと、通常の投稿になり、会員全員に公開されます</p>`
       : "") +
     `<ol class="report-steps">${steps.map((step) => `<li>${escapeHtml(step.replace(/^\d+\.\s*/, ""))}</li>`).join("")}</ol>` +
     `<div class="menu-items">` +
@@ -157,7 +157,7 @@ async function placeReport(report: IssueReport, device: DevicePlatform): Promise
     encoding: Encoding.UTF8,
     recursive: true,
   });
-  return { where: `${ANDROID_FOLDER_LABEL} に ${report.fileName} を置きました`, warnShare: false };
+  return { where: `${ANDROID_FOLDER_LABEL} に ${report.fileName} を保存しました`, warnShare: false };
 }
 
 export function mountIssueReportScreen(screen: HTMLElement, deps: IssueReportScreenDeps): void {
@@ -220,8 +220,8 @@ export function mountIssueReportScreen(screen: HTMLElement, deps: IssueReportScr
     if (target.id === "reportCopy") {
       void navigator.clipboard
         .writeText(current.summary)
-        .then(() => deps.toast("要約を写しました"))
-        .catch(() => deps.toast("写せませんでした"));
+        .then(() => deps.toast("要約をコピーしました"))
+        .catch(() => deps.toast("コピーできませんでした"));
       return;
     }
     const device = platform();

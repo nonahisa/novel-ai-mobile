@@ -120,9 +120,9 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
     let provider = choice ? usable.entry(choice.provider) : undefined;
     try {
       const content = await readTextFile(deps.store, deps.path);
-      if (containsConflictMarkers(content.text)) return fail("競合が残っている話には AI を当てません");
+      if (containsConflictMarkers(content.text)) return fail("競合が残っている話は、AI の処理の対象外です");
       undecided = await undecidedSet(deps.undecidedConflicts);
-      if (undecided.has(deps.path)) return fail("競合が残っている話には AI を当てません");
+      if (undecided.has(deps.path)) return fail("競合が残っている話は、AI の処理の対象外です");
       const [scanned, layout] = await Promise.all([scanWorkFolder(deps.store, deps.root), readWorkLayout(deps.store, deps.root)]);
       work = scanned;
       if (!work.episodes.some((episode) => toStorePath(episode.filePath) === deps.path)) return fail("この話が作品の話の一覧に見つかりません");
@@ -177,7 +177,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
         const next = renamedEpisodeFileName(fileName, subtitle);
         if (!next) return deps.toast("サブタイトルが空になりました");
         const ok = await askChoice(
-          `「${fileName}」を「${next}」にします。本文は変えません。章立て・投稿状態・あらすじなど、この話を指す台帳も合わせます。名前を変えたことは、次の同期でパソコンへ送られます`,
+          `「${fileName}」を「${next}」にします。本文は変えません。章立て・投稿状態・あらすじなど、この話を指す記録も合わせます。名前を変えたことは、次の同期でパソコンへ送信されます`,
           "名前の変更",
           "やめる"
         );
@@ -188,7 +188,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
           undecidedNow = (await deps.undecidedConflicts?.()) ?? [];
         } catch {
           // 競合の残った話の名前と台帳を書き換えない
-          return tell("競合が残っていないかを調べられなかったので、名前を変えませんでした。もう一度押してください");
+          return tell("競合が残っていないかを確認できなかったため、名前を変えませんでした。もう一度お試しください");
         }
         const outcome = await renameEpisodeWithLedgers({
           store: deps.store,
@@ -244,7 +244,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
       slot.querySelector<HTMLButtonElement>("#typoPick")?.setAttribute("disabled", "");
       const progress = slot.querySelector<HTMLElement>("#typoProgress")!;
       let done = 0;
-      progress.textContent = `AI に見せています（0/${calls}）`;
+      progress.textContent = `AI が処理しています（0/${calls}）`;
       const made: { label: string; synopsis: string; subtitles: string[]; path: string }[] = [];
       const failures: { label: string; reason: string }[] = [];
       let saveFailure: string | undefined;
@@ -269,7 +269,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
             } finally {
               done++;
               step(done);
-              if (deps.stillHere()) progress.textContent = `AI に見せています（${done}/${calls}）`;
+              if (deps.stillHere()) progress.textContent = `AI が処理しています（${done}/${calls}）`;
             }
           };
           for (const [index, plan] of list.entries()) {
@@ -320,7 +320,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
       if (paused && interrupted < list.length) {
         // 残りの話だけを選び直して、見積もりから（払う前にもう一度確かめる）。作れた区切りは台帳にあるので作り直さない
         selected = list.slice(interrupted).map((plan) => plan.path);
-        return showEstimate(`裏に回したので「${episodeName(list[interrupted]!.path)}」の前で止めました。続きを作りますか`);
+        return showEstimate(`アプリがバックグラウンドに移ったため、「${episodeName(list[interrupted]!.path)}」の前で停止しました。続きを作りますか`);
       }
       progress.textContent =
         `${made.length}話のあらすじを書きました` + (failures.length > 0 ? `。${failures.map((f) => `${f.label}：${f.reason}`).join("／")}` : "");
@@ -346,11 +346,11 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
       const calls = list.reduce((sum, plan) => sum + plan.parts.filter((part) => part.plan === "make").length, 0);
       const chars = list.reduce((sum, plan) => sum + plan.chars, 0);
       const problem = list.some((plan) => plan.conflicted)
-        ? "競合が残っている話には AI を当てません"
+        ? "競合が残っている話は、AI の処理の対象外です"
         : !choice || !provider
-          ? "あらすじに使う AI がまだありません"
+          ? "あらすじに使う AI が登録されていません"
           : calls === 0
-            ? "本文が変わっていないので、作り直しません"
+            ? "本文が変わっていないため、作り直しません"
             : undefined;
       const priceLine = choice && provider ? paidUsageNotice(provider.displayName, choice.model, { sends: "", calls }).lines[2]?.replace(/^料金[:：]\s*/, "") : undefined;
       slot.removeAttribute("aria-busy");

@@ -72,7 +72,7 @@ export async function checkEpisodeForeshadows(input: TypoCheckInput, label: stri
     }
     const parsed = parseForeshadowDetectResult(text);
     if (!parsed) {
-      result.failures.push({ chunk: index + 1, reason: "AI の答えが読めませんでした" });
+      result.failures.push({ chunk: index + 1, reason: "AI の回答を読み込めませんでした" });
       continue;
     }
     const checked = validateForeshadowCandidates(parsed, chunk, known);

@@ -62,7 +62,7 @@ test.describe("端末の［戻る］キー", () => {
       store.put(record);
       db.close();
     }, EPISODE);
-    await page.locator("#msEditor").fill("こちらの書きかけ。\n");
+    await page.locator("#msEditor").fill("この端末の書きかけ。\n");
     // 重なった所を選ぶ画面（引継ぎ書 76章）。［戻る］キーは［やめる］
     await expect(page.locator(".merge-title")).toBeVisible({ timeout: 5000 });
     await pressBack(page);
@@ -74,6 +74,6 @@ test.describe("端末の［戻る］キー", () => {
     await pressBack(page);
     await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
     await expect(page).toHaveURL(/#\/episode\//);
-    await expect(page.locator("#msEditor")).toHaveValue("こちらの書きかけ。\n");
+    await expect(page.locator("#msEditor")).toHaveValue("この端末の書きかけ。\n");
   });
 });

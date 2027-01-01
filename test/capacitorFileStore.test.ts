@@ -101,10 +101,10 @@ describe("端末の置き場", () => {
 
   it("在るのに読めないときは、もとの失敗を投げる（「無い」と言わない）。名前の濁点の形が違っても見分ける", async () => {
     device.statError = BUSY;
-    device.readError = new Error("読めない（作り物）");
-    await expect(store.readFile(RECORD)).rejects.toThrow("読めない（作り物）");
+    device.readError = new Error("読み込めない（作り物）");
+    await expect(store.readFile(RECORD)).rejects.toThrow("読み込めない（作り物）");
     device.dirError = BUSY;
-    await expect(store.readFile(RECORD)).rejects.toThrow("読めない（作り物）");
+    await expect(store.readFile(RECORD)).rejects.toThrow("読み込めない（作り物）");
   });
 
   it("調べられず、一覧も空・または「無い」と返る在るフォルダーでは、「無い」と決めない。在る記録を作り直さない", async () => {

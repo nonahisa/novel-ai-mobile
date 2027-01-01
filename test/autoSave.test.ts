@@ -168,7 +168,7 @@ describe("自動保存：退避とハッシュ", () => {
     const first = autoSave.flush();
     autoSave.edit("二つめ\n");
     const second = autoSave.flush();
-    expect(await first).not.toBe("外で変わりました");
+    expect(await first).not.toBe("ほかのアプリや端末で変更されました");
     expect(await second).toBe("保存済み");
     expect(textOf(store.peek(FILE))).toBe("二つめ\n");
     expect(autoSave.lastFailure()).toBeUndefined();
@@ -235,7 +235,7 @@ describe("自動保存：外で変わったとき", () => {
     autoSave.edit("スマホで直した本文\n");
     store.putExternally(FILE, utf8("パソコンで直した本文\n"));
     await vi.advanceTimersByTimeAsync(2000);
-    expect(autoSave.status()).toBe("外で変わりました");
+    expect(autoSave.status()).toBe("ほかのアプリや端末で変更されました");
     expect(autoSave.lastFailure()?.reason).toBe("modified_externally");
     expect(autoSave.draft()).toBe("スマホで直した本文\n");
     expect(textOf(store.peek(FILE))).toBe("パソコンで直した本文\n");
@@ -245,7 +245,7 @@ describe("自動保存：外で変わったとき", () => {
     autoSave.watchVisibility(visibility);
     autoSave.edit("さらに直した本文\n");
     expect(vi.getTimerCount()).toBe(0);
-    expect(await autoSave.flush()).toBe("外で変わりました");
+    expect(await autoSave.flush()).toBe("ほかのアプリや端末で変更されました");
     visibility.change("hidden");
     await vi.advanceTimersByTimeAsync(5000);
     expect(textOf(store.peek(FILE))).toBe("パソコンで直した本文\n");
@@ -258,7 +258,7 @@ describe("自動保存：外で変わったとき", () => {
     expect(await autoSave.flush()).toBe("保存済み");
     store.putExternally(FILE, utf8("同期で入れ替わった本文\n"));
     autoSave.edit("二\n");
-    expect(await autoSave.flush()).toBe("外で変わりました");
+    expect(await autoSave.flush()).toBe("ほかのアプリや端末で変更されました");
     expect(textOf(store.peek(FILE))).toBe("同期で入れ替わった本文\n");
     expect(await recoveryCount(store)).toBe(1);
   });
@@ -267,7 +267,7 @@ describe("自動保存：外で変わったとき", () => {
     const { store, autoSave } = await open();
     await store.deleteFile(FILE);
     autoSave.edit("直した本文\n");
-    expect(await autoSave.flush()).toBe("外で変わりました");
+    expect(await autoSave.flush()).toBe("ほかのアプリや端末で変更されました");
     expect(store.peek(FILE)).toBeUndefined();
   });
 });
@@ -283,7 +283,7 @@ describe("自動保存：状態の知らせ", () => {
     autoSave.edit("一二三");
     store.putExternally(FILE, utf8("外\n"));
     await autoSave.flush();
-    expect(seen).toEqual(["保存待ち", "保存済み", "保存待ち", "外で変わりました"]);
+    expect(seen).toEqual(["保存待ち", "保存済み", "保存待ち", "ほかのアプリや端末で変更されました"]);
     off();
     autoSave.edit("四");
     expect(seen).toHaveLength(4);
@@ -330,7 +330,7 @@ describe("自動保存：外で変わった以外の失敗は真ん中の窓で�
     autoSave.edit("本文🐈あ\n");
     await vi.advanceTimersByTimeAsync(2000);
     expect(told).toHaveLength(1);
-    expect(told[0]).toContain("Shift_JIS の原稿に書けない字があるので、保存していません");
+    expect(told[0]).toContain("Shift_JIS の原稿に保存できない文字があるため、保存していません");
     expect(told[0]).toContain("🐈");
     expect(told[0]).toContain("書きかけは残っています");
     autoSave.edit("本文\n");
@@ -346,7 +346,7 @@ describe("自動保存：外で変わった以外の失敗は真ん中の窓で�
     autoSave.onFailure((failure) => told.push(failure));
     store.putExternally(FILE, utf8("パソコンで直した\n"));
     autoSave.edit("スマホで直した\n");
-    expect(await autoSave.flush()).toBe("外で変わりました");
+    expect(await autoSave.flush()).toBe("ほかのアプリや端末で変更されました");
     expect(told).toHaveLength(0);
   });
 
@@ -363,7 +363,7 @@ describe("自動保存：外で変わった以外の失敗は真ん中の窓で�
   });
 
   test("窓の文：競合の印・置き場の失敗", () => {
-    expect(failureMessage({ reason: "conflict_markers" })).toBe("競合の印（<<<<<<< など）があるので、保存していません\n書きかけは残っています");
+    expect(failureMessage({ reason: "conflict_markers" })).toBe("競合の印（<<<<<<< など）があるため、保存していません\n書きかけは残っています");
     expect(failureMessage({ reason: "path_conflict", detail: "置き場が一杯です" })).toBe("保存できませんでした\n置き場が一杯です\n書きかけは残っています");
   });
 });

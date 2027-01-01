@@ -70,8 +70,8 @@ describe("createSharedCount", () => {
     const first = shared.count("novels");
     shared.touch("novels");
     const second = shared.count("novels");
-    waiting[0]!.fail(new Error("読めません"));
-    await expect(first).rejects.toThrow("読めません");
+    waiting[0]!.fail(new Error("読み込めません"));
+    await expect(first).rejects.toThrow("読み込めません");
     await settle();
     waiting[1]!.done(2);
     expect(await second).toBe(2);

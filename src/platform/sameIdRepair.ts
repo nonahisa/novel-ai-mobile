@@ -79,14 +79,14 @@ export async function startSameIdRepair(deps: SameIdDeps, kind: string, id: stri
       message: `前の「${SAME_ID_REPAIR_LABEL}」が途中で止まっていて、続きができません。${reason}設定資料は変えていません。`,
       restart: snapshot,
     });
-    if (!note) return halted("どこまで直したかの記録を読めないためです。");
+    if (!note) return halted("どこまで直したかの記録を読み込めないためです。");
     const resumed = resumeNotedRepair(snapshot.files, found, note);
     if (note.device !== deps.device) {
       // 重なりも、直しの残りも無ければ、片づけるのはそちらの端末に任せる
       if (resumed.groups.length === 0 && resumed.mismatched.length === 0) return { kind: "none" };
       return {
         kind: "stopped",
-        message: `この作品は、ほかの端末かパソコンで直している途中です。そちらで［${SAME_ID_REPAIR_LABEL}］を終えて同期してから、もう一度押してください。設定資料は変えていません。`,
+        message: `この作品は、ほかの端末かパソコンで直している途中です。そちらで［${SAME_ID_REPAIR_LABEL}］を終えて同期してから、もう一度お試しください。設定資料は変えていません。`,
         restart: snapshot,
       };
     }
@@ -102,13 +102,13 @@ export async function startSameIdRepair(deps: SameIdDeps, kind: string, id: stri
   const group = unfinished ?? asked;
   if (!group || pending.some((noted) => !groups.some((one) => is(one, noted)))) {
     const unreadable = unreadableDuplicates(snapshot.files, note);
-    if (unreadable.length > 0) return { kind: "stopped", message: `番号の重なりを確かめられません。読めないファイルがあります（${unreadable.join("、")}）。先にパソコンでそのファイルを直してください。` };
+    if (unreadable.length > 0) return { kind: "stopped", message: `番号の重なりを確認できません。読み込めないファイルがあります（${unreadable.join("、")}）。先にパソコンでそのファイルを直してください。` };
     if (note && pending.length === 0) await clearRepairNote(deps.store, snapshot);
     return { kind: "none" };
   }
   const blocked = filesBlockingRepair(snapshot.files, [group]);
   if (blocked.length > 0) {
-    return { kind: "stopped", message: `番号の重なりを直せません。読めないファイルに同じ番号が書いてあります（${blocked.map(baseName).join("、")}）。先にパソコンでそのファイルを直してください。` };
+    return { kind: "stopped", message: `番号の重なりを直せません。読み込めないファイルに同じ番号が書いてあります（${blocked.map(baseName).join("、")}）。先にパソコンでそのファイルを直してください。` };
   }
   const busy = await syncMessage(deps);
   if (busy) return { kind: "stopped", message: busy };
@@ -125,17 +125,17 @@ export const setStoppedAside = (deps: SameIdDeps, one: SameIdCase): void => void
  * 同じ資料が違う番号で2件になり、番号は重ならないので、あとから見つけられない
  */
 async function syncMessage(deps: SameIdDeps): Promise<string | undefined> {
-  if (deps.syncing()) return "この作品はいま同期しています。済んでから、もう一度押してください。";
+  if (deps.syncing()) return "この作品は同期中です。完了後に、もう一度お試しください。";
   let paths: readonly string[];
   let incoming: boolean;
   try {
     paths = await deps.undecidedConflicts();
     incoming = await deps.incoming();
   } catch {
-    return "受け取っていない内容や競合が残っていないかを調べられなかったので、直していません。もう一度押してください。";
+    return "未受信の内容や競合が残っていないかを確認できなかったため、直していません。もう一度お試しください。";
   }
   const inside = paths.map((path) => path.normalize("NFC")).filter((path) => [deps.roots.settings, deps.roots.aiwriter].some((root) => path.startsWith(`${root.normalize("NFC")}/`)));
-  if (inside.length === 0) return incoming ? "GitHub に、まだこの端末に取り込んでいない内容があります。同期の画面の［GitHub から受信］を先に済ませてください。" : undefined;
+  if (inside.length === 0) return incoming ? "GitHub に、この端末で未受信の内容があります。先に同期の画面で［GitHub から受信］を押してください。" : undefined;
   return `設定資料に、同期の競合が残っています（${inside.map(baseName).join("、")}）。同期の画面で先に選んでください。`;
 }
 
@@ -212,7 +212,7 @@ export async function runSameIdRepair(deps: SameIdDeps, one: SameIdCase, plan: D
 export function repairFailureText(error: unknown): string {
   if (error instanceof SameIdRepairError && error.keptProgress) return `途中で止まりました。もう一度［${SAME_ID_REPAIR_LABEL}］を押すと、続きができます。`;
   if (error instanceof SameIdRepairError && !error.unchanged) {
-    return `途中で止まり、一部を元に戻せませんでした。元の中身は消えていません。もう一度［${SAME_ID_REPAIR_LABEL}］を押すと続きができます（確かめるファイル：${error.paths.map(baseName).join("、")}）。${error.message}`;
+    return `途中で止まり、一部を元に戻せませんでした。元の内容は消えていません。もう一度［${SAME_ID_REPAIR_LABEL}］を押すと続きができます（確認するファイル：${error.paths.map(baseName).join("、")}）。${error.message}`;
   }
   return `番号の重なりを直せませんでした。何も変えていません。${error instanceof Error ? error.message : String(error)}`;
 }

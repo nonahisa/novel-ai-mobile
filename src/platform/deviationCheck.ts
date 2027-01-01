@@ -146,7 +146,7 @@ export async function checkEpisodeDeviation(input: DeviationInput, ground: Devia
     }
     const parsed = parseDeviationResult(text);
     if (!parsed) {
-      result.failures.push({ chunk: index + 1, reason: "AI の答えが読めませんでした" });
+      result.failures.push({ chunk: index + 1, reason: "AI の回答を読み込めませんでした" });
       continue;
     }
     // 照らすのは「送ったプロット」。切り落とした先の語句を引いた指摘は、根拠が無い（本体と同じ）

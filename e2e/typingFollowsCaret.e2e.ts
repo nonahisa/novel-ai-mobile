@@ -21,7 +21,7 @@ for (const pane of ["右の欄", "自前のキーボード"] as const) {
       const editor = page.locator("#msEditor");
       await expect(editor).toBeVisible();
       const vertical = await editor.evaluate((el) => getComputedStyle(el).writingMode.startsWith("vertical"));
-      if (vertical !== (orientation === "縦")) await page.getByRole("button", { name: vertical ? "横で書く" : "縦で書く" }).first().click();
+      if (vertical !== (orientation === "縦")) await page.getByRole("button", { name: vertical ? "横書き" : "縦書き" }).first().click();
       const inside = () =>
         editor.evaluate((el) => {
           const [box, caret] = [el.getBoundingClientRect(), el.querySelector(".caret")!.getBoundingClientRect()];

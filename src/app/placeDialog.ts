@@ -17,9 +17,9 @@ export async function choosePlace<Id extends string>(title: string, clouds: read
   const only = clouds.length === 1 ? clouds[0] : undefined;
   for (;;) {
     const first = await ask(
-      `「${title}」の置き場`,
+      `「${title}」の保存先`,
       [
-        { id: "cloud", label: only ? `クラウド（${only.label}）に置く` : "クラウドに置く", primary: true },
+        { id: "cloud", label: only ? `クラウド（${only.label}）に保存` : "クラウドに保存", primary: true },
         { id: "local", label: "この端末だけ" },
       ],
       "やめる",
@@ -27,7 +27,7 @@ export async function choosePlace<Id extends string>(title: string, clouds: read
     );
     if (first !== "cloud") return first === "local" ? "local" : undefined;
     if (only) return only.id;
-    const picked = await ask("どのクラウドに置きますか", clouds, "戻る");
+    const picked = await ask("どのクラウドに保存しますか", clouds, "戻る");
     const cloud = clouds.find((candidate) => candidate.id === picked);
     if (cloud) return cloud.id;
   }

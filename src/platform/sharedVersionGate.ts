@@ -107,7 +107,7 @@ export class LedgerWriteGate {
       const response = await this.fetcher(BODY_TAGS_URL);
       if (!response.ok) return { ok: false, detail: `GitHub が ${response.status} を返しました` };
       const body = (await response.json()) as unknown;
-      if (!Array.isArray(body)) return { ok: false, detail: "GitHub の答えが読めませんでした" };
+      if (!Array.isArray(body)) return { ok: false, detail: "GitHub からの応答を読み込めませんでした" };
       names = body.map((tag) => (tag as { name?: unknown })?.name).filter((n): n is string => typeof n === "string");
     } catch (error) {
       return { ok: false, detail: error instanceof Error ? error.message : String(error) };
@@ -127,7 +127,7 @@ export class LedgerWriteGate {
         allowed: false,
         reason: "unchecked",
         message:
-          "パソコン版の最新のバージョンをまだ確認していないので、設定資料は書き換えません。ネットにつないで同期すると確認します。",
+          "パソコン版の最新のバージョンが未確認のため、設定資料は変更しません。インターネットに接続して同期すると確認します。",
       };
     }
     const shared = parseVersion(this.sharedVersion);

@@ -259,7 +259,7 @@ export async function runExtract(material: ExtractMaterial, call: ModelCall, opt
       }
       const parsed = parseExtractAnswer(text);
       if (!parsed) {
-        failures.push({ label, reason: "AI の答えが読めませんでした" });
+        failures.push({ label, reason: "AI の回答を読み込めませんでした" });
         continue;
       }
       answer = parsed;
@@ -322,9 +322,9 @@ export function extractResultText(outcome: Pick<ExtractOutcome, "proposals" | "r
   const added = outcome.proposals.filter((proposal) => proposal.status === "new").length;
   const updated = outcome.proposals.length - added;
   const head =
-    (outcome.proposals.length === 0 ? "新しい資料も、足せる欄もありませんでした" : [added > 0 ? `新しい資料 ${added}件` : "", updated > 0 ? `今ある資料への追加 ${updated}件` : ""].filter(Boolean).join("・")) +
-    (outcome.rejected > 0 ? `（本文と合わないなどの ${outcome.rejected}件は外しました）` : "");
-  const failed = outcome.failures.length > 0 ? `。${outcome.total}か所のうち${outcome.failures.length}か所は AI に見てもらえませんでした（${outcome.failures.map((failure) => failure.label).join("・")}）：${reasons}` : "";
-  const rest = outcome.unsent.length > 0 ? `。${outcome.unsent.length}か所はまだ頼んでいません` : "";
+    (outcome.proposals.length === 0 ? "新しい資料も、追加できる項目もありませんでした" : [added > 0 ? `新しい資料 ${added}件` : "", updated > 0 ? `今ある資料への追加 ${updated}件` : ""].filter(Boolean).join("・")) +
+    (outcome.rejected > 0 ? `（本文と合わないなどの ${outcome.rejected}件は除外しました）` : "");
+  const failed = outcome.failures.length > 0 ? `。${outcome.total}か所のうち${outcome.failures.length}か所は AI で処理できませんでした（${outcome.failures.map((failure) => failure.label).join("・")}）：${reasons}` : "";
+  const rest = outcome.unsent.length > 0 ? `。${outcome.unsent.length}か所は未処理です` : "";
   return head + failed + rest;
 }

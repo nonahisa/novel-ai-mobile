@@ -70,7 +70,7 @@ export async function saveChapter(store: FileStore, plan: ChapterPlan, name: str
     if (!(error instanceof FileNotFoundError)) throw error;
   }
   const unchanged = plan.before === null ? now === null : now !== null && sameBytes(now, plan.before);
-  if (!unchanged) throw new Error(`${CHAPTERS_FILE} が外で変わったので、書きませんでした。もう一度開いてください`);
+  if (!unchanged) throw new Error(`${CHAPTERS_FILE} がほかのアプリや端末で変更されたため、保存しませんでした。もう一度開いてください`);
   if (plan.before === null) {
     await store.createDirectory(plan.path.slice(0, plan.path.lastIndexOf("/")));
     await store.writeFile(plan.path, bytes, { mode: "create" });
@@ -84,7 +84,7 @@ export async function saveChapter(store: FileStore, plan: ChapterPlan, name: str
     const written = await writeTextFilePreservingFormat(store, plan.path, text, original, original.hash);
     if (!written.ok) {
       if (written.reason === "modified_externally") throw new FileChangedError(plan.path);
-      throw new Error(`${CHAPTERS_FILE} に書けませんでした${written.detail ? `（${written.detail}）` : ""}`);
+      throw new Error(`${CHAPTERS_FILE} を保存できませんでした${written.detail ? `（${written.detail}）` : ""}`);
     }
   }
   return plan.current !== undefined ? "renamed" : "added";

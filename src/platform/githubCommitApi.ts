@@ -118,21 +118,21 @@ export type PushResult =
 export function nextAction(kind: ApiFailureKind): string {
   switch (kind) {
     case "offline":
-      return "ネットにつながってから、もう一度［保存・同期］を押してください。";
+      return "インターネットに接続してから、もう一度［保存・同期］を押してください。";
     case "sign_in_again":
       return "GitHub にサインインし直してください。";
     case "no_access":
-      return "この作品のリポジトリに書き込めません。リポジトリの名前と、サインインした GitHub のアカウントを確かめてください。";
+      return "この作品のリポジトリに書き込めません。リポジトリの名前と、サインインした GitHub のアカウントを確認してください。";
     case "rate_limited":
-      return "GitHub の回数の上限に当たりました。しばらく待ってから、もう一度押してください。";
+      return "GitHub の利用回数の上限に達しました。しばらく待ってから、もう一度お試しください。";
     case "server":
-      return "GitHub の側で不具合が起きています。しばらく待ってから、もう一度押してください。";
+      return "GitHub で障害が発生しています。しばらく待ってから、もう一度お試しください。";
     case "hash_mismatch":
-      return "送った原稿と、GitHub に届いた原稿が一致しませんでした。送るのを止めました。原稿はこの端末に残っています。";
+      return "送信した原稿と、GitHub に届いた原稿が一致しませんでした。送信を中止しました。原稿はこの端末に残っています。";
     case "bad_change":
       return "送れない名前のファイルがあります。送るのを止めました。";
     default:
-      return "送れませんでした。もう一度押しても同じなら、作者のパソコンで確かめてください。";
+      return "送信できませんでした。もう一度試しても同じなら、作者のパソコンで確認してください。";
   }
 }
 

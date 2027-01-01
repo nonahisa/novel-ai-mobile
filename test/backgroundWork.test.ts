@@ -23,7 +23,7 @@ describe("裏でも続ける", () => {
       return "済み";
     });
     expect(result).toBe("済み");
-    expect(log).toEqual(["start 誤字脱字（2話） AI に見せています（0/2） 2", "update AI に見せています（1/2） 1/2", "update AI に見せています（2/2） 2/2", "stop"]);
+    expect(log).toEqual(["start 誤字脱字（2話） AI が処理しています（0/2） 2", "update AI が処理しています（1/2） 1/2", "update AI が処理しています（2/2） 2/2", "stop"]);
   });
   test("失敗しても止める（通知を残さない）", async () => {
     const { work, log } = recording();

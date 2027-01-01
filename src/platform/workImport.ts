@@ -109,11 +109,11 @@ export type CloneFn = (input: {
  */
 export function progressLabel(phase: string, loaded: number, total?: number): string {
   const name = /receiving/i.test(phase)
-    ? "受け取り"
+    ? "受信"
     : /resolving/i.test(phase)
       ? "組み立て"
       : /workdir/i.test(phase)
-        ? "ファイルを置く"
+        ? "ファイルを保存"
         : "準備";
   if (total && total > 0) return `${name} ${Math.min(100, Math.floor((loaded / total) * 100))}%`;
   return loaded > 0 ? `${name} ${loaded}` : name;
@@ -247,9 +247,9 @@ async function takeWork(input: ImportInput, kept: string[]): Promise<ImportOutco
     const carried = await carryLocalEdits(backend, dir, `${base}/${making}`, seen);
     // 半端な物を隠し名へ退けてから出す。出せなければ元へ戻す（戻せなければ、次に起こしたとき・取り寄せるときに戻す）
     const aside = `${base}/${asideName}`;
-    if (!(await moveInTurn(backend, dir, aside))) throw new Error("前の物を退けられませんでした");
+    if (!(await moveInTurn(backend, dir, aside))) throw new Error("前のフォルダーを移動できませんでした");
     try {
-      if (!(await moveInTurn(backend, `${base}/${making}`, dir))) throw new Error("同じ名前の物が置かれたので、入れ替えていません");
+      if (!(await moveInTurn(backend, `${base}/${making}`, dir))) throw new Error("同じ名前のフォルダーが作られたため、入れ替えていません");
     } catch (error) {
       await moveInTurn(backend, aside, dir).catch(() => undefined);
       throw error;
@@ -295,14 +295,14 @@ let moves: Promise<unknown> = Promise.resolve();
  */
 function moveInTurn(backend: GitFsBackend, from: string, to: string): Promise<boolean> {
   const step = async () => {
-    if (!backend.renameDirectory) throw new Error("名前を替えられない置き場です");
+    if (!backend.renameDirectory) throw new Error("名前を変えられない保存先です");
     if (await backend.stat(to)) return false;
     await backend.renameDirectory(from, to);
     return true;
   };
   const before = moves;
   const run = Promise.race([before.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 10_000))]).then((free) => {
-    if (!free) throw new Error("前の入れ替えが終わりません。アプリを起こし直してから、もう一度押してください");
+    if (!free) throw new Error("前回の入れ替えが終わりません。アプリを再起動してから、もう一度お試しください");
     return step();
   });
   // 並ぶのは、前の物が本当に終わったあと（上限で投げても、列は空けない）

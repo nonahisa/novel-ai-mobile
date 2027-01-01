@@ -246,7 +246,7 @@ test.describe("誤字脱字", () => {
     await expect(page.locator(".pick-list input:checked")).toHaveCount(2);
 
     await page.evaluate(() => (location.hash = `#/synopsis/${encodeURIComponent("灯台守_確認用")}/${encodeURIComponent("本文/第3話 霧笛.txt")}`));
-    await expect(page.locator("#typoSlot")).toContainText("競合が残っている話には AI を当てません");
+    await expect(page.locator("#typoSlot")).toContainText("競合が残っている話は、AI の処理の対象外です");
   });
 
   test("競合が残っていないかを調べられなければ、始めずに止める（「競合なし」とみなして AI に当てない。引継ぎ書 392章）", async ({ page }) => {
@@ -313,7 +313,7 @@ test.describe("誤字脱字", () => {
     await page.locator("#pickDone").click();
     await page.locator("#typoRun").click();
     await page.locator('[data-answer="yes"]').click();
-    await expect(page.locator("#typoPaused")).toContainText("裏に回したので「第2話");
+    await expect(page.locator("#typoPaused")).toContainText("アプリがバックグラウンドに移ったため、「第2話");
     await expect(page.locator("#typoPaused")).toContainText("続きを実行しますか");
     expect(bodies).toHaveLength(1);
     await expect(page.locator(".estimate")).toContainText("2話（第2話");
@@ -426,7 +426,7 @@ test.describe("誤字脱字", () => {
       return `#/typo/${encodeURIComponent(root)}/${encodeURIComponent(entry.dataset.checkPath!.slice(root.length + 1))}`;
     });
     await page.evaluate((hash) => (location.hash = hash), href);
-    await expect(page.locator("#typoProblem")).toHaveText("誤字脱字に使う AI がまだありません");
+    await expect(page.locator("#typoProblem")).toHaveText("誤字脱字に使う AI が登録されていません");
     await expect(page.locator("#typoRun")).toHaveCount(0);
     await expect(page.locator('[data-screen="ai"]')).toBeVisible();
   });

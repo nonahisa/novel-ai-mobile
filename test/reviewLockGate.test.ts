@@ -51,7 +51,7 @@ describe("書き込み口の関所", () => {
     expect(result).toMatchObject({ ok: false, reason: "review_locked" });
     if (result.ok) return;
     expect(result.detail).toBe(reviewLockRefusal("第1話 手紙.txt", reviewLockDetail({ editorLogin: "henshu", since: SINCE }, NOW)));
-    expect(result.detail).toContain("［校閲の鍵を外す］");
+    expect(result.detail).toContain("［校閲中の解除］");
     expect(result.detail).not.toContain("Henshu Taro");
     expect(await read()).toBe(BODY);
   });
@@ -80,7 +80,7 @@ describe("書き込み口の関所", () => {
 
     const throwing = await setup({ locks: [lockLine()] });
     setBodyWriteGuard(async () => {
-      throw new Error("読めない");
+      throw new Error("読み込めない");
     });
     expect(await save(throwing.store, throwing.path, "兄から\n")).toMatchObject({ ok: true });
   });

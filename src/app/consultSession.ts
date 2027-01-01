@@ -78,7 +78,7 @@ export class ConsultSession {
       this.exchanges = [...(await this.history.load()), ...this.unsaved];
       this.historyProblem = undefined;
     } catch (error) {
-      this.historyProblem = error instanceof Error ? error.message : "これまでの相談を読めませんでした";
+      this.historyProblem = error instanceof Error ? error.message : "これまでの相談を読み込めませんでした";
     }
     this.loaded = true;
     this.changed();
@@ -117,7 +117,7 @@ export class ConsultSession {
       this.draft = this.typed;
       if (result.historyError !== undefined) {
         this.unsaved.push(answered);
-        this.failure = "答えを端末に残せませんでした。アプリを閉じると、このやり取りは消えます";
+        this.failure = "回答を端末に保存できませんでした。アプリを閉じると、この会話は消えます";
       }
     } else {
       if (result.kind === "failed") this.failure = result.message;

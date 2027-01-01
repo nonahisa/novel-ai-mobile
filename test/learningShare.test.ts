@@ -124,9 +124,9 @@ describe("送る前の確かめ", () => {
     ["人の一覧が空", { people: [] }, "unknown"],
     ["人の一覧の形が違う", { people: {} }, "unknown"],
     ["招待の一覧の形が違う", { invited: {} }, "unknown"],
-    ["リポジトリを読めない", { status: { repo: 404 } }, "unknown"],
-    ["人の一覧を読めない", { status: { people: 403 } }, "unknown"],
-    ["招待を読めない", { status: { invited: 500 } }, "unknown"],
+    ["リポジトリを読み込めない", { status: { repo: 404 } }, "unknown"],
+    ["人の一覧を読み込めない", { status: { people: 403 } }, "unknown"],
+    ["招待を読み込めない", { status: { invited: 500 } }, "unknown"],
   ])("%s", async (_, answers, expected) => expect((await ask(answers)).result).toBe(expected));
 
   test("名前を替えた写し（前の名前でつないだまま）も、通信できないときも送らない", async () => {
@@ -225,22 +225,22 @@ describe("受信", () => {
     const story = `作品A/${STORY}`;
     const learned = `作品A/${THEIRS}`;
     const { gh, write, fetch, read } = await setup({ [story]: "一\n", "作品A/.aiwriter/config.json": "{}\n", [learned]: copy(PC), "作品B/.aiwriter/config.json": "{}\n" });
-    await write(story, "こちらの直し\n");
+    await write(story, "この端末の直し\n");
     await gh.commitFiles({ [learned]: copy(PC, 3) });
     expect(await fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 0, kept: 1 });
     expect(await read(learned)).toBe(copy(PC, 3));
-    expect(await read(story)).toBe("こちらの直し\n");
+    expect(await read(story)).toBe("この端末の直し\n");
   });
 
   test("受信の最中に写しが書き換わっても、原稿の受信は止めない", async () => {
     const { gh, fs, write, fetchHead, read, store } = await setup();
-    await gh.commitFiles({ [THEIRS]: copy(PC, 3), [STORY]: "あちらの直し\n" });
+    await gh.commitFiles({ [THEIRS]: copy(PC, 3), [STORY]: "GitHubの直し\n" });
     await fetchHead();
     const input = { fs, dir: DIR, store, storeDir: `works/${WORK}` };
     const plan = await planIncoming(input);
     await write(THEIRS, "途中で変わった");
     expect(await integrateIncoming({ ...input, plan })).toMatchObject({ kind: "integrated", taken: [STORY] });
-    expect(await read(STORY)).toBe("あちらの直し\n");
+    expect(await read(STORY)).toBe("GitHubの直し\n");
     expect(await collectChanges(fs, DIR)).toEqual([]);
   });
 
@@ -250,7 +250,7 @@ describe("受信", () => {
     await write(STORY, "二\n");
     await push(MINE);
     await write(MINE, copy(ME, 7));
-    await write(THEIRS, "こちらで変わった");
+    await write(THEIRS, "この端末で変わった");
     await gh.commitFiles({ [THEIRS]: copy(PC, 2), [MINE]: null });
     await fetchHead();
     expect((await planIncoming({ fs, dir: DIR })).conflicts).toEqual([]);

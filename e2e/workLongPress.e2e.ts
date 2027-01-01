@@ -173,7 +173,7 @@ test("作品の設定 → 形式・ジャンル：ジャンルの所で［すべ
   await page.locator(".dialog-choices button", { hasText: "作品の設定" }).click();
   await page.locator(".dialog-choices button", { hasText: "形式・ジャンル" }).click();
   await page.locator(".dialog-choices button", { hasText: /^短編/ }).first().click();
-  await page.locator('.dialog-choices [data-answer="no"]', { hasText: "すべてやめる" }).click();
+  await page.locator('.dialog-choices [data-answer="no"]', { hasText: "すべて取り消す" }).click();
   expect(await readFakeFile(page, "灯台守_確認用/設定/plot.md")).toBeUndefined();
 });
 

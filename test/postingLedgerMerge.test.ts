@@ -84,7 +84,7 @@ async function sweep(gaps: string[][], kinds: Op["kind"][], theirDepth: number, 
       const known = await followStories(paths, { base: from, theirs: to, read: async (oid) => oid });
       const follow: FollowStory = hidden ? (path) => (from.get(path) === to.get(path) ? path : undefined) : known;
       for (const [ourName, ours] of ourSides) {
-        const label = `済み ${done.join("")}｜あちら ${theirName}｜こちら ${ourName}`;
+        const label = `済み ${done.join("")}｜GitHub ${theirName}｜この端末 ${ourName}`;
         found.checked++;
         const merged = mergePostingLedgers({ path: PATH, base: b, ours: ledger(ours.posts), theirs: ledger(theirs.posts), follow });
         if (merged === undefined) { found.asked++; continue; }
@@ -110,8 +110,8 @@ async function sweep(gaps: string[][], kinds: Op["kind"][], theirDepth: number, 
         const published = new Set([...ours.published, ...theirs.published]);
         // あちらの記録に在った番号は、1つも消えない。こちらの番号も、話の行き先が分かるなら消えない
         const numbers = new Set(read.posts.map((one) => one.siteEpisodeId));
-        for (const one of theirs.posts) if (!numbers.has(one.siteEpisodeId)) found.numbers.push(`${label}｜あちらの ${one.episodePath}`);
-        if (!hidden && look === "" && !theirName.includes("edit")) for (const name of ours.published) if (theirs.stories.includes(name) && !numbers.has(about(name).siteEpisodeId)) found.numbers.push(`${label}｜こちらの ${name}`);
+        for (const one of theirs.posts) if (!numbers.has(one.siteEpisodeId)) found.numbers.push(`${label}｜GitHubの ${one.episodePath}`);
+        if (!hidden && look === "" && !theirName.includes("edit")) for (const name of ours.published) if (theirs.stories.includes(name) && !numbers.has(about(name).siteEpisodeId)) found.numbers.push(`${label}｜この端末の ${name}`);
         theirs.stories.forEach((name, at) => {
           const target = { episodePath: file(at + 1) };
           const marked = isPosted(read, target, SITE);
@@ -234,10 +234,10 @@ describe("両方の印を残す", () => {
     return text === undefined ? undefined : JSON.parse(text);
   };
   test("別々の話に付けた印は、番号も本文の印もそのまま両方残る。あちらの知らない欄も", () => {
-    const theirs = ledger([post(1, 1, { siteEpisodeId: "11" }), post(2, 4, { siteEpisodeId: "22" })], { futureField: "あちら" });
+    const theirs = ledger([post(1, 1, { siteEpisodeId: "11" }), post(2, 4, { siteEpisodeId: "22" })], { futureField: "GitHub" });
     const merged = merge(ledger([post(1, 1), post(3, 5, { bodyHash: "a".repeat(64) })]), theirs);
     expect(merged.posts).toEqual([post(1, 1, { siteEpisodeId: "11" }), post(2, 4, { siteEpisodeId: "22" }), post(3, 5, { bodyHash: "a".repeat(64) })]);
-    expect(merged.futureField).toBe("あちら");
+    expect(merged.futureField).toBe("GitHub");
   });
   test("行き先の分からない印：こちらの印からは番号と本文の印を外す。あちらの印の番号は残す。どちらも、次の話の根拠にしない。ほかのサイトの印は変えない", () => {
     const note = { ...post(1, 1), site: "note" };

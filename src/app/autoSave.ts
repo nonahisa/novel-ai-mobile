@@ -38,7 +38,7 @@ import {
  * 状態を返し、変わったら知らせるだけ。画面には載せない（作品の画面がまだ無い）。
  */
 
-export type AutoSaveStatus = "保存済み" | "保存待ち" | "外で変わりました";
+export type AutoSaveStatus = "保存済み" | "保存待ち" | "ほかのアプリや端末で変更されました";
 
 export const AUTO_SAVE_DELAY_MS = 2000;
 
@@ -136,7 +136,7 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
   let writing: string | undefined;
   // 書いているあいだに前の字へ戻した（取り消し）ときは、ファイルが別の字に替わるところなので「保存済み」と言わない（引継ぎ書 395章）
   const status = (): AutoSaveStatus =>
-    stopped ? "外で変わりました" : draft === savedText && (writing === undefined || writing === draft) ? "保存済み" : "保存待ち";
+    stopped ? "ほかのアプリや端末で変更されました" : draft === savedText && (writing === undefined || writing === draft) ? "保存済み" : "保存待ち";
   let lastStatus = status();
 
   function emit(): void {
@@ -285,9 +285,9 @@ export function createAutoSave(options: AutoSaveOptions): AutoSave {
 export function failureMessage(failure: AutoSaveFailure): string {
   const head =
     failure.reason === "encoding_error"
-      ? "Shift_JIS の原稿に書けない字があるので、保存していません"
+      ? "Shift_JIS の原稿に保存できない文字があるため、保存していません"
       : failure.reason === "conflict_markers"
-        ? "競合の印（<<<<<<< など）があるので、保存していません"
+        ? "競合の印（<<<<<<< など）があるため、保存していません"
         : "保存できませんでした";
   return [head, failure.detail, "書きかけは残っています"].filter((line): line is string => !!line).join("\n");
 }

@@ -75,7 +75,7 @@ export async function checkEpisodeResolutions(input: TypoCheckInput, label: stri
     }
     const parsed = parseForeshadowResolveResult(text);
     if (!parsed) {
-      result.failures.push({ chunk: index + 1, reason: "AI の答えが読めませんでした" });
+      result.failures.push({ chunk: index + 1, reason: "AI の回答を読み込めませんでした" });
       continue;
     }
     const checked = validateForeshadowResolutions(parsed, chunk, targets);
@@ -101,8 +101,8 @@ export async function checkEpisodeResolutions(input: TypoCheckInput, label: stri
         ...(item.note ? { explanation: item.note } : {}),
         confidence: "medium",
         compare: [
-          { label: `張った所（${chapterText(record.plantedChapter)}）`, text: record.plantedQuote || record.note || record.label },
-          { label: `回収した所（${chapterText(item.chapter)}）`, text: item.quote },
+          { label: `伏線の箇所（${chapterText(record.plantedChapter)}）`, text: record.plantedQuote || record.note || record.label },
+          { label: `回収の箇所（${chapterText(item.chapter)}）`, text: item.quote },
         ],
         resolution: { id: record.id, label: record.label, chapter: item.chapter, quote: item.quote },
       });

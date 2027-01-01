@@ -32,13 +32,13 @@ export async function buildUnsentExport(fs: GitFs, root: string, title: string, 
   const changes = await collectChanges(fs, dir, await readTouched(fs, dir));
   if (changes.length === 0) return { kind: "none" };
   const outside = changesOutsideLedger(changes.map((change) => change.path));
-  if (outside.length > 0) return { kind: "refused", reason: `提案のほかに変わったファイルが ${outside.length} つあるので外せません（${outside[0]}）` };
+  if (outside.length > 0) return { kind: "refused", reason: `提案のほかに変わったファイルが ${outside.length} つあるため外せません（${outside[0]}）` };
   const head = await git.resolveRef({ fs, dir, ref: "HEAD" });
   const readable: string[] = [];
   const raw: string[] = [];
   let proposals = 0;
   for (const change of changes) {
-    if ("deleted" in change) return { kind: "refused", reason: `消えたファイルがあるので外せません（${change.path}）` };
+    if ("deleted" in change) return { kind: "refused", reason: `消えたファイルがあるため外せません（${change.path}）` };
     let added: string[];
     try {
       const after = decode(change.bytes);
@@ -48,7 +48,7 @@ export async function buildUnsentExport(fs: GitFs, root: string, title: string, 
         .catch(() => new Uint8Array());
       added = change.path.endsWith(".jsonl") ? newLines(decode(before), after) : after.split("\n");
     } catch {
-      return { kind: "refused", reason: `書き出せないファイルがあるので外せません（${change.path}）` };
+      return { kind: "refused", reason: `書き出せないファイルがあるため外せません（${change.path}）` };
     }
     raw.push(`【${change.path}】`, ...added, "");
     if (change.path !== EDITOR_PROPOSALS_PATH) continue;
@@ -58,16 +58,16 @@ export async function buildUnsentExport(fs: GitFs, root: string, title: string, 
       readable.push(
         `${proposals}. ${line.file} ${line.line}行目`,
         `   その行：${line.original}`,
-        ...(line.suggestion === "" || line.suggestion === line.target ? [`   意見のある所：${line.target}`] : [`   直す所：${line.target}`, `   直した案：${line.suggestion}`]),
+        ...(line.suggestion === "" || line.suggestion === line.target ? [`   意見のある箇所：${line.target}`] : [`   直す箇所：${line.target}`, `   直した案：${line.suggestion}`]),
         ...(line.reason ? [`   理由・意見：${line.reason}`] : []),
         ""
       );
     }
   }
   const body = [
-    `「${title}」の、作者へ送っていない提案・メモ（${proposals}件）`,
+    `「${title}」の、作者へ未送信の提案・メモ（${proposals}件）`,
     "",
-    ...(readable.length > 0 ? readable : ["（提案・メモはありません。下は、送っていない記録だけです）", ""]),
+    ...(readable.length > 0 ? readable : ["（提案・メモはありません。下は、未送信の記録だけです）", ""]),
     "――― ここから下は、アプリの記録の行そのままです ―――",
     "",
     ...raw,
@@ -96,5 +96,5 @@ export function unsentExportName(title: string, now: Date): string {
   const two = (n: number) => String(n).padStart(2, "0");
   const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
   const safe = [...title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "")].slice(0, 40).join("").trim() || "作品";
-  return `送っていない提案_${safe}_${stamp}.txt`;
+  return `未送信の提案_${safe}_${stamp}.txt`;
 }

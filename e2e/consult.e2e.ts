@@ -101,7 +101,7 @@ test("［…］から：選んだ所だけを送り、料金の確認は始め�
 
   await ask(page, "動かない理由、伝わりますか？");
   await expect(paid(page)).toContainText("AIへの相談を実行しますか");
-  await expect(paid(page)).toContainText("本文・資料・これまでのやり取り");
+  await expect(paid(page)).toContainText("本文・資料・これまでの会話");
   await shot(page, "1_料金の確認");
   await paid(page).locator('[data-answer="no"]').click();
   expect(bodies).toHaveLength(0);
@@ -171,7 +171,7 @@ test("［送る物］：中身と字数が見え、印を外した物は送ら�
   await expect(page.locator(".consult-part-name")).toHaveText(["この話の本文", "プロット", "登場人物の名前", "設定資料ミナト", "質問", "AI への頼み方"]);
   await shot(page, "3_送る物");
   // あらすじの台帳が無いのは「読めなかった」ではない
-  await expect(page.locator(".consult-sheet")).not.toContainText("読めなかった");
+  await expect(page.locator(".consult-sheet")).not.toContainText("読み込めなかった");
   await page.locator('[data-consult-part="plot"]').click();
   await expect(page.locator('[data-consult-part="plot"]')).not.toBeChecked();
   await page.locator('[data-consult-part="settings"]').click();
@@ -193,7 +193,7 @@ test("途中で切れた答えは見せず、訳を出して問いを欄に残�
   await openEpisode(page);
   await openFromMore(page);
   await ask(page, "伝わりますか？", true);
-  await expect(page.locator("#consultNote")).toHaveText("AI の答えが途中で切れました");
+  await expect(page.locator("#consultNote")).toHaveText("AI の回答が途中で終了しました");
   await expect(page.locator("#consultList")).not.toContainText("途中までの");
   await expect(input(page)).toHaveValue("伝わりますか？");
   expect(await listFakeFiles(page, ".novelai-consult/")).toEqual([]);
@@ -404,7 +404,7 @@ test("控えが壊れていれば送らず、訳を出す。書き直しもし�
   }, kept!);
   await openEpisode(page, `${ROOT}/本文/第5話 朝.txt`);
   await openFromMore(page);
-  await expect(page.locator("#consultNote")).toContainText("記録が壊れています");
+  await expect(page.locator("#consultNote")).toContainText("記録が破損しています");
   await input(page).fill("二");
   await expect(send(page)).toBeDisabled();
   expect(bodies).toHaveLength(1);

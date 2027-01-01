@@ -64,17 +64,17 @@ describe("checkLocalAi（つながるかの確かめ。本文は送らない）"
       return new Response(JSON.stringify({ data: [{ id: "m1" }] }));
     });
     expect(asked).toEqual(["https://a.tail1.ts.net/api/tags", "https://a.tail1.ts.net:8443/v1/models"]);
-    expect(localAiCheckText(ollama)).toBe("つながりました（モデル 2個）");
-    expect(localAiCheckText(lm)).toBe("つながりました（モデル 1個）");
+    expect(localAiCheckText(ollama)).toBe("接続しました（モデル 2個）");
+    expect(localAiCheckText(lm)).toBe("接続しました（モデル 1個）");
   });
 
   it("つながらない・返事がおかしいときは、パソコンと Tailscale と住所を確かめるよう言う", async () => {
     const off = await checkLocalAi({ kind: "ollama", url: "https://a.tail1.ts.net" }, async () => {
       throw new Error("つながらない");
     });
-    expect(localAiCheckText(off)).toBe("つながりませんでした。パソコンと Tailscale がついているか、住所を確かめてください");
+    expect(localAiCheckText(off)).toBe("接続できませんでした。パソコンと Tailscale が起動しているか、アドレスが正しいかを確認してください");
     expect(localAiCheckText(await checkLocalAi({ kind: "ollama", url: "https://a.tail1.ts.net" }, reply({}, 502)))).toBe(
-      "つながりませんでした。パソコンと Tailscale がついているか、住所を確かめてください"
+      "接続できませんでした。パソコンと Tailscale が起動しているか、アドレスが正しいかを確認してください"
     );
   });
 });

@@ -169,5 +169,5 @@ it("［採る］で本文は直ったのに記録を書けなかった：もう�
   expect((await readEditorProposals(env.store, WORK)).find((view) => view.id === id)?.status).toBe("accepted");
   // 記録できたら覚えを消す（本文が変わったあとの［採る］は、今までどおり断る）
   expect(await env.accept(id)).not.toBe("applied");
-  expect(decisionFailedText(WORK, id)).toBe("採否を書けませんでした");
+  expect(decisionFailedText(WORK, id)).toBe("採否を保存できませんでした");
 });

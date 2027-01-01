@@ -66,6 +66,6 @@ describe("loadUsableAis", () => {
     expect(await ais.caller("ollama", "gemma3")).toBeTypeOf("function");
     expect(asked).toEqual(["https://pc.tail1.ts.net/gemma3"]);
     const down = await loadUsableAis({ vault: vaultWith({}), machines: [{ kind: "ollama", url: "https://pc.tail1.ts.net" }], localModels: async () => { throw new Error("x"); } });
-    expect(await down.models("ollama")).toEqual({ ok: false, message: "パソコンからモデルの一覧を読めませんでした。パソコンと Tailscale がついているかを確かめてください" });
+    expect(await down.models("ollama")).toEqual({ ok: false, message: "パソコンからモデルの一覧を読み込めませんでした。パソコンと Tailscale が起動しているかを確認してください" });
   });
 });

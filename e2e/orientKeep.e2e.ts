@@ -195,7 +195,7 @@ for (const [kind, name] of [
       await compose(page, "あい");
       await page.locator("#orientToggle").click();
       await expect(page.locator("#msEditor")).toHaveClass(/horizontal/);
-      await expect(page.locator("#orientToggle")).toHaveText("縦で書く");
+      await expect(page.locator("#orientToggle")).toHaveText("縦書き");
       await expect.poll(() => paneText(page, kind)).toBe(LONG.slice(0, MIDDLE) + "あい" + LONG.slice(MIDDLE));
       await expect.poll(() => caretIndex(page, kind)).toEqual([MIDDLE + 2, MIDDLE + 2]);
       await expect.poll(() => readFakeFile(page, EPISODE), { timeout: 10_000 }).toBe(LONG.slice(0, MIDDLE) + "あい" + LONG.slice(MIDDLE));

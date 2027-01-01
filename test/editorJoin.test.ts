@@ -54,7 +54,7 @@ describe("招待から作品を追加", () => {
     expect(calls.findIndex((c) => c.method === "PATCH")).toBeGreaterThan(-1);
     expect(cloned.map((line) => line.replace(/^\/\.novelai-importing-\S+/, "（仕上げる場所）"))).toEqual(["（仕上げる場所） https://github.com/nonahisa/kiteki-henshu_kakuninyou.git"]);
     expect([...readEditorWorks(storage)]).toEqual(["kiteki-henshu_kakuninyou"]);
-    expect(joinResultText(result)).toBe("編集部として作品を受け取りました");
+    expect(joinResultText(result)).toBe("編集部として作品を受信しました");
   });
 
   it("招待が無く、読めもしなければ取り寄せない。覚えない", async () => {

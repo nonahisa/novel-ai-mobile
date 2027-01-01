@@ -19,7 +19,7 @@ describe("やり取りの並び", () => {
   it("待っている問いと、答えの字は、そのままの字として出す（タグにしない）", () => {
     const html = renderConsultList([{ at: 1, place: "a", question: "<b>", reply: "<img src=x>" }], { question: "<i>", place: "a", quote: "<u>" }, "a");
     expect(html).not.toMatch(/<(b|i|u|img)[ >]/);
-    expect(html).toContain("AI の答えを待っています");
+    expect(html).toContain("AI の回答を待っています");
   });
 });
 
@@ -50,9 +50,9 @@ describe("送る物", () => {
   });
   it("選んでいれば「選んだ所」。読めなかった物は黙って減らさず名前を出す", () => {
     const html = render([...CONSULT_GROUND_PARTS], { selection: "灯り" });
-    expect(html).toContain("選んだ所");
+    expect(html).toContain("選択箇所");
     expect(html).not.toContain("この話の本文");
-    expect(html).toContain("読めなかったので送らない物：chapter_synopses.json");
+    expect(html).toContain("読み込めなかったため送信しない資料：chapter_synopses.json");
   });
 });
 
@@ -66,8 +66,8 @@ describe("字数・AI の名前・失敗の訳", () => {
     expect(consultAiName({ displayName: "Ollama（mypc.ts.net）", local: true })).toBe("Ollama（mypc.ts.net）");
   });
   it("入りきらないときだけ、送る物を減らす道を足す", () => {
-    expect(consultFailureText("この相談はモデルの文脈に入りきりません")).toContain("［送る物］の印を外すと");
-    expect(consultFailureText("AI の答えが空でした")).toBe("AI の答えが空でした");
+    expect(consultFailureText("この相談はモデルの文脈の上限を超えています")).toContain("［送信する内容］の選択を外すと");
+    expect(consultFailureText("AI から回答がありませんでした")).toBe("AI から回答がありませんでした");
   });
 });
 

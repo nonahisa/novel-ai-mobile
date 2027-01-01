@@ -111,14 +111,14 @@ describe("失敗を書き足す係", () => {
     const io = memoryIo(formatFailureRecord(at(1), "とても古い", []));
     let now = at(28, 12);
     const log = createFailureLog(io, () => now);
-    await log.note("同期", new Error("つながりません"));
+    await log.note("同期", new Error("接続できません"));
     now = at(28, 12, 1);
-    await log.note("保存", "書けませんでした", { 種別: "path_conflict" });
+    await log.note("保存", "保存できませんでした", { 種別: "path_conflict" });
     const text = io.text()!;
     expect(text).not.toContain("とても古い");
     expect(text).toBe(
-      "[2026-11-28 12:00:00] --- 同期 ---\n  種別: Error\n  詳細: つながりません\n" +
-        "[2026-11-28 12:01:00] --- 保存 ---\n  種別: path_conflict\n  詳細: 書けませんでした\n",
+      "[2026-11-28 12:00:00] --- 同期 ---\n  種別: Error\n  詳細: 接続できません\n" +
+        "[2026-11-28 12:01:00] --- 保存 ---\n  種別: path_conflict\n  詳細: 保存できませんでした\n",
     );
   });
 
@@ -140,7 +140,7 @@ describe("失敗を書き足す係", () => {
     const log = createFailureLog(
       {
         read: async () => {
-          throw new Error("読めない");
+          throw new Error("読み込めない");
         },
         write: async () => {
           throw new Error("書けない");

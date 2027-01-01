@@ -89,7 +89,7 @@ async function openReport(page: Page): Promise<void> {
     page,
     "/DATA/failure-log/actions.log",
     // 作品の題（config の workTitle）も、フォルダー名も、人物の別名も出す
-    failureRecord(anHourAgo, "保存", [["種別", "path_conflict"], ["詳細", "灯台守_確認用/本文/第1話 手紙.txt（灯台守の手紙_確認用）で汐ちゃんと汐里の場面が書けませんでした"]]) +
+    failureRecord(anHourAgo, "保存", [["種別", "path_conflict"], ["詳細", "灯台守_確認用/本文/第1話 手紙.txt（灯台守の手紙_確認用）で汐ちゃんと汐里の場面が保存できませんでした"]]) +
       failureRecord(anHourAgo, "同期（送る）", [["種別", "offline"]]),
   );
   await page.goto("/#/other");
@@ -149,7 +149,7 @@ test.describe("障害報告用の記録", () => {
     await page.locator("#reportMake").click();
     const id = /NAI-\d{8}-[a-z0-9]{4}/.exec((await page.locator("#reportId").textContent()) ?? "")![0];
     await page.locator("#reportDiscord").click();
-    await expect(page.locator("#reportWhere")).toHaveText(`Documents › 小説執筆 に ${id}.md を置きました`);
+    await expect(page.locator("#reportWhere")).toHaveText(`Documents › 小説執筆 に ${id}.md を保存しました`);
     await expect(page.locator(".report-steps li")).toHaveCount(5);
     await expect(page.locator("#reportShareWarn")).toHaveCount(0);
     await expect(page.locator("#reportChannel")).toHaveAttribute("href", CHANNEL);

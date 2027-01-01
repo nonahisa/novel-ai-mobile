@@ -115,9 +115,9 @@ export function restoredText(count: { restored: number; failed: number; later: n
   return [
     `${count.restored}件を戻しました`,
     ...(count.failed > 0 ? [`${count.failed}件は戻せませんでした`] : []),
-    ...(count.later > 0 ? [`${count.later}件は［あとで］なので戻していません`] : []),
-    ...(count.stuck > 0 ? [`${count.stuck}件は、端末に残っている中身を読めないか書けないので、戻していません。もう一度押してください`] : []),
-    ...(unsent ? ["まだ送信していない変更があります"] : []),
+    ...(count.later > 0 ? [`${count.later}件は［あとで］を選んだため、復元していません`] : []),
+    ...(count.stuck > 0 ? [`${count.stuck}件は、端末に残っている内容を読み込めないか保存できないため、復元していません。もう一度お試しください`] : []),
+    ...(unsent ? ["未送信の変更があります"] : []),
   ].join("。");
 }
 

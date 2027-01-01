@@ -169,7 +169,7 @@ describe("この端末の字数の記録：在るのに読めない", () => {
     const broken = { on: false };
     const readFile = made.store.readFile.bind(made.store);
     made.store.readFile = async (path) => {
-      if (broken.on && path === STATS) throw new Error("読めない（作り物）");
+      if (broken.on && path === STATS) throw new Error("読み込めない（作り物）");
       return readFile(path);
     };
     const write = (body: string) => made.store.putExternally(EPISODE, enc(body));
@@ -225,7 +225,7 @@ describe("この端末の字数の記録：在るのに読めない", () => {
       await recorder.rebaseline(ROOT);
       expect(notes).toHaveLength(1);
       expect(notes[0]!.context).toBe("字数の記録（読み込み）");
-      expect(String(notes[0]!.error)).toContain("読めない（作り物）");
+      expect(String(notes[0]!.error)).toContain("読み込めない（作り物）");
       broken.on = false;
       await recorder.record(ROOT);
       broken.on = true;
@@ -250,7 +250,7 @@ describe("この端末の字数の記録：在るのに読めない", () => {
   });
 
   it.each([
-    ["競合の印で JSON が壊れている", `<<<<<<< HEAD\n${previous}\n=======\n`],
+    ["競合の印で JSON が破損している", `<<<<<<< HEAD\n${previous}\n=======\n`],
     ["途中で切れている", previous.slice(0, 60)],
     ["空", ""],
   ])("中身は読めたが%s：今までどおり新しく始める（前の記録は残らない。わざと）", async (_name, stats) => {

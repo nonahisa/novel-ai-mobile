@@ -139,9 +139,9 @@ export function foreshadowLines(item: Foreshadow): MaterialLine[] {
   push("状態", FORESHADOW_STATUS_LABELS[item.status]);
   push("示唆していること", item.note);
   push("張った話", chapter(item.plantedChapter));
-  push("張った所", item.plantedQuote);
+  push("伏線の箇所", item.plantedQuote);
   push("回収した話", chapter(item.resolvedChapter));
-  push("回収した所", item.resolvedQuote);
+  push("回収の箇所", item.resolvedQuote);
   push("回収の予定", chapter(item.plannedResolveChapter));
   push("作者メモ", item.authorNotes);
   return lines;

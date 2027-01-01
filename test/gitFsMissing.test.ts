@@ -36,7 +36,7 @@ describe("調べ（stat）", () => {
     await expect(backend.readFile("/a/新しい章/第3話.txt")).rejects.toMatchObject({ code: "ENOENT" });
   });
   test("読めなかったとき、調べもできなければ、読みの失敗をそのまま投げる（ENOENT にしない）", async () => {
-    const readError = new Error("読めない");
+    const readError = new Error("読み込めない");
     const backend = device({ readFile: () => Promise.reject(readError), stat: () => Promise.reject(BROKEN), readdir: () => Promise.reject(BROKEN) });
     await expect(backend.readFile("/a/b.txt")).rejects.toBe(readError);
   });

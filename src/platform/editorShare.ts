@@ -138,7 +138,7 @@ export async function createCopyRepository(deps: Pick<ShareDeps, "token" | "fetc
     }
     const record = made.data as { private?: unknown; name?: unknown; owner?: { login?: unknown } } | undefined;
     if (record?.private !== true) return { ok: false, failure: { kind: "not_private" } };
-    if (typeof record.name !== "string" || typeof record.owner?.login !== "string") return { ok: false, failure: { kind: "unknown", detail: "作ったリポジトリの名前が読めません" } };
+    if (typeof record.name !== "string" || typeof record.owner?.login !== "string") return { ok: false, failure: { kind: "unknown", detail: "作ったリポジトリの名前を読み込めません" } };
     return { ok: true, ref: { owner: record.owner.login, repo: record.name } };
   }
   return { ok: false, failure: { kind: "unknown", detail: "同じ名前のリポジトリが続いて、作れませんでした" } };
@@ -148,9 +148,9 @@ export async function createCopyRepository(deps: Pick<ShareDeps, "token" | "fetc
 export async function inviteEditor(deps: Pick<ShareDeps, "token" | "fetcher" | "apiBase">, ref: GithubRepoRef, login: string): Promise<"invited" | "already" | { failed: string }> {
   const answer = await call(deps)("PUT", `${repoPath(ref)}/collaborators/${encodeURIComponent(login)}`, { permission: "push" });
   if (answer.ok) return answer.status === 204 ? "already" : "invited";
-  if (answer.status === 404) return { failed: `GitHub に「${login}」という名前の人が見つかりませんでした。綴りを確かめてください` };
-  if (answer.status === 422) return { failed: `「${login}」さんは招待できませんでした（持ち主自身は招けません）` };
-  if (answer.failure.kind === "offline") return { failed: "通信できないので、招待を送れませんでした" };
+  if (answer.status === 404) return { failed: `GitHub に「${login}」という名前の人が見つかりませんでした。つづりを確認してください` };
+  if (answer.status === 422) return { failed: `「${login}」さんは招待できませんでした（リポジトリの所有者自身は招待できません）` };
+  if (answer.failure.kind === "offline") return { failed: "通信できないため、招待を送れませんでした" };
   return { failed: "招待を送れませんでした" };
 }
 
@@ -161,11 +161,11 @@ async function readCopyTree(deps: ShareDeps, ref: GithubRepoRef): Promise<{ ok: 
   // 空のリポジトリは 409（Git Repository is empty）か 404
   if (!head.ok) return head.status === 409 || head.status === 404 ? { ok: true, blobs: new Map() } : { ok: false, failure: head.failure };
   const sha = (head.data as { object?: { sha?: unknown } } | undefined)?.object?.sha;
-  if (typeof sha !== "string") return { ok: false, failure: { kind: "unknown", detail: "編集部用の写しの内容を読めません" } };
+  if (typeof sha !== "string") return { ok: false, failure: { kind: "unknown", detail: "編集部用のコピーの内容を読み込めません" } };
   const commit = await gh("GET", `${repoPath(ref)}/git/commits/${sha}`);
   if (!commit.ok) return { ok: false, failure: commit.failure };
   const treeSha = (commit.data as { tree?: { sha?: unknown } } | undefined)?.tree?.sha;
-  if (typeof treeSha !== "string") return { ok: false, failure: { kind: "unknown", detail: "写しの木が読めません" } };
+  if (typeof treeSha !== "string") return { ok: false, failure: { kind: "unknown", detail: "コピーのファイルの一覧を読み込めません" } };
   const tree = await gh("GET", `${repoPath(ref)}/git/trees/${treeSha}?recursive=1`);
   if (!tree.ok) return { ok: false, failure: tree.failure };
   const blobs = new Map<string, string>();
@@ -180,14 +180,14 @@ async function readCopyText(deps: ShareDeps, ref: GithubRepoRef, sha: string | u
   if (!sha) return "";
   const blob = await call(deps)("GET", `${repoPath(ref)}/git/blobs/${sha}`);
   const content = blob.ok ? (blob.data as { content?: unknown } | undefined)?.content : undefined;
-  if (typeof content !== "string") throw new Error("写しの台帳を読めませんでした");
+  if (typeof content !== "string") throw new Error("コピーの記録を読み込めませんでした");
   return new TextDecoder().decode(Uint8Array.from(atob(content.replace(/\s+/g, "")), (char) => char.charCodeAt(0)));
 }
 
 /** 空のリポジトリに最初の版を作る（Git Data API は空のリポジトリでは使えない。目録を Contents API で置く） */
 async function firstCommit(deps: ShareDeps, ref: GithubRepoRef): Promise<{ ok: true } | { ok: false; failure: ShareFailure }> {
   const made = await call(deps)("PUT", `${repoPath(ref)}/contents/${MANIFEST_PATH.split("/").map(encodeURIComponent).join("/")}`, {
-    message: "編集部へ渡す用の写しを作る",
+    message: "編集部へ渡す用のコピーの作成",
     content: bytesToBase64(new TextEncoder().encode(shareManifestText([]))),
     branch: BRANCH,
     committer: { name: deps.author.name, email: deps.author.email },
@@ -265,7 +265,7 @@ export async function shareWithEditor(deps: ShareDeps): Promise<ShareResult> {
       if (!first.ok) return first;
       state = await readCopyTree(deps, ref);
       if (!state.ok) return state;
-      if (!state.head) return { ok: false, failure: { kind: "unknown", detail: "編集部用の写しを作れませんでした" } };
+      if (!state.head) return { ok: false, failure: { kind: "unknown", detail: "編集部用のコピーを作成できませんでした" } };
     }
     const plan = await planShare(deps, layout, state.blobs, (sha) => readCopyText(deps, ref!, sha));
     if ("failure" in plan) return { ok: false, failure: plan.failure };
@@ -282,7 +282,7 @@ export async function shareWithEditor(deps: ShareDeps): Promise<ShareResult> {
     break;
   }
   // 2回とも向こうが先だった：渡せていないので、できたと言わない
-  if (!settled) return { ok: false, failure: { kind: "unknown", detail: "写しが続けて書き換わりました" } };
+  if (!settled) return { ok: false, failure: { kind: "unknown", detail: "コピーが続けて変更されました" } };
 
   // 招くのは渡すときだけ・名前を覚えていないときだけ（本体と同じ。2台目でも editing.json の名前を見る）
   let invite: "invited" | "already" | { failed: string } | undefined;
@@ -414,21 +414,21 @@ export async function planShare(
 export function shareFailureText(failure: ShareFailure): string {
   switch (failure.kind) {
     case "offline":
-      return "通信できないので、渡せませんでした";
+      return "通信できないため、渡せませんでした";
     case "sign_in_again":
       return "GitHub にサインインし直してください";
     case "no_access":
-      return "写しのリポジトリへ送る権限がありません（GitHub のアカウントを確かめてください）";
+      return "コピーのリポジトリへ送信する権限がありません（GitHub のアカウントを確認してください）";
     case "not_private":
-      return "作ったリポジトリが非公開になっていないので、送りませんでした。GitHub で非公開にしてから、もう一度押してください";
+      return "作ったリポジトリが非公開になっていないため、送信しませんでした。GitHub で非公開にしてから、もう一度お試しください";
     case "too_large":
-      return `${failure.path} が 100MB を超えているので、GitHub へ送れません`;
+      return `${failure.path} が 100MB を超えているため、GitHub へ送信できません`;
     case "site_unreadable":
-      return ".aiwriter/editing.json が読めないので、書き換えずに止めました。パソコンで開いて直してください";
+      return ".aiwriter/editing.json を読み込めないため、変更せずに中止しました。パソコンで開いて直してください";
     case "unlisted":
-      return "作品のファイルを全部は読めなかったので、渡していません。もう一度押してください";
+      return "作品のファイルをすべては読み込めなかったため、渡していません。もう一度お試しください";
     case "no_copy":
-      return "まだ編集部へ渡していない作品です";
+      return "編集部へ渡していない作品です";
     case "unknown":
       return `渡せませんでした${failure.detail ? `（${failure.detail}）` : ""}`;
   }

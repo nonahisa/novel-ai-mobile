@@ -119,7 +119,7 @@ describe("画面から", () => {
     expect(await changeOpenness(deps(editor), "foreshadow_001", TO)).toContain("編集部");
     await same(editor, HAND);
     const store = setup(HAND);
-    expect(await changeOpenness(deps(store, { busyRepos: () => [ROOT] }), "foreshadow_001", TO)).toContain("同期しています");
+    expect(await changeOpenness(deps(store, { busyRepos: () => [ROOT] }), "foreshadow_001", TO)).toContain("同期中です");
     expect(await changeOpenness(deps(store, { undecidedConflicts: async () => [FILE.normalize("NFD")] }), "foreshadow_001", TO)).toContain("競合");
     await same(store, HAND);
     expect(await changeOpenness(deps(store, { undecidedConflicts: async () => [`${DIR}/foreshadow_0012_別.json`] }), "foreshadow_001", TO)).toContain("しました");

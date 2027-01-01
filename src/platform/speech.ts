@@ -38,7 +38,7 @@ export interface SpeakerVoice {
  * 端末の設定で高品質の声を入れられることと、入れる場所
  */
 export const IOS_VOICE_HINT =
-  "もっと聞きやすい声は、端末の［設定］→［アクセシビリティ］→［読み上げコンテンツ］→［声］→［日本語］で、「Kyoko（拡張）」の行の右端の雲のボタンを押すと入れられます。入れたら、この画面を開き直してください";
+  "もっと聞きやすい声は、端末の［設定］→［アクセシビリティ］→［読み上げコンテンツ］→［声］→［日本語］で、「Kyoko（拡張）」の行の右端の雲のボタンを押すと追加できます。追加したら、この画面を開き直してください";
 export const ANDROID_VOICE_HINT =
   "もっと聞きやすい声は、端末の設定の「テキスト読み上げの出力」で、使っている読み上げエンジンの設定から日本語の音声データを入れると使えます（場所は機種で違います）。入れたら、この画面を開き直してください";
 
@@ -134,8 +134,8 @@ export function androidVoiceChoices(voices: readonly { name: string; network: bo
     if (/^[a-z]{2}-[a-z]{2}-language$/i.test(voice.name)) return "日本語の既定の声";
     const found = GOOGLE_VOICE.exec(voice.name);
     const head = found ? numbers.get(found[1]!.toLowerCase()) : undefined;
-    if (!head) return voice.network ? `${voice.name}（ネットが要る）` : voice.name;
-    return `${head}（${voice.network || found![2]!.toLowerCase() === "network" ? "ネットが要る" : "端末の中"}）`;
+    if (!head) return voice.network ? `${voice.name}（インターネット接続が必要）` : voice.name;
+    return `${head}（${voice.network || found![2]!.toLowerCase() === "network" ? "インターネット接続が必要" : "端末に保存済み"}）`;
   };
   return voices.map((voice) => {
     const row: SpeakerVoice = { id: voice.name, label: labelOf(voice) };
@@ -148,7 +148,7 @@ export function androidVoiceChoices(voices: readonly { name: string; network: bo
   });
 }
 
-export const NO_JAPANESE_VOICE = "この端末には日本語の読み上げの声が見つかりません（端末の設定の「テキスト読み上げ」で日本語の声を入れると使えます）";
+export const NO_JAPANESE_VOICE = "この端末には日本語の読み上げの音声が見つかりません（端末の設定の「テキスト読み上げ」で日本語の音声を追加すると使えます）";
 
 /** 声の見分けに使う所だけ（`SpeechSynthesisVoice` の一部。試験で作れるように） */
 export interface WebVoiceLike {

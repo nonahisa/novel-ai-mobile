@@ -52,7 +52,7 @@ describe("提案を置く", () => {
     const place = handPlaceOf(TEXT, at("灯台"), "edit");
     if (!place.ok) throw new Error(place.reason);
     const result = await placeHandProposal({ store, workRoot: WORK, file: FILE, savedText: "霧笛が鳴った。\n姉は塔へ登った。\n", place, kind: "edit", suggestion: "燈台", reason: "", editor: "henshu" });
-    expect(result).toMatchObject({ ok: false, reason: expect.stringContaining("保存されている本文と合いません") });
+    expect(result).toMatchObject({ ok: false, reason: expect.stringContaining("保存されている本文と一致しません") });
     await expect(store.readFile(`${WORK}/${EDITOR_PROPOSALS_PATH}`)).rejects.toThrow();
   });
 

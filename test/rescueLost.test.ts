@@ -143,7 +143,7 @@ describe("無くなった話と取り違えない", () => {
       await put(`作品/${path}`, text);
       await git.add({ fs, dir: DIR, filepath: path });
     }
-    await git.commit({ fs, dir: DIR, message: "足す", author });
+    await git.commit({ fs, dir: DIR, message: "追加", author });
     await lose("本文/第4話.txt", `${files["本文/第5話.txt"]}　五を書き足した。\n`);
     const ask = vi.fn(yes);
     expect(await rescue({ ask })).toEqual({ restored: [], unsure: ["作品/本文/第4話.txt"] });
@@ -157,7 +157,7 @@ describe("無くなった話と取り違えない", () => {
       await put(`作品/設定/読み/第${episode}話.json`, ruby(episode, []));
       await git.add({ fs, dir: DIR, filepath: `設定/読み/第${episode}話.json` });
     }
-    await git.commit({ fs, dir: DIR, message: "足す", author });
+    await git.commit({ fs, dir: DIR, message: "追加", author });
     await lose("設定/読み/第2話.json", ruby(1, ["灯"]));
     const ask = vi.fn(yes);
     expect(await rescue({ ask })).toEqual({ restored: [], unsure: ["作品/設定/読み/第2話.json"] });
@@ -196,7 +196,7 @@ describe("取りこぼさない（2回目のレビュー）", () => {
     const { store, lose, full } = await setup();
     await lose("本文/第2話.txt", story("弟", "　書き足した。\n"));
     const readFile = store.readFile.bind(store);
-    store.readFile = async (path) => (path.endsWith(".tmp-1") ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+    store.readFile = async (path) => (path.endsWith(".tmp-1") ? Promise.reject(new Error("読み込めない（作り物）")) : readFile(path));
     expect(await full({ ask: yes })).toEqual({ restored: [], unsure: ["作品/本文/第2話.txt"], again: true });
     store.readFile = readFile;
     expect((await full({ ask: yes })).restored).toEqual(["作品/本文/第2話.txt"]);
@@ -244,7 +244,7 @@ describe("取りこぼさない（2回目のレビュー）", () => {
   it("［両方残す］の別ファイルが前の版と同じ中身でも、名前替えとみなして黙って捨てない（控えが在れば戻し、無ければ訊く）", async () => {
     for (const journal of [true, false]) {
       const { put, lose, full } = await setup();
-      const saved = story("弟", "　こちらの文。\n");
+      const saved = story("弟", "　この端末の文。\n");
       await put("作品/本文/第2話.conflict-2026-12-24-0800.txt", START["本文/第2話.txt"]!);
       await lose("本文/第2話.txt", saved);
       if (journal) await put(journalPathFor("作品/本文/第2話.txt"), saved);
@@ -309,12 +309,12 @@ describe("取りこぼさない（2回目のレビュー）", () => {
 
 describe("決められないとき・調べられないとき", () => {
   it("読めない一時ファイル・もっと新しくて持ち主の分からない一時ファイルが在れば、古いほうで戻さない", async () => {
-    for (const how of ["読めない", "全部書き直した"]) {
+    for (const how of ["読み込めない", "全部書き直した"]) {
       const { store, lose, read, rescue } = await setup();
       await lose("本文/第2話.txt", story("弟", "　古い。\n"));
       await lose("本文/第2話.txt", "　全部書き直した。\n");
       const readFile = store.readFile.bind(store);
-      if (how === "読めない") store.readFile = async (path) => (path.endsWith(".tmp-2") ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+      if (how === "読み込めない") store.readFile = async (path) => (path.endsWith(".tmp-2") ? Promise.reject(new Error("読み込めない（作り物）")) : readFile(path));
       expect(await rescue({ ask: yes })).toEqual({ restored: [], unsure: ["作品/本文/第2話.txt"] });
       expect(await read("本文/第2話.txt")).toBeUndefined();
     }
@@ -365,7 +365,7 @@ it("戻さなかった話は、1話だけでも、消した話として黙って
 it("戻さなかった話と同じ中身の別ファイルが在っても、名前替えとみなして黙って送らない", async () => {
   const { fs, put, lose, rescue } = await setup();
   await put("作品/本文/第2話.conflict-2026-12-24-0800.txt", START["本文/第2話.txt"]!);
-  await lose("本文/第2話.txt", story("弟", "　こちらの文。\n"));
+  await lose("本文/第2話.txt", story("弟", "　この端末の文。\n"));
   const askDeleted = (await rescue({ ask: async () => false })).unsure.map((path) => path.slice(REPO.length + 1));
   const result = await pushWork({ fs, dir: DIR, owner: "o", repo: "r", branch: "main", token: "t", message: "m", author, askDeleted, fetcher: async () => Promise.reject(new TypeError("送りに行った")) });
   expect(result).toEqual({ kind: "mass_delete", found: { stories: ["本文/第2話.txt"], others: [] } });

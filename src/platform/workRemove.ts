@@ -29,12 +29,12 @@ type GitFs = ReturnType<typeof createGitFs>;
 export type RemoveCheck = { ok: true } | { ok: false; reason: string; unsentOnly?: boolean };
 
 export async function checkRemovable(store: FileStore, fs: GitFs, root: string, base = ""): Promise<RemoveCheck> {
-  if (root.includes("/")) return { ok: false, reason: "書庫の中の作品は外せません（外すと、それが送っていない変更になります）" };
+  if (root.includes("/")) return { ok: false, reason: "書庫の中の作品は外せません（外すと、それが未送信の変更になります）" };
   const state = await readWorkSync(fs, root, base).catch(() => undefined);
   const hasGit = state !== undefined || (await fs.promises.stat(`${workRepo(root, base).dir}/.git`).then(() => true, (error: { code?: string }) => error.code !== "ENOENT"));
-  if (!state && hasGit) return { ok: false, reason: "同期の状態を読めないので外せません。もう一度押してください" };
-  if (!state) return { ok: false, reason: "この端末だけの作品なので外せません（外すと、どこにも残りません）" };
-  if (state.unsent.length > 0) return { ok: false, reason: `送っていない話が ${state.unsent.length} 話あるので外せません。先に送ってください` };
+  if (!state && hasGit) return { ok: false, reason: "同期の状態を読み込めないため外せません。もう一度お試しください" };
+  if (!state) return { ok: false, reason: "この端末だけの作品のため外せません（外すと、どこにも残りません）" };
+  if (state.unsent.length > 0) return { ok: false, reason: `未送信の話が ${state.unsent.length} 話あるため外せません。先に送信してください` };
   try {
     for (const episode of (await scanWorkFolder(store, root)).episodes) {
       const path = toStorePath(episode.filePath);
@@ -42,27 +42,27 @@ export async function checkRemovable(store: FileStore, fs: GitFs, root: string, 
       for (const file of journalPathsFor(path)) {
         try {
           await store.readFile(file);
-          return { ok: false, reason: "保存していない書きかけがある話があるので外せません。その話を開いて保存してください" };
+          return { ok: false, reason: "保存していない書きかけがある話があるため外せません。その話を開いて保存してください" };
         } catch (error) {
           // 無いのがふつう。在るのに読めないなら、書きかけが無いとは言えない
-          if (!(error instanceof FileNotFoundError)) return { ok: false, reason: "書きかけの控えを読めない話があるので外せません。もう一度押してください" };
+          if (!(error instanceof FileNotFoundError)) return { ok: false, reason: "書きかけの控えを読み込めない話があるため外せません。もう一度お試しください" };
         }
       }
     }
   } catch {
-    return { ok: false, reason: "作品を読めないので外せません" };
+    return { ok: false, reason: "作品を読み込めないため外せません" };
   }
   try {
     const kept = await neverSent(fs, workRepo(root, base).dir);
     if (kept.length > 0) {
       const names = `${kept.slice(0, 3).join("、")}${kept.length > 3 ? ` ほか${kept.length - 3}件` : ""}`;
-      return { ok: false, reason: `GitHub へ送らない決まり（.gitignore）のファイルがあるので外せません。外すと戻せません（${names}）` };
+      return { ok: false, reason: `GitHub へ送信しない設定（.gitignore）のファイルがあるため外せません。外すと戻せません（${names}）` };
     }
   } catch {
-    return { ok: false, reason: "送っていないファイルが無いかを調べられないので外せません。もう一度押してください" };
+    return { ok: false, reason: "未送信のファイルがないかを確認できないため外せません。もう一度お試しください" };
   }
   // 書きかけなど、ほかの理由を先に見る（これだけが理由のときだけ、書き出しの道がある）
-  if (state.otherCount > 0) return { ok: false, unsentOnly: true, reason: `送っていない変更が ${state.otherCount} つあるので外せません。先に送ってください` };
+  if (state.otherCount > 0) return { ok: false, unsentOnly: true, reason: `未送信の変更が ${state.otherCount} つあるため外せません。先に送信してください` };
   return { ok: true };
 }
 

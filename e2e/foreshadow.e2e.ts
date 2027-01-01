@@ -50,7 +50,7 @@ test("候補を［登録］すると、台帳に1件だけ書く。番号は在�
   const { bodies } = await openEstimate(page, JSON.stringify({ foreshadows: [clock, cough] }));
   await expect(page.locator(".appbar-title")).toContainText("伏線検知");
   await page.locator("#typoRun").click();
-  await expect(page.locator(".paid-lines")).toContainText("登録してある伏線の名前 1件");
+  await expect(page.locator(".paid-lines")).toContainText("登録済みの伏線の名前 1件");
   await page.locator('[data-answer="yes"]').click();
   await expect(page.locator("#typoProgress")).toHaveText("候補 2件");
   expect(bodies[0]).toContain("開かない扉");
@@ -89,12 +89,12 @@ test("電話の幅の全画面でも［登録］できる", async ({ page }) => 
 test("読めない伏線の記録があれば、登録せずにそう言い、候補は残る。直れば登録でき、同じ伏線は二度書かない", async ({ page }) => {
   await openEstimate(page, JSON.stringify({ foreshadows: [clock] }), { ...WORKS, [`${DIR}/foreshadow_004_開かない扉.json`]: "{ 壊れ" });
   await runIt(page);
-  await expect(page.locator("#typoProgress")).toContainText("1件は読めないので、同じものが候補に出ることがあります");
+  await expect(page.locator("#typoProgress")).toContainText("1件は読み込めないため、同じ伏線が候補に出ることがあります");
   await page.locator('#typoAfter [data-tab="proposals"]').click();
   const item = page.locator('.proposal[data-kind="foreshadow"]');
   const list = await page.evaluate(() => localStorage.getItem("novelai.proposals.typo"));
   await pressOnNote(page, item, "[data-foreshadow]");
-  await expect(page.locator("#toast")).toHaveText("読めない伏線の記録が 1件あるので、登録しませんでした。どの記録かは、伏線一覧に出ます");
+  await expect(page.locator("#toast")).toHaveText("読み込めない伏線の記録が 1件あるため、登録しませんでした。どの記録かは、伏線一覧に出ます");
   await expect(item).toHaveCount(1);
   expect((await listFakeFiles(page, `${DIR}/`)).filter((name) => name.endsWith(".json"))).toHaveLength(1);
   const [fixed, hash] = [`${DIR}/foreshadow_004_開かない扉.json`, new URL(page.url()).hash];
@@ -107,7 +107,7 @@ test("読めない伏線の記録があれば、登録せずにそう言い、�
   await page.evaluate((value) => localStorage.setItem("novelai.proposals.typo", value!), list);
   await page.reload();
   await pressOnNote(page, item, "[data-foreshadow]");
-  await expect(page.locator("#toast")).toHaveText("もう登録されています（伏線「銀の懐中時計」）");
+  await expect(page.locator("#toast")).toHaveText("すでに登録されています（伏線「銀の懐中時計」）");
   expect((await listFakeFiles(page, `${DIR}/`)).filter((name) => name.endsWith(".json"))).toHaveLength(2);
 });
 

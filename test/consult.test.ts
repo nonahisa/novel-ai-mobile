@@ -50,7 +50,7 @@ describe("本体と同じか", () => {
     for (const base of [
       { excerpt: "本文", excerptTruncated: false, fromSelection: false, reference: ["材料1", "材料2"], history },
       { excerpt: "本文", excerptTruncated: true, fromSelection: false, reference: [], history: [] },
-      { excerpt: "選んだ所", excerptTruncated: true, fromSelection: true, reference: [], history },
+      { excerpt: "選択箇所", excerptTruncated: true, fromSelection: true, reference: [], history },
       { excerpt: "", excerptTruncated: false, fromSelection: false, reference: [], history: [] },
     ]) {
       const same = { workTitle: "灯台守", contextLabel: "第4話", question: " 問い ", ...base };
@@ -229,8 +229,8 @@ describe("1往復", () => {
     expect(next.user.match(/^【作者からの相談】/gm)).toHaveLength(1);
   });
   it("失敗・空の答えは答えとして返さず、履歴にも積まない", async () => {
-    const failed = run(async () => Promise.reject(new Error("AI の答えが途中で切れました")));
-    expect(await failed.result).toEqual({ kind: "failed", message: "AI の答えが途中で切れました" });
+    const failed = run(async () => Promise.reject(new Error("AI の回答が途中で終了しました")));
+    expect(await failed.result).toEqual({ kind: "failed", message: "AI の回答が途中で終了しました" });
     expect(failed.append).not.toHaveBeenCalled();
     const empty = run(async () => " \n");
     expect((await empty.result).kind).toBe("failed");

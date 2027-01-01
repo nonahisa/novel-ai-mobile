@@ -174,7 +174,7 @@ export const UNSURE_TARGET_REASON =
 
 /** 設定ファイルが読めずに断ったときの知らせ（本体の `reviewProposals.ts` と同じ文） */
 export const CONFIG_UNREADABLE_REASON =
-  "作品の設定ファイル（.aiwriter/config.json）が読めないため、この提案を採れませんでした。設定ファイルを直してから、もう一度［採る］を押してください。";
+  "作品の設定ファイル（.aiwriter/config.json）を読み込めないため、この提案を採れませんでした。設定ファイルを直してから、もう一度［採る］を押してください。";
 
 /**
  * 提案をどの行で照らすか（本体の `reviewProposals.ts` の `lookupProposalLine` と同じ決まり。探し方は本体の `locateProposalLine`）。

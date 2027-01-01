@@ -59,9 +59,9 @@ export function backgroundWork(): BackgroundWork {
  * **成功でも失敗でも中止でも、終わったら必ず止める**（止め忘れると、通知が残り続ける）
  */
 export async function whileWorking<T>(work: BackgroundWork, title: string, total: number, task: (step: (done: number) => void) => Promise<T>): Promise<T> {
-  await work.start(title, `AI に見せています（0/${total}）`, total);
+  await work.start(title, `AI が処理しています（0/${total}）`, total);
   try {
-    return await task((done) => void work.update(`AI に見せています（${done}/${total}）`, done, total));
+    return await task((done) => void work.update(`AI が処理しています（${done}/${total}）`, done, total));
   } finally {
     await work.stop();
   }

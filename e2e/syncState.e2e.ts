@@ -68,16 +68,16 @@ test.describe("作品の同期の状態", () => {
   test("送っていない話があれば数と、最後に書いた日をその話の日に。git で持っていない作品には出さない", async ({ page }) => {
     await openWithWorks(page, "#/works", await workAsRepo({ [`${WORK}/本文/第1話 手紙.txt`]: "書き足した。\n" }));
     const card = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" });
-    await expect(card.locator("[data-sync-flag]")).toHaveText("送っていない話：1");
+    await expect(card.locator("[data-sync-flag]")).toHaveText("未送信の話：1");
     await expect(card).toContainText("最後に書いた日：今日");
     await expect(page.locator(".work-card", { hasText: "雨の駅" }).locator("[data-sync-flag]")).toHaveCount(0);
     await card.click();
-    await expect(page.locator("#episodeSlot [data-sync-flag]")).toHaveText("送っていない話：1");
+    await expect(page.locator("#episodeSlot [data-sync-flag]")).toHaveText("未送信の話：1");
   });
 
   test("そろっていれば「同期済み」", async ({ page }) => {
     await openWithWorks(page, "#/works", await workAsRepo());
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送信済み");
   });
 });
 
@@ -131,9 +131,9 @@ test.describe("書庫ごとにまとめた作品一覧", () => {
     const section = page.locator('section.library[data-library="書庫_確認用"]');
     await expect(section.locator(".library-title")).toHaveText("書庫_確認用");
     await expect(section.locator(".library-head")).toContainText("2作品");
-    await expect(section.locator(".library-head [data-sync-flag]")).toHaveText("送っていない話：1");
+    await expect(section.locator(".library-head [data-sync-flag]")).toHaveText("未送信の話：1");
     await expect(section.locator(".library-head")).toContainText("最後に書いた日：今日");
-    await expect(section.locator(".work-card", { hasText: "港_確認用" }).locator("[data-work-unsent]")).toHaveText("送っていない話：1");
+    await expect(section.locator(".work-card", { hasText: "港_確認用" }).locator("[data-work-unsent]")).toHaveText("未送信の話：1");
     await expect(section.locator(".work-card", { hasText: "岬_確認用" }).locator("[data-work-unsent]")).toHaveCount(0);
     // 書庫の中の作品の行には、同期の札を出さない
     await expect(section.locator(".work-card [data-sync-flag]")).toHaveCount(0);
@@ -145,10 +145,10 @@ test.describe("書庫ごとにまとめた作品一覧", () => {
   });
 
   test("見出しの札を押すと書庫の同期の画面。書庫ぜんぶの送っていない話を並べ、［←］で作品一覧へ", async ({ page }) => {
-    await openWithWorks(page, "#/works", await libraryAsRepo({ "港_確認用/本文/第1話 手紙.txt": "書き足した。\n", "岬_確認用/本文/第1話 手紙.txt": "こちらも。\n" }));
+    await openWithWorks(page, "#/works", await libraryAsRepo({ "港_確認用/本文/第1話 手紙.txt": "書き足した。\n", "岬_確認用/本文/第1話 手紙.txt": "この端末も。\n" }));
     await page.locator('section.library[data-library="書庫_確認用"] .library-head [data-sync-flag]').click();
     await expect(page).toHaveURL(/#\/sync\//);
-    await expect(page.locator(".sync-list .chap")).toHaveText("送っていない話：2");
+    await expect(page.locator(".sync-list .chap")).toHaveText("未送信の話：2");
     await page.locator(".appbar-back").click();
     await expect(page).toHaveURL(/#\/works$/);
   });
@@ -173,10 +173,10 @@ test.describe("書庫ごとにまとめた作品一覧", () => {
     delete files["書庫_確認用/.git/refs/heads/main"];
     await openWithWorks(page, "#/works", files);
     const head = page.locator('section.library[data-library="書庫_確認用"] .library-head .sync-open');
-    await expect(head).toHaveText("同期状態を読めません");
+    await expect(head).toHaveText("同期状態を読み込めません");
     await head.click();
     await expect(page).toHaveURL(/#\/sync\//);
-    await expect(page.locator(".sync-state")).toHaveText("状態を読めません");
+    await expect(page.locator(".sync-state")).toHaveText("状態を読み込めません");
     // サインインしていないので、押すとサインインの画面へ（送り先が無いときの押せないボタンにはしない）
     const actions = page.locator(".sync-actions button");
     await expect(actions).toHaveCount(2);
@@ -236,7 +236,7 @@ test.describe("同期の画面（G）", () => {
     const flag = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]");
     await expect(flag).toHaveText("追加の途中で停止");
     await flag.click();
-    await expect(page.locator(".half-import")).toContainText("この端末で書き足した分は残します");
+    await expect(page.locator(".half-import")).toContainText("この端末で書き足した内容は残します");
     await expect(page.locator("[data-sync-run]")).toHaveCount(0);
     await page.locator("#syncSlot a", { hasText: "GitHub から追加" }).click();
     await expect(page).toHaveURL(/#\/import$/);
@@ -249,9 +249,9 @@ test.describe("同期の画面（G）", () => {
     await expect(page).toHaveURL(/#\/sync\//);
     await expect(page.locator(".appbar-title")).toContainText("同期");
     await expect(page.locator("#tabbar")).toBeVisible();
-    await expect(page.locator(".sync-list .chap")).toHaveText("送っていない話：1");
+    await expect(page.locator(".sync-list .chap")).toHaveText("未送信の話：1");
     await page.locator(".sync-actions button", { hasText: "GitHub へ送信" }).dispatchEvent("click");
-    await expect(page.locator("#toast")).toHaveText("この作品の GitHub の置き場が分かりません");
+    await expect(page.locator("#toast")).toHaveText("この作品の GitHub のリポジトリが見つかりません");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     await page.locator(".sync-list .ep", { hasText: "第1話 手紙" }).click();
     await expect(page.locator("#msEditor")).toHaveValue("書き足した。\n");
@@ -300,15 +300,15 @@ test.describe("同期の画面（G）", () => {
     await openWithWorks(
       page,
       `#/sync/${encodeURIComponent(WORK)}`,
-      await workAsRepo({ [`${WORK}/${story}`]: "こちらで書いた。\n" }, undefined, { [story]: "あちらで書いた。\n" })
+      await workAsRepo({ [`${WORK}/${story}`]: "この端末で書いた。\n" }, undefined, { [story]: "GitHubで書いた。\n" })
     );
     await expect(page.locator(".conflict-list .chap")).toHaveText("競合：1話");
     await page.locator(".conflict-list .ep", { hasText: "第1話 手紙" }).click();
     await expect(page).toHaveURL(/#\/conflict\//);
-    await expect(page.locator(".cf-text")).toContainText("こちらで書いた。");
+    await expect(page.locator(".cf-text")).toContainText("この端末で書いた。");
     await page.locator("[data-cf-view=theirs]").click();
-    await expect(page.locator(".cf-text")).toContainText("あちらで書いた。");
-    await expect(page.locator(".cf-text .cf-diff")).toHaveText("あちらで書いた。");
+    await expect(page.locator(".cf-text")).toContainText("GitHubで書いた。");
+    await expect(page.locator(".cf-text .cf-diff")).toHaveText("GitHubで書いた。");
     // ［GitHub の内容］は確かめる。［やめる］なら何も変えない
     await page.locator("[data-cf-choice=theirs]").click();
     await expect(page.locator(".dialog-message")).toContainText("この端末の文は消えます");
@@ -317,9 +317,9 @@ test.describe("同期の画面（G）", () => {
     await page.locator("[data-cf-choice=theirs]").click();
     await page.locator('[data-answer="yes"]').click();
     await expect(page).toHaveURL(/#\/sync\//);
-    await expect(page.locator("#syncResult")).toHaveText("受け取りました");
+    await expect(page.locator("#syncResult")).toHaveText("受信しました");
     await expect(page.locator(".conflict-list")).toHaveCount(0);
-    await expect(page.locator(".sync-state")).toHaveText("送り済み");
+    await expect(page.locator(".sync-state")).toHaveText("送信済み");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 
@@ -423,7 +423,7 @@ test.describe("同期の画面（G）", () => {
     await page.getByRole("button", { name: "サインイン" }).click();
     await expect(page.locator(".gh-state")).toContainText("サインイン済み", { timeout: 10_000 });
     await page.evaluate(() => (location.hash = "#/works"));
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送信済み");
   }
 
   // 2026-11-29 作者「作品タブで下にスライドさせたら、状況を最新化したりできないでしょうか？」（引継ぎ書 205章）
@@ -442,15 +442,15 @@ test.describe("同期の画面（G）", () => {
     expect(asked[0]).toContain("/sakka-kakuninyou/toudai.git/info/refs");
     expect(asked.join(" ")).not.toContain("gho_tukurimono_pull");
     // 札は前のまま。引いているあいだの1行は消える
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送信済み");
     await expect(page.locator("#pullHint")).toBeHidden();
   });
 
   test("引き下げての最新化：通信できなければ、前の札のまま1行だけ", async ({ page }) => {
     await signIn(page, (route) => route.abort("internetdisconnected"));
     await pullDown(page);
-    await expect(page.locator("#toast")).toHaveText("通信できないので、前のままです");
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
+    await expect(page.locator("#toast")).toHaveText("通信できないため、更新していません");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送信済み");
   });
 
   // 2026-12-23 Mac の 0.9.56 の録画：離したあと、読み直すあいだ一覧が約0.1秒空になった
@@ -467,7 +467,7 @@ test.describe("同期の画面（G）", () => {
       }).observe(document.querySelector("#screen")!, { childList: true, subtree: true });
     });
     await pullDown(page);
-    await expect(page.locator("#toast")).toHaveText("通信できないので、前のままです");
+    await expect(page.locator("#toast")).toHaveText("通信できないため、更新していません");
     await expect(page.locator("#workListSlot")).not.toHaveAttribute("aria-busy", "true");
     const seen = await page.evaluate(() => (globalThis as unknown as { __list: { empty: number; redrawn: number } }).__list);
     expect(seen.redrawn).toBeGreaterThan(0);
@@ -484,15 +484,15 @@ test.describe("同期の画面（G）", () => {
       return route.abort();
     });
     await openWithWorks(page, "#/works", await workAsRepo({}, "https://github.com/sakka-kakuninyou/toudai.git"));
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送信済み");
     await pullDown(page);
-    await expect(page.locator("#toast")).toHaveText("GitHub にサインインしていないので、受け取っていません");
+    await expect(page.locator("#toast")).toHaveText("GitHub にサインインしていないため、受信していません");
     expect(asked).toEqual([]);
   });
 
   test("そろっていれば「同期済み」だけ", async ({ page }) => {
     await openWithWorks(page, `#/sync/${encodeURIComponent(WORK)}`, await workAsRepo());
-    await expect(page.locator(".sync-state")).toHaveText("送り済み");
+    await expect(page.locator(".sync-state")).toHaveText("送信済み");
     await expect(page.locator(".sync-list")).toHaveCount(0);
   });
   // 2026-12-03 作者「上のバーに全体同期のボタン、各作品の札を大きくして同期の字を添えてください」（引継ぎ書 247章）
@@ -517,7 +517,7 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator(".appbar #syncAll")).toBeEnabled();
     // 字が入っているだけでなく、見えている（一覧の描き直しで消えていた。引継ぎ書 383章）
     await expect(page.locator("#toast")).toHaveClass(/shown/);
-    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送り済み");
+    await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).locator("[data-sync-flag]")).toHaveText("送信済み");
   });
 
   // 2026-12-05 iPad で「同期しています…」のまま26分、どこで止まっているか分からず、止める手も無かった（引継ぎ書 261章）
@@ -535,10 +535,10 @@ test.describe("同期の画面（G）", () => {
     await expect(cancel).toBeVisible();
     await expect(cancel).toHaveText("中止");
     await cancel.click();
-    await expect(hint).toHaveText("中止しています…（いまの作品が済んだら止めます）");
+    await expect(hint).toHaveText("中止しています…（現在の作品が完了したら停止します）");
     await expect(cancel).toBeHidden();
     answer();
-    await expect(page.locator("#toast")).toHaveText(/^通信できないので、前のままです/);
+    await expect(page.locator("#toast")).toHaveText(/^通信できないため、更新していません/);
     await expect(page.locator(".appbar #syncAll")).toBeEnabled();
     await expect(hint).toBeHidden();
   });
@@ -569,11 +569,11 @@ test.describe("同期の画面（G）", () => {
     await expect(flag).toHaveText("確認中…");
     // 全体同期は断らずに始め、自動の受信が触っている作品だけ、済むのを待つ
     await page.locator(".appbar #syncAll").click();
-    await expect(hint).toHaveText(`同期しています（1/1）：${WORK} は自動の受信が済むのを待っています。ほかの作品は開けます`);
+    await expect(hint).toHaveText(`同期しています（1/1）：${WORK} は自動の受信の完了を待っています。ほかの作品は開けます`);
     await expect(page.locator("#syncAllCancel")).toBeVisible();
     answer();
     await expect(page.locator("#toast")).toHaveText("GitHub にサインインし直してください。");
-    await expect(flag).toHaveText("送り済み");
+    await expect(flag).toHaveText("送信済み");
     await expect(hint).toBeHidden();
   });
 
@@ -677,7 +677,7 @@ test.describe("同期の画面（G）", () => {
     await page.locator(".appbar #syncAll").click();
     // いま同期している作品（自動の受信が確認中）は開かずに、ひとこと断る
     await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
-    await expect(page.locator("#toast")).toHaveText(`「${WORK}」はいま同期しています。済んでから開いてください（ほかの作品は開けます）`);
+    await expect(page.locator("#toast")).toHaveText(`「${WORK}」は同期中です。完了後に、もう一度開いてください（ほかの作品は開けます）`);
     await expect(page).toHaveURL(/#\/works$/);
     // ほかの画面へは移れる。同期は止まらずに続き、結果の1行はその画面で出る
     // （断りの1行は時間で消えるので、移っても残る。消えるのは待たない）
@@ -697,7 +697,7 @@ test.describe("同期の画面（G）", () => {
   test("全体同期：通信できなければ、前のままと1行だけ", async ({ page }) => {
     await signIn(page, (route) => route.abort("internetdisconnected"));
     await page.locator(".appbar #syncAll").click();
-    await expect(page.locator("#toast")).toHaveText("通信できないので、前のままです");
+    await expect(page.locator("#toast")).toHaveText("通信できないため、更新していません");
     await expect(page.locator("#toast")).toHaveClass(/shown/);
   });
 
@@ -717,23 +717,23 @@ test.describe("同期の画面（G）", () => {
     await openWithWorks(page, "#/works", await workAsRepo({ [`${WORK}/本文/第1話 手紙.txt`]: "書き足した。\n" }));
     const card = page.locator(".work-card", { hasText: "灯台守の手紙_確認用" });
     const open = card.locator(".sync-open");
-    await expect(open).toHaveText("同期送っていない話：1");
+    await expect(open).toHaveText("同期未送信の話：1");
     await expect(open.locator(".sync-open-word")).toHaveText("同期");
     const box = await open.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(36);
     await open.click();
     await expect(page).toHaveURL(new RegExp(`#/sync/${encodeURIComponent(WORK)}$`));
-    await expect(page.locator(".sync-list .chap")).toHaveText("送っていない話：1");
+    await expect(page.locator(".sync-list .chap")).toHaveText("未送信の話：1");
   });
 
   test("書庫の見出しと話の一覧の札も「同期」の字を添えた大きいボタン", async ({ page }) => {
     await openWithWorks(page, "#/works", await libraryAsRepo());
     const head = page.locator('section.library[data-library="書庫_確認用"] .library-head button.sync-open');
-    await expect(head).toHaveText("同期送り済み");
+    await expect(head).toHaveText("同期送信済み");
     expect((await head.boundingBox())!.height).toBeGreaterThanOrEqual(36);
     await page.locator(".work-card", { hasText: "港_確認用" }).click();
     const top = page.locator("#episodeSlot button.sync-open");
-    await expect(top).toHaveText("同期送り済み");
+    await expect(top).toHaveText("同期送信済み");
     expect((await top.boundingBox())!.height).toBeGreaterThanOrEqual(36);
   });
 });
@@ -767,9 +767,9 @@ test("［…］→ 書き出し：まとめて付けた「投稿済み」の次�
     await expect(page.locator(".dialog")).toHaveCount(0);
   };
   await copy();
-  await expect(page.locator(".dialog-choices")).toContainText("カクヨムへもう出していますか（まとめて付けた「投稿済み」が正しいかを確かめます）");
+  await expect(page.locator(".dialog-choices")).toContainText("カクヨムへ投稿済みですか（まとめて付けた「投稿済み」が正しいかを確認します）");
   await expect(link).toHaveCount(0);
-  await page.locator(".dialog-choices button", { hasText: "まだ出していない" }).click();
+  await page.locator(".dialog-choices button", { hasText: "未投稿" }).click();
   await expect(link).toHaveAttribute("href", url);
   await close();
   await copy();

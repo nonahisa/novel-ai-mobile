@@ -170,7 +170,7 @@ export async function readRecordFile(store: FileStore, settingsDir: string, kind
       record = PARSE[kind](raw);
     } catch (error) {
       // 一覧を出したあとで壊れた・書き換わった。訳は日本語で（`readErrorMessage`）
-      throw new Error(`${DIRECTORY[kind]}/${name} を読めませんでした：${readErrorMessage(error)}`);
+      throw new Error(`${DIRECTORY[kind]}/${name} を読み込めませんでした：${readErrorMessage(error)}`);
     }
     if (record.id !== id) continue;
     return { kind, record, path, content, raw: raw as Record<string, unknown> };
@@ -349,7 +349,7 @@ export async function runEnrich(material: EnrichMaterial, call: ModelCall, optio
     ...(options.signal ? { signal: options.signal } : {}),
   });
   const parsed = parseEnrichResult(text);
-  if (!parsed) throw new Error("AI の答えが読めませんでした");
+  if (!parsed) throw new Error("AI の回答を読み込めませんでした");
   const excerptText = material.excerpts.map((excerpt) => excerpt.text).join("\n");
   const checked = checkEnrichProposals({
     kind,
@@ -371,10 +371,10 @@ export async function runEnrich(material: EnrichMaterial, call: ModelCall, optio
     rows.push(rowOf(proposal));
   }
   const dropped: string[] = [];
-  for (const item of checked.unknownCitations) dropped.push(`${item.label}：作品に無い話（第${item.chapters.join("・")}話）を挙げていたので外しました`);
-  if (checked.speechEchoes > 0) dropped.push("口調：頼みの言葉の写しだったので外しました");
-  if (checked.speechUnspokenFirstPersons.length > 0) dropped.push(`口調：一人称「${checked.speechUnspokenFirstPersons.join("・")}」が本文の台詞に無いので外しました`);
-  for (const item of checked.foreignChanges) dropped.push(`${item.label}：名前の出ない話の記録から持ち越した語（${item.phrases.join("・")}）があったので外しました`);
+  for (const item of checked.unknownCitations) dropped.push(`${item.label}：作品に無い話（第${item.chapters.join("・")}話）を挙げていたため外しました`);
+  if (checked.speechEchoes > 0) dropped.push("口調：指示の言葉と同じだったため除外しました");
+  if (checked.speechUnspokenFirstPersons.length > 0) dropped.push(`口調：一人称「${checked.speechUnspokenFirstPersons.join("・")}」が本文の台詞に無いため外しました`);
+  for (const item of checked.foreignChanges) dropped.push(`${item.label}：名前の出ない話の記録から持ち越した語（${item.phrases.join("・")}）があったため外しました`);
   // 見出しは本体の項目の並びから引く（案の出なかった項目も、はじいた記述には出る。本体の MCP 版と同じ）
   const labels = new Map(enrichableFields(kind, material.customFields).map((field) => [field.key, field.label]));
   const misattributed = parseMisattributedValues(parsed[MISATTRIBUTED_KEY], excerptText, misattributedAllowedFields(kind, material.customFields)).entries.map(
@@ -440,7 +440,7 @@ export async function saveRecord(store: FileStore, target: RecordFile, record: E
     return {
       ok: false,
       reason: "unknown_fields",
-      detail: `この資料には、モバイル版の知らない欄（${unknown.join("・")}）があるので書きませんでした。パソコンで反映してください`,
+      detail: `この資料には、モバイル版が対応していない欄（${unknown.join("・")}）があるため保存しませんでした。パソコンで反映してください`,
     };
   }
   const text = `${JSON.stringify({ ...record, updatedAt: now }, null, 2)}\n`;
@@ -453,8 +453,8 @@ export async function saveRecord(store: FileStore, target: RecordFile, record: E
 export function saveRecordFailureText(result: Extract<SaveRecordResult, { ok: false }>): string {
   if ((result.reason === "newer_shape" || result.reason === "unknown_fields") && result.detail) return result.detail;
   return result.reason === "modified_externally"
-    ? "読んだあとで資料のファイルが変わったので、書きませんでした（同期のあとでもう一度）"
-    : "資料のファイルに書けませんでした";
+    ? "読み込んだあとで資料のファイルが変わったため、保存しませんでした（同期してから、もう一度お試しください）"
+    : "資料のファイルを保存できませんでした";
 }
 
 export type PlaceMisattributedResult =
@@ -492,8 +492,8 @@ export async function placeMisattributed(
     return {
       ok: true,
       notice: result.conflicted
-        ? `「${destination.name}」には既に別の値があったので、上書きせず「変化かもしれない」として残しました`
-        : `「${destination.name}」の空いていた項目へ入れました`,
+        ? `「${destination.name}」にはすでに別の値があったため、上書きせず「変化かもしれない」として残しました`
+        : `「${destination.name}」の未入力の項目に追加しました`,
       destination,
       path: file.path,
     };
@@ -503,14 +503,14 @@ export async function placeMisattributed(
   for (const { file } of unreadable) {
     const text = await store.readFile(joinStorePath(settingsDir, file)).then((bytes) => new TextDecoder().decode(bytes), () => undefined);
     if (text === undefined || text.includes(created.name) || file.normalize("NFC").includes(created.name)) {
-      return { ok: false, notice: `「${created.name}」の資料かもしれないファイル（${file}）を読めないので、新しく起こしませんでした` };
+      return { ok: false, notice: `「${created.name}」の資料の可能性があるファイル（${file}）を読み込めないため、新規作成しませんでした` };
     }
   }
   const dir = joinStorePath(settingsDir, DIRECTORY.character);
   await store.createDirectory(dir);
   const names = await store.listFiles(dir);
   if (names.some((name) => name === `${created.id}.json` || name.startsWith(`${created.id}_`))) {
-    return { ok: false, notice: "同じ番号の人物の資料が既にあるので、書きませんでした（同期のあとでもう一度）" };
+    return { ok: false, notice: "同じ番号の人物の資料がすでにあるため、保存しませんでした（同期してから、もう一度お試しください）" };
   }
   const path = joinStorePath(dir, characterFileName(created));
   await beforeWrite?.(path).catch(() => undefined);
@@ -518,11 +518,11 @@ export async function placeMisattributed(
     await store.writeFile(path, new TextEncoder().encode(formatJsonForFile({ ...created, updatedAt: now }, NEW_JSON_FILE_FORMAT)), { mode: "create" });
   } catch {
     // 読んだあとで同じ名前のファイルができた。黙って上書きしない
-    return { ok: false, notice: "同じ名前の資料のファイルが既にあるので、書きませんでした" };
+    return { ok: false, notice: "同じ名前の資料のファイルがすでにあるため、保存しませんでした" };
   }
   return {
     ok: true,
-    notice: `「${created.name}」を新しく起こしました。中身はこの1項目だけなので、パソコンで「設定資料を抽出」すると本文から入ります`,
+    notice: `「${created.name}」の資料を新規作成しました。内容はこの1項目だけのため、パソコンで「設定資料を抽出」すると本文から入ります`,
     destination,
     path,
   };
@@ -580,9 +580,9 @@ export async function applyEnrich(store: FileStore, material: EnrichMaterial, in
       try {
         file = await readRecordFile(store, material.settingsDir, "character", id);
       } catch (error) {
-        return { ok: false, notice: `「${name}」の資料を読めなかったので、移しませんでした（何も書いていません）：${error instanceof Error ? error.message : String(error)}` };
+        return { ok: false, notice: `「${name}」の資料を読み込めなかったため、移しませんでした（何も保存していません）：${error instanceof Error ? error.message : String(error)}` };
       }
-      if (!file) return { ok: false, notice: `「${name}」の資料が見つからなかったので、移しませんでした（何も書いていません）` };
+      if (!file) return { ok: false, notice: `「${name}」の資料が見つからなかったため、移しませんでした（何も保存していません）` };
       fresh.set(id, file);
     }
     const people = material.characters.map((person) => (fresh.get(person.id)?.record as Character | undefined) ?? person);
@@ -594,7 +594,7 @@ export async function applyEnrich(store: FileStore, material: EnrichMaterial, in
       const saved = await saveRecord(store, file, destination, input.now);
       if (!saved.ok) {
         const already = written.length > 0 ? `${written.map((name) => `「${name}」`).join("")}へは移しましたが、` : "";
-        return { ok: false, notice: `${already}「${destination.name}」の資料：${saveRecordFailureText(saved)}。「${target.record.name}」の資料は書いていません` };
+        return { ok: false, notice: `${already}「${destination.name}」の資料：${saveRecordFailureText(saved)}。「${target.record.name}」の資料は保存していません` };
       }
       written.push(destination.name);
     }
@@ -617,7 +617,7 @@ export async function applyEnrich(store: FileStore, material: EnrichMaterial, in
     const { names, failed } = await discardStalePendingUpdates(store, input.root, [updated as Character, ...destinations], input.beforeWrite);
     pendingNotice = describeDiscardedUpdatesNotice(names) ?? "";
     if (failed.length > 0) {
-      pendingNotice += `${failed.map((name) => `「${name}」`).join("")}の承認待ちの更新案は片づけられませんでした。移す前の写しなので、パソコンでは承認せずに破棄してください。`;
+      pendingNotice += `${failed.map((name) => `「${name}」`).join("")}の承認待ちの更新案は片づけられませんでした。移す前のコピーのため、パソコンでは承認せずに破棄してください。`;
     }
   }
   return { ok: true, notice: (fieldCount > 0 ? `${fieldCount} 項目を反映しました。` : "") + moveNotice + pendingNotice };

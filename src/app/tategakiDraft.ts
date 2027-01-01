@@ -127,16 +127,16 @@ export async function saveDraft(store: FileStore, text: string, loaded: TextFile
 export function saveFailureMessage(reason: WriteTextFailureReason | "cannot_encode"): string {
   switch (reason) {
     case "modified_externally":
-      return "読んだあとで、ほかの所から書き換えられていました。上書きしないで止めました。［読み直す］を押してから、もう一度保存してください。";
+      return "読み込んだあとで、ほかのアプリや端末で変更されていました。上書きせずに中止しました。［読み直す］を押してから、もう一度保存してください。";
     case "conflict_markers":
       return "本文に、git の食い違いの印（<<<<<<< など）が入っています。印を消してから保存してください。";
     case "encoding_error":
     case "cannot_encode":
       return "この文字コードで表せない字があります。その字を直してから保存してください。";
     case "path_conflict":
-      return "置き場の名前がほかのものと重なっています。保存を止めました。";
+      return "保存先の名前がほかのファイルと重なっています。保存を中止しました。";
     case "review_locked":
-      return "編集者が校閲中の話なので、書き込めません。書きかけは端末に残っています。";
+      return "編集者が校閲中の話のため、書き込めません。書きかけは端末に残っています。";
   }
 }
 

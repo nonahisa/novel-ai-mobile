@@ -28,22 +28,22 @@ export interface KeepWordDeps {
   undecidedConflicts: (root: string) => Promise<readonly string[]>;
 }
 
-const BUSY = "この作品はいま同期しています。済んでから押してください";
+const BUSY = "この作品は同期中です。完了後に、もう一度お試しください";
 const isBusy = (deps: KeepWordDeps, root: string) => deps.busyRepos?.().includes(root.split("/")[0]!) ?? false;
 
 /** 書いてよいかを見てから書く。書けなければ訳 */
 async function write(deps: KeepWordDeps, root: string, run: (settingsDir: string) => Promise<KeepWordChange>): Promise<KeepWordChange> {
   try {
-    if ((await isEditorWork(deps.store, root)) !== false) return { kind: "refused", detail: "編集部として受け取った作品なので、指摘対象外は書き換えられません" };
+    if ((await isEditorWork(deps.store, root)) !== false) return { kind: "refused", detail: "編集部として受信した作品のため、指摘対象外は書き換えられません" };
     const { settings } = await readWorkLayout(deps.store, root);
     const path = `${settings}/${KEEP_WORDS_FILE}`.normalize("NFC");
-    if ((await deps.undecidedConflicts(root)).some((item) => item.normalize("NFC") === path)) return { kind: "refused", detail: "指摘対象外の記録に競合が残っています。同期の画面で選んでから押してください" };
+    if ((await deps.undecidedConflicts(root)).some((item) => item.normalize("NFC") === path)) return { kind: "refused", detail: "指摘対象外の記録に競合が残っています。同期の画面で選んでから、もう一度お試しください" };
     if (isBusy(deps, root)) return { kind: "refused", detail: BUSY };
     return await run(settings);
   } catch (error) {
     if (error instanceof Error && error.message === BUSY) return { kind: "refused", detail: BUSY };
     noteFailure("指摘対象外", error, { 作品: root });
-    return { kind: "refused", detail: "指摘対象外の記録に書けませんでした。もう一度押してください" };
+    return { kind: "refused", detail: "指摘対象外の記録を保存できませんでした。もう一度お試しください" };
   }
 }
 
@@ -82,13 +82,13 @@ export async function keepProposalWord(deps: KeepWordDeps & { storage: Pick<Stor
 
 /** 一覧の中身（DOM の無い試験で確かめる）。`editable` は作者の作品だけ */
 export function renderKeepWords(list: KeepWordList, editable: boolean): string {
-  if (list.kind === "unreadable") return `<p class="flag shu long">${escapeHtml(`指摘対象外の記録を読めませんでした：${list.detail}`)}</p>`;
+  if (list.kind === "unreadable") return `<p class="flag shu long">${escapeHtml(`指摘対象外の記録を読み込めませんでした：${list.detail}`)}</p>`;
   if (list.words.length === 0) return `<p class="menu-empty">指摘対象外の語はまだありません</p>`;
   return `<ul class="keep-words">${list.words
     .map(
       ({ word, note }) =>
         `<li><span>${escapeHtml(word)}${note ? `<small>${escapeHtml(note)}</small>` : ""}</span>` +
-        (editable ? `<button type="button" data-keep-remove="${escapeHtml(word)}" aria-label="「${escapeHtml(word)}」を外す">外す</button>` : "") +
+        (editable ? `<button type="button" data-keep-remove="${escapeHtml(word)}" aria-label="「${escapeHtml(word)}」を解除">解除</button>` : "") +
         `</li>`
     )
     .join("")}</ul>`;
@@ -98,7 +98,7 @@ export function mountKeepWords(screen: HTMLElement, deps: KeepWordDeps & { root:
   const { root, store, stillHere, toast } = deps;
   screen.innerHTML =
     `${renderAppBar("指摘対象外", { back: true, subId: "keepWordSub" })}<div id="keepWordSlot" aria-busy="true"></div>` +
-    `<button class="fab" id="addKeepWord" aria-label="指摘対象外の語を足す" hidden>＋</button>`;
+    `<button class="fab" id="addKeepWord" aria-label="指摘対象外の語を追加" hidden>＋</button>`;
   const slot = screen.querySelector<HTMLElement>("#keepWordSlot")!;
   const add = screen.querySelector<HTMLButtonElement>("#addKeepWord")!;
   const paint = async () => {
@@ -138,17 +138,17 @@ export function mountKeepWords(screen: HTMLElement, deps: KeepWordDeps & { root:
     void act(async () => {
       const word = await askText("指摘しない語", { okLabel: "次へ", placeholder: "例：はよ", validate: (value) => validateKeepWord(value) ?? undefined });
       if (word === undefined || !stillHere()) return undefined;
-      const note = await askText(`「${word.trim()}」を指摘しない理由`, { okLabel: "足す", placeholder: "例：姉の口癖", note: "空のままでも足せます" });
+      const note = await askText(`「${word.trim()}」を指摘しない理由`, { okLabel: "追加", placeholder: "例：姉の口癖", note: "空のままでも追加できます" });
       if (note === undefined || !stillHere()) return undefined;
       const result = await write(deps, root, (settings) => addKeepWord(store, settings, word, note, optionsOf(deps, root)));
-      return result.kind === "refused" ? { text: result.detail, refused: true } : result.kind === "same" ? { text: `「${word.trim()}」は、もう入っています` } : undefined;
+      return result.kind === "refused" ? { text: result.detail, refused: true } : result.kind === "same" ? { text: `「${word.trim()}」は、すでに入っています` } : undefined;
     })
   );
   slot.addEventListener("click", (event) => {
     const word = (event.target as HTMLElement).closest<HTMLElement>("[data-keep-remove]")?.dataset.keepRemove;
     if (word === undefined) return;
     void act(async () => {
-      if (!(await askChoice(`「${word}」を外します。次の校正から、また指摘します。`, "外す", "やめる")) || !stillHere()) return undefined;
+      if (!(await askChoice(`「${word}」を指摘対象外から解除します。次の校正から、また指摘します。`, "外す", "やめる")) || !stillHere()) return undefined;
       const result = await write(deps, root, (settings) => removeKeepWord(store, settings, word, optionsOf(deps, root)));
       return result.kind === "refused" ? { text: result.detail, refused: true } : undefined;
     });

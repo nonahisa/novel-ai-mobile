@@ -45,7 +45,7 @@ export function materialRelationsHash(root: string, id: string): string {
 /** 本文から読み直せる種類（本体の［AIで再読込］と同じ。伏線は無い） */
 const ENRICHABLE = new Set(["character", "ability", "organization", "location", "world"]);
 
-export const MATERIALS_EMPTY = "この作品には、まだ設定資料がありません";
+export const MATERIALS_EMPTY = "この作品には、設定資料がありません";
 export const MATERIAL_MISSING = "この資料は見つかりませんでした";
 
 function flags(item: MaterialItem): string {
@@ -69,7 +69,7 @@ export function renderMaterialsList(root: string, materials: WorkMaterials): str
     .join("");
   const errors =
     materials.errors.length > 0
-      ? `<section class="materials-errors"><h2>読めなかった資料</h2><ul>${materials.errors
+      ? `<section class="materials-errors"><h2>読み込めなかった資料</h2><ul>${materials.errors
           .map((error) => `<li><code>${escapeHtml(error.file)}</code><span>${escapeHtml(error.message)}</span></li>`)
           .join("")}</ul></section>`
       : "";
@@ -86,7 +86,7 @@ export function sameIdRepairHash(root: string, kind: string, id: string): string
 function sameIdNote(item: MaterialItem): string {
   if (!item.sameIdAs) return "";
   const others = item.sameIdAs.map((name) => `「${escapeHtml(name)}」`).join("");
-  return `<p class="enrich-note">${others}と番号が同じ${item.unused ? "なので、いまは見るだけです。" : `です。本文の色付けと AI に渡す資料には、この資料が使われています。`}</p>`;
+  return `<p class="enrich-note">${others}と番号が同じ${item.unused ? "のため、現在は閲覧のみ可能です。" : `です。本文の色付けと AI に渡す資料には、この資料が使われています。`}</p>`;
 }
 
 export function renderMaterialDetail(item: MaterialItem, root?: string, canRepair = false): string {
@@ -117,7 +117,7 @@ export function renderMaterialDetail(item: MaterialItem, root?: string, canRepai
   return `<article class="materials-detail"><h2>${escapeHtml(item.name)}</h2>${flags(item) ? `<p class="materials-flags">${flags(item)}</p>` : ""}${sameIdNote(item)}${repair}<dl>${lines}</dl>${actions}</article>`;
 }
 
-export const RELATIONS_EMPTY = "つながっている人は、まだ資料にありません";
+export const RELATIONS_EMPTY = "関係のある人物は、資料に登録されていません";
 
 /** その人物とじかにつながる人の一覧（相手の名前はその人の1件へ。資料に無い相手は押せない） */
 export function renderMaterialRelations(root: string, relations: MaterialRelations): string {
@@ -131,7 +131,7 @@ export function renderMaterialRelations(root: string, relations: MaterialRelatio
       return `<li class="relation-row">${name}${line(relations.name, row.fromCenter)}${line(row.name, row.toCenter)}</li>`;
     })
     .join("");
-  return `<p class="enrich-note">関係と呼び方は、それぞれの人物の資料に片側ずつ書かれています（読むだけ）</p><ul class="relation-rows">${rows}</ul>`;
+  return `<p class="enrich-note">関係と呼び方は、それぞれの人物の資料に片側ずつ書かれています（閲覧のみ）</p><ul class="relation-rows">${rows}</ul>`;
 }
 
 export interface MaterialsRoute {

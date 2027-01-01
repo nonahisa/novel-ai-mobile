@@ -72,7 +72,7 @@ describe("章を立てる（［…］→ 章を立てる。章立ては本体と
     const store = await storeWith(JSON.stringify({ schemaVersion: "1", chapters: [] }));
     const plan = await planChapter(store, ROOT, `${ROOT}/本文/第1話.txt`);
     await store.writeFile(FILE, enc(JSON.stringify({ schemaVersion: "1", chapters: [{ name: "外", startEpisodePath: "本文/第1話.txt" }] })), { mode: "overwrite" });
-    await expect(saveChapter(store, plan, "第一章")).rejects.toThrow("外で変わった");
+    await expect(saveChapter(store, plan, "第一章")).rejects.toThrow("変更された");
     expect(dec(store.peek(FILE))).toContain("外");
   });
 });

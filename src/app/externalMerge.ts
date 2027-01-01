@@ -75,7 +75,7 @@ export function finishMerge(plan: ExternalMergePlan, picks: readonly number[], b
   const checked = verifyDriveMerge(plan.merge, picks, { base: lf(base), candidates: plan.candidates });
   if (checked !== true) return { ok: false, reason: checked };
   const text = assembleDriveMerge(plan.merge, picks);
-  return text === undefined ? { ok: false, reason: "選びが足りません" } : { ok: true, text };
+  return text === undefined ? { ok: false, reason: "選択していない箇所があります" } : { ok: true, text };
 }
 
 /**
@@ -143,7 +143,7 @@ function shrinkChoice(kind: "tail" | "shrunk", { ours, theirs }: ExternalMergeIn
   return { ours: { option: 0, lines: lost.split("\n") }, theirs: { option: 1, lines: [] } };
 }
 
-const SHRINK_TITLE = "外の本文が、前より減っています。書いている途中で切れたのかもしれません";
+const SHRINK_TITLE = "変更後のファイルの本文が、前より減っています。保存の途中で切れた可能性があります";
 
 /**
  * 3つの本文を合わせる。減り方が怪しければ、重ならなくても訊く（書きかけと同じなら訊かない）。`keepOurs` は、減ったほうを捨てて書きかけのままに
@@ -254,7 +254,7 @@ export async function resolveExternal<E extends ExternalText, W extends { ok: bo
 export function renderMergeChoices(
   choices: readonly RegionChoice[],
   picked: readonly ("ours" | "theirs" | undefined)[],
-  title = `外の変更と、書きかけが重なった所：${choices.length}`
+  title = `変更後のファイルと、書きかけが重なった箇所：${choices.length}`
 ): string {
   const side = (index: number, which: "ours" | "theirs", label: string, lines: string[] | undefined) => {
     if (!lines) return "";
@@ -264,7 +264,7 @@ export function renderMergeChoices(
   const rows = choices
     .map(
       (choice, index) =>
-        `<section class="merge-region"><h2 class="chap">${index + 1}</h2>${side(index, "ours", "こちら", choice.ours?.lines)}${side(index, "theirs", "あちら", choice.theirs?.lines)}</section>`
+        `<section class="merge-region"><h2 class="chap">${index + 1}</h2>${side(index, "ours", "書きかけ", choice.ours?.lines)}${side(index, "theirs", "変更後のファイル", choice.theirs?.lines)}</section>`
     )
     .join("");
   const ready = choices.length > 0 && picked.length === choices.length && picked.every((pick) => pick !== undefined);

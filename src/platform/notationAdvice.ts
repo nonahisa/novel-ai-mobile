@@ -59,6 +59,6 @@ export async function adviseNotation(material: NotationAdviceGroup, workTitle: s
  * `shown` は揃える先の、画面のボタンと同じ名前（書き方と見せ方が違う組があるため）
  */
 export function describeNotationAdvice(advice: NotationAdvice, shown: (surface: string) => string = (surface) => surface): string {
-  const head = advice.noUnify ? "AIの答え：揃えないほうがよい" : advice.width ? `AIの答え：${advice.choice}に揃える` : `AIの答え：「${shown(advice.choice)}」に揃える`;
+  const head = advice.noUnify ? "AIの回答：揃えないほうがよい" : advice.width ? `AIの回答：${advice.choice}に揃える` : `AIの回答：「${shown(advice.choice)}」に揃える`;
   return advice.reason ? `${head}——${advice.reason}` : `${head}（理由は返りませんでした）`;
 }

@@ -58,16 +58,16 @@ async function loadConfig(store: FileStore, root: string): Promise<LoadedConfig 
     content = await readTextFile(store, path);
   } catch (error) {
     if (error instanceof FileNotFoundError) return { failed: CONFIG_MISSING_MESSAGE };
-    return { failed: "作品の設定ファイルを読めませんでした" };
+    return { failed: "作品の設定ファイルを読み込めませんでした" };
   }
   let value: unknown;
   try {
     value = JSON.parse(content.text);
   } catch {
     // 壊れた設定は直さない（本体の決まり2）
-    return { failed: "作品の設定ファイルが壊れているので、変えませんでした（パソコンで直してください）" };
+    return { failed: "作品の設定ファイルが破損しているため、変えませんでした（パソコンで直してください）" };
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { failed: "作品の設定ファイルの形が違うので、変えませんでした" };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { failed: "作品の設定ファイルの形式が違うため、変えませんでした" };
   return { path, value: value as Record<string, unknown>, content, bytes };
 }
 
@@ -83,7 +83,7 @@ async function writeConfigFields(store: FileStore, root: string, patch: (value: 
   if (!written.ok) {
     return {
       ok: false,
-      message: written.reason === "modified_externally" ? "読んだあとで作品の設定ファイルが変わったので、変えませんでした。同期のあとでもう一度" : "作品の設定ファイルに書けませんでした",
+      message: written.reason === "modified_externally" ? "読み込んだあとで作品の設定ファイルが変わったため、変えませんでした。同期してから、もう一度お試しください" : "作品の設定ファイルを保存できませんでした",
     };
   }
   return { ok: true };
@@ -186,7 +186,7 @@ export async function writePlotBasics(store: FileStore, root: string, format: st
   try {
     existing = await readTextFile(store, path);
   } catch (error) {
-    if (!(error instanceof FileNotFoundError)) return { ok: false, message: "プロット（plot.md）を読めませんでした" };
+    if (!(error instanceof FileNotFoundError)) return { ok: false, message: "プロット（plot.md）を読み込めませんでした" };
   }
   const current = existing ? existing.text.replace(/\r\n?/g, "\n") : "";
   // 書き換える前に、形式が「脚本」だった作品の種類を書き留める（設定に種類が書かれていれば何もしない）
@@ -202,7 +202,7 @@ export async function writePlotBasics(store: FileStore, root: string, format: st
     if (!written.ok) {
       return {
         ok: false,
-        message: written.reason === "modified_externally" ? "読んだあとでプロットが変わったので、書きませんでした。同期のあとでもう一度" : "プロット（plot.md）に書けませんでした",
+        message: written.reason === "modified_externally" ? "読み込んだあとでプロットが変わったため、保存しませんでした。同期してから、もう一度お試しください" : "プロット（plot.md）を保存できませんでした",
       };
     }
     return { ok: true };
@@ -212,6 +212,6 @@ export async function writePlotBasics(store: FileStore, root: string, format: st
     await store.writeFile(path, new TextEncoder().encode(next), { mode: "create" });
     return { ok: true };
   } catch (error) {
-    return { ok: false, message: error instanceof FileExistsError ? "プロットが外でできたので、書きませんでした。同期のあとでもう一度" : "プロット（plot.md）を作れませんでした" };
+    return { ok: false, message: error instanceof FileExistsError ? "プロットがほかで作成されたため、保存しませんでした。同期してから、もう一度お試しください" : "プロット（plot.md）を作れませんでした" };
   }
 }

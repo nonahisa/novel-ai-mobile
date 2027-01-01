@@ -15,7 +15,7 @@ import { FAKE_WORKS, openCheckEntry, openWithWorks } from "./support/fakeWorks";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
 const NONE_TYPO = "誤字脱字の検知に使う AI がありません。";
-const OFFLINE_TYPO = "圏外なので、誤字脱字の検知に使う AI（Claude）に届きません。";
+const OFFLINE_TYPO = "通信できないため、誤字脱字の検知に使用する AI（Claude）に接続できません。";
 
 async function setUpClaude(page: Page): Promise<void> {
   await page.route("https://api.anthropic.com/v1/models**", (route) =>

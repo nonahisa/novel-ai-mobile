@@ -66,8 +66,8 @@ test("ふつうの道具（Python の zipfile）でも、壊れておらず、�
 test("1つでも読めなければ投げる。名前は題と日時", async () => {
   const store = work();
   const readFile = store.readFile.bind(store);
-  store.readFile = async (path) => (path.endsWith("002.txt") ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
-  await expect(build(store)).rejects.toThrow("読めないファイルがあるので、書き出していません（本文/002.txt）");
+  store.readFile = async (path) => (path.endsWith("002.txt") ? Promise.reject(new Error("読み込めない（作り物）")) : readFile(path));
+  await expect(build(store)).rejects.toThrow("読み込めないファイルがあるため、書き出していません（本文/002.txt）");
   expect(workZipName("港/灯?", NOW)).toBe("港灯_20261224-210508.zip");
 });
 test("空と返ったフォルダーは読み直し、それでも空なら名前を返す。ファイルが1つも無ければ投げる", async () => {

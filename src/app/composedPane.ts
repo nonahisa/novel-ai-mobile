@@ -263,7 +263,7 @@ export function mountComposedPane(
       forcePlain();
       placeCaret(base.sel.start);
       log(`C 見たままの守りで止めた（打つ前 ${base.text.length}字・読み戻し ${next.length}字。打つ前の本文へ戻し、記法のまま出した）`);
-      options.onGuard?.("打った字が思わぬ所まで変えたので、打つ前に戻し、記法のまま出しました");
+      options.onGuard?.("入力した文字が思わぬ箇所まで変えたため、打つ前に戻し、記法のまま出しました");
       onChange(current, "other");
       return;
     }
@@ -782,8 +782,8 @@ export function mountComposedPane(
     isComposed: () => composed,
     isComposing: () => composing,
     async addRuby(notify) {
-      if (composing) return notify("変換を確定してから押してください");
-      if (!composed) return notify(`見たままで出せていないので、記法のまま ${rubyExample} と打ってください`);
+      if (composing) return notify("変換を確定してから、もう一度お試しください");
+      if (!composed) return notify(`見たままで表示できていないため、記法のまま ${rubyExample} と打ってください`);
       const sel = currentSel();
       const target = rubyTarget(current, tokens, sel.start, sel.end, mode);
       if (target.kind === "none") {
@@ -804,14 +804,14 @@ export function mountComposedPane(
         return;
       }
       // 訊いているあいだに本文が替わっていたら振らない（場所がずれて、別の字を置き換えてしまう）
-      if (current !== asked) return notify("読みを入れているあいだに本文が変わったので、振っていません。もう一度選んでください");
+      if (current !== asked) return notify("読みを入れているあいだに本文が変わったため、振っていません。もう一度選んでください");
       const start = target.kind === "new" ? target.start : target.chunk.start;
       const end = target.kind === "new" ? target.end : target.chunk.start + target.chunk.src.length;
       replace(start, end, rubySource(base, reading, mode), target.kind === "new" ? `ルビを振った（${rubySource(base, reading, mode)}）` : reading === "" ? `ルビを外した（${base}）` : `ルビの読みを直した（${rubySource(base, reading, mode)}）`);
     },
     toggleEmphasis(notify) {
-      if (composing) return notify("変換を確定してから押してください");
-      if (!composed) return notify(`見たままで出せていないので、記法のまま ${emphasisExample} と打ってください`);
+      if (composing) return notify("変換を確定してから、もう一度お試しください");
+      if (!composed) return notify(`見たままで表示できていないため、記法のまま ${emphasisExample} と打ってください`);
       const sel = currentSel();
       const action = emphasisAction(current, tokens, sel.start, sel.end, mode);
       if (action.kind === "none") {

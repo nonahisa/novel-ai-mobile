@@ -72,7 +72,7 @@ describe("1話から伏線の候補を見つける", () => {
     expect(result.duplicates).toBe(asked.length - 1);
   });
   it("読めない答え・断りは失敗として返す。中止したら次の区切りを頼まない", async () => {
-    expect((await checkEpisodeForeshadows(input(), "第3話", [], async () => "わかりません")).failures).toEqual([{ chunk: 1, reason: "AI の答えが読めませんでした" }]);
+    expect((await checkEpisodeForeshadows(input(), "第3話", [], async () => "わかりません")).failures).toEqual([{ chunk: 1, reason: "AI の回答を読み込めませんでした" }]);
     const refused = await checkEpisodeForeshadows(input(), "第3話", [], async () => {
       throw new Error("鍵が違います");
     });
@@ -164,7 +164,7 @@ describe("画面に出す形", () => {
   });
   it("もう在るもの・読めない台帳を、候補の数と分けて言う", () => {
     expect(foreshadowNotes({ duplicates: 0, unreadable: 0 })).toBe("");
-    expect(foreshadowNotes({ duplicates: 2, unreadable: 1 })).toContain("2件は出していません");
+    expect(foreshadowNotes({ duplicates: 2, unreadable: 1 })).toContain("2件は表示していません");
     expect(typoResultText({ findings: [], failures: [], calls: 1, rejected: 0 }, undefined, "候補")).toBe("候補はありませんでした");
   });
 });

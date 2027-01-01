@@ -26,7 +26,7 @@ export const CHOICE_LABELS: Readonly<Record<ConflictChoice, string>> = {
 export function theirsQuestion(material: Pick<ConflictMaterial, "theirs" | "ours">): { message: string; yes: string } {
   if (!material.theirs.exists) return { message: "GitHub では、この話が消されています。\nこの端末からも消します", yes: "消す" };
   if (!material.ours.exists) return { message: "この端末で消した話を、GitHub の内容で戻します", yes: "GitHub の内容" };
-  return { message: "この端末の文を GitHub の内容に置き換えます。\nこの端末の文は消えます", yes: "GitHub の内容" };
+  return { message: "この端末の内容を GitHub の内容に置き換えます。\nこの端末の内容は消えます", yes: "GitHub の内容" };
 }
 
 /** 選べなかったときの1行 */
@@ -37,13 +37,13 @@ export function applyFailureText(result: Extract<ApplyChoiceResult, { ok: false 
     case "modified_externally":
       return "この話がこの端末で書き換わりました。もう一度選んでください";
     case "encoding_error":
-      return result.detail ?? "元の文字コードで書けない字があります";
+      return result.detail ?? "元の文字コードで保存できない文字があります";
     case "not_offered":
       return "この話では選べません";
     case "review_locked":
-      return result.detail ?? "編集者が校閲中の話なので、書き込めません";
+      return result.detail ?? "編集者が校閲中の話のため、書き込めません";
     default:
-      return "書けませんでした。原稿は変えていません";
+      return "保存できませんでした。原稿は変えていません";
   }
 }
 
@@ -65,5 +65,5 @@ export function renderConflictView(material: ConflictMaterial, view: ConflictVie
   const choices = material.choices
     .map((choice) => `<button data-cf-choice="${choice}"${choice === "theirs" ? ` class="danger"` : ""}>${CHOICE_LABELS[choice]}</button>`)
     .join("");
-  return `<div class="seg cf-tabs">${tab("ours", "こちら")}${tab("theirs", "あちら")}</div>${body}<div class="cf-choices">${choices}</div>`;
+  return `<div class="seg cf-tabs">${tab("ours", "この端末")}${tab("theirs", "GitHub")}</div>${body}<div class="cf-choices">${choices}</div>`;
 }

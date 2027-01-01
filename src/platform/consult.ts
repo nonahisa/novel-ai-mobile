@@ -372,7 +372,7 @@ export async function runConsult(request: ConsultRequest): Promise<ConsultResult
     return { kind: "failed", message: error instanceof Error && error.message ? error.message : "AI に相談できませんでした" };
   }
   if (request.signal?.aborted) return { kind: "aborted" };
-  if (!reply) return { kind: "failed", message: "AI の答えが空でした" };
+  if (!reply) return { kind: "failed", message: "AI から回答がありませんでした" };
   const quote = consultQuote(request.selection);
   try {
     await request.history.append({ at: (request.now ?? Date.now)(), place: request.placeLabel, ...(quote ? { quote } : {}), question, reply });

@@ -57,10 +57,10 @@ function renderOpenness(record: Foreshadow): string {
 
 function renderRecord(record: Foreshadow, editable: boolean): string {
   const rows = [
-    place("張った所", record.plantedChapter, record.plantedQuote),
+    place("伏線の箇所", record.plantedChapter, record.plantedQuote),
     // 回収予定は未回収のものだけ（回収済みなら、実際に回収した話が下に出る。本体と同じ）
     ...(record.status === "open" && record.plannedResolveChapter !== null ? [["回収予定", chapterText(record.plannedResolveChapter)] as const] : []),
-    ...(record.status === "resolved" ? [place("回収した所", record.resolvedChapter, record.resolvedQuote)] : []),
+    ...(record.status === "resolved" ? [place("回収の箇所", record.resolvedChapter, record.resolvedQuote)] : []),
     ...(record.authorNotes.trim() ? [["作者メモ", record.authorNotes.trim()] as const] : []),
   ];
   return (
@@ -73,9 +73,9 @@ function renderRecord(record: Foreshadow, editable: boolean): string {
 /** 一覧の中身（DOM の無い試験で確かめる）。`editable` は作者の作品だけ */
 export function renderForeshadowList(ledger: ForeshadowLedger, editable = false): string {
   const { records, errors } = ledger;
-  if (records.length === 0 && errors.length === 0) return `<p class="menu-empty">登録してある伏線はまだありません</p>`;
+  if (records.length === 0 && errors.length === 0) return `<p class="menu-empty">登録済みの伏線はありません</p>`;
   const unreadable =
-    errors.length === 0 ? "" : `<p class="flag warn long">${records.length === 0 ? `登録してある伏線 ${errors.length}件が、どれも読めません` : `ほかに、読めない伏線が ${errors.length}件あります`}</p>`;
+    errors.length === 0 ? "" : `<p class="flag warn long">${records.length === 0 ? `登録済みの伏線 ${errors.length}件が、どれも読み込めません` : `ほかに、読み込めない伏線が ${errors.length}件あります`}</p>`;
   const sections = STATUS_ORDER.map((status) => {
     const group = sortForReading(records.filter((record) => record.status === status));
     if (group.length === 0) return "";
@@ -84,7 +84,7 @@ export function renderForeshadowList(ledger: ForeshadowLedger, editable = false)
   const details =
     errors.length === 0
       ? ""
-      : `<section class="materials-errors menu-section"><h2>読めない伏線</h2><ul>${errors.map((error) => `<li><code>${escapeHtml(error.file.slice(error.file.lastIndexOf("/") + 1))}</code><span>${escapeHtml(error.message)}</span></li>`).join("")}</ul></section>`;
+      : `<section class="materials-errors menu-section"><h2>読み込めない伏線</h2><ul>${errors.map((error) => `<li><code>${escapeHtml(error.file.slice(error.file.lastIndexOf("/") + 1))}</code><span>${escapeHtml(error.message)}</span></li>`).join("")}</ul></section>`;
   return unreadable + sections.join("") + details;
 }
 
@@ -97,24 +97,24 @@ export function hasForeshadowConflict(undecided: readonly string[], settings: st
 /** 状態を入れ替え、知らせの文を返す。書いたかもしれないので、呼ぶ側は読み直して描く */
 export async function changeOpenness(deps: Omit<ForeshadowListDeps, "title" | "stillHere" | "toast">, id: string, change: { from: ForeshadowOpenness; to: ForeshadowOpenness }, label?: string): Promise<string> {
   try {
-    if ((await isEditorWork(deps.store, deps.root)) !== false) return "編集部として受け取った作品なので、伏線の記録は書き換えられません";
+    if ((await isEditorWork(deps.store, deps.root)) !== false) return "編集部として受信した作品のため、伏線の記録は書き換えられません";
     const { settings } = await readWorkLayout(deps.store, deps.root);
-    if (hasForeshadowConflict(await deps.undecidedConflicts(), settings, id)) return "この伏線は競合が残っています。同期の画面で選んでから押してください";
-    if (deps.busyRepos().includes(deps.root.split("/")[0]!)) return "この作品はいま同期しています。済んでから押してください";
+    if (hasForeshadowConflict(await deps.undecidedConflicts(), settings, id)) return "この伏線は競合が残っています。同期の画面で選んでから、もう一度お試しください";
+    if (deps.busyRepos().includes(deps.root.split("/")[0]!)) return "この作品は同期中です。完了後に、もう一度お試しください";
     const result = await setForeshadowOpenness(deps.store, settings, id, change, { ...(label !== undefined ? { label } : {}), ...(deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {}) });
     switch (result.kind) {
       case "changed":
         return change.to === "open" ? `伏線「${result.label}」を未回収に戻しました` : `伏線「${result.label}」を意図して開けたままにしました`;
       case "stale":
-        return `伏線「${result.label}」の状態は、もう変わっています`;
+        return `伏線「${result.label}」の状態は、すでに変わっています`;
       case "missing":
-        return "伏線の記録が見つからないか読めないので、書きませんでした";
+        return "伏線の記録が見つからないか読み込めないため、保存しませんでした";
       case "refused":
         return result.detail;
     }
   } catch (error) {
     noteFailure("伏線の状態", error);
-    return "伏線の状態を変えられませんでした。もう一度押してください";
+    return "伏線の状態を変えられませんでした。もう一度お試しください";
   }
 }
 
@@ -131,7 +131,7 @@ export function mountForeshadowList(screen: HTMLElement, deps: ForeshadowListDep
       slot.innerHTML = renderForeshadowList(ledger, editor === false);
     } catch (error) {
       noteFailure("伏線一覧（読み込み）", error);
-      if (deps.stillHere()) slot.innerHTML = `<p class="flag shu long">${escapeHtml(`伏線の記録を読めませんでした：${error instanceof Error ? error.message : String(error)}`)}</p>`;
+      if (deps.stillHere()) slot.innerHTML = `<p class="flag shu long">${escapeHtml(`伏線の記録を読み込めませんでした：${error instanceof Error ? error.message : String(error)}`)}</p>`;
     } finally {
       slot.removeAttribute("aria-busy");
     }

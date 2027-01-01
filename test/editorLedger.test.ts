@@ -69,8 +69,8 @@ describe("編集部の鍵", () => {
 it("鍵の台帳が在るのに読めなければ、「外した」ことにせず投げる（作者の側で校閲中のまま残る）", async () => {
   const store = new MemoryFileStore();
   store.putExternally("w/.aiwriter/locks.jsonl", new Uint8Array());
-  store.readFile = async () => Promise.reject(new Error("読めない（作り物）"));
-  await expect(releaseOwnLocks(store, "w", "henshu")).rejects.toThrow("読めない（作り物）");
+  store.readFile = async () => Promise.reject(new Error("読み込めない（作り物）"));
+  await expect(releaseOwnLocks(store, "w", "henshu")).rejects.toThrow("読み込めない（作り物）");
 });
 
 describe.each([EDITOR_PROPOSALS_PATH, LOCKS_PATH, EDIT_HISTORY_PATH])("書く直前の照らし：%s", (relative) => {
@@ -91,12 +91,12 @@ describe.each([EDITOR_PROPOSALS_PATH, LOCKS_PATH, EDIT_HISTORY_PATH])("書く直
   };
   it("そのあいだに外から足された行を消さず、読み直して足す", async () => {
     const { store, ids } = await racing(1);
-    await appendLedger(store, WORK, relative, [{ id: "こちら" }]);
-    expect(ids()).toEqual(["前から", "外から0", "こちら"]);
+    await appendLedger(store, WORK, relative, [{ id: "この端末" }]);
+    expect(ids()).toEqual(["前から", "外から0", "この端末"]);
   });
   it("2回続けて足されたら、書かずに投げる（外から足された行は残る）", async () => {
     const { store, ids } = await racing(2);
-    await expect(appendLedger(store, WORK, relative, [{ id: "こちら" }])).rejects.toBeInstanceOf(FileChangedError);
+    await expect(appendLedger(store, WORK, relative, [{ id: "この端末" }])).rejects.toBeInstanceOf(FileChangedError);
     expect(ids()).toEqual(["前から", "外から1", "外から0"]);
   });
 });

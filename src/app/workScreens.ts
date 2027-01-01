@@ -93,7 +93,7 @@ function cardHtml(card: WorkCard): string {
 export function renderEpisodeList(work: ScannedWork): string {
   const missing = missingNumbersLine(work);
   const warn =
-    (work.chapterError ? `<p class="flag shu long work-warn">${escapeHtml(`⚠ 章立てを読めません：${mobileWording(work.chapterError)}`)}</p>` : "") +
+    (work.chapterError ? `<p class="flag shu long work-warn">${escapeHtml(`⚠ 章立てを読み込めません：${mobileWording(work.chapterError)}`)}</p>` : "") +
     (missing ? `<p class="flag warn long work-warn">${escapeHtml(missing)}</p>` : "");
   const rows = episodeListRows(work);
   if (rows.length === 0) return `${warn}<div class="ep-list"><div class="work-empty" aria-hidden="true"></div></div>`;
@@ -106,7 +106,7 @@ export const LOCKED_LABEL = "校閲中";
 export const DUPLICATED_LABEL = "話数の重複";
 
 /** 競合の印のある話を押したとき */
-export const CONFLICTED_EPISODE_MESSAGE = "競合が残っているので開けません";
+export const CONFLICTED_EPISODE_MESSAGE = "競合が残っているため開けません";
 
 function rowHtml(row: EpisodeListRow, root: string): string {
   if (row.type === "chapter") {

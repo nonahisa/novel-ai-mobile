@@ -142,7 +142,7 @@ describe("使う側", () => {
         return git.commit({ fs, dir, message: "版", author });
       };
       const base = await commit("前\n");
-      const theirs = await commit(gone ? null : "あちらの文\n");
+      const theirs = await commit(gone ? null : "GitHubの文\n");
       await git.writeRef({ fs, dir, ref: "refs/heads/main", value: base, force: true });
       await git.checkout({ fs, dir, ref: "main", force: true });
       const [write, remove] = [store.writeFile.bind(store), store.deleteFile.bind(store)];

@@ -132,22 +132,22 @@ export function renderBulkRows(groups: readonly BulkGroup[], records: readonly B
 
 const LEFT_TEXT: Readonly<Record<BulkLeftReason, string>> = {
   changed: "行が変わっています",
-  external: "本文が外で変わりました",
+  external: "本文がほかのアプリや端末で変更されました",
   conflict: "競合が残っています",
   locked: "編集者が校閲中です",
-  failed: "書けませんでした",
+  failed: "保存できませんでした",
 };
 
 /** 終わったあとの知らせ。全部替わったなら1行。残したものがあれば、話の名前と訳を並べる */
 export function bulkResultText(episodes: readonly Pick<BulkEpisode, "path" | "applied" | "left">[], untouched: number): { text: string; complete: boolean } {
   const changed = episodes.filter((episode) => episode.applied.length > 0);
   const count = changed.reduce((sum, episode) => sum + episode.applied.length, 0);
-  const head = count > 0 ? `${changed.length}話・${count}件を直しました` : "直した所はありません";
+  const head = count > 0 ? `${changed.length}話・${count}件を直しました` : "直した箇所はありません";
   const left = episodes.filter((episode) => episode.left.length > 0);
   if (left.length === 0 && untouched === 0) return { text: head, complete: true };
   const lines = left.map((episode) => `${episodeName(episode.path)}：${episode.left.length}件（${LEFT_TEXT[episode.left[0]!.reason]}）`);
-  if (untouched > 0) lines.push(`手を付けていない話：${untouched}話`);
-  const again = left.some((episode) => episode.left.some((item) => item.reason === "changed")) ? "\n\n行が変わった所は、もう一度［表記ゆれ］を実行すると拾い直せます。" : "";
+  if (untouched > 0) lines.push(`変更していない話：${untouched}話`);
+  const again = left.some((episode) => episode.left.some((item) => item.reason === "changed")) ? "\n\n行が変わった箇所は、もう一度［表記ゆれ］を実行すると検出できます。" : "";
   return { text: `${head}。次は一覧に残しました。\n\n${lines.join("\n")}${again}`, complete: false };
 }
 
@@ -188,7 +188,7 @@ export async function acceptBulk(deps: BulkDeps, group: BulkGroup): Promise<bool
   } catch (error) {
     // 競合の残った話に当てない
     noteFailure("まとめて採る（競合の調べ）", error);
-    await tell("競合が残っていないかを調べられなかったので、直しませんでした。もう一度押してください");
+    await tell("競合が残っていないかを確認できなかったため、直しませんでした。もう一度お試しください");
     return false;
   }
   const record: BulkRecord = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, root: group.root, group: group.group, startedAt: new Date().toISOString(), total, done: 0, finished: false, items: [], files: [] };
@@ -235,7 +235,7 @@ export async function acceptBulk(deps: BulkDeps, group: BulkGroup): Promise<bool
   putRecord(deps.storage, record);
   const result = bulkResultText(episodes, untouched);
   if (recordFailed) {
-    await tell(`${result.text}\n\n端末の空きが足りず、元に戻すためのバックアップを作れなかったので、ここで止めました。直した話は一覧の［元に戻す］で戻せます。`);
+    await tell(`${result.text}\n\n端末の空き容量が不足し、元に戻すためのバックアップを作れなかったため、ここで中止しました。直した話は一覧の［元に戻す］で戻せます。`);
   } else if (result.complete) deps.toast(result.text);
   else await tell(result.text);
   return record.files.length > 0;

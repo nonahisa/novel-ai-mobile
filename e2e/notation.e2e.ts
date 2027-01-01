@@ -23,7 +23,7 @@ const yoi = (page: Parameters<typeof openWithWorks>[0]) => page.locator(".varian
 test("1枚に組が並び、はじめはどれも［直さない］。選ぶと下の数が変わり、［校正・メモ］に並ぶ。本文はまだ替わらない", async ({ page }) => {
   await open(page);
   await expect(page.locator("#notationSub")).toHaveText("灯台守の手紙_確認用・2組");
-  await expect(page.locator("#notationSlot .flag")).toHaveText("競合が残っている話は見ていません：第3話 港");
+  await expect(page.locator("#notationSlot .flag")).toHaveText("競合が残っている話は確認していません：第3話 港");
   await expect(page.locator(".variant-options button.on")).toHaveText(["直さない", "直さない"]);
   const send = page.locator("#variantSend");
   await expect(send).toBeDisabled();
@@ -156,7 +156,7 @@ test("入口は2つ：作品の長押しと、［校正・メモ］の頭（最�
 
 test("揃っていない書き方が無ければ、そう出す", async ({ page }) => {
   await open(page, { [P1]: "　霧が出た。\n" });
-  await expect(page.locator(".menu-empty")).toHaveText("揃っていない書き方はありません");
+  await expect(page.locator(".menu-empty")).toHaveText("表記ゆれはありません");
 });
 
 test("同じ語が続く行でも、どの語も指摘になり、途中の1件を採るとその語だけが替わる。残りもまとめて採れて、元に戻せる（本体 1.17.2 の語の位置。引継ぎ書 315章）", async ({ page }) => {
@@ -213,7 +213,7 @@ test("［AI の助言］：確認の窓のあと1回だけ訊き、答えを組�
   await ask.click();
   await expect(page.locator(".paid-confirm")).toContainText("「よい ↔ 良い」の書き方と、出てくる行");
   await page.locator('[data-answer="yes"]').click();
-  await expect(yoi(page).locator(".variant-advice-text")).toHaveText("AIの答え：「よい」に揃える——地の文はひらがなが多い");
+  await expect(yoi(page).locator(".variant-advice-text")).toHaveText("AIの回答：「よい」に揃える——地の文はひらがなが多い");
   expect(sent).toHaveLength(1);
   const prompt = JSON.stringify(sent[0]!.body);
   expect(prompt).toContain("今日はよい風だ。よい霧だ。");
@@ -223,7 +223,7 @@ test("［AI の助言］：確認の窓のあと1回だけ訊き、答えを組�
   // 揃える先は勝手に選ばない。選んでも助言は残る
   await expect(yoi(page).locator("button.on")).toHaveText("直さない");
   await yoi(page).locator("button", { hasText: "良い" }).click();
-  await expect(yoi(page).locator(".variant-advice-text")).toHaveText("AIの答え：「よい」に揃える——地の文はひらがなが多い");
+  await expect(yoi(page).locator(".variant-advice-text")).toHaveText("AIの回答：「よい」に揃える——地の文はひらがなが多い");
   expect(await readFakeFile(page, P1)).toBe(BODY1);
 });
 
@@ -237,7 +237,7 @@ test("［AI の助言］：確認の窓で［やめる］なら送らない。�
   await expect(yoi(page).locator(".variant-advice-text")).toHaveCount(0);
   await ask.click();
   await page.locator('[data-answer="yes"]').click();
-  await expect(yoi(page).locator(".variant-advice-text")).toHaveText("AI の答えを読み取れませんでした（もう一度押すと訊き直します）");
+  await expect(yoi(page).locator(".variant-advice-text")).toHaveText("AI の回答を読み取れませんでした（もう一度押すと、問い合わせ直します）");
   await expect(yoi(page)).not.toContainText("宜しい");
   expect(sent).toHaveLength(1);
 });

@@ -97,7 +97,7 @@ export function currentValues(container: HTMLElement): Record<string, string> {
 }
 
 /** 保存しているあいだに打った字が在るときの知らせ。画面は閉じない */
-export const LATE_TYPING_NOTICE = "ここまでを保存しました。保存しているあいだに打った字は、まだ保存していません。もう一度［保存］を押してください。";
+export const LATE_TYPING_NOTICE = "ここまでを保存しました。保存中に入力した文字は、未保存です。もう一度［保存］を押してください。";
 
 export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): { isDirty: () => boolean; destroy: () => void } {
   screen.innerHTML = `${renderAppBar("資料を直す", { back: true })}<div class="enrich" id="editSlot" aria-busy="true"></div>`;
@@ -153,7 +153,7 @@ export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): 
       const note = document.createElement("p");
       note.className = "flag shu long";
       note.id = "editStale";
-      note.textContent = ["書きかけのあとで資料が変わったので、次の欄は戻していません", ...Object.entries(stale).map(([key, one]) => `${fields.find((field) => field.key === key)?.label ?? key}：${one.to || "（空）"}`)].join("\n");
+      note.textContent = ["書きかけのあとで資料が変わったため、次の欄は戻していません", ...Object.entries(stale).map(([key, one]) => `${fields.find((field) => field.key === key)?.label ?? key}：${one.to || "（空）"}`)].join("\n");
       slot.prepend(note);
     }
     slot.addEventListener("input", keepDraft);

@@ -114,7 +114,7 @@ test.describe("上のバーの［校正］", () => {
     await page.locator("#suiteRun").click();
 
     await expect(page.locator(".appbar-title")).toContainText("作品全体を校正");
-    await expect(page.locator(".estimate")).toContainText("3話（競合が残っている 1話は外す）");
+    await expect(page.locator(".estimate")).toContainText("3話（競合が残っている 1話は除外）");
     await expect(page.locator('[data-suite-row="notation"]')).toContainText("AI は使いません");
     await expect(page.locator('[data-suite-row="typo"]')).toContainText("3回");
     await page.locator("#suiteGo").click();
@@ -153,7 +153,7 @@ test.describe("上のバーの［校正］", () => {
     await page.locator("#suiteGo").click();
     await page.locator('[data-answer="yes"]').click();
 
-    await expect(page.locator("#suitePaused")).toContainText("裏に回したので「誤字脱字」の途中で止めました");
+    await expect(page.locator("#suitePaused")).toContainText("アプリがバックグラウンドに移ったため、「誤字脱字」の途中で停止しました");
     await expect(page.locator("#suitePaused")).toContainText("続きを実行しますか");
     expect(bodies).toHaveLength(1);
     // 残り：誤字脱字は2話、推敲は3話

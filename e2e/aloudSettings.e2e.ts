@@ -46,7 +46,7 @@ test("速さと声を選ぶと覚え、読み上げがその速さと声で読�
   await expect(page).toHaveURL(/#\/aloud$/);
   // 決まり：速さ1・端末の決まりの声。日本語の声だけが並ぶ
   await expect(page.locator('[data-aloud-rate="1"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("[data-aloud-voice]")).toHaveText(["端末の決まりの声", "声A", "声B"]);
+  await expect(page.locator("[data-aloud-voice]")).toHaveText(["端末の既定の音声", "声A", "声B"]);
   await expect(page.locator('[data-aloud-voice=""]')).toHaveAttribute("aria-pressed", "true");
   await page.locator('[data-aloud-rate="1.5"]').click();
   await page.locator('[data-aloud-voice="声B"]').click();
@@ -84,6 +84,6 @@ test("WebKit の声だけのときは、高品質の声の入れ方を案内し�
     voices.splice(0, voices.length, { lang: "ja-JP", name: "Kyoko", voiceURI: "com.apple.voice.compact.ja-JP.Kyoko" });
   });
   await openWithWorks(page, "#/aloud", FAKE_WORKS);
-  await expect(page.locator("[data-aloud-voice]")).toHaveText(["端末の決まりの声", "Kyoko"]);
+  await expect(page.locator("[data-aloud-voice]")).toHaveText(["端末の既定の音声", "Kyoko"]);
   await expect(page.locator(".aloud-voice-hint")).toHaveCount(0);
 });

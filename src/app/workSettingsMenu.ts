@@ -76,9 +76,9 @@ export async function chooseFormatAndGenres(deps: WorkSettingsDeps, root: string
     const siteId = await chooseFrom(
       [
         ...GENRE_SITES.map((site) => ({ id: site.key, label: `${site.label}（${listGenres(site).length}件から選ぶ）` })),
-        { id: "done", label: chosen.length > 0 ? `これで決める（${chosen.map((choice) => choice.genre).join("、")}）` : "ジャンルは決めない" },
+        { id: "done", label: chosen.length > 0 ? `決定（${chosen.map((choice) => choice.genre).join("、")}）` : "ジャンルは決めない" },
       ],
-      "すべてやめる"
+      "すべて取り消す"
     );
     if (!siteId) return;
     if (siteId === "done") break;
@@ -101,9 +101,9 @@ export async function chooseFormatAndGenres(deps: WorkSettingsDeps, root: string
   }
 
   const outcome = await writePlotBasics(deps.store, root, format.label, chosen.length > 0 ? formatGenres(chosen) : undefined);
-  if (!outcome.ok) return tell(`形式・ジャンルをプロットへ書けませんでした。${outcome.message}`);
+  if (!outcome.ok) return tell(`形式・ジャンルをプロットへ保存できませんでした。${outcome.message}`);
   deps.toast(
-    chosen.length > 0 ? `形式を「${format.label}」、ジャンルを${chosen.length}件、プロットへ書きました` : `形式を「${format.label}」としてプロットへ書きました`
+    chosen.length > 0 ? `形式を「${format.label}」、ジャンルを${chosen.length}件、プロットへ保存しました` : `形式を「${format.label}」としてプロットへ保存しました`
   );
 }
 
@@ -139,7 +139,7 @@ export async function chooseMemoMarkers(deps: WorkSettingsDeps, root: string): P
     if (found.places.length > 0 || found.unreadable > 0) {
       const shown = found.places.slice(0, 5).join("、");
       const rest = found.places.length > 5 ? ` ほか${found.places.length - 5}か所` : "";
-      const unreadable = found.unreadable > 0 ? `（読めなかった話が${found.unreadable}話あり、そこは数えていません）` : "";
+      const unreadable = found.unreadable > 0 ? `（読み込めなかった話が${found.unreadable}話あり、そこは数えていません）` : "";
       const detail =
         found.places.length > 0
           ? `「${title}」の本文に、${memoMarkerLabels(added)} で始まる行が${found.places.length}か所あります（${shown}${rest}）${unreadable}。` +

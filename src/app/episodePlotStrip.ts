@@ -29,11 +29,11 @@ const ARROW_RIGHT = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 export function episodePlotProblem(view: EpisodePlotView): string | undefined {
   switch (view.kind) {
     case "noChapter":
-      return "この話は話数が読めないので、単話プロットを引けません";
+      return "この話は話数を読み取れないため、単話プロットを表示できません";
     case "none":
       return `第${view.chapter}話の単話プロットは、まだありません`;
     case "unreadable":
-      return `第${view.chapter}話の単話プロットを読めません：${view.reason}`;
+      return `第${view.chapter}話の単話プロットを読み込めません：${view.reason}`;
     case "ok":
       return undefined;
   }

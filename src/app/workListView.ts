@@ -125,7 +125,7 @@ function episodeRow(episode: EpisodeFile, work: ScannedWork, duplicatedNumbers: 
   // 話数が読めない話は、本体と同じくファイルの名前を見出しにする
   const name = no ? (title ?? "") : [episodeListLabel(episode, no, work.format), title].filter(Boolean).join("　");
   const chars = isCollectedFile(episode.collectedCount)
-    ? `${episode.collectedCount}話ぶん　${formatCount(episode.counts.net)}字`
+    ? `${episode.collectedCount}話・${formatCount(episode.counts.net)}字`
     : `${formatCount(episode.counts.net)}字`;
   const storePath = toStorePath(episode.filePath);
   const inWork = storePath?.startsWith(`${work.root}/`) ? storePath.slice(work.root.length + 1) : undefined;
@@ -164,10 +164,10 @@ export function syncFlag(state: WorkSyncView, undecided = 0): { text: string; to
   if (state === "half") return { text: "追加の途中で停止", tone: "shu" };
   if (undecided > 0) return { text: `競合：${undecided}話`, tone: "shu" };
   // git で持っているのに数えられない（2026-12-04 作者の iPad。札が出ず同期の画面へ入れなかった。引継ぎ書 250章）
-  if (state === "unreadable") return { text: "状態を読めません", tone: "shu" };
-  if (state.unsent.length > 0) return { text: `送っていない話：${state.unsent.length}`, tone: "warn" };
-  if (state.otherCount > 0) return { text: `送っていない変更：${state.otherCount}`, tone: "warn" };
-  return { text: "送り済み", tone: "ok" };
+  if (state === "unreadable") return { text: "状態を読み込めません", tone: "shu" };
+  if (state.unsent.length > 0) return { text: `未送信の話：${state.unsent.length}`, tone: "warn" };
+  if (state.otherCount > 0) return { text: `未送信の変更：${state.otherCount}`, tone: "warn" };
+  return { text: "送信済み", tone: "ok" };
 }
 
 /**

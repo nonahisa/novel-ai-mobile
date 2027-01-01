@@ -264,10 +264,10 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
         const ai = decideFeatureAI(checkAiFeature(id), assignments, defaultChoice, (provider) => usable.has(provider)).choice;
         const provider = ai ? usable.entry(ai.provider) : undefined;
         const problem = loaded.some((item) => item.conflicted)
-          ? "競合が残っている話には AI を当てません"
+          ? "競合が残っている話は、AI の処理の対象外です"
           : list.length === 0
             ? "実行する話がありません"
-            : plan.problem(loaded, calls) ?? (!ai || !provider ? `${plan.label}に使う AI がまだありません` : undefined);
+            : plan.problem(loaded, calls) ?? (!ai || !provider ? `${plan.label}に使う AI が登録されていません` : undefined);
         rows.push({
           check: id,
           plan,
@@ -366,10 +366,10 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
                 done++;
                 mine++;
                 step(Math.min(done, total));
-                if (deps.stillHere()) progress.textContent = `${row.plan.label}：AI に見せています（${mine}/${Math.max(planned, mine)}）`;
+                if (deps.stillHere()) progress.textContent = `${row.plan.label}：AI が処理しています（${mine}/${Math.max(planned, mine)}）`;
               }
             };
-            if (deps.stillHere()) progress.textContent = `${row.plan.label}：AI に見せています（0/${row.calls}）`;
+            if (deps.stillHere()) progress.textContent = `${row.plan.label}：AI が処理しています（0/${row.calls}）`;
             const outcome: CheckRunOutcome = await row.plan.run({
               list: row.list,
               call: counted,
@@ -386,7 +386,7 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
             }
             const sum = merged(row.check, outcome);
             if (outcome.interrupted < row.list.length) {
-              results.set(row.check, `${row.plan.resultLine(sum)}。「${episodeName(row.list[outcome.interrupted]!.path)}」の途中で止めました`);
+              results.set(row.check, `${row.plan.resultLine(sum)}。「${episodeName(row.list[outcome.interrupted]!.path)}」の途中で停止しました`);
               rest = [{ ...row, list: row.list.slice(outcome.interrupted) }, ...runnable.slice(index + 1)];
               break;
             }
@@ -405,7 +405,7 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
           left.calls = left.list.reduce((sum, input) => sum + left.plan.callsFor(input), 0);
           left.chars = left.list.reduce((sum, input) => sum + countChars(input.text, true, input.memoMarkers).net, 0);
         }
-        return showEstimate(`裏に回したので「${rest[0]!.plan.label}」の途中で止めました。続きを実行しますか`);
+        return showEstimate(`アプリがバックグラウンドに移ったため、「${rest[0]!.plan.label}」の途中で停止しました。続きを実行しますか`);
       }
       progress.textContent = "済みました";
       showResults();
@@ -421,7 +421,7 @@ export function mountProofreadSuite(screen: HTMLElement, deps: SuiteRunDeps): ()
         })
         .join("");
       const head = [
-        `<div class="estimate-row"><dt>話</dt><dd>${escapeHtml(scope === "work" ? `${paths.length}話${skippedConflicts > 0 ? `（競合が残っている ${skippedConflicts}話は外す）` : ""}` : episodeName(deps.path))}</dd></div>`,
+        `<div class="estimate-row"><dt>話</dt><dd>${escapeHtml(scope === "work" ? `${paths.length}話${skippedConflicts > 0 ? `（競合が残っている ${skippedConflicts}話は除外）` : ""}` : episodeName(deps.path))}</dd></div>`,
         notation ? `<div class="estimate-row" data-suite-row="notation"><dt>表記ゆれ</dt><dd>AI は使いません</dd></div>` : "",
       ].join("");
       // 料金は呼ぶ AI ごとに回数を足して出す（同じ AI の校正を1行ずつ出すと、合わせた回数が見えない）

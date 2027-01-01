@@ -115,17 +115,17 @@ test.describe("原稿エディター（C）の土台", () => {
   test("外で変わって書きかけと重なれば、重なった所を選ぶ画面。［やめる］なら保存を止めたまま、本文は外の字・書きかけは控えに残す", async ({ page }) => {
     await openEpisode(page);
     await replaceExternally(page, "外で入れ替わった。\n");
-    await page.locator("#msEditor").fill("こちらの書きかけ。\n");
-    await expect(page.locator(".merge-title")).toHaveText("外の変更と、書きかけが重なった所：1", { timeout: 5000 });
+    await page.locator("#msEditor").fill("この端末の書きかけ。\n");
+    await expect(page.locator(".merge-title")).toHaveText("変更後のファイルと、書きかけが重なった箇所：1", { timeout: 5000 });
     await expect(page.locator(".merge-side")).toHaveCount(2);
     await expect(page.locator("[data-merge-save]")).toBeDisabled();
     await page.locator("[data-merge-cancel]").click();
-    await expect(page.locator("#saveState")).toHaveText("外で変わりました");
+    await expect(page.locator("#saveState")).toHaveText("ほかのアプリや端末で変更されました");
     expect(await readFakeFile(page, EPISODE)).toBe("外で入れ替わった。\n");
     const drafts = await listFakeFiles(page, ".novelai-drafts/");
     expect(drafts).toHaveLength(1);
     // 頭の1行はもとの本文のハッシュ（開き直したとき、本文が変わったかを見る）
-    expect(await readFakeFile(page, drafts[0]!)).toMatch(/^#novelai-draft base=[0-9a-f]{64} blob=[0-9a-f]{40}\nこちらの書きかけ。\n$/);
+    expect(await readFakeFile(page, drafts[0]!)).toMatch(/^#novelai-draft base=[0-9a-f]{64} blob=[0-9a-f]{40}\nこの端末の書きかけ。\n$/);
     // 戻ろうとすると訊く（書きかけは控えにある）
     await page.locator(".appbar-back").click();
     await expect(page.locator(".dialog-message")).toContainText("書きかけは端末に残っています");
@@ -136,7 +136,7 @@ test.describe("原稿エディター（C）の土台", () => {
   test("重なった所で［あちら］を選んで［合わせて保存］：合わせた本文を保存し、入れ替わった本文は退避に、控えは消える", async ({ page }) => {
     await openEpisode(page);
     await replaceExternally(page, "外で入れ替わった。\n");
-    await page.locator("#msEditor").fill("こちらの書きかけ。\n");
+    await page.locator("#msEditor").fill("この端末の書きかけ。\n");
     await page.locator('[data-merge-pick="theirs"]').click();
     await expect(page.locator('[data-merge-pick="theirs"]')).toHaveAttribute("aria-pressed", "true");
     await page.locator("[data-merge-save]").click();
@@ -177,7 +177,7 @@ test.describe("原稿エディター（C）の土台", () => {
         const area = document.querySelector<HTMLTextAreaElement>("#msEditor")!;
         const w = window as { __typed?: number; __slow?: number };
         const watch = new MutationObserver(() => {
-          if (state.textContent !== "外で変わりました") return;
+          if (state.textContent !== "ほかのアプリや端末で変更されました") return;
           watch.disconnect();
           w.__slow = 60;
           w.__typed = 0;
@@ -221,7 +221,7 @@ test.describe("原稿エディター（C）の土台", () => {
         { from, to, kind }
       );
     await put("姉から", "姉からきり", "compositionstart");
-    await expect(page.locator("#saveState")).toHaveText("外で変わりました", { timeout: 8000 });
+    await expect(page.locator("#saveState")).toHaveText("ほかのアプリや端末で変更されました", { timeout: 8000 });
     await page.waitForTimeout(1200);
     await expect(page.locator("#msEditor")).toHaveValue(START.replace("姉から", "姉からきり"));
     expect(await readFakeFile(page, EPISODE)).toBe(`${START}妹からも届いた。\n`);
@@ -274,7 +274,7 @@ test.describe("原稿エディター（C）の土台", () => {
     await expect(editor).toHaveCSS("writing-mode", "vertical-rl");
     await page.locator("#orientToggle").click();
     await expect(editor).toHaveCSS("writing-mode", "horizontal-tb");
-    await expect(page.locator("#orientToggle")).toHaveText("縦で書く");
+    await expect(page.locator("#orientToggle")).toHaveText("縦書き");
     await page.reload();
     await expect(page.locator("#msEditor")).toHaveCSS("writing-mode", "horizontal-tb");
   });
@@ -312,7 +312,7 @@ test.describe("原稿エディター（C）の土台", () => {
       await openWithWorks(page, "#/works", withJournal(`#novelai-draft base=${sha("前の本文\n")}\n${DRAFT}`));
       await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
       await page.locator(".ep-list .ep").first().click();
-      await expect(page.locator(".dialog-message")).toContainText("この話がほかで書き換えられています");
+      await expect(page.locator(".dialog-message")).toContainText("この話がほかのアプリや端末で変更されています");
       await expect(page.locator('.dialog [data-answer="no"]')).toHaveText("書きかけを戻す");
       await expect(page.locator('.dialog [data-answer="no"]')).toBeFocused();
       await page.locator('.dialog [data-answer="no"]').click();
@@ -332,7 +332,7 @@ test.describe("原稿エディター（C）の土台", () => {
       const both = "姉から手紙が届いた。止められる前の字。\n間の行。\n終わり。ほかの端末の字。\n";
       await expect(page.locator("#msEditor")).toHaveValue(both);
       await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
-      await expect(page.locator("#toast")).toHaveText("書きかけと、ほかで変わった分を合わせました");
+      await expect(page.locator("#toast")).toHaveText("書きかけと、ほかで変更された内容を合わせました");
       await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 8000 });
       expect(await readFakeFile(page, EPISODE)).toBe(both);
     });

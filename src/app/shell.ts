@@ -588,7 +588,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const inWork = episode.startsWith(`${workRoot}/`) ? episode.slice(workRoot.length + 1) : undefined;
     const lock = inWork && !editorWork ? lockOfFile(await readWorkLocks(store, workRoot), inWork) : undefined;
     void chooseFrom([
-      ...(lock ? [{ id: "unlock", label: "校閲の鍵を外す" }] : []),
+      ...(lock ? [{ id: "unlock", label: "校閲中の解除" }] : []),
       { id: "typo", label: "誤字脱字", off: blocks.has("typo") },
       { id: "proofread", label: "推敲", off: blocks.has("proofread") },
       { id: "ijidokun", label: "異字同訓", off: blocks.has("ijidokun") },
@@ -602,15 +602,15 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       if (editorWork && (picked === "synopsis" || picked === "rename")) return toast(EDITOR_BLOCKED_TEXT);
       if (picked === "unlock" && inWork) {
         const sure = await askChoice(
-          `${episodeName(episode)}の校閲中を外します。編集部が直している途中なら、編集部に一言伝えてから外してください。外したことは台帳に残り、次の同期で編集部にも届きます。`,
+          `${episodeName(episode)}の校閲中を解除します。編集部が直している途中なら、編集部に連絡してから解除してください。解除したことは記録に残り、次の同期で編集部にも届きます。`,
           "外す",
           "やめる"
         );
         if (!sure) return;
         await releaseLockAsAuthor(store, workRoot, inWork, readGithubUser(globalThis.localStorage)?.login ?? "作者")
-          .then(() => toast("校閲中を外しました"))
+          .then(() => toast("校閲中を解除しました"))
           .catch((error: unknown) => {
-            noteFailure("校閲の鍵を外す", error);
+            noteFailure("校閲中の解除", error);
             toast("外せませんでした");
           });
         workListCache?.cache.touch(workRoot);
@@ -661,7 +661,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       }
       if (picked === "rename") {
         const current = await readWorkLayout(store, workRoot).then((layout) => layout.title).catch(() => undefined);
-        if (current === undefined) return toast("作品の設定を読めないので、題を変えられません");
+        if (current === undefined) return toast("作品の設定を読み込めないため、題を変えられません");
         const title = await askText("作品の題", { initial: current, okLabel: "変える", validate: (value) => (value.trim() ? undefined : "題を入れてください") });
         if (title === undefined) return;
         const outcome = await renameWork(store, workRoot, title);
@@ -672,7 +672,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       if (picked === "remove") {
         const backend = new CapacitorGitFsBackend();
         const settledUp = () => Promise.race([asidesSettled, new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000))]);
-        const busyText = "前に途中で止まった取り直しを片づけています。少し待ってから、もう一度押してください";
+        const busyText = "前回、途中で停止した追加のやり直しを整理しています。少し待ってから、もう一度お試しください";
         if (!(await settledUp())) return tell(busyText);
         const check = await checkRemovable(store, createGitFs(backend), workRoot);
         // 見分けられない作品（unknown）は編集部の作品とみなさない（作者の作品を、送っていないまま外さない）
@@ -680,7 +680,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         if (!check.ok) return tell(check.reason);
         const title = await readWorkLayout(store, workRoot).then((layout) => layout.title).catch(() => workRoot);
         // 作者のデータを消すので、確かめの窓に残す（設計書 4.6）
-        if (!(await askChoice(`「${title}」をこの端末から外します。端末の中のフォルダーは消え、元に戻せません。GitHub の置き場は消しません（取り寄せ直せます）`, "外す", "やめる"))) return;
+        if (!(await askChoice(`「${title}」をこの端末から外します。端末の中のフォルダーは消え、元に戻せません。GitHub のリポジトリは消しません（もう一度追加できます）`, "外す", "やめる"))) return;
         // 窓を出しているあいだに、保存や受信で中身が変わっていたら外さない
         if (!(await settledUp())) return tell(busyText);
         const again = await checkRemovable(store, createGitFs(backend), workRoot);
@@ -689,7 +689,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           await removeFromDevice(backend, workRoot, editor);
         } catch (error) {
           noteFailure("登録の解除", error, { 作品: workRoot });
-          return tell("外せませんでした。もう一度押してください");
+          return tell("外せませんでした。もう一度お試しください");
         }
         toast("外しました");
         render();
@@ -705,7 +705,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     followBulkRecords(globalThis.localStorage, workRoot);
     forgetLineChecked(globalThis.localStorage, workRoot);
     // 相談のやり取りも消す（消せなくても、作品はもう外れている）
-    await forgetConsult(store, workRoot).catch((error: unknown) => noteFailure("相談のやり取りの消去", error));
+    await forgetConsult(store, workRoot).catch((error: unknown) => noteFailure("相談の会話の削除", error));
     dropFormDrafts(globalThis.localStorage, workRoot);
     // 編集部として受け取った作品なら、その覚えも外す（「この作品の編集終了」。設計書 13.4）
     if (editor) rememberEditorWork(globalThis.localStorage, workRoot, false);
@@ -721,18 +721,18 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     try {
       const unsent = await buildUnsentExport(createGitFs(backend), workRoot, title);
       if (unsent.kind === "refused") return void tell(unsent.reason);
-      if (unsent.kind === "none") return void tell("送っていない変更が無くなりました。もう一度［登録の解除］を押してください");
-      const what = unsent.proposals > 0 ? `送っていない提案・メモが ${unsent.proposals}件` : "送っていない記録";
+      if (unsent.kind === "none") return void tell("未送信の変更がなくなりました。もう一度［登録の解除］を押してください");
+      const what = unsent.proposals > 0 ? `未送信の提案・メモが ${unsent.proposals}件` : "未送信の記録";
       const go = await askChoice(
-        `「${title}」には、${what}あります。送れるときは、先に「6. 校閲終了・作者へ返却」で返してください。送れないときは、ファイルに書き出してから外せます。`,
+        `「${title}」には、${what}あります。送信できるときは、先に「6. 校閲終了・作者へ返却」で返してください。送信できないときは、ファイルに書き出してから外せます。`,
         "書き出し",
         "やめる"
       );
       if (!go) return;
       const placed = await placeTextFile(unsentExportName(title, new Date()), unsent.body);
-      if (!placed.ok) return void tell(placed.cancelled ? "書き出しを終えていないので、外していません。" : "書き出せなかったので、外していません。");
+      if (!placed.ok) return void tell(placed.cancelled ? "書き出しが終わっていないため、外していません。" : "書き出せなかったため、外していません。");
       const sure = await askChoice(
-        `書き出しました（${placed.where}）。「${title}」をこの端末から外します。端末の中のフォルダーは消え、元に戻せません。GitHub の置き場は消しません。`,
+        `書き出しました（${placed.where}）。「${title}」をこの端末から外します。端末の中のフォルダーは消え、元に戻せません。GitHub のリポジトリは消しません。`,
         "外す",
         "やめる"
       );
@@ -740,7 +740,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       // 窓を出しているあいだに受信などで中身が変わっていたら、書き出していない物を消さない
       const again = await buildUnsentExport(createGitFs(backend), workRoot, title);
       if (again.kind !== "ready" || again.body !== unsent.body || busyRepos().includes(workRoot)) {
-        return void tell("書き出したあとで中身が変わったので、外していません。もう一度［登録の解除］を押してください");
+        return void tell("書き出したあとで内容が変わったため、外していません。もう一度［登録の解除］を押してください");
       }
       removing = true;
       await removeFromDevice(backend, workRoot, true);
@@ -748,7 +748,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       render();
     } catch (error) {
       noteFailure("書き出してから外す", error, { 作品: workRoot });
-      void tell(removing ? "外している途中で止まりました。提案の書き出しは済んでいます。作品の一覧を見直してください。" : "書き出せなかったので、外していません。");
+      void tell(removing ? "外している途中で止まりました。提案の書き出しは完了しています。作品の一覧を見直してください。" : "書き出せなかったため、外していません。");
     }
   };
 
@@ -760,9 +760,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const already = new Set(current.series?.related ?? []);
     // この端末に無い相手も並べる（並べないと、選び直しただけでつながりが消える。引継ぎ書 379章）
     const absent = [...already].filter((name) => !neighbors.some((n) => n.folderName === name));
-    if (neighbors.length + absent.length === 0) return tell("この端末に、つなげるほかの作品がありません。つなげるのは、同じ置き場に並んでいる作品だけです");
+    if (neighbors.length + absent.length === 0) return tell("この端末に、つなげるほかの作品がありません。つなげるのは、同じ保存先に並んでいる作品だけです");
     const picked = await chooseMany(
-      "同じ世界・同じ人物の作品を選んでください。全部外すと、つながりを解きます",
+      "同じ世界・同じ人物の作品を選んでください。すべて選択を外すと、シリーズの設定を解除します",
       [
         ...neighbors.map((n) => ({ id: n.folderName, label: n.title === n.folderName ? n.title : `${n.title}（${n.folderName}）`, checked: already.has(n.folderName) })),
         ...absent.map((name) => ({ id: name, label: `${name}（この端末に無い作品）`, checked: true })),
@@ -773,7 +773,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (picked.length === 0) {
       if (!current.series) return;
       const outcome = await writeWorkSeries(store, workRoot, undefined);
-      return toast(outcome.ok ? `「${title}」のシリーズのつながりを解きました` : outcome.message);
+      return toast(outcome.ok ? `「${title}」のシリーズの設定を解除しました` : outcome.message);
     }
     const name = await askText("シリーズの呼び名", { initial: current.series?.name ?? "", okLabel: "つなぐ", validate: (value) => (value.trim() ? undefined : "シリーズの呼び名を入れてください") });
     if (name === undefined || !name.trim()) return;
@@ -897,7 +897,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // 開いたまま名前を変えると、欄の保存が前の名前へ書きに行く
     if (openPath() === path) return tell("いま開いている話です。話の一覧に戻ってから、名前を変えてください");
     const busy = () => busyRepos().includes(root.split("/")[0]!);
-    const busyText = "この作品はいま同期しています。済んでから押してください";
+    const busyText = "この作品は同期中です。完了後に、もう一度お試しください";
     if (busy()) return toast(busyText);
     const fileName = path.slice(path.lastIndexOf("/") + 1);
     const name = await askText("話の名前", {
@@ -913,7 +913,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     try {
       undecided = await undecidedConflictPaths(store, root);
     } catch {
-      return tell("競合が残っていないかを調べられなかったので、名前を変えませんでした。もう一度押してください");
+      return tell("競合が残っていないかを確認できなかったため、名前を変えませんでした。もう一度お試しください");
     }
     const beforeWrite = touchedRecorder(store);
     const outcome = await renameEpisodeWithLedgers({ store, root, path, rename: { name }, undecidedConflicts: undecided, ...(beforeWrite ? { beforeWrite } : {}) });
@@ -986,7 +986,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       // いったん URL を元に戻し（描き直さない）、画面の中の日本語のボタンで訊く
       const target = location.hash;
       history.replaceState(null, "", currentHash || "#/works");
-      void askChoice("保存していない書き換えがあります。保存しないで戻りますか？", "保存しないで戻る", "とどまる").then((go) => {
+      void askChoice("保存していない書き換えがあります。保存しないで戻りますか？", "保存しないで戻る", "編集を続ける").then((go) => {
         if (!go) return;
         leaveConfirmed = true;
         location.hash = target;
@@ -1007,7 +1007,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if ("root" in route && route.root && busyRepos().includes(route.root.split("/")[0]!)) {
       history.replaceState(null, "", previousHash || "#/works");
       currentHash = previousHash;
-      toast(`「${route.root.split("/")[0]}」はいま同期しています。済んでから開いてください（ほかの作品は開けます）`);
+      toast(`「${route.root.split("/")[0]}」は同期中です。完了後に、もう一度開いてください（ほかの作品は開けます）`);
       return;
     }
     // 作り直されたら戻す話（話の画面にいるあいだだけ覚える。`episodeCaret.ts`。引継ぎ書 331章）
@@ -1057,7 +1057,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           const add = document.createElement("button");
           add.className = "fab";
           add.id = "addWork";
-          add.setAttribute("aria-label", "作品を足す");
+          add.setAttribute("aria-label", "作品の追加");
           add.textContent = "＋";
           add.addEventListener("click", () => {
             void chooseFrom([
@@ -1084,7 +1084,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           add.setAttribute("aria-label", "新しい話");
           add.textContent = "＋";
           add.addEventListener("click", () => {
-            if (busyRepos().includes(route.root.split("/")[0]!)) return toast("この作品はいま同期しています。済んでから押してください");
+            if (busyRepos().includes(route.root.split("/")[0]!)) return toast("この作品は同期中です。完了後に、もう一度お試しください");
             void addEpisode(route.root);
           });
           screen.appendChild(add);
@@ -1344,7 +1344,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             kind: route.materialKind,
             id: route.id,
             repair: async () => {
-              if (!(await canRepairSameId(store, repairRoot))) throw new Error("編集者モードと、編集部として受け取った作品では、設定資料の番号を直せません。");
+              if (!(await canRepairSameId(store, repairRoot))) throw new Error("編集者モードと、編集部として受信した作品では、設定資料の番号を直せません。");
               return {
                 store,
                 roots: { settings: (await readWorkLayout(store, repairRoot)).settings, aiwriter: `${repairRoot}/${AIWRITER_DIR}` },
@@ -1564,7 +1564,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       if (pulling || pullWaiting) return;
       paintPull(stage === "idle" ? { kind: "idle" } : { kind: "drag", distance, ready: stage === "ready" });
       // 自動の受信のあいだは、その1行（確認している作品）を消さない
-      if (!autoFetch.isRunning()) pullHint(stage === "ready" ? "離すと最新にします" : stage === "pulling" ? "引いて離すと最新にします" : undefined);
+      if (!autoFetch.isRunning()) pullHint(stage === "ready" ? "離すと最新にします" : stage === "pulling" ? "下に引いて離すと更新します" : undefined);
     },
     onPull: () => {
       if (autoFetch.isRunning()) {
@@ -1584,7 +1584,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       }
       pulling = true;
       paintPull({ kind: "spin" });
-      pullHint("最新にしています…");
+      pullHint("更新しています…");
       void refreshWorks({
         listRepos: gitRepos,
         token: githubToken,
@@ -1628,16 +1628,16 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       return;
     }
     const listed = await readInvitations(token);
-    if (!listed.ok) return toast(listed.offline ? "通信できないので、招待を読めませんでした" : "招待を読めませんでした");
+    if (!listed.ok) return toast(listed.offline ? "通信できないため、招待を読み込めませんでした" : "招待を読み込めませんでした");
     const picked = await chooseFrom([
       ...listed.invitations.map((invitation) => ({ id: invitation.fullName, label: invitation.fullName })),
       { id: "__link", label: "リンクの貼り付け" },
     ]);
     if (picked === undefined) return;
-    const link = picked === "__link" ? await askText("作者から届いた GitHub のリンク", { okLabel: "受け取り", validate: (value) => (value.trim() ? undefined : "リンクを入れてください") }) : picked;
+    const link = picked === "__link" ? await askText("作者から届いた GitHub のリンク", { okLabel: "受信", validate: (value) => (value.trim() ? undefined : "リンクを入れてください") }) : picked;
     if (!link) return;
     editorBusy = true;
-    pullHint("作品を受け取っています…");
+    pullHint("作品を受信しています…");
     try {
       const result = await joinAsEditor({ link: link.trim(), token, backend: new CapacitorGitFsBackend(), onKept: tellKept });
       toast(joinResultText(result));
@@ -1647,7 +1647,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       }
     } catch (error) {
       noteFailure("招待から作品を追加", error);
-      toast("作品を受け取れませんでした");
+      toast("作品を受信できませんでした");
     } finally {
       editorBusy = false;
       pullHint(undefined);
@@ -1670,16 +1670,16 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const token = await editorToken();
     if (!token) return;
     const user = await editorUser(token);
-    if (!user) return toast("通信できないので、GitHub の名前を読めませんでした");
+    if (!user) return toast("通信できないため、GitHub の名前を読み込めませんでした");
     editorBusy = true;
     pullHint(allowCreate ? "編集部へ渡しています…" : "採否を編集部へ返しています…");
     try {
       const result = await shareWithEditor({ store, workRoot, token, author: githubIdentity(user.login, user.id), editorLogin, allowCreate, scanOptions });
       if (!result.ok) return void tell(shareFailureText(result.failure));
       const notes = [
-        allowCreate ? (result.sent ? "編集部へ渡しました" : "写しはもう最新です") : "採否を編集部へ返しました",
+        allowCreate ? (result.sent ? "編集部へ渡しました" : "コピーはすでに最新です") : "採否を編集部へ返しました",
         ...(result.skipped > 0 ? [`校閲中の${result.skipped}件は置き換えていません`] : []),
-        ...(result.invite === "invited" ? [`${editorLogin} さんへ招待を送りました（GitHub の通知から受けてもらいます）`] : []),
+        ...(result.invite === "invited" ? [`${editorLogin} さんへ招待を送りました（GitHub の通知から承認してもらいます）`] : []),
         ...(result.invite && typeof result.invite === "object" ? [result.invite.failed] : []),
       ];
       await tell(`${notes.join("。")}。`);
@@ -1718,7 +1718,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const sure = await askChoice(
       first
         ? `「${title}」を編集部（${login}）へ渡します。本文と設定資料を、渡す作品だけの非公開のリポジトリへ送り、招待を送ります。`
-        : `編集部（${login}）の写しを、いまの本文と設定資料で置き換えます。校閲中の話は置き換えません。`,
+        : `編集部（${login}）のコピーを、現在の本文と設定資料で置き換えます。校閲中の話は置き換えません。`,
       "渡す",
       "やめる"
     );
@@ -1777,9 +1777,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     void (async () => {
       const token = await githubToken();
       const ref = copyRepoOf(await readEditingSite(store, workRoot));
-      if (!token || !ref) return toast("GitHub にサインインしていないので、取り込めません");
+      if (!token || !ref) return toast("GitHub にサインインしていないため、取り込めません");
       const read = await readCopyLedgers(ref, token);
-      if (!read.ok) return toast(read.kind === "offline" ? "通信できないので、取り込めませんでした" : nextAction(read.kind));
+      if (!read.ok) return toast(read.kind === "offline" ? "通信できないため、取り込めませんでした" : nextAction(read.kind));
       const site = await readEditingSite(store, workRoot);
       const added = await mergeCopyLedgers(store, workRoot, read.ledgers, site.editorLogin);
       // 大事な結果なので窓で出す（トーストは見逃す。287章の3）
@@ -1796,7 +1796,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   const receiveEditorWorks = async (): Promise<void> => {
     if (pulling || editorBusy) return;
     pulling = true;
-    pullHint("最新の原稿を受け取っています…");
+    pullHint("最新の原稿を受信しています…");
     try {
       const result = await refreshWorks({
         listRepos: async () => {
@@ -1809,7 +1809,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         canRun: () => !leaveGuard,
       });
       for (const failure of result.failures) noteFailure("編集者メニューの受け取り", failure.text, { 種別: failure.kind, 作品: failure.root });
-      toast(result.message ?? "受け取る編集部の作品がありません");
+      toast(result.message ?? "受信する編集部の作品がありません");
     } catch (error) {
       noteFailure("編集者メニューの受け取り", error);
     } finally {
@@ -1829,7 +1829,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   const pickEditorWork = async (title: string): Promise<string | undefined> => {
     const roots = await editorRoots();
     if (roots.length === 0) {
-      toast("まだ編集部の作品がありません。「招待から作品を追加」で受け取ってください");
+      toast("編集部の作品がありません。「招待から作品を追加」で受信してください");
       return undefined;
     }
     if (roots.length === 1) return roots[0];
@@ -1880,7 +1880,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (outcome.kind === "outside_ledger") return { ok: false, text: outsideLedgerText(outcome.files) };
     if (outcome.kind === "pushed" || outcome.kind === "nothing_to_push") return { ok: true, text: outcomeText(outcome) };
     // 編集部の作品は同期の画面から送れないので、そこへは案内しない
-    if (outcome.kind === "mass_delete") return { ok: false, text: `記録の${massDeletionCount(outcome.found)}、この端末から無くなっているので、送信を止めました。アプリを開き直して、もう一度試してください` };
+    if (outcome.kind === "mass_delete") return { ok: false, text: `記録の${massDeletionCount(outcome.found)}、この端末で見つからないため、送信を中止しました。アプリを開き直して、もう一度試してください` };
     return { ok: false, text: outcomeText(outcome) };
   };
   /*
@@ -1894,7 +1894,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const workRoot = await pickEditorWork("校閲する作品");
     if (!workRoot) return;
     const user = await editorUser(token);
-    if (!user) return toast("通信できないので、GitHub の名前を読めませんでした");
+    if (!user) return toast("通信できないため、GitHub の名前を読み込めませんでした");
     const work = await scanWorkFolder(store, workRoot, scanOptions);
     const locks = await readWorkLocks(store, workRoot);
     const rows = work.episodes.flatMap((episode) => {
@@ -1929,7 +1929,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const skipped = picked.length - files.length;
     const sure = await askChoice(
       `${range}を校閲中にします。作者のモバイル版とパソコンにも「校閲中」と出て、作者はそのあいだ書き換えずに待ちます。` +
-        (skipped > 0 ? `（ほかの人が校閲中の ${skipped}話は外します）` : ""),
+        (skipped > 0 ? `（ほかの人が校閲中の ${skipped}話は除外します）` : ""),
       "校閲中にする",
       "やめる"
     );
@@ -1965,12 +1965,12 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const workRoot = await pickEditorWork("返却する作品");
     if (!workRoot) return;
     const user = await editorUser(token);
-    if (!user) return toast("通信できないので、GitHub の名前を読めませんでした");
+    if (!user) return toast("通信できないため、GitHub の名前を読み込めませんでした");
     const outside = await ledgerOutsideChanges(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), workRoot).catch(() => [] as string[]);
     if (outside.length > 0) return void tell(outsideLedgerText(outside));
     const held = locksHeldBy(await readWorkLocks(store, workRoot), user.login);
     const sure = await askChoice(
-      `校閲を終えて、置いた提案を作者へ返します。` + (held.length > 0 ? `校閲中の${describeLockRange(held)}は外します。` : "") + `本文は送りません。`,
+      `校閲を終えて、追加した提案を作者へ返します。` + (held.length > 0 ? `校閲中の${describeLockRange(held)}は解除します。` : "") + `本文は送りません。`,
       "返却",
       "やめる"
     );
@@ -1981,7 +1981,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       // 先に受け取る（手元が遅れていれば、鍵を外す前にそろえる。受け取れなければ何も書かずに止める）
       const received = await receiveEditorWork(workRoot, token);
       if (received.kind !== "fetched" && received.kind !== "up_to_date") {
-        await tell(`返せませんでした。先に GitHub から受け取れませんでした（${outcomeText(received)}）。`);
+        await tell(`返せませんでした。先に GitHub から受信できませんでした（${outcomeText(received)}）。`);
         return;
       }
       await releaseOwnLocks(store, workRoot, user.login);
@@ -2000,11 +2000,11 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   };
   /** 4. 修正提案・メモ：置き方の案内（置くのは原稿の画面の［…］。本体も原稿で選んで置く） */
   const explainEditorPropose = async (): Promise<void> => {
-    const workRoot = await pickEditorWork("提案を置く作品");
+    const workRoot = await pickEditorWork("提案を追加する作品");
     if (!workRoot) return;
     await tell(
-      "原稿で直したい字を選び、右上の［…］→［修正提案］を押すと、直した案と理由を作者への提案として置きます（本文は書き換えません）。" +
-        "選ばずに［…］→［メモ］を押すと、その行への意見を置きます。置いた提案は「6. 校閲終了・作者へ返却」で作者へ届きます。"
+      "原稿で直したい文字を選び、右上の［…］→［修正提案］を押すと、直した案と理由を作者への提案に追加します（本文は書き換えません）。" +
+        "選ばずに［…］→［メモ］を押すと、その行への意見を追加します。追加した提案は「6. 校閲終了・作者へ返却」で作者へ届きます。"
     );
     location.hash = `#/work/${encodeURIComponent(workRoot)}`;
   };
@@ -2013,8 +2013,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const workRoot = await pickEditorWork("検出をかける作品");
     if (!workRoot) return;
     await tell(
-      "話の一覧で話を長押しするか、原稿の右上の［…］から、誤字脱字・推敲・異字同訓を実行します（AI はこの端末に登録した鍵で動きます）。" +
-        "指摘は［校正・メモ］に並び、［提案として置く］を押すと作者への提案になります（本文は書き換えません）。"
+      "話の一覧で話を長押しするか、原稿の右上の［…］から、誤字脱字・推敲・異字同訓を実行します（AI はこの端末に登録した APIキーで動きます）。" +
+        "指摘は［校正・メモ］に並び、［提案に追加］を押すと作者への提案になります（本文は書き換えません）。"
     );
     location.hash = `#/work/${encodeURIComponent(workRoot)}`;
   };
@@ -2034,8 +2034,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const login = readGithubUser(globalThis.localStorage)?.login;
     if (!login) return toast("先に GitHub にサインインしてください");
     const views = (await ownProposals(workRoot, login)).filter((view) => !decisions || view.status !== "pending");
-    if (views.length === 0) return toast(decisions ? "作者がまだ決めた提案はありません" : "まだ提案を置いていません");
-    const title = decisions ? `作者の採否：${describeDecisionCounts(summarizeDecisions(views))}` : `置いた提案：${views.length}件（新しい順）`;
+    if (views.length === 0) return toast(decisions ? "作者が採否を決めた提案はありません" : "追加した提案はありません");
+    const title = decisions ? `作者の採否：${describeDecisionCounts(summarizeDecisions(views))}` : `追加した提案：${views.length}件（新しい順）`;
     const picked = await chooseFrom(
       views.map((view, index) => ({ id: String(index), label: proposalLabel(view) })),
       "閉じる",
@@ -2051,7 +2051,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     const step = target.closest<HTMLElement>("[data-editor-step]");
     if (!step) return;
     const key = step.dataset.editorStep!;
-    if (!EDITOR_READY_STEPS.has(key)) return toast("この手順はまだ作っていません");
+    if (!EDITOR_READY_STEPS.has(key)) return toast("この手順は未対応です");
     if (key === "receive") void receiveEditorWorks();
     if (key === "range") void startEditorRange();
     if (key === "return") void finishEditorReview();
@@ -2071,14 +2071,14 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (!(event.target as HTMLElement).closest("#syncAllCancel") || !cancelAll) return;
     cancelAll();
     syncAllCancelButton(false);
-    pullHint("中止しています…（いまの作品が済んだら止めます）");
+    pullHint("中止しています…（現在の作品が完了したら停止します）");
   });
   // 全体同期（`syncAll.ts`）：GitHub とつないだ作品を1つずつ、受信してから送信する。済むまでボタンを押せなくする
   screen.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("#syncAll");
     if (!button || syncingAll) return;
     if (pulling) {
-      toast("いま GitHub から受信しています。済んでからもう一度押してください");
+      toast("GitHub から受信中です。完了後に、もう一度お試しください");
       return;
     }
     syncingAll = true;
@@ -2124,7 +2124,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             if (cancelled) return;
             pullHint(
               progress.waiting
-                ? `同期しています（${progress.index}/${progress.total}）：${progress.root} は自動の受信が済むのを待っています。ほかの作品は開けます`
+                ? `同期しています（${progress.index}/${progress.total}）：${progress.root} は自動の受信の完了を待っています。ほかの作品は開けます`
                 : `同期しています（${progress.index}/${progress.total}）：${progress.root} の${progress.step === "receive" ? "受信" : "送信"}。ほかの作品は開けます`
             );
           },
@@ -2391,7 +2391,7 @@ function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string
         back(outcome ? outcomeText(outcome) : undefined);
       } catch (error) {
         noteFailure("競合を選ぶ", error);
-        await tell("書けませんでした。原稿は変えていません");
+        await tell("保存できませんでした。原稿は変えていません");
         back();
       } finally {
         busy = false;
@@ -2456,23 +2456,23 @@ function rescueOnce(store: FileStore, root: string): Promise<RescueResult> {
       if (result.again) rescues.delete(repo);
       const names = (paths: readonly string[]) => `${paths.slice(0, 8).map((path) => `・${fileTitle(path)}`).join("\n")}${paths.length > 8 ? `\nほか ${paths.length - 8}件` : ""}`;
       if (result.untold && result.untold.length > 0) {
-        void tell(`次のファイルが、この端末から無くなっています。前の保存が途中で止まったせいかもしれません。残っていた中身がどのファイルの物か決められないので、戻していません。自分で消したのなら、このままで構いません\n${names(result.untold)}`);
+        void tell(`次のファイルが、この端末で見つかりません。前回の保存が途中で止まった可能性があります。残っていた内容がどのファイルのものか特定できないため、復元していません。自分で削除した場合は、このままで問題ありません\n${names(result.untold)}`);
       }
       if (result.failed && result.failed.length > 0) {
-        noteFailure("無くなったファイルを戻す", "書けなかった", { 作品: repo, 数: String(result.failed.length) });
-        void tell(`無くなっていたファイルを戻せませんでした（空きが足りないのかもしれません）。中身は端末に残っていて、次に開いたときにもう一度戻します\n${names(result.failed)}`);
+        noteFailure("見つからないファイルの復元", "書けなかった", { 作品: repo, 数: String(result.failed.length) });
+        void tell(`見つからないファイルを復元できませんでした（端末の空き容量が不足している可能性があります）。内容は端末に残っていて、次に開いたときにもう一度復元します\n${names(result.failed)}`);
       }
-      if (result.unsure.length > 0) noteFailure("無くなったファイルを戻す", "戻さなかったファイルが在る", { 作品: repo, 数: String(result.unsure.length) });
+      if (result.unsure.length > 0) noteFailure("見つからないファイルの復元", "戻さなかったファイルが在る", { 作品: repo, 数: String(result.unsure.length) });
       if (result.restored.length > 0) {
         touchWorkList(repo);
-        noteFailure("無くなったファイルを戻す", "戻した", { 作品: repo, 数: String(result.restored.length) });
-        void tell(`前の保存が途中で止まって無くなっていたファイルを、元の場所に戻しました。中を見て確かめてください\n${names(result.restored)}`);
+        noteFailure("見つからないファイルの復元", "戻した", { 作品: repo, 数: String(result.restored.length) });
+        void tell(`前回の保存が途中で止まって見つからなくなっていたファイルを、元の場所に復元しました。内容を確認してください\n${names(result.restored)}`);
       }
       return result;
     },
     (error: unknown) => {
       rescues.delete(repo);
-      noteFailure("無くなったファイルを戻す", error, { 作品: repo });
+      noteFailure("見つからないファイルの復元", error, { 作品: repo });
       throw error;
     }
   );
@@ -2540,7 +2540,7 @@ async function restoreInto(store: FileStore, root: string, paths: readonly strin
   if (stuck.length > 0 && stuck.every((path) => restoreStuck.has(`${repo}/${path}`))) {
     // 2度目も読めない・書けない：残っている中身は消さずに、GitHub の中身で戻してよいかを訊く
     const names = stuck.slice(0, 8).map((path) => `・${fileTitle(path)}`).join("\n");
-    if (await askChoice(`端末に残っている中身を、読めないか書けません。もっと新しい字が残っているかもしれませんが、前に同期したときの中身で戻しますか？\n${names}`, "前の中身で戻す", "やめる", { stacked: true })) {
+    if (await askChoice(`端末に残っている内容を、読み込めないか保存できません。より新しい内容が残っている可能性がありますが、前回同期したときの内容で復元しますか？\n${names}`, "前の中身で戻す", "やめる", { stacked: true })) {
       wanted.push(...stuck);
       stuck = [];
     }
@@ -2551,7 +2551,7 @@ async function restoreInto(store: FileStore, root: string, paths: readonly strin
   const failed = result.failed;
   // 戻した分を「書いた字」に数えない・一覧を数え直す（受信のあとと同じ）
   if (restored.length > 0) await afterIntegrated(store, root.split("/")[0]!)({ kind: "fetched" });
-  if (failed.length > 0) noteFailure("無くなった話を戻す", "戻せなかった", { 作品: root, 数: String(failed.length) });
+  if (failed.length > 0) noteFailure("削除された話の復元", "戻せなかった", { 作品: root, 数: String(failed.length) });
   // 数えられなければ、送っていない変更が在るほうで言う
   const left = countedState(await syncStateOf(store, root));
   return restoredText({ restored: restored.length, failed: failed.length, later: plan.later.length, stuck: stuck.length }, !left || left.unsent.length > 0 || left.otherCount > 0);
@@ -2631,10 +2631,10 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
   /** ［無くなった話を戻す］：無くなった物を並べ、選んだ物だけを戻す。やめれば undefined */
   const pickAndRestore = async (found?: readonly string[]): Promise<string | undefined> => {
     const lost = found ?? (await listDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root }));
-    if (lost.length === 0) return "無くなった話はありません";
+    if (lost.length === 0) return "削除された話はありません";
     const base = root.includes("/") ? root.slice(root.indexOf("/") + 1).length + 1 : 0;
     const options = lost.map((path) => ({ id: path, label: path.slice(base).replace(/\.(txt|md)$/i, ""), checked: true }));
-    const picked = await chooseMany("この端末から無くなった物です。選んだ物を、前に同期したときの中身で戻します。いま在る話には触れません。", options, "戻す", "やめる");
+    const picked = await chooseMany("この端末から削除されたファイルです。選択したファイルを、前回同期したときの内容で復元します。現在ある話は変更しません。", options, "戻す", "やめる");
     return picked && picked.length > 0 ? restoreInto(store, root, picked) : undefined;
   };
   slot.addEventListener("click", (event) => {
@@ -2663,11 +2663,11 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
       void linkToCloud(store, root, (busy) => {
         if (!stillHere()) return;
         link.disabled = busy;
-        slot.querySelector<HTMLElement>("#syncResult")!.textContent = busy ? "つないでいます…" : "";
+        slot.querySelector<HTMLElement>("#syncResult")!.textContent = busy ? "連携しています…" : "";
       })
         .catch((error: unknown) => {
-          noteFailure("クラウドに置く", error, { 作品: root });
-          return "つなげませんでした。作品はこの端末にそのままあります。もう一度押してください";
+          noteFailure("クラウドに保存", error, { 作品: root });
+          return "連携できませんでした。作品はこの端末にそのままあります。もう一度お試しください";
         })
         .then((result) => {
           running = false;
@@ -2682,8 +2682,8 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
       running = true;
       void pickAndRestore()
         .catch((error: unknown) => {
-          noteFailure("無くなった話を戻す", error);
-          return "無くなった話を調べられませんでした。もう一度押してください";
+          noteFailure("削除された話の復元", error);
+          return "削除された話を確認できませんでした。もう一度お試しください";
         })
         .then((result) => {
           running = false;
@@ -2825,7 +2825,7 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, options: ScanOp
       setLastWritten(head.querySelector<HTMLElement>(".work-meta"), latestUnsentTime(counted) ?? lastVersion);
       for (const card of [...section.querySelectorAll<HTMLElement>(".work-card[data-work]")]) {
         const mine = libraryWorkUnsent(counted, card.dataset.work!);
-        if (mine.count > 0) card.insertAdjacentHTML("beforeend", `<span class="flag warn" data-work-unsent>${escapeHtml(`送っていない話：${mine.count}`)}</span>`);
+        if (mine.count > 0) card.insertAdjacentHTML("beforeend", `<span class="flag warn" data-work-unsent>${escapeHtml(`未送信の話：${mine.count}`)}</span>`);
         setLastWritten(card.querySelector<HTMLElement>(".work-meta"), mine.latest);
       }
     }
@@ -3078,7 +3078,7 @@ function keptText(head: string, kept: readonly string[]): string {
   const saved = kept.filter((path) => path.split("/").includes(".novelai-recovery"));
   const named = kept.filter((path) => !saved.includes(path));
   return [
-    `${head}。この端末にしか無かった物を残しました。中を見て、要る分を元の話へ写してください`,
+    `${head}。この端末だけにあった内容を残しました。内容を確認し、必要な部分を元の話へコピーしてください`,
     ...named.slice(0, 8).map((path) => `・${path.slice(path.lastIndexOf("/") + 1)}`),
     ...(named.length > 8 ? [`ほか ${named.length - 8}件`] : []),
     ...(saved.length > 0 ? [`話のほかのファイル ${saved.length}件は、退避に残しました`] : []),
@@ -3086,7 +3086,7 @@ function keptText(head: string, kept: readonly string[]): string {
 }
 /** ほかの作品を取り寄せる前の片づけで残した物の知らせ */
 function tellKept(paths: readonly string[]): void {
-  void tell(keptText("前に途中で止まった取り直しを片づけました", paths));
+  void tell(keptText("前回、途中で停止した追加のやり直しを整理しました", paths));
 }
 /** 取り直しの途中で止まって残った物を、一覧を待たせずに片づけ、残した物を知らせる（打てるあいだは窓を出さず、話を離れるまで待つ） */
 async function settleLeftAsides(): Promise<void> {
@@ -3097,7 +3097,7 @@ async function settleLeftAsides(): Promise<void> {
   void (async () => {
     if (kept.length === 0) return;
     while (document.querySelector('#msHost:not([aria-busy="true"])')) await new Promise((resolve) => window.addEventListener("hashchange", () => setTimeout(resolve, 500), { once: true }));
-    await tell(keptText(`「${[...new Set(kept.map((one) => one.root))].join("」「")}」の取り直しが、前に途中で止まっていました`, kept.map((one) => one.path)));
+    await tell(keptText(`「${[...new Set(kept.map((one) => one.root))].join("」「")}」の追加のやり直しが、前回、途中で停止していました`, kept.map((one) => one.path)));
     keptShown(globalThis.localStorage, kept);
   })();
 }
@@ -3284,7 +3284,7 @@ function mountImportScreen(screen: HTMLElement, store: FileStore, stillHere: () 
         : ({ kind: "failed", reason: "sign_in_again" } as const);
       running = false;
       // 残した物は、画面を離れていても知らせる（別の名前になっているので、言わないと気づけない）
-      if ("kept" in result && result.kept) void tell(keptText(result.kind === "imported" ? "取り寄せました" : "前に途中で止まった取り直しを片づけました", result.kept));
+      if ("kept" in result && result.kept) void tell(keptText(result.kind === "imported" ? "追加しました" : "前回、途中で停止した追加のやり直しを整理しました", result.kept));
       if (result.kind === "imported") touchWorkList(result.root);
       if (!stillHere()) return;
       if (result.kind === "imported") {
@@ -3320,10 +3320,10 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
       if (made.kind === "created") {
         forgetExport(made.root);
         location.hash = workHash(made.root);
-      } else await tell("同じ名前の作品が、もう端末にあります。別の題にしてください。");
+      } else await tell("同じ名前の作品が、すでに端末にあります。別の題にしてください。");
     } catch (error) {
       noteFailure("この端末だけの作品を作る", error);
-      await tell("作り終えられませんでした。作品の一覧を見て、できていなければ別の題で作り直してください");
+      await tell("作成を完了できませんでした。作品の一覧を見て、できていなければ別の題で作り直してください");
     }
     return;
   }
@@ -3343,7 +3343,7 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
     result = await createNewWork({ backend: new CapacitorGitFsBackend(), store, token, title, repoName, onKept: tellKept });
   } catch (error) {
     noteFailure("新しい作品を作る", error);
-    await tell("作り終えられませんでした。GitHub にリポジトリができていれば、［作品］の［＋］→［GitHub から追加］で取り寄せられます");
+    await tell("作成を完了できませんでした。GitHub にリポジトリができていれば、［作品］の［＋］→［GitHub から追加］で追加できます");
     return;
   }
   if (result.kind === "created") {
@@ -3365,7 +3365,7 @@ let exportingZip = false;
 /** 作品をまるごと ZIP にして、端末の外から見える所へ置く（引継ぎ書 376章）。出す1行を返す */
 async function exportWorkZip(store: FileStore, root: string, stillHere: () => boolean): Promise<string> {
   // 一度に1つだけ（2つ走ると、書きかけを互いに片づける）
-  if (exportingZip) return "ほかの作品を書き出しています。終わってから、もう一度押してください";
+  if (exportingZip) return "ほかの作品を書き出しています。完了後に、もう一度お試しください";
   exportingZip = true;
   try {
     return await buildWorkZip(store, root, stillHere);
@@ -3383,7 +3383,7 @@ async function buildWorkZip(store: FileStore, root: string, stillHere: () => boo
   const unsaved = await countUnsaved(store, stories.flatMap((path) => journalPathsFor(path)));
   const { files, empty } = await listWorkFiles(store, root);
   const missing = missingStories(root, stories, files);
-  if (missing.length > 0) throw new Error(`話の一覧に在る${missing.length}話を開けないので、書き出していません。もう一度押してください`);
+  if (missing.length > 0) throw new Error(`話の一覧にある${missing.length}話を開けないため、書き出していません。もう一度お試しください`);
   const backend = new CapacitorGitFsBackend();
   const chunks = zipWork((path) => backend.readFile(`/${root}/${path}`), zipFolderName(title), files, now);
   const placed = await placeZipFile(workZipName(title, now), chunks, stillHere);
@@ -3392,10 +3392,10 @@ async function buildWorkZip(store: FileStore, root: string, stillHere: () => boo
   if (episodes ? episodes.length > 0 : empty.length === 0) rememberExport(root, now);
   const notes = [
     `書き出しました（${placed.where}）`,
-    episodes === undefined ? `ファイルは${files.length}件。作品の設定を読めないので、話の数と、保存していない書きかけがあるかは調べられませんでした` : `話は${episodes.length}話、ファイルは${files.length}件`,
-    ...(episodes?.length === 0 ? ["話が1つも入っていません。話の一覧に話が在るなら、もう一度書き出してください"] : []),
-    ...(empty.length > 0 ? [`中身が空のフォルダーがありました（${empty.join("、")}）。空でないはずなら、もう一度書き出してください`] : []),
-    ...(unsaved > 0 ? ["保存していない書きかけのある話は、保存した所までが入っています"] : []),
+    episodes === undefined ? `ファイルは${files.length}件。作品の設定を読み込めないため、話の数と、保存していない書きかけがあるかは確認できませんでした` : `話は${episodes.length}話、ファイルは${files.length}件`,
+    ...(episodes?.length === 0 ? ["話が1つも入っていません。話の一覧に話があるなら、もう一度書き出してください"] : []),
+    ...(empty.length > 0 ? [`空のフォルダーがありました（${empty.join("、")}）。空でないはずなら、もう一度書き出してください`] : []),
+    ...(unsaved > 0 ? ["保存していない書きかけのある話は、保存済みの内容だけが入っています"] : []),
   ];
   return notes.join("。");
 }
@@ -3412,8 +3412,8 @@ async function linkToCloud(store: FileStore, root: string, onBusy: (busy: boolea
   const repoName = await askText("GitHub のリポジトリの名前（英数字）", { okLabel: "次へ", validate: (value) => repoNameProblem(value) });
   if (repoName === undefined) return undefined;
   const go = await askChoice(
-    `「${title}」を GitHub に置きます。非公開のリポジトリ「${repoName.trim()}」を作ります。\n\n本文は変わりません。送るのは、［GitHub へ送信］か［全体同期］を押したときです。`,
-    "つなぐ",
+    `「${title}」を GitHub に保存します。非公開のリポジトリ「${repoName.trim()}」を作ります。\n\n本文は変わりません。送信するのは、［GitHub へ送信］か［全体同期］を押したときです。`,
+    "連携する",
     "やめる"
   );
   if (!go) return undefined;
@@ -3751,7 +3751,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
     if (!slot) return;
     for (const button of slot.querySelectorAll<HTMLElement>("[data-accept]")) {
       const item = readProposals(globalThis.localStorage).find((proposal) => proposal.id === button.dataset.accept);
-      if (item && editorRootsSeen.has(item.root)) button.textContent = "提案として置く";
+      if (item && editorRootsSeen.has(item.root)) button.textContent = "提案に追加";
     }
   };
   void (async () => {
@@ -3849,13 +3849,13 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       host.insertAdjacentHTML("beforeend", renderNoteFocus(shown, content.text.replace(/\r\n?/g, "\n"), row, markers, { index, total: shown.rows.length }));
     } catch {
       if (seq === focusSeq) opening = undefined;
-      return toast("本文を読めませんでした");
+      return toast("本文を読み込めませんでした");
     }
     opening = undefined;
     const panel = host.querySelector<HTMLElement>(".note-focus")!;
     if (shown.editorWork) {
       for (const actions of panel.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
-      for (const button of panel.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
+      for (const button of panel.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案に追加";
       for (const button of panel.querySelectorAll<HTMLElement>("[data-foreshadow], [data-keep-word], [data-memo-done]")) button.remove();
     }
     if (advanced) {
@@ -3940,7 +3940,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       })().catch((error: unknown) => {
         locations.disabled = false;
         noteFailure("位置関係の照合", error, { 作品: root });
-        toast(`照らせませんでした（${error instanceof Error ? error.message : String(error)}）`);
+        toast(`照合できませんでした（${error instanceof Error ? error.message : String(error)}）`);
       });
       return;
     }
@@ -3959,7 +3959,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       const record = readBulkRecords(globalThis.localStorage).find((item) => item.id === bulk.dataset.bulkUndo);
       const workRoot = group?.root ?? record?.root;
       if (!workRoot || busy) return;
-      if (busyRepos().includes(workRoot.split("/")[0]!)) return toast("この作品はいま同期しています。済んでから押してください");
+      if (busyRepos().includes(workRoot.split("/")[0]!)) return toast("この作品は同期中です。完了後に、もう一度お試しください");
       busy = true;
       bulkRunning = true;
       const beforeWrite = touchedRecorder(store);
@@ -4038,7 +4038,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
         if (!proposal || proposal.status !== "pending") return;
         if (status === "accepted") {
           const applied = await acceptEditorProposalInFile(store, path, proposal, root);
-          if (applied === "stale") return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
+          if (applied === "stale") return void tell("本文が変わっていて、提案の箇所が見つかりません。［見送る］か、本文を直してから決めてください");
           // 同じ行の別の直しと重なる：当てずに残す（決定の行も足さない）
           if (applied === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
           // 作品の設定が壊れていて、提案の行を確かめられない（本文が変わったとは言わない）
@@ -4047,7 +4047,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
           if (applied === "unsure") return void tell(UNSURE_TARGET_REASON);
           // 編集者が校閲中の話：書かず、決定の行も足さない（台帳に「採った」を残して編集部へ返さない）
           if (typeof applied === "object") return void tell(applied.locked);
-          if (applied === "failed") return toast("本文に書けませんでした");
+          if (applied === "failed") return toast("本文を保存できませんでした");
         }
         await decideEditorProposal(store, root, proposal.id, status, readGithubUser(globalThis.localStorage)?.login);
         toast(status === "accepted" ? "採りました" : status === "rejected" ? "見送りました" : "読んだ印を付けました");
@@ -4102,7 +4102,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
           const editor = readGithubUser(globalThis.localStorage)?.login;
           if (!editor) return toast("先に GitHub にサインインしてください（提案に付ける名前）");
           await placeDetectedProposal({ store, workRoot: proposal.root, path: proposal.path, finding: proposal, kind: proposal.kind ?? "typo", editor });
-          toast("提案として置きました。「6. 校閲終了・作者へ返却」で作者へ届きます");
+          toast("提案を追加しました。「6. 校閲終了・作者へ返却」で作者へ届きます");
           return repaint(withoutProposal(readProposals(globalThis.localStorage), accept));
         }
         const outcome = await applyProposal(store, proposal, touchedRecorder(store));
@@ -4114,7 +4114,7 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
       })
       .catch((error: unknown) => {
         noteFailure("提案の［採る］", error);
-        toast("書けませんでした。もう一度押してください");
+        toast("保存できませんでした。もう一度お試しください");
       })
       .finally(() => {
         busy = false;
@@ -4156,7 +4156,7 @@ const MODE_NOTES = {
   A: "A：ブラウザの入力欄。変換中の線は左",
   B: "B：字と変換中の線をこの画面が描く（EditContext）。線は右",
   C: "C：ルビ・傍点を見たままで打つ。ルビ・傍点の付いた語はひとまとまり",
-  composeFailed: "C：見たままで出せなかったので、記法のまま出しています",
+  composeFailed: "C：見たままで表示できなかったため、記法のまま出しています",
   sink: "B：見えない受け口で受け、字と線をこの画面が描く。線は右",
 } as const;
 
@@ -4503,7 +4503,7 @@ function mountTategaki(screen: HTMLElement, store: FileStore): LeaveGuard {
         log(`控えから書きかけを戻した（${kept.length}字）`);
       }
     } catch (error) {
-      result.textContent = `❌ 読めませんでした：${error instanceof Error ? error.message : String(error)}`;
+      result.textContent = `❌ 読み込めませんでした：${error instanceof Error ? error.message : String(error)}`;
     }
     journalReady = true;
     showText();

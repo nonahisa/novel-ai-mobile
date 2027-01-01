@@ -165,9 +165,9 @@ describe("設定資料の1件を本文から読み直す", () => {
     const html = renderEnrichOutcome(outcome);
     expect(html).toContain("灯</b>の性格：無口");
     expect(html).not.toContain("personality");
-    expect(html).toContain("案にしなかったもの");
+    expect(html).toContain("案にしなかった内容");
     expect(html).toContain("霧笛を鳴らす姉");
-    expect(html).toContain("検算で外した案");
+    expect(html).toContain("確認で除外した案");
   });
 
   it("5種類とも、1項目を反映して書き戻しても、ほかの欄・欄の並び・知らない欄は変わらない（変わるのはその項目と updatedAt だけ）", async () => {
@@ -232,7 +232,7 @@ describe("設定資料の1件を本文から読み直す", () => {
     const outcome = await runEnrich(material, call);
     expect(outcome.misattributed.map((entry) => entry.destination)).toEqual([{ kind: "new", name: "灯" }, { kind: "new", name: "灯" }]);
     const html = renderEnrichOutcome(outcome);
-    expect(html).toContain("「灯」を新しく起こして入れる");
+    expect(html).toContain("「灯」の資料を新規作成して追加");
     const touched: string[] = [];
     const first = await placeMisattributed(store, SET, outcome.misattributed[0]!, "2026-11-22T10:00:00.000Z", async (path) => void touched.push(path));
     expect(first.ok).toBe(true);
@@ -261,7 +261,7 @@ describe("設定資料の1件を本文から読み直す", () => {
     const store = storeWith({ [brother]: `${JSON.stringify(original, null, 2)}\n`.replace(/\n/g, "\r\n") });
     const entry = (field: string, value: string) => ({ belongsTo: "灯", field, value, evidence: "灯は無口な少年だ", fieldLabel: field });
     const filled = await placeMisattributed(store, SET, entry("appearance", "小柄"), "2026-11-22T11:00:00.000Z");
-    expect(filled).toMatchObject({ ok: true, notice: "「灯」の空いていた項目へ入れました" });
+    expect(filled).toMatchObject({ ok: true, notice: "「灯」の未入力の項目に追加しました" });
     let text = dec(await store.readFile(brother));
     expect(text).toContain("\r\n");
     expect(JSON.parse(text)).toMatchObject({ appearance: "小柄", role: "灯台守の弟" });

@@ -79,7 +79,7 @@ test.describe("異字同訓", () => {
     await setUpClaude(page, "　霧が出た。\n");
     await page.locator('#tabbar [data-tab="proposals"]').click();
     await (await openCheckEntry(page, "ijidokun")).click();
-    await expect(page.locator("#typoProblem")).toHaveText("使い分けを確かめる語が本文にありません（AI は呼びません）");
+    await expect(page.locator("#typoProblem")).toHaveText("使い分けを確認する語が本文にありません（AI は呼びません）");
     await expect(page.locator("#typoRun")).toHaveCount(0);
     expect(calls).toBe(0);
   });
@@ -94,7 +94,7 @@ test.describe("異字同訓", () => {
     await setUpClaude(page, "　姉は体重を計る。\n　霧が出た。\n");
     await page.locator('#tabbar [data-tab="proposals"]').click();
     await (await openCheckEntry(page, "ijidokun")).click();
-    await expect(page.locator("#typoProblem")).toHaveText("確かめる語は、どれも作品の中で同じ字に揃っているか、パソコンで「この字で通す」と決めた語です（AI は呼びません）");
+    await expect(page.locator("#typoProblem")).toHaveText("確認の対象になる語は、どれも作品の中で同じ字に揃っているか、パソコンで「この字で通す」と決めた語です（AI は呼びません）");
     await expect(page.locator("#typoRun")).toHaveCount(0);
     expect(calls).toBe(0);
   });

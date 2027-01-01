@@ -57,13 +57,13 @@ describe("refreshWorks", () => {
 
   it("サインインしていなければ取りに行かず、1行で知らせる", async () => {
     const d = deps({ "同期試験_確認用": { kind: "up_to_date" } }, { token: async () => undefined });
-    expect((await refreshWorks(d)).message).toBe("GitHub にサインインしていないので、受け取っていません");
+    expect((await refreshWorks(d)).message).toBe("GitHub にサインインしていないため、受信していません");
     expect(d.asked).toEqual([]);
   });
 
   it("新しい分を取り込んだ作品があれば、その数", async () => {
     const d = deps({ a: { kind: "fetched", taken: 1, kept: 0 }, b: { kind: "up_to_date" }, c: { kind: "fetched", taken: 2, kept: 0 } });
-    expect((await refreshWorks(d)).message).toBe("受け取りました（2作品）");
+    expect((await refreshWorks(d)).message).toBe("2作品を受信しました");
     expect(d.asked).toEqual(["a", "b", "c"]);
   });
 
@@ -73,19 +73,19 @@ describe("refreshWorks", () => {
 
   it("両方で書き換えた話があれば、それをいちばん先に言う（札の「競合」を押して選ぶ）", async () => {
     const d = deps({ a: { kind: "fetched", taken: 1, kept: 0 }, b: { kind: "conflicts", paths: ["本文/第1話.txt"] } });
-    expect((await refreshWorks(d)).message).toBe("両方で書き換えた話があります。作品の一覧の「競合」を押して選んでください");
+    expect((await refreshWorks(d)).message).toBe("この端末と GitHub の両方で変更された話があります。作品の一覧の「競合」を押して選んでください");
   });
 
   it("通信できなければ、前の札のまま1行だけ（失敗の記録には残す）", async () => {
     const result = await refreshWorks(deps({ a: { kind: "failed", reason: "offline" }, b: new Error("つながらない") }));
-    expect(result.message).toBe("通信できないので、前のままです");
+    expect(result.message).toBe("通信できないため、更新していません");
     expect(result.failures).toHaveLength(2);
   });
 
   it("一部だけ取れなかったら、取れた分のあとに数を添える", async () => {
     const result = await refreshWorks(deps({ a: { kind: "fetched", taken: 1, kept: 0 }, b: { kind: "failed", reason: "no_access" } }));
-    expect(result.message).toBe("受け取りました（1作品）。取れなかった作品：1");
-    expect(result.failures).toEqual([{ root: "b", text: "この作品のリポジトリを開けません。リポジトリの名前と、サインインした GitHub のアカウントを確かめてください。", kind: "no_access" }]);
+    expect(result.message).toBe("1作品を受信しました。取れなかった作品：1");
+    expect(result.failures).toEqual([{ root: "b", text: "この作品のリポジトリを開けません。リポジトリの名前と、サインインした GitHub のアカウントを確認してください。", kind: "no_access" }]);
   });
 
   it("サインインし直しが要るなら、その1行", async () => {

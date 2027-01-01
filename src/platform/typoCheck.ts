@@ -109,7 +109,7 @@ export async function checkEpisodeTypos(input: TypoCheckInput, call: ModelCall, 
     }
     const parsed = parseTypoCheckResult(text);
     if (!parsed) {
-      result.failures.push({ chunk: index + 1, reason: "AI の答えが読めませんでした" });
+      result.failures.push({ chunk: index + 1, reason: "AI の回答を読み込めませんでした" });
       continue;
     }
     const checked = validateTypoIssues(parsed, chunk, names, [...(input.keepWords ?? [])], { archaicWork: archaic });
@@ -202,16 +202,16 @@ export function claudeCaller(key: string, model: string, fetcher: <T>(request: J
     }
     if (!res) throw lastError;
     if (res.stop_reason === "refusal") {
-      throw new Error(`AI がこの本文の処理を断りました${res.stop_details?.explanation ? `（${res.stop_details.explanation}）` : ""}`);
+      throw new Error(`AI がこの本文の処理を拒否しました${res.stop_details?.explanation ? `（${res.stop_details.explanation}）` : ""}`);
     }
-    if (res.stop_reason === "max_tokens") throw new Error("AI の答えが途中で切れました");
+    if (res.stop_reason === "max_tokens") throw new Error("AI の回答が途中で終了しました");
     // Claude 5.6 から。スキーマに合わなかった答えは、途中までの物が読めても使わない（「0件」に見えてしまう）。
     // 同じ頼みを出し直すと通ることがあるが、1回ごとに料金がかかるので、黙って出し直さず作者に任せる
     if (res.stop_reason === "schema_enforcement_failed") {
-      throw new Error("AI の答えが決まった形になりませんでした。もう一度実行すると、できることがあります");
+      throw new Error("AI の回答が決まった形式になりませんでした。もう一度お試しください");
     }
     const text = (res.content ?? []).filter((block) => block.type === "text" && typeof block.text === "string").map((block) => block.text).join("");
-    if (!text) throw new Error("AI の答えが空でした");
+    if (!text) throw new Error("AI から回答がありませんでした");
     return text;
   };
 }

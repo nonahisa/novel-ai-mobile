@@ -153,7 +153,7 @@ describe("作品の直下の「以前のバージョン」は話に数えない"
 
   for (const [shape, episode] of [
     ["本文フォルダーのある作品", "本文/第1話 出会い.txt"],
-    ["原稿を直下に置く作品", "第1話 出会い.txt"],
+    ["原稿を直下に追加作品", "第1話 出会い.txt"],
   ] as const) {
     test(`${shape}：話も字数も、写しが無いときと同じ`, async () => {
       const before = await scanWorkFolder(put(new MemoryFileStore(), work(WORK, { [episode]: "太郎「やあ」" })), WORK);

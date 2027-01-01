@@ -21,11 +21,11 @@ export async function dismissProposal(deps: DismissDeps, id: string): Promise<vo
   const list = readProposals(deps.storage);
   const item = list.find((proposal) => proposal.id === id);
   if (item && kindOf(item) === "notation" && deps.busyRepos?.().includes(item.root.split("/")[0]!)) {
-    return deps.toast("この作品はいま同期しています。済んでから押してください");
+    return deps.toast("この作品は同期中です。完了後に、もう一度お試しください");
   }
   writeProposals(deps.storage, withoutProposal(list, id));
   if (!item || kindOf(item) !== "notation") return;
   // 編集部の作品のフォルダーには書かない（見分けられないときも書かない）
   if ((await isEditorWork(deps.store, item.root).catch(() => "unknown" as const)) !== false) return;
-  if (!(await rememberDismissed(deps.store, item.root, item))) deps.toast("見送りを覚えられませんでした。もう一度表記ゆれを実行すると、また出ます");
+  if (!(await rememberDismissed(deps.store, item.root, item))) deps.toast("見送りを記録できませんでした。もう一度表記ゆれを実行すると、また出ます");
 }

@@ -117,7 +117,7 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
       openedBytes = await store.readFile(path);
       opened = decodeBytes(openedBytes);
     }
-    if (isCutUtf8(openedBytes, opened.encoding)) return { ok: false, reason: "unreadable", detail: "ファイルが途中で切れています。ほかのアプリが書いている途中かもしれません。少しおいて、もう一度開いてください" };
+    if (isCutUtf8(openedBytes, opened.encoding)) return { ok: false, reason: "unreadable", detail: "ファイルが途中で切れています。ほかのアプリが保存している途中の可能性があります。少し待ってから、もう一度開いてください" };
   } catch (error) {
     return { ok: false, reason: "unreadable", detail: error instanceof Error ? error.message : String(error) };
   }
@@ -146,7 +146,7 @@ export async function openEpisode(store: FileStore, path: string, options: OpenE
       from
         .readEntry()
         .catch(() => new Promise((resolve) => setTimeout(resolve, JOURNAL_REREAD_MS)).then(() => from.readEntry()))
-        .then((entry) => (entry ? { entry } : {}), (error: unknown) => ({ error: error ?? new Error("読めない") }));
+        .then((entry) => (entry ? { entry } : {}), (error: unknown) => ({ error: error ?? new Error("読み込めない") }));
     const second = journalAt(secondJournalPathFor(path));
     const later = await read(second);
     if (later.entry && later.entry.text !== opened.text) [journal, kept] = [second, later.entry];

@@ -42,11 +42,11 @@ interface ChatResponse {
 /** OpenAI の形の答えから字を取り出す（断り・途中で切れた・空は投げる） */
 export function chatText(response: ChatResponse): string {
   const choice = response.choices?.[0];
-  if (!choice) throw new Error("AI の答えの形が読めませんでした");
-  if (choice.message?.refusal) throw new Error(`AI がこの本文の処理を断りました（${choice.message.refusal}）`);
-  if (choice.finish_reason === "length") throw new Error("AI の答えが途中で切れました");
+  if (!choice) throw new Error("AI の回答の形式を読み込めませんでした");
+  if (choice.message?.refusal) throw new Error(`AI がこの本文の処理を拒否しました（${choice.message.refusal}）`);
+  if (choice.finish_reason === "length") throw new Error("AI の回答が途中で終了しました");
   const text = choice.message?.content ?? "";
-  if (!text.trim()) throw new Error("AI の答えが空でした");
+  if (!text.trim()) throw new Error("AI から回答がありませんでした");
   return text;
 }
 
@@ -147,12 +147,12 @@ export function geminiText(response: GeminiResponse): string {
   const blocked = response.promptFeedback?.blockReason;
   if (blocked) throw new Error(`AI が本文を受け付けませんでした（${blocked}）`);
   const candidate = response.candidates?.[0];
-  if (!candidate) throw new Error("AI の答えの形が読めませんでした");
+  if (!candidate) throw new Error("AI の回答の形式を読み込めませんでした");
   const reason = candidate.finishReason ? GEMINI_BLOCKED[candidate.finishReason] : undefined;
   if (reason) throw new Error(reason);
-  if (candidate.finishReason === "MAX_TOKENS") throw new Error("AI の答えが途中で切れました");
+  if (candidate.finishReason === "MAX_TOKENS") throw new Error("AI の回答が途中で終了しました");
   const text = (candidate.content?.parts ?? []).filter((part) => !part.thought && typeof part.text === "string").map((part) => part.text).join("");
-  if (!text.trim()) throw new Error("AI の答えが空でした");
+  if (!text.trim()) throw new Error("AI から回答がありませんでした");
   return text;
 }
 

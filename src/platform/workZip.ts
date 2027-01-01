@@ -53,7 +53,7 @@ export async function listWorkFiles(store: FileStore, root: string, waitMs = 200
     }
   };
   await walk("");
-  if (files.length === 0) throw new Error("作品の中のファイルが1つも見つからないので、書き出していません");
+  if (files.length === 0) throw new Error("作品の中のファイルが1つも見つからないため、書き出していません");
   return { files: files.sort(), empty };
 }
 
@@ -106,7 +106,7 @@ export async function* zipWork(read: (path: string) => Promise<Uint8Array>, fold
     try {
       data = await read(path);
     } catch (error) {
-      throw new Error(`読めないファイルがあるので、書き出していません（${path}）`, { cause: error });
+      throw new Error(`読み込めないファイルがあるため、書き出していません（${path}）`, { cause: error });
     }
     const name = new TextEncoder().encode(`${folder}/${path}`.normalize("NFC"));
     const crc = crc32(data);

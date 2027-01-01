@@ -58,8 +58,8 @@ describe("1話を、未回収の伏線と照らす", () => {
       reason: "銀の懐中時計",
       explanation: "持ち主が明かされた",
       compare: [
-        { label: "張った所（第2話）", text: "千晴は銀の懐中時計を隠した" },
-        { label: "回収した所（第5話）", text: "時計は、沈んだ船の船長のものだった" },
+        { label: "伏線の箇所（第2話）", text: "千晴は銀の懐中時計を隠した" },
+        { label: "回収の箇所（第5話）", text: "時計は、沈んだ船の船長のものだった" },
       ],
       resolution: DRAFT,
     });
@@ -73,7 +73,7 @@ describe("1話を、未回収の伏線と照らす", () => {
   it("一覧に無い番号・本文に無い引用は捨てる。読めない答えは失敗として返す", async () => {
     const bad = await checkEpisodeResolutions(input(), "第5話", [record()], new Set(), answer([item({ id: "foreshadow_999" }), item({ quote: "船は燃えた" })]));
     expect(bad).toMatchObject({ findings: [], rejected: 2, failures: [] });
-    expect((await checkEpisodeResolutions(input(), "第5話", [record()], new Set(), async () => "わかりません")).failures).toEqual([{ chunk: 1, reason: "AI の答えが読めませんでした" }]);
+    expect((await checkEpisodeResolutions(input(), "第5話", [record()], new Set(), async () => "わかりません")).failures).toEqual([{ chunk: 1, reason: "AI の回答を読み込めませんでした" }]);
   });
 });
 
@@ -148,9 +148,9 @@ describe("画面に出す形", () => {
   });
   it("走らせない訳は、無い・読めない・未回収が無い・まだ張っていない、を分ける", () => {
     const broken = [{ path: FILE, message: "壊れ" }] as never;
-    expect(resolutionProblem({ records: [], errors: [] }, 0, 0)).toContain("まだありません");
-    expect(resolutionProblem({ records: [], errors: broken }, 0, 0)).toContain("どれも読めません");
-    expect(resolutionProblem({ records: [record({ status: "resolved" })], errors: broken }, 0, 0)).toContain("ほかに 1件は読めません");
+    expect(resolutionProblem({ records: [], errors: [] }, 0, 0)).toContain("登録済みの伏線がありません");
+    expect(resolutionProblem({ records: [], errors: broken }, 0, 0)).toContain("どれも読み込めません");
+    expect(resolutionProblem({ records: [record({ status: "resolved" })], errors: broken }, 0, 0)).toContain("ほかに 1件は読み込めません");
     expect(resolutionProblem({ records: [record()], errors: [] }, 1, 0)).toContain("選んだ話までに張った");
     expect(resolutionProblem({ records: [record()], errors: [] }, 1, 1)).toBeUndefined();
   });

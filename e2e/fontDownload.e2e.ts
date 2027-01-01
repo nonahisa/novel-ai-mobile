@@ -21,10 +21,10 @@ test.describe("表示：明朝の取り寄せ", () => {
     await page.getByRole("button", { name: /^表示/ }).click();
     await expect(page).toHaveURL(/#\/display$/);
     const get = page.locator("[data-font=get]");
-    await expect(get).toHaveText("取り寄せる（6.2MB）");
+    await expect(get).toHaveText("ダウンロード（6.2MB）");
     expect(asked).toBe(0); // 開いただけでは落とさない
     await get.click();
-    await expect(page.locator(".font-row .flag.warn")).toHaveText("届いた中身が違うので使いません");
+    await expect(page.locator(".font-row .flag.warn")).toHaveText("ダウンロードしたファイルの内容が正しくないため、使用しません");
     expect(asked).toBe(1);
     await expect(page.locator("[data-font=get]")).toBeVisible();
   });

@@ -40,7 +40,7 @@ describe("syncAllWorks", () => {
     const d = deps({ 甲: new Error("分からない失敗"), 乙: { kind: "failed", reason: "no_access", receiving: true }, 丙: { kind: "rewritten" }, 丁: { kind: "unchecked" } });
     const texts = (await syncAllWorks(d)).failures.map((one) => one.text);
     expect(texts).toHaveLength(4);
-    expect(texts[0]).toContain("受け取れませんでした");
+    expect(texts[0]).toContain("受信できませんでした");
     expect(texts[1]).toContain("開けません");
     expect(texts[2]).toContain("続きになっていない");
     expect(texts[3]).toContain("確認できなかった");
@@ -54,7 +54,7 @@ describe("syncAllWorks", () => {
   });
 
   it("GitHub とつないだ作品が無ければ、そう1行", async () => {
-    expect((await syncAllWorks(deps({}))).message).toBe("GitHub とつないだ作品はありません");
+    expect((await syncAllWorks(deps({}))).message).toBe("GitHub と連携した作品はありません");
   });
 
   it("作品ごとに受信してから送信する。受け取った数と送った数を1行に", async () => {
@@ -64,7 +64,7 @@ describe("syncAllWorks", () => {
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守", "送信:灯台守", "受信:書庫", "送信:書庫", "受信:雨の駅", "送信:雨の駅"]);
-    expect(result.message).toBe("受け取りました（1作品）。送りました（2作品）");
+    expect(result.message).toBe("1作品を受信しました。2作品を送信しました");
     expect(result.failures).toEqual([]);
   });
 
@@ -94,7 +94,7 @@ describe("syncAllWorks", () => {
     };
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守"]);
-    expect(result.message).toBe("受け取りました（1作品）。残りの作品は止めました");
+    expect(result.message).toBe("1作品を受信しました。残りの作品は止めました");
   });
 
   it("何も変わらなければ「新しい変更はありません」", async () => {
@@ -108,14 +108,14 @@ describe("syncAllWorks", () => {
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅", "送信:雨の駅"]);
-    expect(result.message).toBe("送りました（1作品）。両方で書き換えた話がある作品は送っていません（1作品）。作品の一覧の「競合」を押して選んでください");
+    expect(result.message).toBe("1作品を送信しました。この端末と GitHub の両方で変更された話がある作品は、送信していません（1作品）。作品の一覧の「競合」を押して選んでください");
   });
 
   it("受信できなかった作品は送らない。通信できなければ「前のまま」", async () => {
     const d = deps({ 灯台守: { kind: "failed", reason: "offline" }, 雨の駅: new TypeError("Failed to fetch") });
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅"]);
-    expect(result.message).toBe("通信できないので、前のままです");
+    expect(result.message).toBe("通信できないため、更新していません");
     expect(result.failures.map((f) => f.root)).toEqual(["灯台守", "雨の駅"]);
   });
 
@@ -132,7 +132,7 @@ describe("syncAllWorks", () => {
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅", "送信:雨の駅", "受信:港", "送信:港"]);
-    expect(result.message).toBe("受け取りました（1作品）。送りました（1作品）。できなかった作品：2");
+    expect(result.message).toBe("1作品を受信しました。1作品を送信しました。できなかった作品：2");
     expect(result.failures.map((f) => [f.root, f.kind, f.step])).toEqual([
       ["灯台守", "changed_meanwhile", "receive"],
       ["雨の駅", "behind", "send"],
@@ -173,7 +173,7 @@ describe("syncAllWorks", () => {
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅", "送信:雨の駅"]);
-    expect(result.message).toBe("送りました（1作品）。消した話がある作品は送っていません（1作品）。作品の一覧の［同期］を押して、確かめてから送ってください");
+    expect(result.message).toBe("1作品を送信しました。削除した話がある作品は、送信していません（1作品）。作品の一覧の［同期］を押し、確認してから送信してください");
   });
 
   it("状態を読めない作品（消した話が分からない）は全体同期では送らない。ほかの作品は続ける", async () => {
@@ -184,7 +184,7 @@ describe("syncAllWorks", () => {
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:novels", "受信:灯台守", "送信:灯台守"]);
-    expect(result.message).toBe("送りました（1作品）。状態を読めない作品は送っていません（1作品）。作品の一覧の［同期］を押して、同期の画面から送ってください");
+    expect(result.message).toBe("1作品を送信しました。状態を読み込めない作品は、送信していません（1作品）。作品の一覧の［同期］を押し、同期の画面から送信してください");
   });
 
   // 2026-12-04：全体同期が重い（1作品ごとに変更を何度も数え直していた）。受信のあとに数えた送っていない話を、送るときにも使う
@@ -217,7 +217,7 @@ describe("syncAllWorks", () => {
     const result = await syncAllWorks(d);
     expect(errors).toEqual([["灯台守", "send", boom]]);
     expect(result.failures.map((f) => f.kind)).toEqual(["unknown"]);
-    expect(result.message).not.toBe("通信できないので、前のままです");
+    expect(result.message).not.toBe("通信できないため、更新していません");
   });
 });
 
@@ -274,7 +274,7 @@ describe("syncAllWorks：同期中もほかの画面へ（話を開いている�
     const d = deps({ 灯台守: { kind: "up_to_date" }, 雨の駅: { kind: "fetched", taken: 1, kept: 0 } }, {}, { skip: (root) => root === "灯台守" });
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:雨の駅", "送信:雨の駅"]);
-    expect(result.message).toBe("受け取りました（1作品）。開いていた作品（灯台守）は次の同期に回しました");
+    expect(result.message).toBe("1作品を受信しました。開いていた作品（灯台守）は次の同期に回しました");
   });
 
   it("受信のあとで話を開いたら、その作品は送らない", async () => {

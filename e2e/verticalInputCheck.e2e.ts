@@ -22,7 +22,7 @@ test("本物の変換で届いた字には何も言わない", async ({ page }) 
   await cdp.send("Input.insertText", { text: "猫" });
   await expect(editor).toHaveValue(/猫/);
   await page.waitForTimeout(300);
-  await expect(page.locator("#toast")).not.toHaveText("この端末では縦書きの入力が崩れることがあります。横で書くと確実です");
+  await expect(page.locator("#toast")).not.toHaveText("この端末では縦書きの入力が崩れることがあります。横書きにすると確実です");
   await expect(page.locator("#orientToggle")).not.toHaveClass(/orient-hint/);
 });
 
@@ -36,7 +36,7 @@ test("確定した字が届かなければ知らせて［横で書く］を光�
     el.dispatchEvent(new CompositionEvent("compositionstart", { data: "" }));
     el.dispatchEvent(new CompositionEvent("compositionend", { data: "猫" }));
   });
-  await expect(page.locator("#toast")).toHaveText("この端末では縦書きの入力が崩れることがあります。横で書くと確実です");
+  await expect(page.locator("#toast")).toHaveText("この端末では縦書きの入力が崩れることがあります。横書きにすると確実です");
   await expect(page.locator("#orientToggle")).toHaveClass(/orient-hint/);
   await expect(editor).toHaveCSS("writing-mode", "vertical-rl");
 
@@ -44,5 +44,5 @@ test("確定した字が届かなければ知らせて［横で書く］を光�
   await page.reload();
   await page.evaluate(() => (location.hash = "#/works"));
   await openFirst(page);
-  await expect(page.locator("#toast")).toHaveText("この端末では、前に縦書きの入力が崩れました。崩れたら［横で書く］で横書きにできます");
+  await expect(page.locator("#toast")).toHaveText("この端末では、前に縦書きの入力が崩れました。崩れたら［横書き］で切り替えられます");
 });

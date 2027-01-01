@@ -28,7 +28,7 @@ test("キーボードが出ると横書き、閉じると縦書きへ戻る。�
   await page.setViewportSize({ width: 780, height: 150 });
   await expect(editor).toHaveCSS("writing-mode", "horizontal-tb");
   await expect(editor).toBeFocused();
-  await expect(page.locator("#orientToggle")).toHaveText("横で書く");
+  await expect(page.locator("#orientToggle")).toHaveText("横書き");
   await page.keyboard.type("あ");
   await page.setViewportSize({ width: 780, height: 360 });
   await expect(editor).toHaveCSS("writing-mode", "vertical-rl");

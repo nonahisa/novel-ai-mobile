@@ -143,12 +143,12 @@ describe("部品", () => {
 describe("placeReportFailure", () => {
   it("許しを断られたら、もう一度押して許すか、要約を写す道を示す", () => {
     const message = placeReportFailure(new Error("Unable to do file operation, user denied permission request."));
-    expect(message).toBe("記録を置けませんでした。ファイルの許しが要ります。もう一度押して［許可］を選ぶか、［要約をコピー］で要約だけを貼ってください");
+    expect(message).toBe("記録を保存できませんでした。ファイルへのアクセスの許可が必要です。もう一度押して［許可］を選ぶか、［要約をコピー］で要約だけを貼ってください");
   });
 
   it("ほかの失敗は訳を添える", () => {
-    expect(placeReportFailure(new Error("disk full"))).toBe("記録を置けませんでした（disk full）");
-    expect(placeReportFailure("x")).toBe("記録を置けませんでした（x）");
+    expect(placeReportFailure(new Error("disk full"))).toBe("記録を保存できませんでした（disk full）");
+    expect(placeReportFailure("x")).toBe("記録を保存できませんでした（x）");
   });
 });
 

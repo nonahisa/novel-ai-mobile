@@ -46,7 +46,7 @@ export async function createLocalWork(input: { backend: GitFsBackend; store: Fil
   const { backend, store } = input;
   const base = input.base ?? "";
   if (await backend.stat(`${base}/${root}`)) return { kind: "local_exists" };
-  if (!backend.renameDirectory) throw new Error("名前を替えられない置き場です");
+  if (!backend.renameDirectory) throw new Error("名前を変えられない保存先です");
   // 隠しフォルダーで形を作り終えてから、名前を替えて出す（途中で止まって、話の無い作品が残らないように）
   const making = `${MAKING_PREFIX}${crypto.randomUUID()}`;
   makingNow.add(making);
@@ -169,7 +169,7 @@ async function link(input: LinkInput): Promise<LinkResult> {
     }
     return { kind: "linked", repo };
   } catch (error) {
-    noteFailure("クラウドに置く（つなぐ）", error, { 作品: root });
+    noteFailure("クラウドに保存（連携）", error, { 作品: root });
     return { kind: "half", repo };
   } finally {
     await removeTree(backend, workshop).catch(() => undefined);
@@ -183,26 +183,26 @@ async function putIfMissing(backend: GitFsBackend, store: FileStore, path: strin
 export function linkResultText(result: LinkResult): string {
   switch (result.kind) {
     case "linked":
-      return "GitHub につなぎました。まだ送信していません。［GitHub へ送信］か［全体同期］を押すと、本文が GitHub に置かれます";
+      return "GitHub と連携しました。まだ送信していません。［GitHub へ送信］か［全体同期］を押すと、本文が GitHub に保存されます";
     case "bad_name":
       return result.problem;
     case "already":
-      return "この作品は、もう GitHub とつないであります。";
+      return "この作品は、すでに GitHub と連携しています。";
     case "busy":
-      return "ほかの作品をつないでいます。終わってから、もう一度押してください。";
+      return "ほかの作品を連携しています。完了後に、もう一度お試しください。";
     case "not_single":
-      return "作品1つのフォルダーではないので、つなげません。";
+      return "作品1つのフォルダーではないため、連携できません。";
     case "repo_exists":
-      return "同じ名前のリポジトリが、もう GitHub にあります。別の名前にしてください。";
+      return "同じ名前のリポジトリが、すでに GitHub にあります。別の名前にしてください。";
     case "half":
-      return `GitHub に非公開のリポジトリ「${result.repo}」はできましたが、端末の作品とつなげませんでした。作品はこの端末にそのままあります。もう一度つなぐときは、別の名前にしてください。`;
+      return `GitHub に非公開のリポジトリ「${result.repo}」はできましたが、端末の作品と連携できませんでした。作品はこの端末にそのままあります。もう一度連携するときは、別の名前にしてください。`;
     case "failed":
       return result.reason === "sign_in_again"
         ? "GitHub にサインインし直してください。"
         : result.reason === "offline"
-          ? "ネットにつながってから、もう一度押してください。"
+          ? "インターネットに接続してから、もう一度お試しください。"
           : result.reason === "no_access"
-            ? "リポジトリを作る権限がありません。サインインした GitHub のアカウントを確かめてください。"
+            ? "リポジトリを作る権限がありません。サインインした GitHub のアカウントを確認してください。"
             : "GitHub にリポジトリを作れませんでした。";
   }
 }

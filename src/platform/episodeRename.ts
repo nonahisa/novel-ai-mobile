@@ -25,6 +25,7 @@ import {
   renumberTimelineEpisodes,
   sanitizeFileName,
   foldAddedSites,
+  parsePostingLedger,
   unfoldAddedSites,
 } from "../shared";
 import { lockOfFile } from "./reviewLockGate";
@@ -207,9 +208,11 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
   // 残ると、出した話が「まだ」に見えて2本目を出させるので、名前を変えない（引継ぎ書 406章）
   if (reads.posting.kind === "loaded") {
     try {
+      // 畳む口は、壊れた一覧の行を落とすことがある。先に読み手に通して、壊れていれば止める
+      parsePostingLedger(reads.posting.ledger.value);
       reads.posting.ledger.value = foldAddedSites(reads.posting.ledger.value);
     } catch {
-      return { ok: false, message: "投稿状態の形が違うので、名前を変えませんでした" };
+      return { ok: false, message: "投稿状態が壊れているので、名前を変えませんでした（パソコンで直してください）" };
     }
     if (reads.posting.ledger.value.addedSites !== undefined) {
       return { ok: false, message: "投稿状態に、モバイル版の知らない投稿先の記録があります。モバイル版を更新するまで、名前は変えません" };
@@ -237,7 +240,9 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
 
   // 台帳を付け替える。書けなかったものは知らせる（名前はもう変わっている）
   const notes: string[] = [];
-  const moves = new Map([[normalizeEpisodePath(relative), normalizeEpisodePath(newRelative)]]);
+  // 台帳の道は、Mac で書くと濁点の分かれた形（NFD）のことがある。どちらの形でも付け替える
+  const [oldKey, newKey] = [normalizeEpisodePath(relative), normalizeEpisodePath(newRelative)];
+  const moves = new Map([oldKey, oldKey.normalize("NFC"), oldKey.normalize("NFD")].map((key) => [key, newKey] as const));
   const follow = async (read: LedgerRead, patch: (value: Record<string, unknown>) => Record<string, unknown> | undefined) => {
     if (read.kind !== "loaded") return;
     const next = patch(read.ledger.value);

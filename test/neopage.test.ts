@@ -5,6 +5,8 @@ import { renameEpisodeWithLedgers } from "../src/platform/episodeRename";
 import { markPosted, markRevised, readPostingMark } from "../src/platform/postingMark";
 import { mergePostingLedgers, sameLedger } from "../src/platform/postingLedgerMerge";
 import { readPostingPage, readPostingSites } from "../src/platform/postingSites";
+import { readUnpostedEpisodes } from "../src/platform/postingUnposted";
+import { scanWorkFolder } from "../src/platform/workScan";
 import { exportCopy, exportTargets } from "../src/app/exportCopy";
 
 /**
@@ -32,6 +34,14 @@ const at = (n: number) => `${ROOT}/本文/第${n}話.txt`;
 const storage = { getItem: () => null, setItem: () => undefined };
 
 describe("読む・印を付ける", () => {
+  test("字で書いた形式2（統合の書く形）を読み、「未投稿」をネオページでも数える", async () => {
+    const store = work(`{"schemaVersion":"2","sites":[${JSON.stringify(K)}],"posts":[${JSON.stringify(post("kakuyomu", 1))}],"rankings":[],"addedSites":{"sites":[${JSON.stringify(NEO)}],"posts":[${JSON.stringify(post("neopage", 2))}]}}`);
+    const left = await readUnpostedEpisodes(store, await scanWorkFolder(store, ROOT));
+    expect(left.registered).toBe(2);
+    expect(left.episodes.get(at(1))).toEqual(["neopage"]);
+    expect(left.episodes.get(at(2))).toEqual(["kakuyomu"]);
+  });
+
   test("登録した投稿先に並び、投稿ページと印が出る", async () => {
     const store = work(file([post("kakuyomu", 1), post("neopage", 1)]));
     expect((await readPostingSites(store, ROOT)).registered).toEqual(["kakuyomu", "neopage"]);
@@ -83,6 +93,27 @@ describe("読む・印を付ける", () => {
 });
 
 describe("話の名前の変更", () => {
+  test("壊れた記録では、名前も記録も変えない（一覧の形が違う・話の道が無い）", async () => {
+    const row = post("neopage", 2);
+    for (const broken of [
+      { schemaVersion: "2", sites: [K], posts: {}, addedSites: { sites: [NEO], posts: [row] }, revisions: [{ episodePath: "本文/第2話.txt", site: "kakuyomu", revisedAt: "2026-12-09T00:00:00.000Z" }] },
+      { schemaVersion: "2", sites: [K], posts: [], addedSites: { sites: [NEO], posts: [{ site: "neopage", postedAt: row.postedAt }] } },
+    ]) {
+      const store = work(JSON.stringify(broken));
+      expect(await renameEpisodeWithLedgers({ store, root: ROOT, path: at(2), subtitle: "朝" })).toMatchObject({ ok: false });
+      expect(store.peek(at(2))).toBeDefined();
+      expect(read(store)).toEqual(broken);
+    }
+  });
+
+  test("台帳の道の濁点が分かれた形（NFD。Mac）でも、印が付いてくる", async () => {
+    const store = work(file([post("kakuyomu", 2, { episodePath: "本文/第2話 がいとう.txt".normalize("NFD") })]));
+    store.putExternally(`${ROOT}/本文/第2話 がいとう.txt`, utf8("街灯。\n"));
+    const result = await renameEpisodeWithLedgers({ store, root: ROOT, path: `${ROOT}/本文/第2話 がいとう.txt`, subtitle: "朝" });
+    expect(result).toMatchObject({ ok: true });
+    expect(store.peek(`${ROOT}/${String(read(store).posts[0]!.episodePath)}`)).toBeDefined();
+  });
+
   test("ネオページの印と出し直しの印も、新しい名前へ付け替える", async () => {
     const store = work(file([post("kakuyomu", 1), post("neopage", 2)], { revisions: [{ episodePath: "本文/第2話.txt", site: "neopage", revisedAt: "2026-12-09T00:00:00.000Z" }] }));
     expect(await renameEpisodeWithLedgers({ store, root: ROOT, path: at(2), subtitle: "朝" })).toMatchObject({ ok: true, notes: [] });
@@ -106,6 +137,13 @@ describe("話の名前の変更", () => {
 });
 
 describe("2台の合わせ", () => {
+  test("行き先の分からない話の印からは、番号と一緒に、確かめた印も外す", () => {
+    const sure = post("neopage", 2, { siteEpisodeId: "22", siteEpisodeIdChecked: "22" });
+    const text = mergePostingLedgers({ path: "設定/投稿状態.json", base: file([]), ours: file([sure]), theirs: file([post("kakuyomu", 1)]), follow: (path) => (path.includes("第2話") ? undefined : path) })!;
+    expect(text).toContain('"neopage"');
+    expect(text).not.toContain("siteEpisodeId");
+  });
+
   const stay = (path: string) => path;
   const merge = (base: string | undefined, ours: string, theirs: string, follow: (path: string) => string | undefined | null = stay) =>
     mergePostingLedgers({ path: "設定/投稿状態.json", ...(base === undefined ? {} : { base }), ours, theirs, follow });

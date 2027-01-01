@@ -47,10 +47,10 @@ const pathOf = (post: Json): string => String(post.episodePath).normalize("NFC")
 const isPart = (post: Json): boolean => typeof post.chapter === "number" || typeof post.order === "number";
 const alone = (post: Json): Json => ({ ...post, answeredAlone: true });
 /**
- * 話の行き先が分からない、こちらの印。サイトの話の番号・貼り込みの札・本文と題の印は外す：別の話に付いたまま残ると、［出し直し］で別の話の
+ * 話の行き先が分からない、こちらの印。サイトの話の番号（と、それを確かめた印）・貼り込みの札・本文と題の印は外す：別の話に付いたまま残ると、［出し直し］で別の話の
  * 編集画面が開き、公開済みの話に別の文を貼らせる（統合の指摘）
  */
-const unplaced = ({ siteEpisodeId: _id, postRef: _ref, bodyHash: _body, titleHash: _title, ...post }: Json): Json => alone(post);
+const unplaced = ({ siteEpisodeId: _id, siteEpisodeIdChecked: _checked, postRef: _ref, bodyHash: _body, titleHash: _title, ...post }: Json): Json => alone(post);
 
 /** 話（作品の中の道）の、あちらでの道。`part` は1ファイルの中の1話か。分からなければ undefined、
  * その名前にはもう別の話が居ると分かるなら null（印をその名前に置かない） */

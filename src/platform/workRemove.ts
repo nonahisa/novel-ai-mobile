@@ -6,6 +6,7 @@ import { createGitFs, type GitFsBackend } from "./gitFs";
 import git from "isomorphic-git";
 import { IGNORED_PATHS } from "./newWork";
 import { isRecoveryPath } from "./workPush";
+import { isLearningPath } from "./learningShare";
 import { readWorkSync, workRepo } from "./workSync";
 import { scanWorkFolder } from "./workScan";
 
@@ -68,7 +69,7 @@ export async function checkRemovable(store: FileStore, fs: GitFs, root: string, 
 /** `.gitignore` で外してあり、GitHub に無いファイル。作り直せる作業用の物（`IGNORED_PATHS`）と退避は数えない */
 async function neverSent(fs: GitFs, dir: string): Promise<string[]> {
   // `ignored` を付けると、`.git` の中まで並ぶ
-  const remade = (path: string) => path === ".git" || path.startsWith(".git/") || isRecoveryPath(path) || IGNORED_PATHS.some((known) => (known.endsWith("/") ? path.startsWith(known) : path === known));
+  const remade = (path: string) => path === ".git" || path.startsWith(".git/") || isRecoveryPath(path) || isLearningPath(path) || IGNORED_PATHS.some((known) => (known.endsWith("/") ? path.startsWith(known) : path === known));
   const filter = (path: string) => !remade(path);
   const isNew = ([, head, workdir]: readonly [string, number, number, number]) => head === 0 && workdir !== 0;
   // まだ送っていないだけの新しいファイルは、送れば残るので数えない（`readWorkSync` の数えに入っている）

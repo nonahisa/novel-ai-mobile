@@ -28,6 +28,7 @@ import { LOCKS_PATH } from "./editorLedger";
 import { EDITOR_PROPOSALS_PATH } from "./editorProposals";
 import { decodeBytes } from "../shared";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
+import { isLearningPath } from "./learningShare";
 import { GITHUB_API, pushViaGitHubApi, type ApiFetch, type CommitIdentity, type FileChange } from "./githubCommitApi";
 import { readWorkLayout, scanWorkFolder, type ScanOptions } from "./workScan";
 import { toStorePath } from "./paths";
@@ -354,13 +355,13 @@ export async function planShare(
     if (work.unreadable) return { failure: { kind: "unlisted" } };
     /** 一覧に出なかった物を写しから消す前に、端末に本当に無いかを1つずつ確かめる（端末は、開けなかったフォルダーも空の一覧で返す） */
     const removeMissing = async (relative: string): Promise<void> => {
-      if (remote.has(relative) && !isInsideRecoveryDirectory(relative) && (await readIfAny(store, joinStorePath(workRoot, relative)))) throw new Error(UNLISTED);
+      if (remote.has(relative) && !isInsideRecoveryDirectory(relative) && !isLearningPath(relative) && (await readIfAny(store, joinStorePath(workRoot, relative)))) throw new Error(UNLISTED);
       remove(relative);
     };
     const manuscriptAtRoot = work.manuscriptAtRoot === true || layout.manuscript === workRoot;
     const directories = replacedDirectories(rel(layout.manuscript) || ".", rel(layout.settings) || ".").filter((dir) => dir !== "." && !(manuscriptAtRoot && dir === "."));
     for (const directory of directories) {
-      const local = (await listDeep(store, joinStorePath(workRoot, directory))).map(rel).filter((path) => !isInsideRecoveryDirectory(path));
+      const local = (await listDeep(store, joinStorePath(workRoot, directory))).map(rel).filter((path) => !isInsideRecoveryDirectory(path) && !isLearningPath(path));
       const localSet = new Set(local.map(key));
       const lockedHere = hasLockedUnder(locked, directory);
       // まるごと置き換え：写しにあって手元に無いものは消す（校閲中の話は残す）

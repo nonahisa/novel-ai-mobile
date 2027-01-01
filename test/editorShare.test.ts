@@ -96,6 +96,7 @@ describe("編集部へ渡す", () => {
       "本文/.novelai-recovery/古い控え.txt": "控え\n",
       // IME の辞書と覚えた語は、編集部へ渡さない（作者の決定 2026-12-27）
       ".aiwriter/ime/0123456789abcdef.jsonl": "{}\n",
+      "本文/別の作品/.aiwriter/ime/0123456789abcdef.jsonl": "{}\n",
       ".aiwriter/exports/ime/novel-ime.tsv": "風見\tかざみ\n",
     });
     const result = await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch });

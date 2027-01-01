@@ -26,6 +26,7 @@ import {
 import { isBaselineOnlyChange, workRepo } from "./workSync";
 import { forgetTouched, readTouched } from "./touchedPaths";
 import { isStatsFilePath } from "./writingStatsRecord";
+import { isLearningPath } from "./learningShare";
 
 /**
  * **同期の画面（G）の［取ってくる］［送る］**（設計書 6章。引継ぎ書 59章）。
@@ -311,8 +312,9 @@ async function autoFetchAllows(fs: GitFs, dir: string, plan: IncomingPlan): Prom
   };
   const held = new Set(unsent.map(groupOf));
   // あちらだけが変えた字数の記録（`.aiwriter/stats/<機械>.json`）は止める理由に数えない（2026-12-04 作者の答え A'。引継ぎ書 252章）。
-  // 記録はその機械しか書かないファイルで、あちらだけが変えた＝こちらは書き換えていないので、取り込んでも原稿にもこちらの記録にも触れない
-  return !plan.entries.some((entry) => entry.kind === "theirs_only" && !isStatsFilePath(entry.path) && held.has(groupOf(entry.path)));
+  // 記録はその機械しか書かないファイルで、あちらだけが変えた＝こちらは書き換えていないので、取り込んでも原稿にもこちらの記録にも触れない。
+  // 学習した文字変換の写し（`learningShare.ts`）も同じ
+  return !plan.entries.some((entry) => entry.kind === "theirs_only" && !isStatsFilePath(entry.path) && !isLearningPath(entry.path) && held.has(groupOf(entry.path)));
 }
 
 /** 書庫の作品（直下の、`.aiwriter` を持つフォルダーの名前）。書庫でなければ空 */
@@ -349,7 +351,7 @@ function integrateOutcome(result: IntegrateResult): SyncOutcome {
       // G の画面では原稿エディターは閉じている。来たら書き換わったのと同じに扱う
       return { kind: "changed_meanwhile" };
     case "integrated":
-      return { kind: "fetched", taken: result.taken.length, kept: result.kept.length };
+      return { kind: "fetched", taken: result.taken.filter((path) => !isLearningPath(path)).length, kept: result.kept.length };
   }
 }
 

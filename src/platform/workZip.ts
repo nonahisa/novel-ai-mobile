@@ -1,6 +1,7 @@
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import { IGNORED_PATHS } from "./newWork";
 import { isRecoveryPath } from "./workPush";
+import { isLearningPath } from "./learningShare";
 
 /**
  * **作品をまるごと ZIP にする**（この端末だけの作品の［書き出す（ZIP）］。引継ぎ書 376章）。
@@ -44,7 +45,8 @@ export async function listWorkFiles(store: FileStore, root: string, waitMs = 200
   const walk = async (relative: string): Promise<void> => {
     for (const [name, kind] of await list(relative)) {
       const path = relative ? `${relative}/${name}` : name;
-      if (path === ".git" || isRecoveryPath(path) || TEMPORARY.test(path)) continue;
+      // 学習した文字変換の写しは、人に渡ることのある ZIP に入れない（元はエンジンの記録にある）
+      if (path === ".git" || isRecoveryPath(path) || isLearningPath(`${path}/`) || TEMPORARY.test(path)) continue;
       if (IGNORED_PATHS.some((known) => (known.endsWith("/") ? `${path}/` === known : path === known))) continue;
       if (kind === "directory") await walk(path);
       else files.push(path);

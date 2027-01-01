@@ -13,6 +13,7 @@ import {
 } from "./githubCommitApi";
 import { gitHttp } from "./gitHttp";
 import { noteFailure } from "./failureLog";
+import { isLearningPath } from "./learningShare";
 import { withoutRecord } from "./deletedPaths";
 import { massDeletion, type MassDeletion } from "./massDelete";
 import { RECOVERY_DIRECTORY_NAME } from "./textFile";
@@ -75,15 +76,20 @@ async function exists(fs: GitFs, path: string): Promise<boolean> {
  * **書き戻しの退避（`.novelai-recovery/`）はいつも外す**。端末の中だけの、開く前の本文の写しで、
  * 作品の `.gitignore` で外していない作品でも送らない（作者の古い控えを GitHub へ出さない。2026-11-16 母艦）。
  * 前の版に入っていた退避も、消したことにしない（手を付けない）
+ *
+ * **学習した文字変換の写し（`.aiwriter/ime/`）も外す**（`learningShare.ts`）。`learningPath` で名指しした1つだけを拾う
  */
 export async function collectChanges(
   fs: GitFs,
   dir: string,
   touched: readonly string[] = [],
   /** 数える道を絞る（書庫の中の1つの作品だけなど） */
-  filter?: (path: string) => boolean
+  filter?: (path: string) => boolean,
+  learningPath?: string
 ): Promise<FileChange[]> {
-  const keep = (path: string) => !isRecoveryPath(path) && (!filter || filter(path));
+  // `.gitignore` で外してある写しは送らない（`git.add` が黙って飛ばすので、木の名前が合わず、原稿ごと送れなくなる）
+  const learning = learningPath !== undefined && !(await git.isIgnored({ fs, dir, filepath: learningPath })) ? learningPath : undefined;
+  const keep = (path: string) => !isRecoveryPath(path) && (!isLearningPath(path) || path === learning) && (!filter || filter(path));
   const head = await git.resolveRef({ fs, dir, ref: "HEAD" });
   const matrix = await git.statusMatrix({ fs, cache: gitCache(fs), dir, filter: keep });
   const candidates = new Set<string>();
@@ -107,7 +113,8 @@ export async function collectChanges(
   for (const path of [...candidates].sort()) {
     const before = await headBlobOid(fs, dir, head, path);
     if (gone.has(path)) {
-      if (before) changes.push({ path, deleted: true });
+      // 学習の写しが端末に無いのは、書き直しの途中で止まったなど。消した物として送らず、確かめの窓も出さない
+      if (before && !isLearningPath(path)) changes.push({ path, deleted: true });
       continue;
     }
     const bytes = new Uint8Array((await fs.promises.readFile(`${dir}/${path}`)) as Uint8Array);
@@ -127,6 +134,11 @@ export interface WorkPushInput extends RepoRef {
   touched?: readonly string[];
   /** 送る道を絞る（書庫の中の1つの作品だけ） */
   filter?: (path: string) => boolean;
+  /**
+   * 一緒に送る、この端末の学習の写し（`learningPathOf`）。**`checkLearningRepo` が "private" と答えた回だけ渡す**。
+   * これだけが変わっているときは、何も送らない（学習だけの版を作らない。書いていた日時が、いまより細かく残るため）
+   */
+  learningPath?: string;
   /**
    * 消える物が多すぎるとき（`massDelete.ts`）に、作者に確かめる。true なら送る。**省けば送らずに止める**
    * （作者が見ていない全体同期などで、端末の読み違いを GitHub へ広げない）
@@ -206,7 +218,7 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
     // 無くなったのかもしれない物は、同じ中身の別ファイル（［両方残す］の写しなど）が在っても、名前替えとみなさない
     if (!oid || !added.has(oid) || asked.has(path.normalize("NFC"))) gone.push(path);
   }
-  const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => !isRecoveryPath(path) && (!filter || filter(path)));
+  const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => !isRecoveryPath(path) && !isLearningPath(path) && (!filter || filter(path)));
   // アプリが消した控えの無い物は、どうして無くなったのか分からない：1つでも訊く
   for (const path of unrecorded) if (gone.includes(path)) asked.add(path.normalize("NFC"));
   return massDeletion(before, gone, asked);
@@ -267,7 +279,10 @@ async function newlyMarked(input: WorkPushInput, head: string, changes: readonly
 /** 手元の作品を送る */
 export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   const { fs, dir } = input;
-  const collect = () => collectChanges(fs, dir, input.touched ?? [], input.filter);
+  const collect = async () => {
+    const found = await collectChanges(fs, dir, input.touched ?? [], input.filter, input.learningPath);
+    return found.every((change) => isLearningPath(change.path)) ? [] : found;
+  };
   let changes = await collect();
   if (changes.length === 0) return { kind: "nothing_to_push" };
 
@@ -301,6 +316,10 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   };
   let result: PushResult;
   let expectedTree: string;
+  // 前の送信が途中で止まると、学習の写しだけが索引に残ることがある。今回送らない分は、先に前の版へそろえる
+  const sending = new Set(changes.map((change) => change.path));
+  const indexed = (await git.listFiles({ fs, cache: gitCache(fs), dir })).filter((path) => isLearningPath(path) && !sending.has(path));
+  for (const path of indexed) await git.resetIndex({ fs, cache: gitCache(fs), dir, filepath: path });
   try {
     // 索引に足して、手元の git で木の名前を数える（枝は動かさない）
     for (const change of changes) {

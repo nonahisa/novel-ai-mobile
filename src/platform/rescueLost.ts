@@ -6,6 +6,7 @@ import { decodeBytes } from "../shared";
 import { FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
 import { gitCache } from "./gitCache";
 import type { createGitFs } from "./gitFs";
+import { isLearningPath } from "./learningShare";
 import { forgetReceived } from "./receivedNote";
 import { RECOVERY_DIRECTORY_NAME } from "./textFile";
 import { readTouched } from "./touchedPaths";
@@ -203,7 +204,7 @@ export async function rescueLostFiles(store: FileStore, fs: GitFs, repo: string,
   const inHead = new Map((await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).map((path) => [full(path), path]));
   const byFolder = new Map<string, Set<string>>();
   for (const path of [...inHead.keys(), ...(await readTouched(fs, dir)).map(full)]) {
-    if (path.split("/").some((part) => part === RECOVERY_DIRECTORY_NAME || part === ".git")) continue;
+    if (isLearningPath(path) || path.split("/").some((part) => part === RECOVERY_DIRECTORY_NAME || part === ".git")) continue;
     byFolder.set(dirname(path), (byFolder.get(dirname(path)) ?? new Set()).add(path));
   }
   const candidates: Candidate[] = [];

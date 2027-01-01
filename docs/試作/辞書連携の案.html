@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <title>辞書連携の案</title>
-<!-- 覚えた変換をパソコンとスマホで同じにする：はじめに訊く窓・載る物の説明・あとからの入り切り（T0057・D0329〜D0331）。絵だけで、押せない。色と形はアプリの本物の CSS を読む。作品の名前は作り物 -->
+<!-- 学習した文字変換の同期：はじめに訊く窓・載る物の説明・あとからの入り切り（T0057・D0329〜D0331）。絵だけで、押せない。色と形はアプリの本物の CSS を読む。作品の名前は作り物 -->
 <link rel="stylesheet" href="../../src/style.css" />
 <link rel="stylesheet" href="../../src/looks.css" />
 <style>
@@ -29,29 +29,29 @@
 </head>
 <body><div id="all">
 <div class="row">
-  <div><h3>① はじめに1度だけ訊く窓（漢字変換を使い始めて、非公開の GitHub の作品を開いたとき）</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第3話</span></header><div class="veil"><div class="dialog">
-    <p class="t">覚えた変換を、パソコンとスマホで同じにしますか</p>
-    <p class="b">作品を打って覚えた変換を、原稿と一緒に、その作品の GitHub へ載せます。まだ公開していない人物の名前や、短い台詞が入ることもあります。</p>
-    <p class="b">載せるのは、あなただけが見られる非公開の作品だけです。</p>
-    <button class="more">載る物と、知っておくこと</button>
-    <div class="dialog-actions"><button>あとで</button><button class="primary">同じにする</button></div>
+  <div><h3>① 初回だけ表示する確認（漢字変換の使用開始後、非公開の GitHub の作品を開いたとき）</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第3話</span></header><div class="veil"><div class="dialog">
+    <p class="t">学習した文字変換を、パソコンとスマホで同期しますか</p>
+    <p class="b">執筆中に学習した文字変換を、原稿と一緒に、その作品の GitHub に記録します。未公開の人物名や、短い台詞が含まれることがあります。</p>
+    <p class="b">対象は、あなただけが閲覧できる非公開の作品に限ります。</p>
+    <button class="more">記録される内容と注意事項</button>
+    <div class="dialog-actions"><button>あとで</button><button class="primary">同期する</button></div>
   </div></div></div></div>
-  <div><h3>② ［載る物と、知っておくこと］を押すと</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第3話</span></header><div class="veil"><div class="dialog"><div class="d">
-    <b style="margin-top:0">GitHub に載る物</b><ul><li>読みと、選んだ書き方（「かざみ」→「風見」など）。消した語も、消した記録として残ります</li><li>選んだ・取り消した・登録した・外した、の区別</li><li>日付。送った時刻も、原稿と同じく GitHub に残ります</li><li>機械・作品・順番の番号と、行の数。ほかの作品も合わせて、どのくらい覚えたかは分かります</li></ul>
-    <b>GitHub に載らない物</b><ul><li>句読点・カギかっこ・！？・改行の入った物と、読みが17字以上の物</li><li>ほかの作品やアプリで覚えた変換の中身</li><li>IME の設定の［辞書］で登録した語</li><li>パソコンの名前</li></ul>
-    <b>知っておくこと</b><ul><li>作品を公開したり人を招いたりすると、その人にも見えます。次に同期したときに気づいたら、載せるのを止めて知らせます</li><li>あとで消しても、GitHub の変更履歴と、受け取った機械には残ります</li></ul></div>
+  <div><h3>② ［記録される内容と注意事項］を押した画面</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第3話</span></header><div class="veil"><div class="dialog"><div class="d">
+    <b style="margin-top:0">GitHub に記録されるもの</b><ul><li>読みと、選択した表記（「かざみ」→「風見」など）。削除した語も、削除の記録として残ります</li><li>操作の種類（選択・取り消し・登録・登録の解除）</li><li>日付。送信した時刻も、原稿と同じく GitHub に残ります</li><li>端末・作品・記録の番号と、行数。番号から、ほかの作品を含めた学習の件数が推測できます</li></ul>
+    <b>GitHub に記録されないもの</b><ul><li>句読点・カギかっこ・！？・改行を含むもの、読みが17字以上のもの</li><li>ほかの作品やアプリで学習した内容</li><li>Rittoku IME の設定の［辞書］に登録した語</li><li>端末の名前</li></ul>
+    <b>注意事項</b><ul><li>作品を公開したり、ほかの人を招待したりすると、その人も閲覧できます。次回の同期で確認し、記録を停止してお知らせします</li><li>削除しても、GitHub の変更履歴と、同期済みの端末には残ります</li></ul></div>
     <div class="dialog-actions"><button>戻る</button></div>
   </div></div></div></div>
-  <div><h3>③ あとから替える所：キーボードの［形］の窓に1行足す（赤い枠）</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第3話</span></header><div class="veil"><div class="dialog dialog-choices"><p class="dialog-message">キーボードの形</p><div class="dialog-list"><button>フリック（いま）</button><button>トグル</button><button>キーボード：ローマ字</button><button>キーボード：五十音</button><button>キーボード：JIS かな</button><button>ライブ変換の停止</button><button class="new">覚えた変換をパソコンと同じにする（切）</button></div><div class="dialog-actions"><button>やめる</button></div></div></div></div></div>
+  <div><h3>③ 設定の変更：キーボードの［形］の画面に1行追加（赤い枠）</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第3話</span></header><div class="veil"><div class="dialog dialog-choices"><p class="dialog-message">キーボードの形</p><div class="dialog-list"><button>フリック（いま）</button><button>トグル</button><button>キーボード：ローマ字</button><button>キーボード：五十音</button><button>キーボード：JIS かな</button><button>ライブ変換の停止</button><button class="new">学習した文字変換の同期（切）</button></div><div class="dialog-actions"><button>やめる</button></div></div></div></div></div>
 </div>
 <div class="row" style="margin-bottom:0">
-  <div><h3>④ 入れたあとに③の行を押すと</h3><div class="dev" style="height:470px"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第3話</span></header><div class="veil"><div class="dialog">
-    <p class="t">覚えた変換をパソコンと同じにする：入</p><div class="state">「灯台守の手紙」：載せています</div>
-    <button class="more">載る物と、知っておくこと</button><button class="more">同じにするのをやめる</button><button class="more" style="color:var(--shu)">GitHub に載せた分の削除</button>
+  <div><h3>④ 同期中に③の行を押した画面</h3><div class="dev" style="height:470px"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第3話</span></header><div class="veil"><div class="dialog">
+    <p class="t">学習した文字変換の同期：入</p><div class="state">「灯台守の手紙」：同期しています</div>
+    <button class="more">記録される内容と注意事項</button><button class="more">同期の停止</button><button class="more" style="color:var(--shu)">GitHub の記録の削除</button>
     <div class="dialog-actions"><button>閉じる</button></div></div></div></div></div>
-  <div><h3>⑤ 載せられない作品のとき（原稿の送信は止めない）</h3><div class="dev" style="height:470px"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第3話</span></header><div class="veil"><div class="dialog">
-    <p class="t">覚えた変換をパソコンと同じにする：入</p><div class="state">「霧の港」：<b>載せていません</b><br />この作品の GitHub は、ほかの人も見られます。覚えた変換は、この端末の中だけで使います。</div>
-    <button class="more">載る物と、知っておくこと</button><button class="more">同じにするのをやめる</button>
+  <div><h3>⑤ 同期できない作品の場合（原稿の送信は続けます）</h3><div class="dev" style="height:470px"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">第3話</span></header><div class="veil"><div class="dialog">
+    <p class="t">学習した文字変換の同期：入</p><div class="state">「霧の港」：<b>同期していません</b><br />この作品の GitHub は、ほかの人も閲覧できます。学習した文字変換は、この端末だけで使用します。</div>
+    <button class="more">記録される内容と注意事項</button><button class="more">同期の停止</button>
     <div class="dialog-actions"><button>閉じる</button></div></div></div></div></div>
 </div>
 </div></body></html>

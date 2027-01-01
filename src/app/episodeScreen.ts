@@ -2395,18 +2395,20 @@ export function mountEpisodeScreen(
       // 2度押しは行の終わりの改行や、次の行の頭の記号まで選ぶ：見えている字だけを相手にする（`noteWrap.ts`）
       if (action === "bold" || action === "strike" || action === "link") {
         const seen = visibleSelection(text, { start, end }, mode, noteMarkers);
-        if (!seen) return;
+        // 改行だけ・記号だけが選ばれていた（2度押しの場所で起きる）：黙って終わらず、何が足りないかを知らせる
+        const nothing = action === "link" ? "リンクにできる文字が選ばれていません" : `${action === "bold" ? "太字" : "取り消し線"}を付けられる文字が選ばれていません`;
+        if (!seen) return options.toast(noteFormatRefusal(text, start, end, action) ?? nothing);
         const refusal = noteFormatRefusal(text, seen.start, seen.end, action);
         if (refusal) return options.toast(refusal);
         if (action !== "link") {
           const wrapped = wrapVisible(text, { start, end }, action, mode, noteMarkers);
-          if (!wrapped) return;
+          if (!wrapped) return options.toast(nothing);
           if ("refused" in wrapped) return options.toast(`この範囲には${action === "bold" ? "太字" : "取り消し線"}を付けられません`);
           target.apply(wrapped.edit);
           return markNoteSoon();
         }
         const at = linkTarget(text, { start, end }, mode, noteMarkers);
-        if (!at) return;
+        if (!at) return options.toast(nothing);
         if ("refused" in at) return options.toast(at.refused === "lines" ? "リンクは、1行の中の文字を選んでください" : "太字や取り消し線の途中からは、リンクにできません");
         ({ start, end } = at);
       } else {

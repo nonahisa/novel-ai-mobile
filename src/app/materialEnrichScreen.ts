@@ -185,6 +185,8 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
     if (title) title.textContent = `本文から読み直し：${name}`;
 
     const showEstimate = () => {
+      // AI を替えて描き直しても、打った留意点を残す（前は消えた。T0084）
+      const typed = slot.querySelector<HTMLTextAreaElement>("#enrichNotes")?.value ?? "";
       const priceLine = choice && provider ? paidUsageNotice(provider.displayName, choice.model, { sends: "", calls: 1 }).lines[2]?.replace(/^料金[:：]\s*/, "") : undefined;
       const problem = excerptCount === 0 ? `本文に「${name}」の出る場面が見つかりません` : !choice || !provider ? "読み直しに使う AI がまだありません" : undefined;
       slot.removeAttribute("aria-busy");
@@ -201,6 +203,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
           ? `<p class="flag shu long" id="enrichProblem">${escapeHtml(problem)}</p>` + (choice ? "" : `<div class="menu-items"><button class="menu-item built" data-screen="ai">AI の設定</button></div>`)
           : `<div class="draft-actions"><button class="primary" id="enrichRun">読み直す</button></div>`) +
         `<p class="sync-result" id="enrichProgress" role="status"></p><div id="enrichAfter"></div>`;
+      slot.querySelector<HTMLTextAreaElement>("#enrichNotes")!.value = typed;
       slot.querySelector<HTMLButtonElement>("#enrichAi")?.addEventListener("click", () => {
         void chooseAiForRun(usable, deps.toast).then((next) => {
           if (!next || !deps.stillHere()) return;
@@ -309,6 +312,9 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
           const moveValues = chosenMoves(after);
           if (Object.keys(values).length === 0 && Object.keys(moveValues).length === 0) return deps.toast("反映する項目を選んでください");
           apply.disabled = true;
+          // 書いているあいだは直せないようにする（押したときの値を書くので、そのあとに直した字は画面と一緒に消える）
+          const fields = [...after.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")].filter((field) => !field.disabled);
+          for (const field of fields) field.disabled = true;
           let result;
           try {
             result = await applyEnrich(deps.store, material, {
@@ -325,6 +331,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
           if (!deps.stillHere()) return;
           if (!result.ok) {
             apply.disabled = false;
+            for (const field of fields) field.disabled = false;
             progress.textContent = result.notice;
             return;
           }

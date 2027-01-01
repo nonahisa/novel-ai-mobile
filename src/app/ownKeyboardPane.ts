@@ -1,8 +1,8 @@
 import { tcyRuns } from "../shared";
 import { beforeCloser, closersFor, insideEmptyPair, stepsOver } from "./bracketPairs";
-import { followCaretInside, revealCaret } from "./caretVisible";
+import { followCaretInside, noteCaretColumn, revealCaret } from "./caretVisible";
 import { termsKeeper } from "./composingTerms";
-import { collapseTo, editAtCaret, initialPaneState, rangeOf, renderPaneHtml, selectRange, snapOutOfRuns, type Orientation, type PaneState } from "./editContextModel";
+import { collapseTo, editAtCaret, initialPaneState, rangeOf, renderPaneHtml, selectRange, snapOutOfRuns, verticalRuns, type Orientation, type PaneState } from "./editContextModel";
 import type { EditContextPane, TermFinder } from "./editContextPane";
 import { finishRomaji } from "./kanaKeys";
 import { isLineKey, lineKeyMove } from "./caretKeys";
@@ -97,7 +97,7 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
   const render = () => {
     const composing = start !== undefined;
     state = { ...state, composing, formats: composing ? [{ start: start!, end: state.selection, style: "solid", thickness: "thin" }] : [] };
-    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, composing), tcyOf(state.text));
+    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, composing), element.classList.contains("vertical") ? verticalRuns(state.text) : []);
     if (marked) paintMark();
     if (document.activeElement === element) revealCaret(element.querySelector(".caret"), element);
   };
@@ -159,11 +159,12 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
     state = done.state;
     settle(true);
   };
-  const moveCaret = (to: number) => {
+  const moveCaret = (to: number, byTap = false) => {
     commit();
     state = collapseTo(state, snapOutOfRuns(tcyOf(state.text), to, to - state.selection));
     render();
-    followCaretInside(element);
+    if (byTap) noteCaretColumn(element);
+    else followCaretInside(element);
     tell();
   };
   /** 1字ぶん動く（𠮷 のような2つで1字の所の中では止まらない） */
@@ -185,7 +186,7 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
       press = { at: hit, x: e.clientX, y: e.clientY, time: e.timeStamp };
     }
     const to = caretFromPoint(boxes, e.clientX, e.clientY, element.classList.contains("vertical"));
-    if (to !== undefined) moveCaret(to);
+    if (to !== undefined) moveCaret(to, true);
     else tell();
   };
   /** 送る指・長押しの指でなく、軽く押して離したときだけ知らせる */

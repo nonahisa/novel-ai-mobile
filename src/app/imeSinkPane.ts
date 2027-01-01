@@ -1,7 +1,7 @@
 import { revealCaret, watchVisibleBand } from "./caretVisible";
 import { isLineKey, lineKeyMove } from "./caretKeys";
 import { caretFromPoint, readCharBoxes } from "./tapCaret";
-import { collapseTo, editAtCaret, rangeOf, selectRange, snapOutOfRuns, type Orientation } from "./editContextModel";
+import { collapseTo, editAtCaret, rangeOf, selectRange, snapOutOfRuns, verticalRuns, type Orientation } from "./editContextModel";
 import type { EditContextPane, TermFinder } from "./editContextPane";
 import { termsKeeper } from "./composingTerms";
 import { tcyRuns } from "../shared";
@@ -206,7 +206,7 @@ export function mountImeSinkPane(
     // 描くのは変換中の字を挟んだ仮の本文なので、用語もその本文で探す
     // 変換中は用語を探し直さず、前に探した位置をずらすだけ（`composingTerms.ts`）
     const shown = sinkDisplayState(state).text;
-    view.innerHTML = renderSinkHtml(state, keeper.terms(shown, state.composing), tcyOf(shown));
+    view.innerHTML = renderSinkHtml(state, keeper.terms(shown, state.composing), element.classList.contains("vertical") ? verticalRuns(shown) : []);
     placeSink();
     revealWhenSafe();
   };

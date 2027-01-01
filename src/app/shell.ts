@@ -164,6 +164,7 @@ import { applyLook, parseLook, readLook, renderLookSection, writeLook } from "./
 import { applyColorScheme, parseColorScheme, readColorScheme, renderColorSchemeSection, writeColorScheme } from "./colorScheme";
 import { syncStatusBar } from "../platform/statusBarStyle";
 import { PROPOSALS_CHANGED, followLineText, readProposals, renderEntrySheet, renderTypoEntry, withoutProposal, replaceLocationProposals, writeProposals, type TypoProposal } from "./typoProposals";
+import { openCount } from "./fixedByHand";
 import { episodeName, mountTypoRun } from "./typoScreen";
 import { mountProofreadSuite, readSuiteChoice } from "./proofreadSuite";
 import { mountSynopsisRun } from "./synopsisScreen";
@@ -530,7 +531,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   const screen = root.querySelector<HTMLElement>("#screen")!;
   const tabbar = root.querySelector<HTMLElement>("#tabbar")!;
   /** 下のタブの件数：［提案］は未決の指摘の数（設計書 4.3） */
-  const tabBadges = () => ({ proposals: readProposals(globalThis.localStorage).length });
+  const tabBadges = () => ({ proposals: openCount(readProposals(globalThis.localStorage)) });
   // 提案が替わったら、件数だけを描き直す（採る・見送る・走らせる・作品を外す）
   globalThis.addEventListener(PROPOSALS_CHANGED, () => {
     const current = tabbar.querySelector<HTMLElement>(".tab.current")?.dataset.tab;

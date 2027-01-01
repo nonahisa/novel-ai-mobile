@@ -48,8 +48,8 @@ describe("名前を変えて台帳を付け替える", () => {
       [`${ROOT}/設定/投稿状態.json`]: JSON.stringify({
         schemaVersion: "1",
         sites: [],
-        posts: [{ site: "kakuyomu", episodePath: "本文/第5話.txt", bodyHash: "v3:abc" }, { site: "kakuyomu", episodePath: "本文/第4話 港.txt" }],
-        revisions: [{ site: "kakuyomu", episodePath: "本文/第5話.txt" }],
+        posts: [{ site: "kakuyomu", episodePath: "本文/第5話.txt", postedAt: "2026-12-01T00:00:00.000Z", bodyHash: "v3:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, { site: "kakuyomu", episodePath: "本文/第4話 港.txt", postedAt: "2026-12-01T00:00:00.000Z" }],
+        revisions: [{ site: "kakuyomu", episodePath: "本文/第5話.txt", revisedAt: "2026-12-02T00:00:00.000Z" }],
         futureField: { keep: true },
       }),
       [`${ROOT}/設定/timeline.json`]: JSON.stringify({ schemaVersion: "0.1", episodes: [{ filePath: "本文/第5話.txt", at: "春" }] }),
@@ -65,7 +65,7 @@ describe("名前を変えて台帳を付け替える", () => {
     expect(json(store, `${ROOT}/設定/章立て.json`).chapters).toEqual([{ name: "第二章", startEpisodePath: "本文/第5話_灯台の朝.txt", note: "残す" }]);
     const posting = json(store, `${ROOT}/設定/投稿状態.json`);
     expect(posting.posts.map((p: { episodePath: string }) => p.episodePath)).toEqual(["本文/第5話_灯台の朝.txt", "本文/第4話 港.txt"]);
-    expect(posting.posts[0].bodyHash).toBe("v3:abc");
+    expect(posting.posts[0].bodyHash).toBe("v3:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     expect(posting.revisions[0].episodePath).toBe("本文/第5話_灯台の朝.txt");
     expect(posting.futureField).toEqual({ keep: true });
     expect(json(store, `${ROOT}/設定/timeline.json`).episodes[0]).toEqual({ filePath: "本文/第5話_灯台の朝.txt", at: "春" });

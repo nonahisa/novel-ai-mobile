@@ -1,4 +1,4 @@
-import { ACTION_TREE, COMMUNITY_DISCORD_URL, isItemShownInActionList, type ActionGroup, type ActionItem } from "../shared";
+import { ACTION_TREE, COMMUNITY_DISCORD_URL, isItemVisibleInRuntime, type ActionGroup, type ActionItem } from "../shared";
 
 /**
  * **予定している画面とメニューの並べ方**（Android詳細設計書 4.3・4.4.1〜4.4.3 の【案】。
@@ -224,6 +224,8 @@ export const HIDDEN_ON_MOBILE: Readonly<Record<string, string>> = {
   外部AI指示書設置: "外の AI に作品を触らせるのはパソコンの側（3章 #12）",
   "外部AI許可／取消": "外の AI に作品を触らせるのはパソコンの側（3章 #12）",
   改行コード統一: "端末では改行を選ぶ場面が無い（試作での仮の判断）",
+  手元のAIモデル解放: "そのパソコンのメモリーから下ろす操作（統合 1.38.0）",
+  誤字の学習用データ: "そのパソコンに貯める操作（統合 1.38.0）",
 };
 
 /** 大分類・小分類ごとの置き場（設計書 4.4.2 の表） */
@@ -321,7 +323,7 @@ function placeOf(group: string, section?: string): string {
 /** 端末の一覧に載せるか（本体の判定に、端末の事情を足す） */
 function shownOnMobile(item: ActionItem): boolean {
   // 端末は外のプロセスを起動できない（false）。ブラウザ版だけの操作・旧入口も出さない
-  return isItemShownInActionList(item, false) && !item.browserOnly && !item.supersededBy;
+  return !item.hiddenFromActionList && isItemVisibleInRuntime(item, false) && !item.browserOnly && !item.supersededBy;
 }
 
 /** 本体の詳細メニューの木を、端末の「すべての機能」の一覧にする */

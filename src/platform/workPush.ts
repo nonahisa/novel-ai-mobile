@@ -140,6 +140,8 @@ export interface WorkPushInput extends RepoRef {
    * ほかに送る物が無ければ呼ばない（学習だけの版を作らない。書いていた日時が、いまより細かく残るため）。投げても原稿は送る
    */
   prepareLearning?: () => Promise<string | undefined>;
+  /** 前の版に在る学習の写しを消すだけの送信（`filter` の中の全部の端末の分）。**原稿・資料は、変わっていても送らない** */
+  removeLearning?: true;
   /**
    * 消える物が多すぎるとき（`massDelete.ts`）に、作者に確かめる。true なら送る。**省けば送らずに止める**
    * （作者が見ていない全体同期などで、端末の読み違いを GitHub へ広げない）
@@ -277,6 +279,13 @@ async function newlyMarked(input: WorkPushInput, head: string, changes: readonly
   return marked;
 }
 
+/** 前に同期した版に在る、学習の写し（リポジトリの中の道） */
+export async function learningFilesIn(fs: GitFs, dir: string, filter?: (path: string) => boolean): Promise<string[]> {
+  const head = await git.resolveRef({ fs, dir, ref: "HEAD" }).catch(() => undefined);
+  if (!head) return [];
+  return (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => isLearningPath(path) && (!filter || filter(path)));
+}
+
 /** 手元の作品を送る */
 export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   const { fs, dir } = input;
@@ -285,14 +294,14 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
     const found = await collectChanges(fs, dir, input.touched ?? [], input.filter, learningPath);
     return found.every((change) => isLearningPath(change.path)) ? [] : found;
   };
-  let changes = await collect();
+  let changes: FileChange[] = input.removeLearning ? (await learningFilesIn(fs, dir, input.filter)).map((path) => ({ path, deleted: true })) : await collect();
   if (changes.length === 0) return { kind: "nothing_to_push" };
 
   const baseCommit = await git.resolveRef({ fs, dir, ref: "HEAD" });
   // 確かめの窓を出しているあいだに話が戻る・変わることがあるので、［自分で消した］のあとは集め直し、見せた物と違えばもう一度訊く
   let agreed: string | undefined;
   let prepared = !input.prepareLearning;
-  for (;;) {
+  while (!input.removeLearning) {
     const found = await findMassDeletion(input, baseCommit, changes);
     const key = found && JSON.stringify(found);
     if (!found || key === agreed) {

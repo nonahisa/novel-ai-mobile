@@ -375,6 +375,8 @@ async function sendWorkNow(
     adopt?: (commit: string) => Promise<void>;
     /** 学習した文字変換の同期が入のときだけ渡す（`workPush.ts` の `prepareLearning`） */
     prepareLearning?: (place: { dir: string; prefix: string; owner: string; repo: string }) => Promise<string | undefined>;
+    /** 学習した文字変換の記録を消すだけ（`workPush.ts` の `removeLearning`） */
+    removeLearning?: true;
   }
 ): Promise<SyncOutcome> {
   const { dir, prefix } = workRepo(deps.root, deps.base);
@@ -395,12 +397,15 @@ async function sendWorkNow(
     ...(deps.confirmMassDelete ? { confirmMassDelete: deps.confirmMassDelete } : {}),
     ...(deps.askDeleted ? { askDeleted: deps.askDeleted } : {}),
     ...(prepareLearning ? { prepareLearning: () => prepareLearning({ dir, prefix, owner: target.owner, repo: target.repo }) } : {}),
+    ...(deps.removeLearning ? { removeLearning: true } : {}),
     fetcher: deps.fetcher,
     apiBase: deps.apiBase,
     adopt: deps.adopt,
   });
   switch (result.kind) {
     case "pushed":
+      // 学習の記録を消しただけなら、原稿は送っていない。書いた控えを残す
+      if (deps.removeLearning) return { kind: "pushed", adopted: result.adopted };
       // 手元の枝が送った版になったら、送った作品の控えは要らない（書庫のほかの作品の控えは残す）
       if (result.adopted) await forgetTouched(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);
       if (result.adopted) await forgetDeleted(deps.fs, dir, prefix ? (path) => !path.startsWith(prefix) : undefined).catch(() => undefined);

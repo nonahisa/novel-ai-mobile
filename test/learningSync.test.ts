@@ -7,6 +7,8 @@ import type { LearningRepo } from "../src/platform/learningShare";
 import { readLearningSwitch, type LearningEngine } from "../src/platform/learningSync";
 import { RittokuEngine, type RittokuBridge } from "../src/platform/rittoku";
 import type { ApiFetch } from "../src/platform/githubCommitApi";
+import { noteTouched, readTouched } from "../src/platform/touchedPaths";
+import { collectChanges } from "../src/platform/workPush";
 import { githubIdentity, sendWork } from "../src/platform/workSyncRun";
 import { steadyGitFsOptions } from "./support/steadyGitFs";
 import { FakeGitHub, author } from "./support/fakeGitHub";
@@ -37,8 +39,8 @@ class FakeEngine implements LearningEngine {
   };
 }
 
-async function setup({ config = CONFIG, choice }: { config?: string; choice?: "on" | "off" } = {}) {
-  const files: Record<string, string> = { [STORY]: "一\n", ".aiwriter/config.json": config, [THEIRS]: copy(PC) };
+async function setup({ config = CONFIG, choice, recorded = true }: { config?: string; choice?: "on" | "off"; recorded?: boolean } = {}) {
+  const files: Record<string, string> = { [STORY]: "一\n", ".aiwriter/config.json": config, ...(recorded ? { [THEIRS]: copy(PC) } : {}) };
   const gh = new FakeGitHub();
   await gh.init(files);
   const fs = createGitFs(new MemoryGitFsBackend(1_000), steadyGitFsOptions());
@@ -59,7 +61,7 @@ async function setup({ config = CONFIG, choice }: { config?: string; choice?: "o
   const engine = new FakeEngine();
   const kept = new Map<string, string>(choice ? [["novelai.learningSync", choice]] : []);
   const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
-  const now = { repo: "private" as LearningRepo, checks: 0, answer: true, stop: false, asks: 0, shown: [] as string[] };
+  const now = { repo: "private" as LearningRepo, checks: 0, answer: true, press: undefined as "stop" | "remove" | undefined, asks: 0, shown: [] as string[], removal: true, removals: [] as string[], removed: 0, removeOk: true };
   const flow = new LearningFlow({
     engine,
     fs: () => fs,
@@ -67,7 +69,12 @@ async function setup({ config = CONFIG, choice }: { config?: string; choice?: "o
     storage,
     base: "/works",
     check: async () => (now.checks++, now.repo),
-    windows: { ask: async () => (now.asks++, now.answer), show: async (_title, status) => (now.shown.push(status), now.stop) },
+    remove: async () => (now.removed++, now.removeOk),
+    windows: {
+      ask: async () => (now.asks++, now.answer),
+      show: async (_title, status, recorded) => (now.shown.push(recorded ? `${status}・記録あり` : status), now.press),
+      remove: async (_title, reason) => (now.removals.push(reason), now.removal),
+    },
   });
   const sent: string[] = [];
   const watch: ApiFetch = async (url, init) => {
@@ -78,8 +85,21 @@ async function setup({ config = CONFIG, choice }: { config?: string; choice?: "o
     const prepareLearning = flow.preparer("tkn", fs);
     return sendWork({ fs, root: WORK, base: "/works", token: "tkn", author: githubIdentity("sakka", 1), message: "書いた", fetcher: watch, apiBase: "https://api.test", adopt: async () => undefined, ...(prepareLearning ? { prepareLearning } : {}), ...extra });
   };
+  /** 送った版を手元へ写す（端末では取得が置く） */
+  const adopt = async (oid: string) => {
+    const copyObject = async (type: "commit" | "tree" | "blob", id: string) => {
+      const { object } = await git.readObject({ fs: gh.fs, dir: gh.dir, oid: id, format: "content" });
+      await git.writeObject({ fs, dir: DIR, type, object: object as Uint8Array, format: "content" });
+    };
+    const walk = async (tree: string) => {
+      for (const entry of (await git.readTree({ fs: gh.fs, dir: gh.dir, oid: tree })).tree) await (entry.type === "tree" ? walk(entry.oid) : copyObject("blob", entry.oid));
+      await copyObject("tree", tree);
+    };
+    await walk((await git.readCommit({ fs: gh.fs, dir: gh.dir, oid })).commit.tree);
+    await copyObject("commit", oid);
+  };
   const has = (path: string) => fs.promises.stat(`${DIR}/${path}`).then(() => true, () => false);
-  return { gh, fs, write, engine, storage, now, flow, sent, send, has };
+  return { gh, fs, write, engine, storage, now, flow, sent, send, has, adopt };
 }
 
 describe("送る", () => {
@@ -239,10 +259,89 @@ describe("受け取る・訊く", () => {
     const s = await setup({ choice: "on" });
     s.now.repo = "shared";
     await s.flow.open(WORK, "灯台守");
-    expect([s.now.shown, readLearningSwitch(s.storage)]).toEqual([["shared"], "on"]);
-    s.now.stop = true;
+    expect([s.now.shown, readLearningSwitch(s.storage)]).toEqual([["shared・記録あり"], "on"]);
+    s.now.press = "stop";
     await s.flow.open(WORK, "灯台守");
     expect(readLearningSwitch(s.storage)).toBe("off");
+  });
+});
+
+describe("記録の削除", () => {
+  test("全部の端末の記録だけを GitHub から消し、送っていない原稿は送らず、送っていないまま残す", async () => {
+    const s = await setup({ choice: "on" });
+    await s.write(STORY, "一\n二\n");
+    await s.write("本文/第2話.txt", "新しい話\n");
+    await noteTouched(s.fs, DIR, STORY);
+    expect(await s.send({ prepareLearning: undefined, removeLearning: true, adopt: s.adopt })).toEqual({ kind: "pushed", adopted: true });
+    expect(Object.keys(await s.gh.files()).sort()).toEqual([STORY, ".aiwriter/config.json"].sort());
+    // 書いた控えも残す（同じ秒・同じ大きさの書き換えを、あとで送り漏らさない）
+    expect(await readTouched(s.fs, DIR)).toEqual([STORY]);
+    expect(s.sent).toEqual([THEIRS]);
+    expect((await collectChanges(s.fs, DIR)).map((change) => change.path).sort()).toEqual([STORY, "本文/第2話.txt"].sort());
+    expect(new TextDecoder().decode((await s.fs.promises.readFile(`${DIR}/${STORY}`)) as Uint8Array)).toBe("一\n二\n");
+  });
+
+  test("話が消えていても、その削除は送らない（確かめの窓も出さない）", async () => {
+    const s = await setup({ choice: "on" });
+    await s.fs.promises.unlink(`${DIR}/${STORY}`);
+    expect(await s.send({ prepareLearning: undefined, removeLearning: true })).toMatchObject({ kind: "pushed" });
+    expect(s.sent).toEqual([THEIRS]);
+  });
+
+  test("［GitHub の記録の削除］：消せたら切、消せなければ入のまま、やめれば何もしない", async () => {
+    const s = await setup({ choice: "on" });
+    s.now.press = "remove";
+    s.now.removal = false;
+    await s.flow.open(WORK, "灯台守");
+    expect([s.now.removals, s.now.removed, readLearningSwitch(s.storage)]).toEqual([["asked"], 0, "on"]);
+    s.now.removal = true;
+    s.now.removeOk = false;
+    await s.flow.open(WORK, "灯台守");
+    expect([s.now.removed, readLearningSwitch(s.storage)]).toEqual([1, "on"]);
+    s.now.removeOk = true;
+    await s.flow.open(WORK, "灯台守");
+    expect([s.now.removed, readLearningSwitch(s.storage)]).toEqual([2, "off"]);
+  });
+
+  test("［同期の停止］のあと、記録が在れば消すかを訊く", async () => {
+    const s = await setup({ choice: "on" });
+    s.now.press = "stop";
+    await s.flow.open(WORK, "灯台守");
+    expect([s.now.removals, s.now.removed, readLearningSwitch(s.storage)]).toEqual([["stopped"], 1, "off"]);
+  });
+
+  test("公開・共有に変わったら、切でも1度知らせる。［残す］は状態が変わるまで覚え、ほかの作品の同期は止めない", async () => {
+    const s = await setup({ choice: "on" });
+    s.now.removal = false;
+    await s.flow.synced(WORK, "灯台守");
+    s.now.repo = "unknown";
+    await s.flow.synced(WORK, "灯台守");
+    expect(s.now.removals).toEqual([]);
+    s.now.repo = "shared";
+    await s.flow.synced(WORK, "灯台守");
+    await s.flow.synced(WORK, "灯台守");
+    s.storage.setItem("novelai.learningSync", "off");
+    s.now.repo = "public";
+    await s.flow.synced(WORK, "灯台守");
+    expect([s.now.removals, s.now.removed]).toEqual([["shared", "public"], 0]);
+    s.now.repo = "private";
+    await s.flow.synced(WORK, "灯台守");
+    s.now.repo = "public";
+    s.now.removal = true;
+    s.storage.setItem("novelai.learningSync", "on");
+    await s.flow.synced(WORK, "灯台守");
+    expect([s.now.removals.length, s.now.removed, readLearningSwitch(s.storage)]).toEqual([3, 1, "on"]);
+  });
+
+  test("記録の無い作品・書き出せないエンジンでは、GitHub に訊かず、何も出さない", async () => {
+    const none = await setup({ choice: "on", recorded: false });
+    const old = await setup({ choice: "on" });
+    old.engine.sync = false;
+    for (const s of [none, old]) {
+      s.now.repo = "public";
+      await s.flow.synced(WORK, "灯台守");
+      expect([s.now.checks, s.now.removals]).toEqual([0, []]);
+    }
   });
 });
 

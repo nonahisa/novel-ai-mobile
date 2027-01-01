@@ -103,14 +103,31 @@ export async function askLearningSync(): Promise<boolean> {
   }
 }
 
-/** ④⑤：入のときの窓。［同期の停止］を押したら true */
-export async function showLearningStatus(title: string, status: LearningStatus): Promise<boolean> {
+/** GitHub の記録を消すかの問い。どこから来たか（見本に無い窓。文は作者に見せる表へ） */
+export type RemovalReason = "asked" | "stopped" | "shared" | "public";
+const REMOVAL: Record<RemovalReason, readonly string[]> = {
+  asked: ["GitHub の記録を削除しますか", "この作品の GitHub から、学習した文字変換の記録を削除します。この端末での同期も、すべての作品で停止します。"],
+  stopped: ["GitHub の記録も削除しますか", "同期を停止しました。この作品の GitHub には、これまでの記録が残っています。"],
+  shared: ["ほかの人も、学習した文字変換の記録を閲覧できます", "この作品の GitHub を、ほかの人も閲覧できるようになりました。新しい記録は停止しています。これまでの記録を削除しますか。"],
+  public: ["学習した文字変換の記録が公開されています", "この作品の GitHub が公開されました。新しい記録は停止しています。これまでの記録を削除しますか。"],
+};
+const REMOVAL_NOTE = "削除しても、GitHub の変更履歴と、同期済みの端末には残ります。ほかの端末で同期を続けていると、もう一度記録されることがあります。";
+
+/** 背景と端末の［戻る］は、消さない側 */
+export async function askLearningRemoval(title: string, reason: RemovalReason): Promise<boolean> {
+  const [heading, text] = REMOVAL[reason];
+  const answer = await openWindow([element("h2", heading!), element("p", `「${title}」`), element("p", text!), element("p", REMOVAL_NOTE)], [], [{ id: "no", label: reason === "asked" ? "やめる" : "残す" }, { id: "yes", label: "削除する", className: "primary" }]);
+  return answer === "yes";
+}
+
+/** ④⑤：入のときの窓。`recorded` は、この作品の GitHub に記録が在るか（在るときだけ削除のボタンを出す） */
+export async function showLearningStatus(title: string, status: LearningStatus, recorded: boolean): Promise<"stop" | "remove" | undefined> {
   for (;;) {
     const state = element("p", `「${title}」：`, "learning-state");
     if (status === "private") state.append("同期しています");
     else state.append(element("b", "同期していません"), document.createElement("br"), REASONS[status]);
-    const answer = await openWindow([element("h2", "学習した文字変換の同期：入"), state], [DETAIL_BUTTON, { id: "stop", label: "同期の停止" }], [{ id: "no", label: "閉じる" }]);
-    if (answer !== "details") return answer === "stop";
+    const answer = await openWindow([element("h2", "学習した文字変換の同期：入"), state], [DETAIL_BUTTON, { id: "stop", label: "同期の停止" }, ...(recorded ? [{ id: "remove", label: "GitHub の記録の削除" }] : [])], [{ id: "no", label: "閉じる" }]);
+    if (answer !== "details") return answer === "stop" || answer === "remove" ? answer : undefined;
     await showDetails();
   }
 }

@@ -43,6 +43,17 @@ jobs:
             Start-Sleep -Seconds 30
           }
           exit 1
+      # 端末の口のうち、Java だけで試せる所（原稿の置き換え・消去の照らし。AtomicPlacerTest。引継ぎ書 404章）
+      - name: Android の単体テスト
+        shell: pwsh
+        run: |
+          cd android
+          for ($i = 1; $i -le 3; $i++) {
+            ./gradlew.bat :app:testDebugUnitTest --console=plain
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds 30
+          }
+          exit 1
   changes:
     # iOS に関わるファイル（ios/・capacitor.config・package.json）が変わったか（作者の答え 2026-11-18
     # 「飛ばしてよい（iOS に関わるファイルが変わらない PR だけ）」）。GitHub の Mac が足りず、ios が

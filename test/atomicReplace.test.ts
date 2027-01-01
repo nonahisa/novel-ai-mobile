@@ -99,9 +99,11 @@ test("自前の口が、両方の端末で登録してある（登録が抜け�
   const read = (path: string) => readFileSync(path, "utf8");
   expect(read("android/app/src/main/java/com/nonahisa/novelai/AtomicFilePlugin.java")).toContain('@CapacitorPlugin(name = "AtomicFile")');
   // 一時ファイルが無いのに開くと空のファイルができ、原稿が空で置き換わる
-  expect(read("android/app/src/main/java/com/nonahisa/novelai/AtomicFilePlugin.java")).toMatch(/!source\.isFile\(\)[\s\S]*new RandomAccessFile\(source/);
+  expect(read("android/app/src/main/java/com/nonahisa/novelai/AtomicPlacer.java")).toMatch(/!source\.isFile\(\)[\s\S]*syncer\.sync\(source\)/);
   expect(read("android/app/src/main/java/com/nonahisa/novelai/MainActivity.java")).toContain("registerPlugin(AtomicFilePlugin.class)");
   expect(read("ios/App/App/AtomicFilePlugin.swift")).toContain('jsName = "AtomicFile"');
+  // 消去の口は、iOS では一覧に並べないと呼べない（引継ぎ書 404章）
+  expect(read("ios/App/App/AtomicFilePlugin.swift")).toContain('CAPPluginMethod(name: "remove"');
   expect(read("ios/App/App/MainViewController.swift")).toContain("registerPluginInstance(AtomicFilePlugin())");
   expect(read("ios/App/App.xcodeproj/project.pbxproj")).toContain("AtomicFilePlugin.swift in Sources */,");
 });

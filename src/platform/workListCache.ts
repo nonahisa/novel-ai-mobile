@@ -13,14 +13,21 @@ import type { WorkListItem } from "./workScan";
  * - `clear` で全部を読み直す（引き下げての最新化。アプリの外で書き換えられたときの逃げ道）
  *
  * 作品を探す（`findRoots`。フォルダーを並べるだけ）は毎回する。消えた作品は一覧から外れる
+ *
+ * `quick`（2027-01-01）は、探すのを待たずに、前に並べた作品だけですぐ出す口。書いた作品は読み直すので、字数も並びも新しい。
+ * 作品が増えた・消えたかもしれないときは undefined（外した作品を一瞬でも出さない）。出したあとは必ず `list` で確かめる
  */
 export interface WorkListCacheDeps {
   findRoots(): Promise<string[]>;
   scan(root: string): Promise<WorkListItem>;
+  /** 書いた所の知らせ（`clear` は ""）。札の数えのまとめ（`sharedCount.ts`）へ渡す */
+  onTouch?(path: string): void;
 }
 
 export interface WorkListCache {
-  list(): Promise<{ items: WorkListItem[]; scanned: number; reused: number }>;
+  /** `findMs` は作品を探すのに掛かった時間 */
+  list(): Promise<{ items: WorkListItem[]; scanned: number; reused: number; findMs: number }>;
+  quick(): Promise<WorkListItem[] | undefined>;
   touch(path: string): void;
   clear(): void;
 }
@@ -36,6 +43,9 @@ export function createWorkListCache(deps: WorkListCacheDeps): WorkListCache {
   const touches: { path: string; at: number }[] = [];
   /** 作品ごとに覚えた中身と、読み始めたときの番号 */
   const entries = new Map<string, { item: WorkListItem; at: number }>();
+
+  /** 前に並べた作品と、探し始めたときの番号 */
+  let last: { roots: string[]; at: number } | undefined;
 
   const fresh = (root: string): WorkListItem | undefined => {
     const entry = entries.get(root);
@@ -53,37 +63,57 @@ export function createWorkListCache(deps: WorkListCacheDeps): WorkListCache {
     for (let i = touches.length - 1; i >= 0; i--) if (touches[i]!.at <= oldest) touches.splice(i, 1);
   };
 
+  /** 覚えていれば覚えから、無ければ読む */
+  const itemOf = async (root: string): Promise<{ item: WorkListItem; reused: boolean }> => {
+    const kept = fresh(root);
+    if (kept) return { item: kept, reused: true };
+    const at = counter;
+    const item = await deps.scan(root);
+    if (item.ok) entries.set(root, { item, at });
+    else entries.delete(root);
+    return { item, reused: false };
+  };
+
   return {
+    async quick() {
+      const known = last;
+      if (!known) return undefined;
+      const inside = (path: string) => known.roots.some((root) => path.startsWith(`${root}/`));
+      // 作品の中だけの書き込みなら、並ぶ作品は変わらない。「.」で始まる置き場（控えなど）は作品でない
+      if (touches.some((touch) => touch.at > known.at && !touch.path.startsWith(".") && !inside(touch.path))) return undefined;
+      const items = (await Promise.all(known.roots.map(itemOf))).map((one) => one.item);
+      return last === known ? items : undefined;
+    },
     async list() {
+      const at = counter;
+      const started = performance.now();
       const roots = await deps.findRoots();
+      const findMs = performance.now() - started;
       for (const root of [...entries.keys()]) if (!roots.includes(root)) entries.delete(root);
       let scanned = 0;
       let reused = 0;
       const items = await Promise.all(
         roots.map(async (root) => {
-          const kept = fresh(root);
-          if (kept) {
-            reused += 1;
-            return kept;
-          }
-          scanned += 1;
-          const at = counter;
-          const item = await deps.scan(root);
-          if (item.ok) entries.set(root, { item, at });
-          else entries.delete(root);
-          return item;
+          const one = await itemOf(root);
+          if (one.reused) reused += 1;
+          else scanned += 1;
+          return one.item;
         })
       );
+      last = { roots, at };
       prune();
-      return { items, scanned, reused };
+      return { items, scanned, reused, findMs };
     },
     touch(path: string) {
       counter += 1;
       touches.push({ path: path.replace(/^\/+|\/+$/g, ""), at: counter });
+      deps.onTouch?.(path);
     },
     clear() {
       entries.clear();
       touches.length = 0;
+      last = undefined;
+      deps.onTouch?.("");
     },
   };
 }

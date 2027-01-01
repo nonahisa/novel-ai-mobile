@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { parseCollectedFile } from "../src/shared";
 import { readPostingPage, readPostingSites } from "../src/platform/postingSites";
+import { forgetLineChecked, isLineChecked, rememberLineChecked } from "../src/platform/postingLine";
 
 /**
  * ［…］→ 書き出しのあとに、そのサイトの投稿ページを開く（本体の設計書 6.68.6。台帳は読むだけ）。
@@ -83,13 +84,44 @@ describe("写したあとに開く画面：公開済みの話に、新しい話�
   });
 
   it("もう出した話は、直す画面（番号が分かれば話の編集画面）", async () => {
-    const page = await read(2, [post(1), post(2, { siteEpisodeId: "1177354099" })]);
+    const page = await read(2, [post(1), post(2, { siteEpisodeId: "1177354099", siteEpisodeIdChecked: "1177354099" })]);
     expect(page).toMatchObject({ kind: "posted", page: { kind: "episode" } });
+    // 題と照らしていない番号では、話の編集画面を開かない（別の公開中の話かもしれない。引継ぎ書 406章）
+    expect(await read(2, [post(1), post(2, { siteEpisodeId: "1177354099" })])).toMatchObject({ kind: "posted", page: { kind: "work" } });
     expect((await read(2, [post(1), post(2)]))!.kind).toBe("posted");
     expect(JSON.stringify(await read(2, [post(1), post(2)]))).not.toContain("episodes/new");
   });
   it("記録が0件・後ろの話だけ記録がある・間が抜けている・「もう出している」の次は、開く前に訊く", async () => {
     for (const posts of [[], [post(4)], [post(1)], [post(1), { ...post(2), importedBaseline: true, answeredAlone: true }]]) expect((await read(3, posts))!.kind).toBe("ask");
+  });
+  // 統合 1.34.0〜1.37.2 は、「どの話まで投稿済みか」で直しに来た話を選ぶと、正しい線と同じ形の間違った線を残した。同期で届く
+  const line = (n: number) => ({ ...post(n), importedBaseline: true });
+  it("まとめて付けた印しか無い・すぐ前の3話のどれかがその印なら、1回は訊く（引継ぎ書 402章）", async () => {
+    for (const [n, posts] of [[3, [line(1), line(2)]], [4, [line(1), line(2), post(3)]], [5, [line(1), line(2), post(3), post(4)]]] as const) {
+      expect(await read(n, [...posts]), `第${n}話`).toMatchObject({ kind: "ask", why: "oldLine" });
+    }
+    // 「まだ出していない」と答えて覚えた作品とサイトでは、もう訊かない。外した作品の覚えは消える
+    const kept = new Map<string, string>();
+    const storage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+    const store = await storeWith(ledgerOf({ sites: [{ site: "kakuyomu", newEpisodeUrl: NEW }], posts: [line(1), line(2)] }));
+    for (let i = 1; i <= 3; i++) store.putExternally(`${ROOT}/本文/第${i}話.txt`, enc("本文。\n"));
+    const kind = async () => (await readPostingPage(store, ROOT, `${ROOT}/本文/第3話.txt`, "kakuyomu", "本文。\n", 1, undefined, storage))!.kind;
+    rememberLineChecked(storage, ROOT, "narou");
+    rememberLineChecked(storage, "ほかの作品", "kakuyomu");
+    expect(await kind()).toBe("ask");
+    rememberLineChecked(storage, ROOT, "kakuyomu");
+    expect(await kind()).toBe("new");
+    forgetLineChecked(storage, ROOT);
+    expect(await kind()).toBe("ask");
+    expect(isLineChecked(storage, "ほかの作品", "kakuyomu")).toBe(true);
+    // 印から3話より離れていれば、［投稿しました］の記録を信じる
+    expect((await read(5, [line(1), post(2), post(3), post(4)]))!.kind).toBe("new");
+  });
+  it("読者の反応が、この話まで届いていれば訊く。バックアップの0の数は証拠にしない（引継ぎ書 402章）", async () => {
+    const stats = (episode: number, extra: Record<string, unknown> = {}) => ({ site: "kakuyomu", scope: "episode", episode, readAt: "2026-12-01T00:00:00.000Z", source: "manual", metrics: { pv: 3 }, ...extra });
+    expect(await read(3, [post(1), post(2)], { readerStats: [1, 2, 3].map((n) => stats(n)) })).toMatchObject({ kind: "ask", why: "readerStats" });
+    expect((await read(3, [post(1), post(2)], { readerStats: [1, 2].map((n) => stats(n)) }))!.kind).toBe("new");
+    expect((await read(3, [post(1), post(2)], { readerStats: [stats(1), stats(2), stats(3, { source: "backup", metrics: { pv: 0 } })] }))!.kind).toBe("new");
   });
   it("1ファイルに全話が入っていれば、カーソルの話で見る。行が分からなければ訊く", async () => {
     const collected = [1, 2, 3].flatMap((n) => [`------------------------- エピソード${n}開始 -------------------------`, "【エピソードタイトル】", `第${n}話　話${n}`, "", "【本文】", `本文${n}。`, ""]).join("\n");

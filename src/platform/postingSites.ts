@@ -2,10 +2,12 @@ import {
   POSTING_FILE,
   isPosted,
   parsePostingLedger,
+  publishedByReaderStats,
+  restsOnLine,
   postingDoubt,
   postingPageUrl,
   revisionPageUrl,
-  siteEpisodeIdFor,
+  checkedSiteEpisodeIdFor,
   siteProfile,
   siteWorkNumberFor,
   type PostingLedger,
@@ -15,6 +17,7 @@ import { joinStorePath, type FileStore } from "./fileStore";
 import { readTextFile } from "./textFile";
 import { toStorePath } from "./paths";
 import { nfcLedger, nfcTarget, pickCollected, relativeOf, targetOf } from "./postingMark";
+import { isLineChecked } from "./postingLine";
 import { readWorkLayout, scanWorkFolder } from "./workScan";
 
 /**
@@ -59,8 +62,11 @@ export type RevisionPage = NonNullable<ReturnType<typeof revisionPageUrl>>;
 export type PostingPageRead =
   /** まだ出していないと言える話：新しい話の投稿ページ */
   | { kind: "new"; url: string }
-  /** 記録からは言えない：開く前に訊く。`revision` は「もう出している」と答えたときの画面 */
-  | { kind: "ask"; url: string; revision?: RevisionPage }
+  /**
+   * 記録からは言えない：開く前に訊く。`revision` は「もう出している」と答えたときの画面。`why` は疑う訳：`oldLine` はまとめて付けた印を
+   * まだ確かめていない（「まだ」と答えたら `rememberLineChecked`）、`readerStats` は読者の反応がこの話まで届いている（`postingLine.ts`）
+   */
+  | { kind: "ask"; url: string; revision?: RevisionPage; why?: "oldLine" | "readerStats" }
   /** もう出した話（画面を組み立てられないサイトでは `page` が無い） */
   | { kind: "posted"; page?: RevisionPage };
 
@@ -78,7 +84,9 @@ export async function readPostingPage(
   text: string,
   caretLine?: number,
   /** 取ってきたのに、まだ取り込んでいない版が在るか（競合を選ぶ前など。引継ぎ書 380章） */
-  incoming?: () => Promise<boolean>
+  incoming?: () => Promise<boolean>,
+  /** まとめて付けた印を確かめた覚え（端末ごと） */
+  storage: Pick<Storage, "getItem" | "setItem"> | undefined = globalThis.localStorage
 ): Promise<PostingPageRead | undefined> {
   let ledger: PostingLedger;
   try {
@@ -96,7 +104,8 @@ export async function readPostingPage(
       site,
       profile: siteProfile(ledger, site),
       postUrl: entry?.newEpisodeUrl ?? null,
-      siteEpisodeId: (target && siteEpisodeIdFor(ledger, target, site)) ?? null,
+      // 題と照らして確かめた番号だけ（別の話の編集画面を開くと、公開中のその話を書き換える。統合 1.36.0。引継ぎ書 406章）
+      siteEpisodeId: (target && checkedSiteEpisodeIdFor(ledger, target, site)) ?? null,
       siteWorkNumber: siteWorkNumberFor(ledger, site) ?? null,
     }) ?? undefined;
   if (target && isPosted(ledger, target, site)) return { kind: "posted", ...(revision ? { page: revision } : {}) };
@@ -117,7 +126,10 @@ export async function readPostingPage(
       chapter: episode.chapterEnd ?? episode.chapterStart ?? null,
       collected: typeof episode.collectedCount === "number",
     }));
-    return postingDoubt(ledger, target, site, places) === "none" ? { kind: "new", url } : ask;
+    if (publishedByReaderStats(ledger, target, site, places)) return { ...ask, why: "readerStats" };
+    if (postingDoubt(ledger, target, site, places) !== "none") return ask;
+    if (restsOnLine(ledger, target, site, places) && !isLineChecked(storage, workRoot, site)) return { ...ask, why: "oldLine" };
+    return { kind: "new", url };
   } catch {
     return ask;
   }

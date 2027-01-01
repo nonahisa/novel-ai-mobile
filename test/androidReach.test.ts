@@ -152,9 +152,9 @@ describe("端末で起動した瞬間に落ちないか（androidReach）", () =
     //
     // 統合 1.19.0 から、書き出しの変換（`core/postingConvert`）が `noteMarkdown` → `noteLines` → `editorRules` を読む。読むのは
     // 決まりの定数と文字列だけで、new Function は `editorRules()`・`noteLineRules()` の**中**（最初に呼ばれたときだけ）にある。
-    // そこで、この2つのファイルは「new Function がその関数の中にしか無い」ことを確かめて通し、代わりに**その関数を読む所が
+    // そこで、この3つのファイル（1.38.0 から `noteImage` も）は「new Function がその関数の中にしか無い」ことを確かめて通し、代わりに**その関数を読む所が
     // 届く先に無い**ことを見張る（読み込んだだけでは動かない。呼べば端末で止まる。引継ぎ書 322章）
-    const LAZY: Readonly<Record<string, string>> = { "editorRules.ts": "editorRules", "noteLines.ts": "noteLineRules" };
+    const LAZY: Readonly<Record<string, string>> = { "editorRules.ts": "editorRules", "noteLines.ts": "noteLineRules", "noteImage.ts": "noteImageRules" };
     const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
     const coreDir = path.join(SHARED_ROOT, "src", "core");
     const onlyInside = (file: string, fn: string) => {

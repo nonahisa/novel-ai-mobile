@@ -49,16 +49,36 @@ export function readErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** 番号が、先に読んだ資料と同じ1件（2台で別々に足すと出来る） */
+export interface SameIdRecord<T> {
+  /** `characters/char_013_乙.json` の形 */
+  file: string;
+  record: T;
+}
+
+/** 名前（伏線は見出し） */
+const nameOf = (record: object): string => {
+  const { name, label } = record as { name?: unknown; label?: unknown };
+  return typeof name === "string" ? name : typeof label === "string" ? label : "";
+};
+
+/** 番号が同じ資料が在るときの訳。直すのはパソコンの統合（どちらのことかを作者が決めるので、端末では直さない。引継ぎ書 396章） */
+export function sameIdMessage(id: string, holder: string): string {
+  return `「${holder}」と番号（${id}）が同じです。消えてはいません。パソコンの設定資料の［番号の重なりの修正］で直せます`;
+}
+
 /**
  * 設定フォルダーの1種類（`characters` など）を、本体の検証を通して読む。壊れた1件は `errors` へ積んで飛ばす。
- * 用語の色と設定資料の画面（`workMaterials.ts`）で同じ読み方にする
+ * 用語の色と設定資料の画面（`workMaterials.ts`）で同じ読み方にする。
+ * 番号が同じ2件めからは、`sameId` を渡せばそこへ入れ、渡さなければ `errors` へ積む（使うのは、名前の順で先の1件だけ。本体と同じ）
  */
 export async function readKind<T extends { id: string }>(
   store: FileStore,
   settingsDir: string,
   directory: string,
   parse: (raw: unknown) => T,
-  errors: WorkTerms["errors"]
+  errors: WorkTerms["errors"],
+  sameId?: SameIdRecord<T>[]
 ): Promise<T[]> {
   const dir = joinStorePath(settingsDir, directory);
   let names: string[];
@@ -69,7 +89,7 @@ export async function readKind<T extends { id: string }>(
     throw error;
   }
   const records: T[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, T>();
   const wanted = [...names].sort().filter((name) => name.endsWith(".json") && !name.startsWith("_"));
   // 中身は並べて読む（端末の置き場は1件ごとにアプリの中の口を往復する。2026-11-27 作者「動作の高速化」）。
   // 解釈・重複の確かめ・読めない訳の並びは、名前の順のまま
@@ -83,8 +103,13 @@ export async function readKind<T extends { id: string }>(
       if (name !== `${record.id}.json` && !name.startsWith(`${record.id}_`)) {
         throw new Error(`ファイル名とID「${record.id}」が一致しません。`);
       }
-      if (seen.has(record.id)) throw new Error(`ID「${record.id}」が重複しています。`);
-      seen.add(record.id);
+      const holder = seen.get(record.id);
+      if (holder && sameId) {
+        sameId.push({ file: `${directory}/${name}`, record });
+        continue;
+      }
+      if (holder) throw new Error(sameIdMessage(record.id, nameOf(holder)));
+      seen.set(record.id, record);
       records.push(record);
     } catch (error) {
       errors.push({ file: `${directory}/${name}`, message: readErrorMessage(error) });

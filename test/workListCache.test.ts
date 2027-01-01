@@ -115,3 +115,43 @@ describe("createWorkListCache", () => {
     expect(scanned).toEqual(["灯台守", "灯台守"]);
   });
 });
+
+describe("quick（探すのを待たずに、前に並べた作品を出す）", () => {
+  it("一度も並べていなければ出さない。並べたあとは、読み直さずに出す", async () => {
+    const { cache, scanned } = setup(["novels/港", "灯台守"]);
+    expect(await cache.quick()).toBeUndefined();
+    await cache.list();
+    scanned.length = 0;
+    expect(roots((await cache.quick())!)).toEqual(["novels/港", "灯台守"]);
+    expect(scanned).toEqual([]);
+  });
+
+  it("書いた作品は読み直してから出す（古い字数を出さない）。続く list では読み直さない", async () => {
+    const { cache, scanned } = setup(["novels/港", "灯台守"]);
+    await cache.list();
+    scanned.length = 0;
+    cache.touch("novels/港/本文/第1話.txt");
+    cache.touch(".novelai-drafts/控え.json");
+    expect(await cache.quick()).toHaveLength(2);
+    expect(scanned).toEqual(["novels/港"]);
+    expect(await cache.list()).toMatchObject({ scanned: 0, reused: 2 });
+  });
+
+  it.each(["灯台守", "novels", "", "novels/新しい作品/.aiwriter/config.json"])("作品が増えた・消えたかもしれない書き込み（「%s」）のあとは出さない。確かめ直せば出す", async (path) => {
+    const { cache } = setup(["novels/港", "灯台守"]);
+    await cache.list();
+    cache.touch(path);
+    expect(await cache.quick()).toBeUndefined();
+    await cache.list();
+    expect(await cache.quick()).toHaveLength(2);
+  });
+
+  it("全部を捨てた（作品を外した）あとは出さない。読んでいる途中に捨てられても出さない", async () => {
+    const { cache } = setup(["novels/港", "灯台守"]);
+    await cache.list();
+    const reading = cache.quick();
+    cache.clear();
+    expect(await reading).toBeUndefined();
+    expect(await cache.quick()).toBeUndefined();
+  });
+});

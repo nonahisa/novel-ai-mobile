@@ -211,7 +211,7 @@ describe("壊れた設定は、その作品だけ止める（本体と同じ）"
     const store = put(new MemoryFileStore(), work("C_確認用", { "本文/第1話.txt": "猫" }, { workTitle: "C", memoMarkers: "percent" }));
     const [item] = await listWorks(store);
     expect(item.ok).toBe(false);
-    if (!item.ok) expect(item.error).toContain("詳細メニューの作品別設定");
+    if (!item.ok) expect(item.error).toContain("メニューの「作品管理 → 作品別設定");
     const text = workCard(item, new Date()).flags[0].text;
     expect(text).not.toContain("詳細メニュー");
     expect(text).toContain("パソコンで作品別設定の「メモの印」を選び直してから、同期してください");

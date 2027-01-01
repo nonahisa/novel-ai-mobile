@@ -53,6 +53,28 @@ test("［ほか］→ 設定資料：作品を選ぶと、種類ごとに資料�
   await expect(errors).toContainText("characters/char_009.json");
 });
 
+test("番号が同じ資料は、どちらも並んで中身を見られる。使われていないほうは見るだけで、直し方が出る", async ({ page }) => {
+  await openWithWorks(page, `#/materials/${encodeURIComponent("灯台守_確認用")}`, {
+    ...MATERIALS,
+    [`${SET}/characters/char_013_渡し守.json`]: character("char_013", "渡し守", { summary: "川を渡す老人" }),
+    [`${SET}/characters/char_013_鐘つき.json`]: character("char_013", "鐘つき", { summary: "寺の若い僧" }),
+  });
+  const twins = page.locator(".materials-row", { hasText: "番号の重なり" });
+  await expect(twins).toHaveCount(2);
+  await expect(page.locator(".materials-errors")).not.toContainText("char_013");
+  await twins.filter({ hasText: "鐘つき" }).click();
+  const detail = page.locator(".materials-detail");
+  await expect(detail).toContainText("寺の若い僧");
+  await expect(detail).toContainText("ここでは見るだけです");
+  await expect(page.locator("#materialEdit")).toHaveCount(0);
+  // 長い知らせが、画面の幅からはみ出さない
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await pressBack(page);
+  await twins.filter({ hasText: "渡し守" }).click();
+  await expect(detail).toContainText("川を渡す老人");
+  await expect(page.locator("#materialEdit")).toBeVisible();
+});
+
 test("1件を押すと中身が出る（値のある欄だけ。ローマ字は出さない）。［戻る］キーで一覧へ。資料のファイルは書き換えない", async ({ page }) => {
   const before = await (async () => {
     await openWithWorks(page, "#/other", MATERIALS);
@@ -440,4 +462,18 @@ test("原稿の札 →［資料を開く］→［直す］で紹介を書き換�
   await page.locator("#termTag").click();
   await expect(page.locator("#termSheet")).toContainText("岬で灯を守る姉");
   await expect(page.locator("#termSheet")).not.toContainText("灯台に住む姉");
+});
+
+test("［直す］の書きかけは、アプリが落ちても次に開いたとき欄へ戻る。訊いて捨てたら戻らない", async ({ page }) => {
+  await openWithWorks(page, "#/materials/" + encodeURIComponent("灯台守_確認用") + "/character/char_001/edit", MATERIALS);
+  const summary = page.locator('.edit-field[data-key="summary"] .edit-input');
+  await expect(summary).toHaveValue("灯台に住む姉");
+  await summary.fill("書きかけの紹介");
+  await page.reload();
+  await expect(summary).toHaveValue("書きかけの紹介");
+  await pressBack(page);
+  await page.getByRole("button", { name: "保存しないで戻る" }).click();
+  await expect(page).toHaveURL(/char_001$/);
+  await page.locator("#materialEdit").click();
+  await expect(summary).toHaveValue("灯台に住む姉");
 });

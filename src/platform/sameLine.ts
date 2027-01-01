@@ -33,6 +33,9 @@ import {
  * - 台帳（proposals.jsonl）と端末の覚えの原文は書き換えない。付け替えるのは当てる計算だけ
  * - アプリを落として開き直すと控えは空になり、2件目は今までどおり外れる
  *
+ * **上に行が足されて指摘の行がずれたとき**は、見つけたときの行（`onlyLine`。その話に1つだけだった行だけが持つ）と一字違わず同じ行が、
+ * いまも1つだけ在れば、その行へ当てる（{@link lineNow}。引継ぎ書 413章。共通設計書 2.7「当てるときは引用で探し直す」）。
+ *
  * 入口は4つ（原稿の板の AI の指摘・編集者の提案、下のタブと電話の全画面の AI の指摘・編集者の提案）。控えは1つを分け合う
  */
 export const lineEdits = new LineEditJournal();
@@ -49,6 +52,8 @@ export interface LineChange {
   /** 書き換える前のその行 */
   lineBefore: string;
   edit: LineEdit;
+  /** 書き換える前、その行は本文に1つだけだった（番号のずれた指摘が、同じ行を指すと言える） */
+  alone?: true;
 }
 
 export type SameLineOutcome =
@@ -61,6 +66,29 @@ export type SameLineOutcome =
   /** 同じ語が並んでいて、どの語への指摘か決められない。当てずに残す */
   | { kind: "unsureTarget" };
 
+/** 見つけたときの行の文。**そのとき、その話に1つだけだった行だけ**（同じ行が2つあると、片方を消したあとに残りへ当たる） */
+export interface MovableLine {
+  line: number;
+  onlyLine?: string;
+}
+
+/** 指摘に、見つけたときの行を添える（1つに決まる行だけ）。`text` は指摘を出したときの本文 */
+export function withOnlyLine<T extends MovableLine & CarriedAim>(findings: readonly T[], text: string): (T & MovableLine)[] {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  return findings.map((finding) => {
+    const line = lines[finding.line - 1];
+    if (line === undefined || line.trim() === "" || originalStartIn(line, finding) === -1 || lines.indexOf(line) !== lines.lastIndexOf(line)) return finding;
+    return { ...finding, onlyLine: line };
+  });
+}
+
+/** いまの本文での行。見つけたときの行がほかの所に1つだけ在れば、その行。決まらなければ、元の行のまま */
+export function lineNow(item: MovableLine, lines: readonly string[]): number {
+  if (item.onlyLine === undefined || lines[item.line - 1] === item.onlyLine) return item.line;
+  const at = lines.indexOf(item.onlyLine);
+  return at === -1 || lines.lastIndexOf(item.onlyLine) !== at ? item.line : at + 1;
+}
+
 interface Replacement {
   line: number;
   original: string;
@@ -70,6 +98,7 @@ interface Replacement {
   targetOffset?: number;
   /** 見つけたときの行の文。あれば、行がこれと同じときだけ当てる */
   lineAtDetection?: string;
+  onlyLine?: string;
 }
 
 /** 原文・その中の語の位置・見つけたときの行を、いつも組で扱う（どれかだけ移さない。本体の `CarriedAim`） */
@@ -89,7 +118,12 @@ function outcomeAt(text: string, item: Replacement, atInLine: number, appliedTex
     kind: "applied",
     text: appliedText,
     offset: lineStart + atInLine,
-    change: { line: item.line, lineBefore, edit: { at: atInLine, removed: item.target, inserted: item.suggestion } },
+    change: {
+      line: item.line,
+      lineBefore,
+      edit: { at: atInLine, removed: item.target, inserted: item.suggestion },
+      ...(lines.indexOf(lineBefore) === lines.lastIndexOf(lineBefore) ? { alone: true as const } : {}),
+    },
   };
 }
 
@@ -99,7 +133,8 @@ function outcomeAt(text: string, item: Replacement, atInLine: number, appliedTex
  *
  * @param time 指摘を覚えた時刻（ISO 8601）。無ければ付け替えない
  */
-export function applyFindingCarrying(path: string, finding: Replacement, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): SameLineOutcome {
+export function applyFindingCarrying(path: string, found: Replacement, time: string | undefined, text: string, journal: LineEditJournal = lineEdits): SameLineOutcome {
+  const finding = { ...found, line: lineNow(found, text.split("\n")) };
   if (finding.targetOffset !== undefined && targetOffsetIn(finding) === -1) return { kind: "unsureTarget" };
   let applied = applyFindingToText(text, finding);
   const query = { ...aimOf(finding), target: finding.target, line: finding.line };

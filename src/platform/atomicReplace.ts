@@ -23,8 +23,11 @@
 export interface ReplaceOps {
   write(path: string, bytes: Uint8Array): Promise<void>;
   read(path: string): Promise<Uint8Array>;
-  /** `from` を `to` へ1手で置く（`exists` は在る物の置き換え、`missing` は無いときだけ）。できなければ投げ、`to` には触れない */
-  place(from: string, to: string, target: "exists" | "missing"): Promise<void>;
+  /**
+   * `from` を `to` へ1手で置く（`exists` は在る物の置き換え、`missing` は無いときだけ）。できなければ投げ、`to` には触れない。
+   * `expectedHash` は読んだときの中身。端末の口は、動く直前にもう一度照らす（ここまでの照らしのあとで長く止まっても、新しい字を潰さない）
+   */
+  place(from: string, to: string, target: "exists" | "missing", expectedHash?: string): Promise<void>;
   remove(path: string): Promise<void>;
   mkdir(path: string): Promise<void>;
 }
@@ -58,19 +61,20 @@ export function tempPathFor(path: string, name = randomName()): string {
   return `${folder ? `${folder}/` : ""}${TEMP_DIRECTORY}/${name}`;
 }
 
-/** 在るファイルを書き換える。`check` は、一時ファイルを書き終えて置く直前に呼ぶ（中身が変わっていたら投げて、元に触れずにやめる） */
-export const replaceViaTemp = (ops: ReplaceOps, path: string, bytes: Uint8Array, check?: () => Promise<void>): Promise<void> => placeViaTemp(ops, path, bytes, "exists", check);
+/** 在るファイルを書き換える。`check` は、一時ファイルを書き終えて置く直前に呼ぶ（中身が変わっていたら投げて、元に触れずにやめる）。`expectedHash` は端末の口へ渡す */
+export const replaceViaTemp = (ops: ReplaceOps, path: string, bytes: Uint8Array, check?: () => Promise<void>, expectedHash?: string): Promise<void> =>
+  placeViaTemp(ops, path, bytes, "exists", check, expectedHash);
 /** 新しいファイルを作る（在れば投げる） */
 export const createViaTemp = (ops: ReplaceOps, path: string, bytes: Uint8Array): Promise<void> => placeViaTemp(ops, path, bytes, "missing");
 
-async function placeViaTemp(ops: ReplaceOps, path: string, bytes: Uint8Array, target: "exists" | "missing", check?: () => Promise<void>): Promise<void> {
+async function placeViaTemp(ops: ReplaceOps, path: string, bytes: Uint8Array, target: "exists" | "missing", check?: () => Promise<void>, expectedHash?: string): Promise<void> {
   const temp = tempPathFor(path);
   await ops.mkdir(temp.slice(0, temp.lastIndexOf("/")));
   try {
     await ops.write(temp, bytes);
     if (!sameBytes(await ops.read(temp), bytes)) throw new ReplaceError("書いた中身が、書こうとしたものと違います");
     await check?.();
-    await ops.place(temp, path, target);
+    await ops.place(temp, path, target, expectedHash);
   } catch (error) {
     await ops.remove(temp).catch(() => undefined);
     throw error;

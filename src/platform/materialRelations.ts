@@ -1,11 +1,11 @@
-import { buildRelationGraph, egoGraph, parseCharacter, type Character, type RelationEdge } from "../shared";
+import { buildRelationGraph, parseCharacter, type Character, type RelationEdge } from "../shared";
 import type { FileStore } from "./fileStore";
 import { readKind } from "./workTerms";
 
 /**
  * **設定資料の1件 → 関係を見る**（設計書 4.4.1。2026-11-22）。本体の人物相関図（設計書6.38）の個人中心図と同じ材料：
  * `buildRelationGraph`（関係・呼び方を人物の名前・別名で引き当てる。資料に無い相手は落とさず仮の相手にする）→
- * `egoGraph`（その人とじかにつながる人だけ）。AI は使わない。**読むだけ**。
+ * その人とじかにつながる人だけ。AI は使わない。**読むだけ**。
  *
  * 狭い画面なので図は描かず、つながっている人を並べる（本体の相関図の右の欄「つながっている人」と同じ中身）。
  * 言葉は向きごとに分ける——中心の人から相手への言葉と、相手から中心の人への言葉（関係は片側ずつ書かれるので、
@@ -41,11 +41,10 @@ export function relationsOf(characters: Character[], centerId: string): Material
   const center = characters.find((person) => person.id === centerId);
   if (!center) return undefined;
   const graph = buildRelationGraph(characters);
-  const ego = egoGraph(graph, centerId, 1);
   const rows: RelationRow[] = [];
-  for (const node of ego.nodes) {
-    if (node.ring !== 1) continue;
-    const edge = ego.edges.find((candidate) => (candidate.a === centerId && candidate.b === node.id) || (candidate.b === centerId && candidate.a === node.id));
+  for (const node of graph.nodes) {
+    if (node.id === centerId) continue;
+    const edge = graph.edges.find((candidate) => (candidate.a === centerId && candidate.b === node.id) || (candidate.b === centerId && candidate.a === node.id));
     if (!edge) continue;
     const reason = node.provisional ? graph.unresolved.find((entry) => entry.targetName === node.name)?.reason : undefined;
     rows.push({

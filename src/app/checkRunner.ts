@@ -21,7 +21,8 @@ import { knownForeshadows, readForeshadowLedger, type ForeshadowLedger } from ".
 import { readWorkLayout, scanWorkFolder } from "../platform/workScan";
 import { toStorePath } from "../platform/paths";
 import { readSeriesTerms, readWorkTerms } from "../platform/workTerms";
-import { addProposals, readProposals, replaceEpisodeProposals, writeProposals } from "./typoProposals";
+import { withOnlyLine } from "../platform/sameLine";
+import { addProposals, readProposals, replaceEpisodeProposals, writeProposals, type ProposalFinding } from "./typoProposals";
 
 /**
  * **校正1つぶんの「数える」と「走らせる」**（画面に頼らない部品）。
@@ -359,9 +360,10 @@ export async function planCheck(work: CheckWork, check: CheckKind): Promise<Chec
         // 話ごとに、すぐ［提案］へ書く（途中で止めても、見られた話の指摘は残る。払った分を捨てない）。
         // 前の指摘はこの話の同じ種類だけ入れ替える。途中で画面を離れたら、前の指摘は消さずに足すだけ
         const before = readProposals(globalThis.localStorage);
+        const placed = withOnlyLine<ProposalFinding>(result.findings, input.text);
         writeProposals(
           globalThis.localStorage,
-          unfinished ? addProposals(before, work.root, result.findings, check) : replaceEpisodeProposals(before, work.root, input.path, result.findings, check)
+          unfinished ? addProposals(before, work.root, placed, check) : replaceEpisodeProposals(before, work.root, input.path, placed, check)
         );
         total.findings.push(...result.findings);
         total.failures.push(...result.failures);

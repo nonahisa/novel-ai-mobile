@@ -286,7 +286,7 @@ export async function prepareEnrich(input: PrepareEnrichInput): Promise<EnrichMa
     excerpts,
     customFields,
     notes,
-    foreignNarrator: narration ? enrichForeignNarratorOf(record, excerpts, sources, narration) : null,
+    foreignNarrator: kind === "character" ? enrichForeignNarratorOf(record as Character, excerpts, sources, narration, characters) : null,
   });
   return {
     target,

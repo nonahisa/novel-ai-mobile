@@ -54,6 +54,8 @@ export interface ComposedPane {
   setText(text: string): void;
   /** 組んで出しているか（false なら、往復が合わなかったので記法のまま出している） */
   isComposed(): boolean;
+  /** 変換中か */
+  isComposing(): boolean;
   /** ［ルビ］：選んだ字かカーソルの前の漢字に振る。ルビの所なら読みを直す（空にすると外す）。振れなければ notify に訳 */
   addRuby(notify: (message: string) => void): Promise<void>;
   /** ［傍点］：選んだ字に付ける。傍点の所なら外す。付けられなければ notify に訳 */
@@ -778,6 +780,7 @@ export function mountComposedPane(
     canUndo: () => history.canUndo(),
     canRedo: () => history.canRedo(),
     isComposed: () => composed,
+    isComposing: () => composing,
     async addRuby(notify) {
       if (composing) return notify("変換を確定してから押してください");
       if (!composed) return notify(`見たままで出せていないので、記法のまま ${rubyExample} と打ってください`);
@@ -788,6 +791,7 @@ export function mountComposedPane(
         return notify(target.reason);
       }
       const base = target.kind === "new" ? target.base : target.chunk.base;
+      const asked = current;
       const reading = await askText(`「${base}」の読み`, {
         initial: target.kind === "edit" ? target.chunk.reading : "",
         note: target.kind === "edit" ? "読みを消して決めると、ルビを外します" : "",
@@ -799,6 +803,8 @@ export function mountComposedPane(
         log("C ［ルビ］：やめた");
         return;
       }
+      // 訊いているあいだに本文が替わっていたら振らない（場所がずれて、別の字を置き換えてしまう）
+      if (current !== asked) return notify("読みを入れているあいだに本文が変わったので、振っていません。もう一度選んでください");
       const start = target.kind === "new" ? target.start : target.chunk.start;
       const end = target.kind === "new" ? target.end : target.chunk.start + target.chunk.src.length;
       replace(start, end, rubySource(base, reading, mode), target.kind === "new" ? `ルビを振った（${rubySource(base, reading, mode)}）` : reading === "" ? `ルビを外した（${base}）` : `ルビの読みを直した（${rubySource(base, reading, mode)}）`);

@@ -737,3 +737,42 @@ test.describe("同期の画面（G）", () => {
     expect((await top.boundingBox())!.height).toBeGreaterThanOrEqual(36);
   });
 });
+
+// 2027-01-01 統合 1.37.3 と同じ：パソコンの前のバージョンが残した間違った「投稿済み」が同期で届いても、訊かずに新しい話のページを出さない
+test("［…］→ 書き出し：まとめて付けた「投稿済み」の次の話は、1回だけ訊く。「まだ」と答えたら次からは訊かない", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const url = "https://kakuyomu.jp/my/works/1177354054/episodes/new";
+  const first = "本文/第1話 手紙.txt";
+  // git で持っている作品にする（持っていないと、まだ取り込んでいない版が在るかを調べられず、いつも訊く）
+  const files = await workAsRepo({
+    "灯台守_確認用/設定/投稿状態.json": JSON.stringify({
+      schemaVersion: "1",
+      sites: [{ site: "kakuyomu", newEpisodeUrl: url }],
+      posts: [{ episodePath: first, site: "kakuyomu", postedAt: "2026-12-01T00:00:00.000Z", importedBaseline: true }],
+    }),
+  });
+  await openWithWorks(page, "#/works", files);
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").nth(1).click();
+  await expect(page.locator("textarea#msEditor")).toHaveValue("階段をのぼる。");
+  const copy = async () => {
+    await page.locator("#episodeMore").click();
+    await page.locator(".dialog-choices button", { hasText: "書き出し" }).click();
+    await page.locator(".dialog-choices button", { hasText: /^カクヨム$/ }).click();
+  };
+  const link = page.locator(".dialog[role=alertdialog] a.dialog-link");
+  const close = async () => {
+    await page.locator(".dialog[role=alertdialog] button", { hasText: "閉じる" }).click();
+    await page.locator(".dialog button", { hasText: "まだ" }).click();
+    await expect(page.locator(".dialog")).toHaveCount(0);
+  };
+  await copy();
+  await expect(page.locator(".dialog-choices")).toContainText("カクヨムへもう出していますか（まとめて付けた「投稿済み」が正しいかを確かめます）");
+  await expect(link).toHaveCount(0);
+  await page.locator(".dialog-choices button", { hasText: "まだ出していない" }).click();
+  await expect(link).toHaveAttribute("href", url);
+  await close();
+  await copy();
+  await expect(link).toHaveAttribute("href", url);
+  await close();
+});

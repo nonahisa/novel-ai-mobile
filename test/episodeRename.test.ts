@@ -48,8 +48,8 @@ describe("名前を変えて台帳を付け替える", () => {
       [`${ROOT}/設定/投稿状態.json`]: JSON.stringify({
         schemaVersion: "1",
         sites: [],
-        posts: [{ site: "kakuyomu", episodePath: "本文/第5話.txt", bodyHash: "v3:abc" }, { site: "kakuyomu", episodePath: "本文/第4話 港.txt" }],
-        revisions: [{ site: "kakuyomu", episodePath: "本文/第5話.txt" }],
+        posts: [{ site: "kakuyomu", episodePath: "本文/第5話.txt", postedAt: "2026-12-01T00:00:00.000Z", bodyHash: "v3:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, { site: "kakuyomu", episodePath: "本文/第4話 港.txt", postedAt: "2026-12-01T00:00:00.000Z" }],
+        revisions: [{ site: "kakuyomu", episodePath: "本文/第5話.txt", revisedAt: "2026-12-02T00:00:00.000Z" }],
         futureField: { keep: true },
       }),
       [`${ROOT}/設定/timeline.json`]: JSON.stringify({ schemaVersion: "0.1", episodes: [{ filePath: "本文/第5話.txt", at: "春" }] }),
@@ -65,7 +65,7 @@ describe("名前を変えて台帳を付け替える", () => {
     expect(json(store, `${ROOT}/設定/章立て.json`).chapters).toEqual([{ name: "第二章", startEpisodePath: "本文/第5話_灯台の朝.txt", note: "残す" }]);
     const posting = json(store, `${ROOT}/設定/投稿状態.json`);
     expect(posting.posts.map((p: { episodePath: string }) => p.episodePath)).toEqual(["本文/第5話_灯台の朝.txt", "本文/第4話 港.txt"]);
-    expect(posting.posts[0].bodyHash).toBe("v3:abc");
+    expect(posting.posts[0].bodyHash).toBe("v3:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     expect(posting.revisions[0].episodePath).toBe("本文/第5話_灯台の朝.txt");
     expect(posting.futureField).toEqual({ keep: true });
     expect(json(store, `${ROOT}/設定/timeline.json`).episodes[0]).toEqual({ filePath: "本文/第5話_灯台の朝.txt", at: "春" });
@@ -80,6 +80,24 @@ describe("名前を変えて台帳を付け替える", () => {
     const store = work();
     expect((await renameEpisodeWithLedgers({ store, root: ROOT, path: EP, rename: { subtitle: "灯台の朝" } })).ok).toBe(true);
     expect(text(store, NEW)).toBe(BODY);
+  });
+
+  test("写したあとで元が消えていたら、新しいほうを残す（両方なくさない）。元が書き換わっていたら、元を残して新しいほうを片づける", async () => {
+    for (const outside of ["消えた", "書き換わった"] as const) {
+      const store = work();
+      const remove = store.deleteFile.bind(store);
+      store.deleteFile = async (path, options) => {
+        if (path === EP) {
+          if (outside === "消えた") await remove(EP);
+          else store.putExternally(EP, utf8("外で足した字。"));
+        }
+        return remove(path, options);
+      };
+      const result = await renameEpisodeWithLedgers({ store, root: ROOT, path: EP, rename: { subtitle: "灯台の朝" } });
+      expect(result.ok).toBe(outside === "消えた");
+      expect(text(store, NEW)).toBe(outside === "消えた" ? BODY : undefined);
+      expect(text(store, EP)).toBe(outside === "消えた" ? undefined : "外で足した字。");
+    }
   });
 
   test("壊れた台帳・知らない新しい形の台帳が1つでもあれば、名前を変えない（どのファイルも変わらない）", async () => {

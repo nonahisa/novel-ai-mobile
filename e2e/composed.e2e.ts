@@ -288,6 +288,29 @@ test.describe("C 組んで書く", () => {
     expect((await aText(page)).startsWith("{吾輩|わがはい}は{猫|ねこ}である。")).toBe(true);
   });
 
+  test("［ルビ］：読みを入れているあいだに本文が変わったら、振らない（ずれた所を置き換えない）", async ({ page }) => {
+    await openC(page);
+    const pane = page.locator("#draftComposed");
+    const rubies = await pane.locator(".chunk-ruby").count();
+    await selectAfterFirstChunk(page, 1, 2); // 「猫」
+    await page.locator("#composedRuby").click();
+    await expect(page.locator("#dialogInput")).toBeVisible();
+    await pane.evaluate((el) => {
+      (el as HTMLElement).focus();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(false);
+      const sel = window.getSelection()!;
+      sel.removeAllRanges();
+      sel.addRange(range);
+      document.execCommand("insertText", false, "足した字");
+    });
+    await expect(pane).toContainText("足した字");
+    await page.locator("#dialogInput").fill("ねこ");
+    await page.locator('.dialog [data-answer="yes"]').click();
+    await expect(pane.locator(".chunk-ruby")).toHaveCount(rubies);
+  });
+
   test("［ルビ］：すぐ前のルビの読みを直す・読みを消すと外す", async ({ page }) => {
     await openC(page);
     await caretBesideFirstChunk(page, "after");

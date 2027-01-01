@@ -38,6 +38,8 @@ export interface SeeingPaneDeps {
 
 export interface SeeingPane {
   setText(text: string): void;
+  /** 変換中か（変換中に本文を合わせない・道具を当てない） */
+  composing(): boolean;
   value(): string;
   selection(): { start: number; end: number };
   apply(edit: TextEdit): void;
@@ -102,6 +104,7 @@ export function mountSeeingPane(host: HTMLElement, orientation: "vertical" | "ho
       pane.setText(text);
       paintTerms();
     },
+    composing: () => pane.isComposing(),
     value: () => pane.getText(),
     selection: () => pane.selection(),
     apply(edit) {

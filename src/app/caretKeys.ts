@@ -49,14 +49,19 @@ export function lineKeyMove(e: CaretKey, view: CaretKeyView): CaretMove | undefi
   const here = next ?? boxes[boxes.length - 1];
   if (!here) return undefined;
   const middle = (c: CharBox) => (vertical ? (c.left + c.right) / 2 : (c.top + c.bottom) / 2);
-  const size = vertical ? here.right - here.left : here.bottom - here.top;
-  const across = middle(here);
+  const width = (c: CharBox) => (vertical ? c.right - c.left : c.bottom - c.top);
+  // 改行の字は大きさ0で返る端末がある。列の幅は、大きさのある字から取る
+  const size = width(here) || Math.max(...boxes.map(width));
+  // 改行で終わる本文の末は、字の無い列に居る（最後の字の1つ先の列）。最後の字の列と取ると、→ で列を1つ飛ばす
+  const empty = !next && here.newline;
+  const across = middle(here) + (empty ? (vertical ? -size : size) : 0);
   const point = (p: number, along: number) => (vertical ? caretFromPoint(boxes, p, along, true) : caretFromPoint(boxes, along, p, false));
   if (e.key === "Home" || e.key === "End") {
+    if (empty) return { to: at };
     const to = point(across, e.key === "Home" ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY);
     return to === undefined ? undefined : { to };
   }
-  const along = view.goal ?? (vertical ? (next ? here.top : here.bottom) : next ? here.left : here.right);
+  const along = view.goal ?? (empty ? Math.min(...boxes.map((c) => (vertical ? c.top : c.left))) : vertical ? (next ? here.top : here.bottom) : next ? here.left : here.right);
   // 前へ進むと、縦書きでは左へ・横書きでは下へ
   const forward = e.key === "PageDown" || e.key === (vertical ? "ArrowLeft" : "ArrowDown");
   const sign = forward === vertical ? -1 : 1;
@@ -73,6 +78,10 @@ export function lineKeyMove(e: CaretKey, view: CaretKeyView): CaretMove | undefi
     if (near === undefined) return { to: forward ? length : 0, goal: along };
     target = across + sign * near;
   }
-  const to = point(target, along);
+  let to = point(target, along);
+  // 折り返す列の末は、次の列の頭と同じ位置になる。そのまま置くと次の列に居ることになり、続けて押すと1列おきに飛ぶ
+  const after = boxes.find((c) => c.i === to);
+  const before = boxes.find((c) => c.i + c.n === to);
+  if (after && before && !before.newline && Math.abs(middle(before) - target) < Math.abs(middle(after) - target)) to = before.i;
   return to === undefined ? undefined : { to, goal: along };
 }

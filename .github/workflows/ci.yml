@@ -43,6 +43,17 @@ jobs:
             Start-Sleep -Seconds 30
           }
           exit 1
+      # 端末の口のうち、Java だけで試せる所（原稿の置き換え・消去の照らし。AtomicPlacerTest。引継ぎ書 404章）
+      - name: Android の単体テスト
+        shell: pwsh
+        run: |
+          cd android
+          for ($i = 1; $i -le 3; $i++) {
+            ./gradlew.bat :app:testDebugUnitTest --console=plain
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds 30
+          }
+          exit 1
   changes:
     # iOS に関わるファイル（ios/・capacitor.config・package.json）が変わったか（作者の答え 2026-11-18
     # 「飛ばしてよい（iOS に関わるファイルが変わらない PR だけ）」）。GitHub の Mac が足りず、ios が
@@ -51,6 +62,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       ios: ${{ steps.diff.outputs.ios }}
+      engine: ${{ steps.diff.outputs.engine }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -63,6 +75,7 @@ jobs:
         run: |
           if [ "$EVENT" != "pull_request" ]; then
             echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "engine=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           files=$(git diff --name-only "$BASE" HEAD)
@@ -73,6 +86,29 @@ jobs:
             echo "ios=false" >> "$GITHUB_OUTPUT"
             echo "iOS に関わるファイルが変わらないので、ios を飛ばす"
           fi
+          if echo "$files" | grep -Eq '^(native/|scripts/buildRittoku\.mjs$|\.github/workflows/ci\.yml$)'; then
+            echo "engine=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "engine=false" >> "$GITHUB_OUTPUT"
+          fi
+  engine:
+    # 漢字の変換のエンジン（native/rittoku）が、まっさらな所からロックのとおりに組めるか。関わるファイルが変わったときだけ。
+    # モデルの要る試験は手元で流す（モデルはリポジトリに入れない）
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: rustup target add aarch64-linux-android
+      - run: cargo test --release --locked --manifest-path native/rittoku/Cargo.toml
+      - name: Android の arm64 向けに組み、アプリから呼ぶ口があるかを見る
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK}"
+          node scripts/buildRittoku.mjs
+          so=android/app/src/main/jniLibs/arm64-v8a/libnovelai_rittoku.so
+          "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf --dyn-syms -lW "$so" | tee /tmp/elf | grep Java_com_nonahisa_novelai_
+          grep -E "LOAD.*0x4000$" /tmp/elf
   ios:
     # iOS の土台（ios/）へ写せるかと、Swift が組めるか（シミュレーター向け・署名なし。2026-12-20）を見る。署名の要る実機向けは Mac で組む。
     # iOS に関わるファイルが変わらない PR では飛ばす（飛ばした確かめは、マージの決まりでは通ったものとして数える）

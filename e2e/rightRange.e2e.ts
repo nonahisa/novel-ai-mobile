@@ -291,6 +291,21 @@ for (const build of ["EditContext", "受け口"] as const) {
       await expect.poll(() => paneText(page)).toBe("姉から手紙が届いた。\n// 付箋：ここは後で直す\n");
     });
 
+    test("［貼り付け］：写しを待つあいだに打った字を消さず、いまのカーソルへ貼る", async ({ page }) => {
+      await openRight(page);
+      await page.evaluate(() => {
+        const waiting = new Promise<string>((resolve) => ((window as unknown as { givePaste: (text: string) => void }).givePaste = resolve));
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: () => waiting } });
+      });
+      await caretBefore(page, 3);
+      await extend(page, 2);
+      await page.locator('.sel-band [data-band="paste"]').click();
+      await page.keyboard.insertText("古い");
+      await expect.poll(() => paneText(page)).toBe("姉から古いが届いた。\n// 付箋：ここは後で直す\n");
+      await page.evaluate(() => (window as unknown as { givePaste: (text: string) => void }).givePaste("便り"));
+      await expect.poll(() => paneText(page)).toBe("姉から古い便りが届いた。\n// 付箋：ここは後で直す\n");
+    });
+
     test("範囲を選んで変換すると、変換中の字が範囲と置き換わる", async ({ page }) => {
       await openRight(page);
       await caretBefore(page, 3);

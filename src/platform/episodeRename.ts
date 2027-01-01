@@ -5,8 +5,8 @@ import {
   BOOK_SCHEMA_VERSION,
   CHAPTERS_FILE,
   CHAPTERS_SCHEMA_VERSION,
+  POSTING_ADDED_SITES_VERSION,
   POSTING_FILE,
-  POSTING_SCHEMA_VERSION,
   READINGS_DIRECTORY,
   AIWRITER_DIR,
   SYNOPSIS_SCHEMA_VERSION,
@@ -25,6 +25,9 @@ import {
   renumberPostingPosts,
   renumberTimelineEpisodes,
   sanitizeFileName,
+  foldAddedSites,
+  parsePostingLedger,
+  unfoldAddedSites,
 } from "../shared";
 import { lockOfFile } from "./reviewLockGate";
 import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
@@ -181,6 +184,8 @@ async function moveFile(store: FileStore, from: string, to: string): Promise<voi
     // 写したあとに書かれた字を、旧い名前ごと消さない（違えば投げて、下で新しいほうを片づける）
     await store.deleteFile(from, { expectedHash: hashBytes(bytes) });
   } catch (error) {
+    // 元はもう無い：新しいほうが、残っているただ1つの写し。片づけると話が無くなる（引継ぎ書 404章）
+    if (error instanceof FileNotFoundError) return;
     await store.deleteFile(to).catch(() => undefined);
     throw error;
   }
@@ -240,10 +245,24 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
     chapters: await readLedger(store, "章立て", joinStorePath(settings, CHAPTERS_FILE), CHAPTERS_SCHEMA_VERSION),
     book: await readLedger(store, "本の設計図", joinStorePath(settings, BOOK_DIR, BOOK_FILE), BOOK_SCHEMA_VERSION),
     timeline: await readLedger(store, "年表", joinStorePath(settings, "timeline.json"), TIMELINE_SCHEMA_VERSION),
-    posting: await readLedger(store, "投稿状態", joinStorePath(settings, POSTING_FILE), POSTING_SCHEMA_VERSION),
+    posting: await readLedger(store, "投稿状態", joinStorePath(settings, POSTING_FILE), POSTING_ADDED_SITES_VERSION),
     synopses: await readLedger(store, "各話あらすじ", joinStorePath(settings, CHAPTER_SYNOPSES_FILE), SYNOPSIS_SCHEMA_VERSION),
   };
   for (const read of Object.values(reads)) if (read.kind === "blocked") return { ok: false, message: read.message };
+  // あとから足した投稿先（ネオページ）の印も、ほかの投稿先と一緒に付け替える。この部品の知らない投稿先の印は付け替えられず、道が古いまま
+  // 残ると、出した話が「まだ」に見えて2本目を出させるので、名前を変えない（引継ぎ書 406章）
+  if (reads.posting.kind === "loaded") {
+    try {
+      // 畳む口は、壊れた一覧の行を落とすことがある。先に読み手に通して、壊れていれば止める
+      parsePostingLedger(reads.posting.ledger.value);
+      reads.posting.ledger.value = foldAddedSites(reads.posting.ledger.value);
+    } catch {
+      return { ok: false, message: "投稿状態が壊れているので、名前を変えませんでした（パソコンで直してください）" };
+    }
+    if (reads.posting.ledger.value.addedSites !== undefined) {
+      return { ok: false, message: "投稿状態に、モバイル版の知らない投稿先の記録があります。モバイル版を更新するまで、名前は変えません" };
+    }
+  }
   const readingFrom = joinStorePath(root, AIWRITER_DIR, READINGS_DIRECTORY, readingDictionaryFileName(relative));
   const readingTo = joinStorePath(root, AIWRITER_DIR, READINGS_DIRECTORY, readingDictionaryFileName(newRelative));
   const reading = readingFrom === readingTo ? ({ kind: "missing" } as LedgerRead) : await readLedger(store, "読みの辞書", readingFrom, undefined);
@@ -266,7 +285,9 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
 
   // 台帳を付け替える。書けなかったものは知らせる（名前はもう変わっている）
   const notes: string[] = [];
-  const moves = new Map([[normalizeEpisodePath(relative), normalizeEpisodePath(newRelative)]]);
+  // 台帳の道は、Mac で書くと濁点の分かれた形（NFD）のことがある。どちらの形でも付け替える
+  const [oldKey, newKey] = [normalizeEpisodePath(relative), normalizeEpisodePath(newRelative)];
+  const moves = new Map([oldKey, oldKey.normalize("NFC"), oldKey.normalize("NFD")].map((key) => [key, newKey] as const));
   const follow = async (read: LedgerRead, patch: (value: Record<string, unknown>) => Record<string, unknown> | undefined) => {
     if (read.kind !== "loaded") return;
     const next = patch(read.ledger.value);
@@ -297,7 +318,7 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
     // 修正版の出し直しの記録も同じ決まりで（本体の followPosting）
     const revisions = Array.isArray(value.revisions) ? renumberPostingPosts(asArray(value.revisions) as never, moves) : undefined;
     if (posts.changed === 0 && (revisions?.changed ?? 0) === 0) return undefined;
-    return { ...value, posts: posts.posts, ...(revisions ? { revisions: revisions.posts } : {}) };
+    return unfoldAddedSites({ ...value, posts: posts.posts, ...(revisions ? { revisions: revisions.posts } : {}) });
   });
   await follow(reads.synopses, (value) => {
     const episodes = asArray(value.episodes);

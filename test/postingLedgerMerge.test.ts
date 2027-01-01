@@ -292,7 +292,7 @@ describe("両方の印を残す", () => {
   });
   test("壊れている・新しい形なら、合わせない。分かれる前の台帳が無くても、両方を残す", () => {
     expect(merge("{ 壊れた", base)).toBeUndefined();
-    expect(merge(ledger([post(1, 1)], { schemaVersion: "2" }), ledger([]))).toBeUndefined();
+    expect(merge(ledger([post(1, 1)], { schemaVersion: "3" }), ledger([]))).toBeUndefined();
     expect(mergePostingLedgers({ path: PATH, ours: ledger([post(1, 1)]), theirs: ledger([post(2, 2)]), follow: stay })).toContain("第1話");
   });
   test("こちらの台帳に名前が無いだけでは、あちらの印を消さない（途中で止まった受信のあと、行き先が分からない回）", () => {

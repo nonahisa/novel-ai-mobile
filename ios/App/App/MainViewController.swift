@@ -20,6 +20,8 @@ import Capacitor
 class MainViewController: CAPBridgeViewController {
     /** キーボードを出したまま回したあとの、WebView の高さの直し（引継ぎ書 338章） */
     private var keyboardFixer: KeyboardFrameFixer?
+    /** 裏へ回したときの、保存の猶予（引継ぎ書 405章） */
+    private let saveGrace = SaveGrace()
 
     override open func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
@@ -28,6 +30,7 @@ class MainViewController: CAPBridgeViewController {
     }
 
     override open func capacitorDidLoad() {
+        saveGrace.watch()
         if let webView = bridge?.webView { keyboardFixer = KeyboardFrameFixer(webView: webView) }
         bridge?.registerPluginInstance(AiWorkPlugin())
         // 読み上げ（AVSpeechSynthesizer。端末で入れた拡張の声も使える。2026-11-29 作者の答え「声を Swift で読む」）
@@ -43,6 +46,49 @@ class MainViewController: CAPBridgeViewController {
             controller.add(VoiceDumpHandler(), name: "novelaiVoiceDump")
         }
     }
+}
+
+/**
+ 裏へ回したとき、書きかけの保存が終わるまで、iOS に少し待ってもらう（引継ぎ書 405章）。
+
+ 画面は裏へ回った知らせで本文と控えを書き始めるが、何も頼まないと、iOS は数秒でアプリを止め、書く前に止まることがある。
+ 画面から頼むと、その往復のあいだに止まりうるので、ここで知らせを直に受けて頼む。前へ戻るか、`seconds` が過ぎるか、iOS に
+ 「もう終わり」と言われたら返す（返さないと、iOS がアプリを止める）。長い AI の仕事の猶予（AiWorkPlugin）とは別に持つ
+ */
+final class SaveGrace {
+    private static let seconds: TimeInterval = 15
+    private var task: UIBackgroundTaskIdentifier = .invalid
+    private var timer: Timer?
+    private var observers: [NSObjectProtocol] = []
+
+    func watch() {
+        guard observers.isEmpty else { return }
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.begin() },
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.begin() },
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.end() },
+        ]
+    }
+
+    /** もう頼んであれば、その猶予のまま、返すまでの時計だけを数え直す */
+    private func begin() {
+        if task == .invalid {
+            task = UIApplication.shared.beginBackgroundTask(withName: "save") { [weak self] in self?.end() }
+        }
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: Self.seconds, repeats: false) { [weak self] _ in self?.end() }
+    }
+
+    private func end() {
+        timer?.invalidate()
+        timer = nil
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
+    }
+
+    deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 }
 
 /** 押しの道筋の1行を、端末の記録へ */

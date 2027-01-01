@@ -5,7 +5,9 @@ import { emptyLocation } from "novel-ai-assistant/src/models/location";
 import { emptyWorldItem } from "novel-ai-assistant/src/models/world";
 import { emptyForeshadow } from "novel-ai-assistant/src/models/foreshadow";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
+import { renderMaterialDetail, renderMaterialsList } from "../src/app/materialsScreen";
 import { findMaterial, readWorkMaterials } from "../src/platform/workMaterials";
+import { readWorkTerms } from "../src/platform/workTerms";
 
 const encode = (value: unknown) => new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value));
 const SET = "灯台守_確認用/設定";
@@ -42,6 +44,34 @@ describe("設定資料（E）を見る形にして読む（読むだけ）", () 
       { label: "張った話", value: expect.stringContaining("3") },
     ]);
     expect(clock.byAuthor).toBe(true);
+  });
+
+  it("番号が同じ資料は、どちらも並べて中身を見せる。使われるのは名前の順で先の1件だけなので、ほかは見るだけの印を付ける", async () => {
+    const store = new MemoryFileStore();
+    const put = (path: string, value: unknown) => store.putExternally(`${SET}/${path}`, encode(value));
+    put("characters/char_013_乙.json", { ...emptyCharacter("char_013", "乙"), summary: "スマホで足した" });
+    put("characters/char_013_丙.json", { ...emptyCharacter("char_013", "丙"), summary: "パソコンで足した" });
+    put("characters/char_014.json", emptyCharacter("char_014", "丁"));
+    const materials = await readWorkMaterials(store, SET);
+    expect(materials.errors).toEqual([]);
+    const items = materials.groups[0]!.items;
+    expect(items.map((item) => [item.name, item.key, item.unused, item.sameIdAs])).toEqual([
+      ["丙", undefined, undefined, ["乙"]],
+      ["乙", "char_013_乙.json", true, ["丙"]],
+      ["丁", undefined, undefined, undefined],
+    ]);
+    expect(findMaterial(materials, "character", "char_013")!.name).toBe("丙");
+    expect(findMaterial(materials, "character", "char_013_乙.json")!.summary).toBe("スマホで足した");
+    // 番号で引く画面へ、使われていないほうからは行けない
+    const html = renderMaterialDetail(items[1]!, "灯台守_確認用");
+    expect(html).toContain("「丙」と番号（char_013）が同じです");
+    expect(html).toContain("ここでは見るだけです");
+    expect(html).not.toContain("materialEdit");
+    expect(html).not.toContain("materialEnrich");
+    expect(renderMaterialDetail(items[0]!, "灯台守_確認用")).toContain("materialEdit");
+    expect(renderMaterialsList("灯台守_確認用", materials)).toContain(encodeURIComponent("char_013_乙.json"));
+    // 用語の色は先の1件だけ
+    expect((await readWorkTerms(store, SET)).entries.map((entry) => entry.text)).toEqual(["丙", "丁"]);
   });
 
   it("フォルダーが無ければ0件。壊れた1件・ファイル名と id が合わない1件は飛ばし、訳を残す。ファイルは書き換えない", async () => {

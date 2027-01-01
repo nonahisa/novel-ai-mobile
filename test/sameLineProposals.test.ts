@@ -3,8 +3,8 @@ import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { applyOutcomeText, applyProposal } from "../src/platform/applyProposal";
 import { EDITOR_PROPOSALS_PATH, acceptEditorProposalInFile, placeDetectedProposal, readEditorProposals } from "../src/platform/editorProposals";
 import { noteFocusRange } from "../src/app/noteTab";
-import { SAME_LINE_OVERLAP_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../src/platform/sameLine";
-import { addProposals, parseProposals, renderProposalItem, replaceEpisodeProposals } from "../src/app/typoProposals";
+import { SAME_LINE_OVERLAP_REASON, acceptProposalCarrying, applyFindingCarrying, lineNow, recordLineChange, withOnlyLine } from "../src/platform/sameLine";
+import { addProposals, followLineText, followRemovedLines, parseProposals, renderProposalItem, replaceEpisodeProposals } from "../src/app/typoProposals";
 import { DEFAULT_MEMO_MARKERS, LineEditJournal, parseProposalLines } from "../src/shared";
 
 /**
@@ -148,7 +148,7 @@ describe("当てる計算（原稿の板も同じ部品を通る）", () => {
     const applied = applyFindingCarrying("作品/本文/板.txt", finding("がが", "が"), before(), TEXT, journal);
     expect(applied).toMatchObject({ kind: "applied", text: "霧が出た。\n姉から手紙が届いた。\n", offset: "霧が出た。\n姉から手紙".length });
     if (applied.kind !== "applied") return;
-    expect(applied.change).toEqual({ line: 2, lineBefore: "姉から手紙がが届いた。", edit: { at: 5, removed: "がが", inserted: "が" } });
+    expect(applied.change).toEqual({ alone: true, line: 2, lineBefore: "姉から手紙がが届いた。", edit: { at: 5, removed: "がが", inserted: "が" } });
   });
 
   it("欄へ入れたあとに控えると、同じ行の編集者の提案が付け替えで当たる（板で AI の指摘 → 編集者の提案）", () => {
@@ -265,5 +265,41 @@ describe("同じ語が並ぶ行（「よい、よい、よい」）", () => {
     expect(views.map((view) => [view.target, view.targetOffset])).toEqual([["よい", 3], ["よい", 6]]);
     expect(await acceptEditorProposalInFile(store, path, views[1]!, ROOT)).toBe("applied");
     expect(decoder.decode(await store.readFile(path)).split("\n")[0]).toBe("よい、よい、良い");
+  });
+});
+
+describe("上に行が足されて、指摘の行がずれたとき（共通設計書 2.7「引用で探し直す」）", () => {
+  it("見つけたときの行が1つだけ在れば、その行へ当てる", async () => {
+    const { store, path, read } = await setup("足した行。\n\n姉から手紙がが届いた。\n霧が出た。\n");
+    const [found] = withOnlyLine([ai(path, "がが", "が")], BODY);
+    expect(found!.onlyLine).toBe("姉から手紙がが届いた。");
+    expect(await applyProposal(store, found!)).toEqual({ kind: "applied" });
+    expect(await read()).toBe("足した行。\n\n姉から手紙が届いた。\n霧が出た。\n");
+  });
+
+  it("書き換わった・同じ行が2つになった・もとから2つ在った行は、ほかの行へ当てない", async () => {
+    const [found] = withOnlyLine([ai("話", "がが", "が")], BODY);
+    expect(applyFindingCarrying("話", found!, found!.at, "足した行。\n姉から便りがが届いた。\n").kind).toBe("stale");
+    expect(applyFindingCarrying("話", found!, found!.at, "足した行。\n姉から手紙がが届いた。\n姉から手紙がが届いた。\n").kind).toBe("stale");
+    const twice = "姉から手紙がが届いた。\n姉から手紙がが届いた。\n";
+    expect(withOnlyLine([ai("話", "がが", "が")], twice)[0]).not.toHaveProperty("onlyLine");
+  });
+
+  it("ずれた行で片方を採っても、同じ行のもう片方が続けて当たる。付箋の行を消したあとも番号が合う", async () => {
+    const path = "ずれ";
+    const text = "足した行。\n姉から手紙がが届いた。\n";
+    const list = addProposals([], ROOT, withOnlyLine([ai(path, "がが", "が"), ai(path, "姉", "兄")], BODY));
+    const first = applyFindingCarrying(path, list[0]!, list[0]!.at, text);
+    if (first.kind !== "applied") throw new Error(first.kind);
+    expect(first.change).toMatchObject({ line: 2, alone: true });
+    recordLineChange(path, first.change);
+    const rest = followLineText(list.slice(1), path, 2, first.change.lineBefore, "姉から手紙が届いた。", true);
+    expect(rest[0]).toMatchObject({ line: 2, onlyLine: "姉から手紙が届いた。" });
+    const second = applyFindingCarrying(path, rest[0]!, rest[0]!.at, first.text);
+    expect(second.kind === "applied" && second.text).toBe("足した行。\n兄から手紙が届いた。\n");
+    // 番号は1のまま、付箋（1行目）を消す
+    const moved = followRemovedLines(list, path, { text, line: 1, count: 1 });
+    expect(moved.map((item) => item.line)).toEqual([1, 1]);
+    expect(lineNow(moved[0]!, ["姉から手紙がが届いた。"])).toBe(1);
   });
 });

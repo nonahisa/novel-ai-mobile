@@ -1,4 +1,4 @@
-import { detectJsonFileFormat, decideSettingsConflict, formatJsonForFile, parsePostingLedger, postingEpisodeKey, POSTING_SCHEMA_VERSION } from "../shared";
+import { detectJsonFileFormat, decideSettingsConflict, foldAddedSites, formatJsonForFile, parsePostingLedger, postingEpisodeKey, POSTING_SCHEMA_VERSION, unfoldAddedSites } from "../shared";
 
 /**
  * **投稿の記録がぶつかったとき、両方の印を残して合わせる**（2026-11-28 作者の答え「ぶつかったら両方の印を残す」。引継ぎ書 380章）。
@@ -24,10 +24,13 @@ function same(a: unknown, b: unknown): boolean {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => same(a[key], b[key]));
 }
 
+/** あとから足した投稿先（ネオページ。`addedSites`）の分は、ほかの投稿先と同じ一覧へ畳んで返す（書くときに分ける。引継ぎ書 406章） */
 function read(text: string): Json | undefined {
   try {
-    const value: unknown = JSON.parse(text.replace(/^\ufeff/, ""));
-    if (!isJson(value) || value.schemaVersion !== POSTING_SCHEMA_VERSION) return undefined;
+    const raw: unknown = JSON.parse(text.replace(/^\ufeff/, ""));
+    if (!isJson(raw)) return undefined;
+    const value = foldAddedSites(raw);
+    if (value.schemaVersion !== POSTING_SCHEMA_VERSION) return undefined;
     parsePostingLedger(value);
     return value;
   } catch {
@@ -44,10 +47,10 @@ const pathOf = (post: Json): string => String(post.episodePath).normalize("NFC")
 const isPart = (post: Json): boolean => typeof post.chapter === "number" || typeof post.order === "number";
 const alone = (post: Json): Json => ({ ...post, answeredAlone: true });
 /**
- * 話の行き先が分からない、こちらの印。サイトの話の番号・貼り込みの札・本文と題の印は外す：別の話に付いたまま残ると、［出し直し］で別の話の
+ * 話の行き先が分からない、こちらの印。サイトの話の番号（と、それを確かめた印）・貼り込みの札・本文と題の印は外す：別の話に付いたまま残ると、［出し直し］で別の話の
  * 編集画面が開き、公開済みの話に別の文を貼らせる（統合の指摘）
  */
-const unplaced = ({ siteEpisodeId: _id, postRef: _ref, bodyHash: _body, titleHash: _title, ...post }: Json): Json => alone(post);
+const unplaced = ({ siteEpisodeId: _id, siteEpisodeIdChecked: _checked, postRef: _ref, bodyHash: _body, titleHash: _title, ...post }: Json): Json => alone(post);
 
 /** 話（作品の中の道）の、あちらでの道。`part` は1ファイルの中の1話か。分からなければ undefined、
  * その名前にはもう別の話が居ると分かるなら null（印をその名前に置かない） */
@@ -172,7 +175,7 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
     ...(revisions.length > 0 || Array.isArray(ours.revisions) || Array.isArray(theirs.revisions) ? { revisions } : {}),
     ...(sites.length > 0 ? { nothingPostedYet: { ...otherNothing, sites } } : {}),
   };
-  const text = formatJsonForFile(merged, detectJsonFileFormat(new TextEncoder().encode(input.ours)));
+  const text = formatJsonForFile(unfoldAddedSites(merged), detectJsonFileFormat(new TextEncoder().encode(input.ours)));
   return read(text) ? text : undefined;
 }
 

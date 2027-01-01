@@ -7,6 +7,7 @@ import { createDeletedRecorder, readDeleted } from "../src/platform/deletedPaths
 import { noteTouched } from "../src/platform/touchedPaths";
 import { isHalfImported } from "../src/platform/halfImport";
 import { ASIDE_PREFIX, IMPORTING_PREFIX, importWork, importedRoots, restoreAsides, settleAsides, type CloneFn } from "../src/platform/workImport";
+import { createNewWork } from "../src/platform/newWork";
 import { fetchWork, githubIdentity, outcomeText, sendWork } from "../src/platform/workSyncRun";
 import { FakeGitHub } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
@@ -343,6 +344,27 @@ describe("レビューで見つかった形", () => {
     const kept = result.kind === "imported" ? result.kept! : [];
     expect(new Set(kept).size).toBe(2);
     expect(await Promise.all(kept.map(read))).toEqual(["先の字\n", "あとの字\n"]);
+  });
+  test("ほかの作品を新しく作るときの片づけで残した物も、呼んだ側へ知らせる", async () => {
+    const { backend, take } = await setup("master", ALL.slice(0, 7));
+    await backend.writeFile(`${DIR}/本文/第01話.txt`, utf8("端末で書いた\n"));
+    const rename = backend.renameDirectory.bind(backend);
+    backend.renameDirectory = async (from, to) => (from.includes(ASIDE_PREFIX) ? Promise.reject(new Error("止まる（作り物）")) : rename(from, to));
+    await take();
+    backend.renameDirectory = rename;
+    const kept: string[] = [];
+    const made = await createNewWork({
+      backend,
+      store: new GitFsFileStore(backend),
+      token: "t",
+      title: "別の題",
+      repoName: "betsu",
+      createRepo: async () => ({ kind: "created" as const, repo: { owner: "sakka", name: "betsu", private: true, defaultBranch: "main" } }),
+      clone: () => Promise.reject(new Error("届かない（作り物）")),
+      onKept: (paths) => kept.push(...paths),
+    });
+    expect(made.kind).toBe("half");
+    expect(kept).toEqual([expect.stringMatching(/^本文\/第01話\.conflict-/)]);
   });
   test("起こしたとき：作品が在るなら、退けた物を照らして片づけ、残した物を返す。作品を外したあとに、古い物が戻らない", async () => {
     const { backend, take, read } = await setup("master", ALL.slice(0, 7));

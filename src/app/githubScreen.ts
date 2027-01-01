@@ -25,7 +25,7 @@ import { clearPending, readPending, writePending, type PendingStore } from "../p
  * - 説明の文を並べない。コードは大きく、押す所は1つずつ（設計書 4.6）
  */
 
-/** 作者の OAuth App「novel-ai-mobile」（番号 4026042）の Client ID。秘密ではない。2026-11-17 作者が登録（引継ぎ書 58章） */
+/** 作者の OAuth App「統合小説執筆環境 モバイル版」（番号 4026042）の Client ID。秘密ではない。2026-11-17 作者が登録、12-30 に改名（引継ぎ書 58章） */
 export const GITHUB_CLIENT_ID = "Ov23likxRymyIUSsCaed";
 
 /**

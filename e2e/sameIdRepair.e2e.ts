@@ -102,12 +102,39 @@ test("作った日が無ければ、先に作ったほうを訊く。選んだ�
   await expect(page.locator(".same-id-ids span").nth(1)).toHaveText("char_013 → char_021");
 });
 
-test("読めないファイルに同じ番号が在れば、訳を出して止まる。ほかの端末の控えでも止まる", async ({ page }) => {
+test("読めないファイルに同じ番号が在れば、訳を出して止まる", async ({ page }) => {
   await open(page, { ...FILES, [VOICES]: "{ char_013 こわれている" });
   await expect(page.locator(".same-id-ask")).toContainText("読めないファイルに同じ番号が書いてあります（voices.json）");
   await page.locator("#sameIdClose").click();
   await expect(page.locator(".materials-detail")).toBeVisible();
 });
+
+for (const own of [true, false]) {
+  test(`途中で止まった直し（${own ? "この端末" : "ほかの端末"}の控え）：${own ? "番号が重なっていなくても、一覧の頭から続けられる" : "続きの釦を出さない"}`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("CapacitorStorage.novelai.deviceId", JSON.stringify("web-ab12")));
+    // 新しい番号の写しは置けて、元の資料だけが同期で消えた形。トウジの呼称は古い番号のまま残っている
+    const { [BELL]: bell, ...rest } = FILES;
+    const note = { version: 1, device: own ? "web-ab12" : "pc-cd34", groups: [{ directory: "characters", id: "char_013", keep: "settings/characters/char_013_渡し守.json", moves: [{ from: "settings/characters/char_013_鐘つき.json", hash: "x", newId: "char_021", to: "settings/characters/char_021_鐘つき.json" }] }] };
+    await openWithWorks(page, `#/materials/${encodeURIComponent(WORK)}`, {
+      ...rest,
+      [`${SET}/characters/char_021_鐘つき.json`]: bell!.replace("char_013", "char_021"),
+      [`${WORK}/.aiwriter/cache/duplicate-id-repair.json`]: JSON.stringify(note),
+    });
+    await expect(page.locator(".materials-row").first()).toBeVisible();
+    await expect(page.locator("#materialSameId")).toHaveCount(own ? 1 : 0);
+    if (!own) return;
+    await expect(page.locator(".enrich-note").first()).toHaveText("番号の重なりの修正が、途中で止まっています。");
+    await page.locator("#materialSameId").click();
+    // 前に「別」と答えてあるので、記録を選ぶ所から
+    await page.locator(".same-id-ref", { hasText: "呼称の相手" }).getByRole("button", { name: "鐘つき" }).click();
+    await page.locator(".same-id-ref", { hasText: "能力の使い手" }).getByRole("button", { name: "渡し守" }).click();
+    await page.locator(".same-id-ref", { hasText: "朗読の声の割り当て" }).getByRole("button", { name: "鐘つき" }).click();
+    await page.locator("#sameIdRun").click();
+    await expect(page.locator(".same-id-notice")).toBeVisible();
+    expect(await readFakeFile(page, TOJI)).toContain('"targetId":"char_021"');
+    expect((await listFakeFiles(page, `${WORK}/.aiwriter/cache/`)).filter((path) => path.endsWith("duplicate-id-repair.json"))).toEqual([]);
+  });
+}
 
 test("編集者モードでは、番号の重なりの修正を出さない", async ({ page }) => {
   await openWithWorks(page, "#/other", FILES);

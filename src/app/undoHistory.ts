@@ -67,6 +67,9 @@ function replacesWithin(prev: EditStep, next: EditStep): boolean {
   return next.start >= prev.start && next.start + next.removed.length <= prev.start + prev.inserted.length;
 }
 
+/** note の［太字］［取り消し線］を、何も選ばずに押した手（中身の無い記号だけを入れた） */
+const isEmptyPair = (step: EditStep): boolean => step.kind === "other" && step.removed === "" && /^(\*{4}|~{4})$/.test(step.inserted);
+
 export class UndoHistory {
   private done: EditStep[] = [];
   private undone: EditStep[] = [];
@@ -78,6 +81,11 @@ export class UndoHistory {
     const step: EditStep = { ...diff, kind, at };
     this.undone = [];
     const prev = this.done[this.done.length - 1];
+    // 打たずに片づけた：入れた手ごと無かったことにする（［取り消し］で記号が出てこないように）
+    if (prev && isEmptyPair(prev) && step.inserted === "" && step.removed === prev.inserted && step.start === prev.start) {
+      this.done.pop();
+      return;
+    }
     if (prev && replacesWithin(prev, step)) {
       const at0 = step.start - prev.start;
       const inserted = prev.inserted.slice(0, at0) + step.inserted + prev.inserted.slice(at0 + step.removed.length);
@@ -117,7 +125,8 @@ export class UndoHistory {
       return undefined;
     }
     this.done.push(step);
-    return { text: apply(text, step.start, step.removed, step.inserted), caret: step.start + step.inserted.length };
+    // 中身の無い記号は、真ん中にカーソルを置く（打ち始めるか、動けば片づく形に戻す）
+    return { text: apply(text, step.start, step.removed, step.inserted), caret: step.start + (isEmptyPair(step) ? 2 : step.inserted.length) };
   }
 
   canUndo(): boolean {

@@ -226,6 +226,8 @@ interface WritingPane {
   settleHeld?(): void;
   /** 話を離れる前に、打たないまま残した中身の無い記号（note の［太字］の `****`）を片づける */
   tidyBeforeLeave?(): void;
+  /** ファイルと控えへ渡す本文（note の面は、打つ前の中身の無い記号を除く）。無い面は本文のまま */
+  stored?(text: string): string;
   /** 道具帯を押し始めた・押し終えた（note の面。iOS で変換中に押したら、変換を終わらせてから道具へ進む） */
   pressStart?(): void;
   pressEnd?(): void;
@@ -1456,7 +1458,7 @@ export function mountEpisodeScreen(
     hideTag();
     history.record(shown, text, kind, Date.now());
     shown = text;
-    session?.edit(text);
+    session?.edit(pane?.stored?.(text) ?? text);
     refreshTools();
     repaintBoardSoon();
     // プロットを原稿に重ねているあいだに本文が変わったら、原稿へ戻す（見えない所へ字が入り続けないように）
@@ -2486,7 +2488,8 @@ export function mountEpisodeScreen(
     pane?.settleHeld?.();
     // 裏に回った・焦点が外れたままで変換中の字が残っていたら、入れ替える前に本文へ移す
     pane?.takeComposition?.();
-    const live = pane?.value() ?? from;
+    const now = pane?.value() ?? from;
+    const live = pane?.stored?.(now) ?? now;
     return carryText(from, live, merged) ?? keepLive(live);
   };
   /** 変換が終わるまで待つ（変換していなければすぐ） */
@@ -2600,6 +2603,7 @@ export function mountEpisodeScreen(
     if (!pane || !session || destroyed || readOnly || reviewLock) return;
     pane.settleHeld?.();
     pane.takeComposition?.();
+    pane.tidyBeforeLeave?.();
     const text = pane.value();
     const caret = pane.selection().end;
     try {

@@ -161,6 +161,87 @@ test("iOS：変換を終わらせたあとに、違う字が遅れて届いた�
   expect(await text(page)).toBe("### 冬に、**紙のかぜ灯台**を作った。\n");
 });
 
+test("iOS：変換中に道具を押したあと、本当にもう一度打った同じ字は捨てない", async ({ page }) => {
+  const cdp = await openIos(page, "冬に、**紙の灯台**を作った。\n");
+  const typeKa = async (at: number) => {
+    await select(page, 0, at);
+    await cdp.send("Input.imeSetComposition", { text: "か", selectionStart: 1, selectionEnd: 1 });
+    await cdp.send("Input.insertText", { text: "か" });
+    await page.waitForTimeout(40);
+  };
+  await press(page, "heading");
+  await page.getByRole("menuitemradio", { name: "小見出し" }).click();
+  // すぐ本文を押し直して、同じ字を続けて2回
+  await typeKa(12);
+  await typeKa(13);
+  expect(await text(page)).toBe("### 冬に、**紙のかかか灯台**を作った。\n");
+  // 一覧を出したまま間をおいて届いた同じ字も、打った字として受ける
+  await select(page, 0, 12);
+  await cdp.send("Input.imeSetComposition", { text: "か", selectionStart: 1, selectionEnd: 1 });
+  await press(page, "heading");
+  await page.waitForTimeout(1700);
+  await lateKa(page, ["start", "update", "input", "end"]);
+  await page.waitForTimeout(60);
+  expect(await text(page)).toBe("### 冬に、**紙のかかかかか灯台**を作った。\n");
+});
+
+/** 端末の中のファイル（試験の置き場）を、そのまま読む */
+for (const ios of [false, true])
+  test(`［太字］を押しただけの中身の無い記号は、保存にも控えにも書かない${ios ? "（iOS で変換中に押したとき）" : ""}`, async ({ page }) => {
+    const saved = async () => {
+      // アプリが閉じられた形：画面を離れる片づけをさせずに、開き直して読む
+      await page.reload();
+      await expect(page.locator("#msEditor.ms-note")).toBeVisible();
+      return (await text(page)).trimEnd();
+    };
+    if (ios) await openIos(page, "冬に、**紙の灯台**を作った。\n次の行\n");
+    else await open(page, "冬に、**紙の灯台**を作った。\n次の行\n");
+    if (!ios) await select(page, 1, 3);
+    else {
+      await select(page, 1, 3);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.imeSetComposition", { text: "か", selectionStart: 1, selectionEnd: 1 });
+    }
+    await press(page, "bold");
+    expect(await text(page)).toContain("****");
+    await page.waitForTimeout(2600);
+    await expect(page.locator("#saveState")).toHaveText("保存済み");
+    expect(await saved()).not.toContain("****");
+  });
+
+test("［太字］のあとで動いて片づいた記号は、［取り消し］［やり直し］でも原稿に出てこない。打てば保存される", async ({ page }) => {
+  await open(page, "冬に\n次の行\n");
+  await select(page, 0, 2);
+  await press(page, "bold");
+  await select(page, 1, 1);
+  expect(await text(page)).toBe("冬に\n次の行\n");
+  for (const tool of ["undo", "undo", "redo", "redo"]) {
+    const button = page.locator(`[data-tool="${tool}"]`);
+    if (await button.isEnabled()) await button.click();
+    await page.waitForTimeout(80);
+    await select(page, 1, 2);
+    expect(await text(page), tool).not.toContain("****");
+  }
+  // 押してすぐ戻し、やり直す：打ち始められる形に戻り、ファイルには書かない
+  await select(page, 0, 2);
+  await press(page, "bold");
+  await page.locator('[data-tool="undo"]').click();
+  expect(await text(page)).toBe("冬に\n次の行\n");
+  await page.locator('[data-tool="redo"]').click();
+  await expect(note(page, "bold")).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(2600);
+  await page.reload();
+  await expect(page.locator("#msEditor.ms-note")).toBeVisible();
+  expect(await text(page)).toBe("冬に\n次の行\n");
+  await select(page, 0, 2);
+  await press(page, "bold");
+  await page.keyboard.type("灯");
+  await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 15000 });
+  await page.reload();
+  await expect(page.locator("#msEditor.ms-note")).toBeVisible();
+  expect(await text(page)).toBe("冬に**灯**\n次の行\n");
+});
+
 test("［見出し］をもう一度押すと一覧が閉じる。横向きで低い画面では、上のバーに重ならない", async ({ page }) => {
   await open(page, "用意した物\n");
   await select(page, 0, 2);

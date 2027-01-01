@@ -26,6 +26,18 @@ describe("取り消し・やり直し", () => {
     expect(history.canRedo()).toBe(false);
   });
 
+  test("note の中身の無い太字を打たずに片づけたら、手を残さない。やり直しでは記号の真ん中に置く", () => {
+    const history = new UndoHistory();
+    history.record("冬", "冬に", "type", 0);
+    history.record("冬に", "冬に****", "other", 1);
+    history.record("冬に****", "冬に", "other", 2);
+    expect(history.undo("冬に")).toEqual({ text: "冬", caret: 1 });
+    expect(history.redo("冬")).toEqual({ text: "冬に", caret: 2 });
+    history.record("冬に", "冬に****", "other", 3);
+    expect(history.undo("冬に****")).toEqual({ text: "冬に", caret: 2 });
+    expect(history.redo("冬に")).toEqual({ text: "冬に****", caret: 4 });
+  });
+
   test("続けて打った字は1手にまとめる", () => {
     const history = new UndoHistory();
     history.record("", "わ", "type", 0);

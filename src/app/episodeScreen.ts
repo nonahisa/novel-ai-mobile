@@ -55,6 +55,7 @@ import { AMBIGUOUS_AI_REASON, CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON
 import { reviewLockNoticeFor } from "../platform/reviewLockGate";
 import { DEVICE_KEYBOARD_KEY, usesOwnKeyboard, wantsOwnKeyboard } from "./kanaKeys";
 import { keyboardConversion, workUidOf } from "./keyboardConversion";
+import { isNoteArticle } from "../platform/noteArticle";
 import { mountOwnKeyboard } from "./ownKeyboard";
 import { mountOwnKeyboardPane } from "./ownKeyboardPane";
 import { acceptMarkersFor, decideEditorProposal, decisionFailedText, handPlaceOf, isAppliedUnrecorded, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
@@ -932,7 +933,9 @@ export function mountEpisodeScreen(
   let editorFocusedAtPress = false;
   /** 横向きの電話でキーボードが出ているあいだの、自動の横書き（作者の選びは書き換えない。`landscapeKeyboard.ts`） */
   let autoHorizontal = false;
-  const shownOrientation = (): WritingOrientation => (autoHorizontal ? "horizontal" : orientation);
+  /** note の記事（`noteArticle.ts`）。いつも横書きで、向きの押し口を出さない。作者の選びは書き換えない */
+  let noteArticle = false;
+  const shownOrientation = (): WritingOrientation => (autoHorizontal || noteArticle ? "horizontal" : orientation);
   // 幅が 600dp 以上（中・広い段）なら、左に話の一覧（`#msSide`。中身は呼ぶ側が入れる）。段は CSS だけで切り替え、
   // 原稿の欄は作り直さない（回転や分割画面で、書きかけ・カーソル・変換中の字を保つ。設計書 4.3・4.5）
   const sideOpen = readSideOpen();
@@ -2452,7 +2455,9 @@ export function mountEpisodeScreen(
     const lockBanner = screen.querySelector<HTMLElement>("#reviewLockBanner")!;
     lockBanner.textContent = reviewLock?.banner ?? "";
     lockBanner.hidden = reviewLock === undefined;
-    const result = await openEpisode(store, path, sessionOptions());
+    const [result, note] = await Promise.all([openEpisode(store, path, sessionOptions()), options.workRoot ? isNoteArticle(store, options.workRoot, path) : false]);
+    noteArticle = note;
+    toggle.hidden = note;
     if (destroyed || !options.stillHere()) {
       if (result.ok) result.session.dispose();
       return;
@@ -2558,7 +2563,7 @@ export function mountEpisodeScreen(
     // 見たまま（段2の後半。隠しの仕切り `novelai.debug.seeing` が on のときだけ。会員に見える設定は置かない。引継ぎ書 212章）
     pane ??= mountPane();
     // 前に縦書きの入力が崩れた端末なら、開いたときに一度だけ知らせる（勝手に横へは開かない。設計書 5.3）
-    if (!remindedVerticalBroken && readCompositionLine() !== "right" && orientation === "vertical" && rememberedBroken(window.localStorage, navigator.userAgent)) {
+    if (!remindedVerticalBroken && readCompositionLine() !== "right" && shownOrientation() === "vertical" && rememberedBroken(window.localStorage, navigator.userAgent)) {
       remindedVerticalBroken = true;
       options.toast(VERTICAL_INPUT_REMINDER);
     }

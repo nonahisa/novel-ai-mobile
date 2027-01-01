@@ -23,6 +23,8 @@ export interface KeyboardPrefs {
   kind: KeyboardKind;
   layout: KeysLayout;
   sides: KeyboardSides;
+  /** 打つそばから漢字にして見せる（ライブ変換。変換のデータがあるときだけ効く） */
+  live: boolean;
 }
 
 /** フリックの向き。0 は動かさない（真ん中） */
@@ -281,6 +283,18 @@ export function wantsOwnKeyboard(storage: Pick<Storage, "getItem"> | undefined):
   }
 }
 
+/** 端末のキーボードへ戻しているか（［端末の⌨］。作者 2026-12-13「元のキーボードに戻す道も作っておいて」）。選んだ方を、次に話を開いたときも使う */
+export const DEVICE_KEYBOARD_KEY = "novelai.ownKeyboard.device";
+
+/** いま自前のキーボードで打つか */
+export function usesOwnKeyboard(storage: Pick<Storage, "getItem"> | undefined): boolean {
+  try {
+    return wantsOwnKeyboard(storage) && storage?.getItem(DEVICE_KEYBOARD_KEY) !== "on";
+  } catch {
+    return false;
+  }
+}
+
 const oneOf = <T extends string>(value: unknown, all: readonly T[], fallback: T): T => (all.includes(value as T) ? (value as T) : fallback);
 
 export function readKeyboardPrefs(storage: Pick<Storage, "getItem"> | undefined): KeyboardPrefs {
@@ -298,6 +312,7 @@ export function readKeyboardPrefs(storage: Pick<Storage, "getItem"> | undefined)
     // 左右2つのはじめは、左が数字記号・右がかな（2026-12-20 夜 作者の答え）
     left: oneOf(saved.left, PAD_TYPES, "symbol"),
     right: oneOf(saved.right, PAD_TYPES, "kana"),
+    live: saved.live !== false,
   };
 }
 

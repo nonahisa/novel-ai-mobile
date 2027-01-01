@@ -87,6 +87,55 @@ export function revealCaret(caret: Pick<Element, "getBoundingClientRect"> | null
 }
 
 /**
+ * **打った・カーソルを動かしたあと、欄の中をカーソルの所まで送る**（2026-12-27 作者が AQUOS で「カーソルにスクロールは追従してほしい」）。
+ * {@link revealCaret} が送るのはページだけなので、鍵盤などで低くした欄から本文があふれると、カーソルが欄の外へ出たままになった。
+ * 描き直すたびには呼ばない（離れた所を読んでいるときに画面が飛ぶ）。
+ *
+ * **見えている列（横書きは行）では動かさない**（受付の台帳 T0094。統合の 1.39.0 と同じ形）。欄の外へ出たときだけ、少しの余白を足して送る。
+ * 同じ列で打ち続けているあいだは、端が隠れていても3分の1が見えていれば動かさない。前は端の16画素以内なら送っていて、端の列で
+ * 変換を確定すると画面が1列ほど動いた。
+ *
+ * 変換中にも呼んでよい：送るのは欄の中だけ。変換中に止めているのは**ページ**の送り（{@link revealCaret}）で、iPhone・iPad で変換中の字が
+ * 勝手に確定する見込みだったため（2026-11-07）。この関数を使うのは、EditContext の欄（Android）と自前のキーボードの欄
+ */
+export function followCaretInside(element: HTMLElement): void {
+  const before = columns.get(element);
+  const column = noteCaretColumn(element);
+  const caret = element.querySelector(".caret")?.getBoundingClientRect();
+  if (!caret || column === undefined) return;
+  const stayed = before !== undefined && Math.abs(before - column) < 2;
+  const box = element.getBoundingClientRect();
+  const left = box.left + element.clientLeft;
+  const top = box.top + element.clientTop;
+  const dx = followDelta(caret.left, caret.right, left, left + element.clientWidth, stayed);
+  const dy = followDelta(caret.top, caret.bottom, top, top + element.clientHeight, stayed);
+  if (element.scrollWidth > element.clientWidth && dx) element.scrollLeft += dx;
+  if (element.scrollHeight > element.clientHeight && dy) element.scrollTop += dy;
+}
+
+/** カーソル（`from`〜`to`）を見える所（`low`〜`high`）へ入れる送りの量。外へ出ていなければ 0 */
+export function followDelta(from: number, to: number, low: number, high: number, stayed: boolean): number {
+  if (stayed && Math.min(to, high) - Math.max(from, low) >= (to - from) / 3) return 0;
+  // 余白が入らないほど低い欄では、カーソルが入るだけ送る
+  const gap = Math.max(0, Math.min(16, (high - low - (to - from)) / 2));
+  // 1画素までのはみ出しは、送りの端数なので動かさない
+  return to > high + 1 ? to - high + gap : from < low - 1 ? from - low - gap : 0;
+}
+
+/** 前に見たときの、カーソルの列（行）の場所。送りの量によらない */
+const columns = new WeakMap<HTMLElement, number>();
+
+/** カーソルの列を覚えるだけで、送らない（押して置いたとき。送ると、指の下の字がずれる） */
+export function noteCaretColumn(element: HTMLElement): number | undefined {
+  const caret = element.querySelector(".caret")?.getBoundingClientRect();
+  if (!caret) return undefined;
+  const box = element.getBoundingClientRect();
+  const column = element.classList.contains("vertical") ? caret.right - box.right + element.scrollLeft : caret.top - box.top + element.scrollTop;
+  columns.set(element, column);
+  return column;
+}
+
+/**
  * **欄が見える範囲に入りきる高さなら、欄の下の端を見える範囲の下の端にそろえる**送りの量（正なら下へ）。入りきらなければ undefined。
  * キーボードが出て見える所が低いとき（`compactMode`）、組んで書く面（C）の欄は「見える高さ − 細いバー − 道具の段」の高さにしてある。
  * カーソルの所までしか送らないと、欄の下の端がキーボードの裏に、上の説明の行がバーと道具の段のあいだに半端に残った

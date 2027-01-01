@@ -3390,6 +3390,10 @@ html:has(.pull-zone) body {
   overflow-x: auto;
   scrollbar-width: none;
 }
+.kb-cands,
+.kb-cand {
+  touch-action: pan-x pan-y;
+}
 .kb-cand {
   flex: none;
   min-height: 38px;
@@ -3400,6 +3404,157 @@ html:has(.pull-zone) body {
   color: var(--ink);
   font: inherit;
   font-size: 16px;
+}
+/* 帯では、候補が出ているあいだ［形］［閉じる］の代わりに［▽］。縦に並べる所（両脇・左右2つの間）は、候補を送って見る */
+.kb-strip [data-act="more"],
+[data-kb-cands="on"] .own-kb-band > .kb-strip :is([data-act="settings"], [data-act="hide"], [data-act="device"], .kb-fetching) {
+  display: none;
+}
+[data-kb-cands="on"] .own-kb-band > .kb-strip [data-act="more"] {
+  display: block;
+}
+.kb-fetching {
+  font-size: 13px;
+}
+[data-kb-more="on"] .own-kb-band > .kb-strip {
+  align-items: flex-start;
+  height: 100%;
+}
+[data-kb-more="on"] .own-kb-band > .kb-strip ~ * {
+  display: none;
+}
+[data-kb-more="on"] .own-kb-band .kb-cands {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-self: stretch;
+  overflow: hidden auto;
+}
+.kb-strip [data-act="large"] {
+  display: none;
+}
+[data-kb-clause="on"] .kb-strip [data-act="large"] {
+  display: block;
+}
+.ec-pane .clause {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+/* 選択変換の全画面（`src/app/clauseScreen.ts`） */
+.clause-screen {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: calc(24px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* 中は字の向きに合わせて並ぶ（縦書きなら右から左へ）ので、大きさ・余白は向きで替わる書き方にする */
+.clause-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vertical > .clause-body {
+  writing-mode: vertical-rl;
+  gap: 6px;
+}
+/* 縦書きは候補を並べる幅が狭いので、列の幅を詰める */
+.vertical .clause-line button {
+  margin-block-end: 2px;
+  padding-block: 2px;
+}
+.vertical .clause-reading span {
+  padding-block: 2px;
+}
+.vertical .clause-items button {
+  padding: 0;
+}
+.clause-line {
+  flex: none;
+  max-block-size: 40%;
+  overflow: auto;
+  text-align: center;
+  touch-action: none;
+}
+.clause-line button {
+  margin-block: 0 8px;
+  margin-inline: 3px;
+  padding-block: 6px;
+  padding-inline: 3px;
+  border: 0;
+  border-block-end: 3px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 30px;
+  writing-mode: inherit;
+}
+.clause-line.long button {
+  font-size: 21px;
+}
+.clause-line [aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.clause-screen .kana {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+}
+.clause-reading {
+  flex: none;
+  text-align: center;
+  font-size: 22px;
+  color: var(--muted);
+  touch-action: none;
+}
+.clause-reading span {
+  display: inline-block;
+  padding-block: 6px;
+  padding-inline: 5px;
+  border-radius: 4px;
+}
+.clause-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.clause-items {
+  flex: 1;
+  min-block-size: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.clause-items button,
+.clause-actions button {
+  flex: none;
+  min-block-size: 46px;
+  writing-mode: inherit;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+}
+.clause-items [aria-pressed="true"],
+.clause-actions [data-answer="yes"] {
+  background: var(--accent);
+  color: var(--surface);
+}
+.clause-actions {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 .kb-cand small {
   margin-left: 4px;

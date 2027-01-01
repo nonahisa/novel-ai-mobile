@@ -1,4 +1,4 @@
-import { revealCaret, watchVisibleBand } from "./caretVisible";
+import { followCaretInside, noteCaretColumn, revealCaret, watchVisibleBand } from "./caretVisible";
 import { termsKeeper } from "./composingTerms";
 import { tcyRuns } from "../shared";
 import { isLineKey, lineKeyMove } from "./caretKeys";
@@ -135,6 +135,8 @@ export function mountEditContextPane(
   });
   const changed = () => {
     render();
+    // 変換中も、次の列へ出た字は確定を待たずに見せる（待つと、確定でまとめて動く。T0094）
+    followCaretInside(element);
     onChange(state.text);
   };
 
@@ -151,6 +153,7 @@ export function mountEditContextPane(
     state = { ...state, composing: false, formats: [] };
     log("B 確定");
     render();
+    followCaretInside(element);
   });
   ec.addEventListener("textformatupdate", (event) => {
     const formats = (event as unknown as { getTextFormats(): TextFormatLike[] }).getTextFormats();
@@ -184,10 +187,12 @@ export function mountEditContextPane(
     tellSelection();
     changed();
   };
-  const moveCaret = (to: number) => {
+  const moveCaret = (to: number, byTap = false) => {
     state = collapseTo(state, snapOutOfRuns(tcyOf(state.text), to, to - state.selection));
     tellSelection();
     render();
+    if (byTap) noteCaretColumn(element);
+    else followCaretInside(element);
   };
   /** 範囲を選ぶ。縦中横の字の中では止まらない */
   const setRange = (anchor: number, focus: number) => {
@@ -227,7 +232,7 @@ export function mountEditContextPane(
   const onPointerDown = (e: PointerEvent) => {
     // 字の無い所（列の下の端の先など）を押しても、いちばん近い列のその位置へ置く（`tapCaret.ts`）
     const to = caretFromPoint(readCharBoxes(element), e.clientX, e.clientY, element.classList.contains("vertical"));
-    if (to !== undefined) moveCaret(to);
+    if (to !== undefined) moveCaret(to, true);
   };
   element.addEventListener("keydown", onKeyDown);
   element.addEventListener("pointerdown", onPointerDown);

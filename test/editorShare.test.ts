@@ -94,6 +94,9 @@ describe("編集部へ渡す", () => {
       "本文/第1話 手紙.txt": "姉から手紙が届いた。\n",
       "設定/characters.json": "{}\n",
       "本文/.novelai-recovery/古い控え.txt": "控え\n",
+      // IME の辞書と覚えた語は、編集部へ渡さない（作者の決定 2026-12-27）
+      ".aiwriter/ime/0123456789abcdef.jsonl": "{}\n",
+      ".aiwriter/exports/ime/novel-ime.tsv": "風見\tかざみ\n",
     });
     const result = await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch });
     expect(result).toMatchObject({ ok: true, sent: true, created: true, invite: "invited", ref: { owner: "sakka", repo: "novel-20261208-editing" } });
@@ -103,6 +106,7 @@ describe("編集部へ渡す", () => {
     expect(files["設定/characters.json"]).toBe("{}\n");
     expect(files[".aiwriter/config.json"]).toContain("灯台守の手紙_確認用");
     expect(Object.keys(files).some((path) => path.includes(".novelai-recovery"))).toBe(false);
+    expect(Object.keys(files).filter((path) => /\bime\b/.test(path))).toEqual([]);
     expect(JSON.parse(files[".aiwriter/editor-share-manifest.json"]!)).toEqual({ files: [] });
     const site = JSON.parse(new TextDecoder().decode(await store.readFile(`${WORK}/.aiwriter/editing.json`)));
     expect(site).toEqual({ remoteUrl: "https://github.com/sakka/novel-20261208-editing.git", editorLogin: "henshu" });

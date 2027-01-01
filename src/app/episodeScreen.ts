@@ -228,6 +228,8 @@ interface WritingPane {
   tidyBeforeLeave?(): void;
   /** ファイルと控えへ渡す本文（note の面は、打つ前の中身の無い記号を除く）。無い面は本文のまま */
   stored?(text: string): string;
+  /** note の面：ボタンで入れた、中身の無い記号の真ん中（在るときだけ） */
+  emptyPair?(): number | undefined;
   /** 道具帯を押し始めた・押し終えた（note の面。iOS で変換中に押したら、変換を終わらせてから道具へ進む） */
   pressStart?(): void;
   pressEnd?(): void;
@@ -1434,6 +1436,8 @@ export function mountEpisodeScreen(
   const history = new UndoHistory();
   /** 取り消しの手を積むための、ひとつ前の本文 */
   let shown = "";
+  /** `shown` に在る、中身の無い記号の真ん中（取り消しの手に添える） */
+  let shownPair: number | undefined;
   const strip = screen.querySelector<HTMLElement>("#msTools")!;
   const button = (id: ToolId) => strip.querySelector<HTMLButtonElement>(`[data-tool="${id}"]`)!;
   /** note の記事：付いている書式のボタンを青くする（打つたび・カーソルが動くたびに呼ばれるので、次の描画で1回だけ） */
@@ -1456,7 +1460,9 @@ export function mountEpisodeScreen(
   };
   const onEdit = (text: string, kind: "type" | "other") => {
     hideTag();
-    history.record(shown, text, kind, Date.now());
+    const pair = pane?.emptyPair?.();
+    history.record(shown, text, kind, Date.now(), shownPair, pair);
+    shownPair = pair;
     shown = text;
     session?.edit(pane?.stored?.(text) ?? text);
     refreshTools();
@@ -1834,6 +1840,7 @@ export function mountEpisodeScreen(
           if (destroyed || !pane) return;
           if (reviewLock) return void tell(reviewLock.refusal);
           // 届いたときの行を探して当てる。同じ行の片方を先に採っていたら、控えから原文を付け替える（`sameLine.ts`。重なれば当てずに残す）
+          pane.tidyBeforeLeave?.();
           const next = acceptProposalCarrying(path, proposal, proposal.time, pane.value(), markers);
           // 前の［採る］で直し終えていて、記録だけが残っているなら、当てずに下で記録する
           if (next.kind !== "applied" && !isAppliedUnrecorded(workRoot, proposal.id)) {
@@ -1872,6 +1879,8 @@ export function mountEpisodeScreen(
     }
     const accept = target.closest<HTMLElement>("[data-accept]")?.dataset.accept;
     if (!pane) return;
+    // 本文を替える前に、［太字］を押しただけの中身の無い記号を片づける（片づける場所が分からなくなり、原稿に残る）
+    pane.tidyBeforeLeave?.();
     const text = pane.value();
     if (!accept) {
       // 行を押したら、その行の頭へ（付箋・編集者の提案・AI の指摘のどれも。行が無ければ何もしない）
@@ -2382,7 +2391,10 @@ export function mountEpisodeScreen(
     const mode = notationModeFor(path);
     const pairs = start === end ? noteRules.notePairsAt(text, start, memoLineMask(text.split("\n"), noteMarkers), mode) : [];
     const edit = applyNoteFormat(text, start, end, action, pairs);
-    target.apply({ text: edit.text, selStart: edit.start, selEnd: edit.end, ...(edit.leftFrom === undefined ? {} : { leftFrom: edit.leftFrom }) });
+    // 何も選ばずに押して、カーソルの所に記号だけが入ったか
+    const mark = action === "bold" ? "****" : action === "strike" ? "~~~~" : "";
+    const added = mark !== "" && start === end && edit.start === start + 2 && edit.end === edit.start && edit.text === text.slice(0, start) + mark + text.slice(start);
+    target.apply({ text: edit.text, selStart: edit.start, selEnd: edit.end, ...(edit.leftFrom === undefined ? {} : { leftFrom: edit.leftFrom }), emptyPair: added });
     markNoteSoon();
   };
   const runTool = async (id: Exclude<ToolId, "consult">, target: WritingPane): Promise<void> => {
@@ -2397,7 +2409,7 @@ export function mountEpisodeScreen(
         const step = id === "undo" ? history.undo(text) : history.redo(text);
         if (step) {
           shown = step.text;
-          target.apply({ text: step.text, selStart: step.caret, selEnd: step.caret });
+          target.apply({ text: step.text, selStart: step.caret, selEnd: step.caret, ...(step.emptyPair ? { emptyPair: true } : {}) });
           // 離れた所を読んでいるときに押しても、変わった所を見せる（見えていれば動かない。統合の 1.36.0 と同じ直し）
           const element = host.querySelector<HTMLElement>("#msEditor");
           const measure = element ? keepMeasureOf(element) : undefined;
@@ -2651,6 +2663,7 @@ export function mountEpisodeScreen(
     const held = from === undefined ? undefined : host.querySelector<HTMLElement>("#msEditor");
     const showAgain = held ? holdView(held) : undefined;
     pane.setText(shown);
+    shownPair = undefined;
     // 板を開いたまま話を開くと、本文より先に板を描いて付箋が0件のまま残る（2026-12-09 iPad 0.9.1）。本文を入れたあとに描き直す
     paintBoard();
     if (writingAt !== undefined) {

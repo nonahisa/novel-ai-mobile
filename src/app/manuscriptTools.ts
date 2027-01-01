@@ -15,6 +15,8 @@ export interface TextEdit {
   selEnd: number;
   /** note の記事：ボタンで太字・取り消し線から抜けたときの、抜ける前の位置（`notePane.ts`） */
   leftFrom?: number;
+  /** note の記事：何も選ばずに［太字］［取り消し線］を押して、カーソルの所に中身の無い記号を入れた（打たずに動けば片づける。ファイルには書かない） */
+  emptyPair?: boolean;
 }
 
 export type ToolResult = { ok: true; edit: TextEdit } | { ok: false; reason: string };

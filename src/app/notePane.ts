@@ -289,6 +289,8 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
     const edit = plain ? null : noteRules.noteRangeEdit(current, sel.start, sel.end, insert === "" ? null : insert, noteMemo, deps.mode);
     put(edit ?? { text: current.slice(0, sel.start) + insert + current.slice(sel.end), start: sel.start + insert.length, end: sel.start + insert.length });
   };
+  /** いま在る、ボタンで入れた中身の無い対の真ん中 */
+  const pending = (): number | undefined => (emptyPair !== undefined && emptyPairAt(current, emptyPair) ? emptyPair : undefined);
   /** 中身の無い対を片づけた本文（カーソルは、対のあった所） */
   const dropEmptyPair = (): boolean => {
     const at = emptyPair;
@@ -530,7 +532,9 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       committing = false;
       base = undefined;
       plain = false;
-      emptyPair = edit.selStart === edit.selEnd && emptyPairAt(edit.text, edit.selStart) ? edit.selStart : undefined;
+      // ボタンが入れた所だけ（在ったまま行の書式などを足したときは続ける）。字の形だけで見ると、作者の書いた `****` を消してしまう
+      const ours = edit.emptyPair === true || (pending() !== undefined && pending() === pane.selection().start);
+      emptyPair = ours && edit.selStart === edit.selEnd && emptyPairAt(edit.text, edit.selStart) ? edit.selStart : undefined;
       render(edit.text);
       left = edit.leftFrom === undefined ? undefined : { text: edit.text, from: edit.leftFrom, to: edit.selStart };
       const back = had && !(was && deps.keepBlurred);
@@ -584,6 +588,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       sealed = press.data;
       sealedUntil = performance.now() + LATE_MS;
     },
+    emptyPair: pending,
     /** ファイルと控えへ渡す本文：中身の無い対（`****`）は、打ち始めるまで書かない（閉じられても原稿に残さない） */
     stored: (text: string): string => (emptyPair !== undefined && emptyPairAt(text, emptyPair) ? text.slice(0, emptyPair - 2) + text.slice(emptyPair + 2) : text),
     refocus() {

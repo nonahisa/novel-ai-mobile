@@ -242,6 +242,60 @@ test("［太字］のあとで動いて片づいた記号は、［取り消し�
   expect(await text(page)).toBe("冬に**灯**\n次の行\n");
 });
 
+const reopened = async (page: Page) => {
+  await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 15000 });
+  await page.reload();
+  await expect(page.locator("#msEditor.ms-note")).toBeVisible();
+  return text(page);
+};
+test("作者が初めから書いた **** と ~~~~ は、どこを触っても消えない", async ({ page }) => {
+  const own = "彼は****と言った。\n****\n伏せた~~~~名\n~~~~\nここは**字**。\n```\n****\n~~~~\n```\n終わり\n";
+  await open(page, own);
+  // 記号の真ん中・端にカーソルを置いて、よそへ動く
+  for (const [line, at] of [[0, 4], [0, 2], [0, 6], [1, 2], [2, 5], [3, 2], [6, 2], [7, 2]] as const) {
+    await select(page, line, at);
+    await select(page, 9, 1);
+  }
+  expect(await text(page)).toBe(own);
+  // 真ん中で打って、［取り消し］［やり直し］［取り消し］
+  await select(page, 0, 4);
+  await page.keyboard.type("x");
+  for (const tool of ["undo", "redo", "undo"]) await page.locator(`[data-tool="${tool}"]`).click();
+  await select(page, 9, 1);
+  expect(await text(page)).toBe(own);
+  // ほかの所で［太字］を押して、打たずに動く。行の書式を付けて外す
+  await select(page, 9, 3);
+  await press(page, "bold");
+  await select(page, 0, 4);
+  expect(await text(page)).toBe(own);
+  await press(page, "bullet");
+  await press(page, "bullet");
+  await select(page, 9, 1);
+  await page.keyboard.type("z");
+  expect(await reopened(page)).toBe(own.replace("終わり", "終zわり"));
+});
+
+test("作者が手で打った・貼った **** は残り、［太字］が入れた分だけが片づく", async ({ page }) => {
+  await open(page, "彼は\n次\n末\n");
+  await select(page, 0, 2);
+  await page.keyboard.type("****");
+  await select(page, 1, 1);
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "****");
+    document.querySelector("#msEditor")!.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertFromPaste", dataTransfer: data, bubbles: true, cancelable: true }));
+  });
+  expect(await text(page)).toBe("彼は****\n次****\n末\n");
+  for (const tool of ["undo", "redo"]) await page.locator(`[data-tool="${tool}"]`).click();
+  await select(page, 1, 3);
+  await select(page, 2, 1);
+  await press(page, "bold");
+  await press(page, "bullet");
+  expect(await text(page)).toBe("彼は****\n次****\n- 末****\n");
+  // ［太字］のまま間をおいても、書くのは作者の分だけ
+  expect(await reopened(page)).toBe("彼は****\n次****\n- 末\n");
+});
+
 test("［見出し］をもう一度押すと一覧が閉じる。横向きで低い画面では、上のバーに重ならない", async ({ page }) => {
   await open(page, "用意した物\n");
   await select(page, 0, 2);

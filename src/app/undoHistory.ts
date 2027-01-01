@@ -21,7 +21,21 @@ export interface EditStep {
   /** "type" は打った字・⌫ の1字消し（まとめてよい）。"other" は改行・貼り付け・ルビ・傍点など */
   kind: "type" | "other";
   at: number;
+  /**
+   * note の［太字］を何も選ばずに押して入れた、中身の無い記号の真ん中（この手の前に在った・あとに在る）。
+   * 字の形では見分けない：作者が自分で書いた `****` と取り違えると、消してしまう
+   */
+  pairBefore?: number | undefined;
+  pairAfter?: number | undefined;
 }
+
+/** 戻した・やり直した本文と、カーソルを置く所。`emptyPair` は、カーソルの所がボタンで入れた中身の無い記号か */
+export interface HistoryResult {
+  text: string;
+  caret: number;
+  emptyPair?: true;
+}
+const result = (text: string, caret: number, pair: number | undefined): HistoryResult => (pair === undefined ? { text, caret } : { text, caret: pair, emptyPair: true });
 
 export const MERGE_MS = 1000;
 export const MAX_STEPS = 500;
@@ -67,36 +81,36 @@ function replacesWithin(prev: EditStep, next: EditStep): boolean {
   return next.start >= prev.start && next.start + next.removed.length <= prev.start + prev.inserted.length;
 }
 
-/** note の［太字］［取り消し線］を、何も選ばずに押した手（中身の無い記号だけを入れた） */
-const isEmptyPair = (step: EditStep): boolean => step.kind === "other" && step.removed === "" && /^(\*{4}|~{4})$/.test(step.inserted);
+/** 中身の無い記号だけを入れた手か */
+const addsEmptyPair = (step: EditStep): boolean => step.pairBefore === undefined && step.removed === "" && step.inserted.length === 4 && step.pairAfter === step.start + 2;
 
 export class UndoHistory {
   private done: EditStep[] = [];
   private undone: EditStep[] = [];
 
   /** before から after へ変わったことを積む。変わっていなければ何もしない */
-  record(before: string, after: string, kind: EditStep["kind"], at: number): void {
+  record(before: string, after: string, kind: EditStep["kind"], at: number, pairBefore?: number, pairAfter?: number): void {
     const diff = diffStep(before, after);
     if (!diff) return;
-    const step: EditStep = { ...diff, kind, at };
+    const step: EditStep = { ...diff, kind, at, pairBefore, pairAfter };
     this.undone = [];
     const prev = this.done[this.done.length - 1];
     // 打たずに片づけた：入れた手ごと無かったことにする（［取り消し］で記号が出てこないように）
-    if (prev && isEmptyPair(prev) && step.inserted === "" && step.removed === prev.inserted && step.start === prev.start) {
+    if (prev && addsEmptyPair(prev) && pairBefore === prev.pairAfter && step.inserted === "" && step.removed === prev.inserted && step.start === prev.start) {
       this.done.pop();
       return;
     }
     if (prev && replacesWithin(prev, step)) {
       const at0 = step.start - prev.start;
       const inserted = prev.inserted.slice(0, at0) + step.inserted + prev.inserted.slice(at0 + step.removed.length);
-      this.done[this.done.length - 1] = { ...prev, inserted, at };
+      this.done[this.done.length - 1] = { ...prev, inserted, at, pairAfter };
       return;
     }
     if (prev && canMerge(prev, step)) {
       this.done[this.done.length - 1] =
         step.removed === ""
-          ? { ...prev, inserted: prev.inserted + step.inserted, at }
-          : { ...prev, start: step.start, removed: step.removed + prev.removed, at };
+          ? { ...prev, inserted: prev.inserted + step.inserted, at, pairAfter }
+          : { ...prev, start: step.start, removed: step.removed + prev.removed, at, pairAfter };
       return;
     }
     this.done.push(step);
@@ -104,7 +118,7 @@ export class UndoHistory {
   }
 
   /** 1手戻す。戻した本文と、カーソルを置く所（戻した字のすぐ後） */
-  undo(text: string): { text: string; caret: number } | undefined {
+  undo(text: string): HistoryResult | undefined {
     const step = this.done.pop();
     if (!step) return undefined;
     // 手と本文が合わなければ（よそで本文が替わった）、戻さずに手を捨てる
@@ -113,11 +127,11 @@ export class UndoHistory {
       return undefined;
     }
     this.undone.push(step);
-    return { text: apply(text, step.start, step.inserted, step.removed), caret: step.start + step.removed.length };
+    return result(apply(text, step.start, step.inserted, step.removed), step.start + step.removed.length, step.pairBefore);
   }
 
   /** 戻した手をもう一度当てる */
-  redo(text: string): { text: string; caret: number } | undefined {
+  redo(text: string): HistoryResult | undefined {
     const step = this.undone.pop();
     if (!step) return undefined;
     if (text.slice(step.start, step.start + step.removed.length) !== step.removed) {
@@ -125,8 +139,7 @@ export class UndoHistory {
       return undefined;
     }
     this.done.push(step);
-    // 中身の無い記号は、真ん中にカーソルを置く（打ち始めるか、動けば片づく形に戻す）
-    return { text: apply(text, step.start, step.removed, step.inserted), caret: step.start + (isEmptyPair(step) ? 2 : step.inserted.length) };
+    return result(apply(text, step.start, step.removed, step.inserted), step.start + step.inserted.length, step.pairAfter);
   }
 
   canUndo(): boolean {

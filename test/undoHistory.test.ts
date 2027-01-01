@@ -29,13 +29,25 @@ describe("取り消し・やり直し", () => {
   test("note の中身の無い太字を打たずに片づけたら、手を残さない。やり直しでは記号の真ん中に置く", () => {
     const history = new UndoHistory();
     history.record("冬", "冬に", "type", 0);
-    history.record("冬に", "冬に****", "other", 1);
-    history.record("冬に****", "冬に", "other", 2);
+    history.record("冬に", "冬に****", "other", 1, undefined, 4);
+    history.record("冬に****", "冬に", "other", 2, 4, undefined);
     expect(history.undo("冬に")).toEqual({ text: "冬", caret: 1 });
     expect(history.redo("冬")).toEqual({ text: "冬に", caret: 2 });
-    history.record("冬に", "冬に****", "other", 3);
+    history.record("冬に", "冬に****", "other", 3, undefined, 4);
     expect(history.undo("冬に****")).toEqual({ text: "冬に", caret: 2 });
-    expect(history.redo("冬に")).toEqual({ text: "冬に****", caret: 4 });
+    expect(history.redo("冬に")).toEqual({ text: "冬に****", caret: 4, emptyPair: true });
+    // 中へ打った字を戻すと、また中身の無い記号に戻る
+    history.record("冬に****", "冬に**灯**", "type", 4, 4, undefined);
+    expect(history.undo("冬に**灯**")).toEqual({ text: "冬に****", caret: 4, emptyPair: true });
+  });
+
+  test("作者が自分で入れた ****（貼る・打つ）は、消しても手に残り、やり直しても作者の字のまま", () => {
+    const history = new UndoHistory();
+    history.record("彼は", "彼は****", "other", 0);
+    history.record("彼は****", "彼は", "other", 1);
+    expect(history.undo("彼は")).toEqual({ text: "彼は****", caret: 6 });
+    expect(history.undo("彼は****")).toEqual({ text: "彼は", caret: 2 });
+    expect(history.redo("彼は")).toEqual({ text: "彼は****", caret: 6 });
   });
 
   test("続けて打った字は1手にまとめる", () => {

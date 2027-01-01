@@ -15,6 +15,7 @@ import { readingSpansForEpisode } from "../platform/readingDictionary";
 import { nameReadingSpansForWork } from "../platform/nameReadings";
 import { markPosted, markRevised, readPostingMark, readRevisionNeeds, type RevisionNeedsRead } from "../platform/postingMark";
 import { mountSeeingPane, wantsSeeingPane } from "./seeingPane";
+import type { LearningFlow } from "./learningFlow";
 import { readPostingPage, readPostingSites, revisionPageLabel, type RevisionPage } from "../platform/postingSites";
 import { rememberLineChecked } from "../platform/postingLine";
 import { readAloudPrefs } from "./aloudSettings";
@@ -653,7 +654,8 @@ function mountRightLinePane(
   own = false,
   toast: (text: string) => void = () => {},
   /** ［端末の⌨］：端末のキーボードで打つ欄へ替える */
-  toDevice?: () => void
+  toDevice?: () => void,
+  learning?: { label(): Promise<string | undefined>; open(): Promise<void> }
 ): WritingPane {
   const element = document.createElement("div");
   element.className = `ms-editor ms-editor-right ${orientation}`;
@@ -691,7 +693,7 @@ function mountRightLinePane(
   // 受け口の行（キー・変換・選び）も同じ記録へ書く。打った字は伏せる（2026-12-04。0.2.49 の Mac の記録で、
   // 原稿の画面の行が「範囲」しか出ず、字が消えた順を追えなかった。引継ぎ書 248章。`sinkLogRedact.ts`）
   const ownPane = own ? mountOwnKeyboardPane(element, "", orientation, (text) => onChange(text, "type")) : undefined;
-  const keyboard = ownPane ? mountOwnKeyboard(host.parentElement!, ownPane, globalThis.localStorage, keyboardConversion(), toast, toDevice) : undefined;
+  const keyboard = ownPane ? mountOwnKeyboard(host.parentElement!, ownPane, globalThis.localStorage, keyboardConversion(), toast, toDevice, learning) : undefined;
   const pane = ownPane ?? (support.ok
     ? mountEditContextPane(element, "", orientation, (text) => onChange(text, "type"))
     : mountImeSinkPane(element, "", orientation, (text) => onChange(text, "type"), (line) => log(redactSinkLog(line)), readSinkTrial()));
@@ -881,6 +883,8 @@ export function mountEpisodeScreen(
     beforeWrite?: (path: string) => Promise<void>;
     /** 作品のフォルダー（用語の色の語を、作品の設定資料から作る。設計書 5.7） */
     workRoot?: string;
+    /** 学習した文字変換の同期（`learningFlow.ts`。自前のキーボードで漢字に変換できるときだけ出番がある） */
+    learning?: LearningFlow;
     /** 同じ作品のほかの話を開き、`offset` にカーソルを置く（名前が出る行へ飛ぶ。保存は離れるときに済ませる） */
     openEpisodeAt?: (path: string, offset: number) => void;
     /** 開いたらカーソルを置く所（`openEpisodeAt` で来たとき） */
@@ -1215,7 +1219,12 @@ export function mountEpisodeScreen(
     void dictionary.then((entries) => {
       if (pane !== target || !options.stillHere()) return;
       target.setDictionary?.(entries);
-      void workUidOf(store, root).then((work) => keyboardConversion().setWork(work, entries));
+      void workUidOf(store, root).then(async (work) => {
+        await keyboardConversion().setWork(work, entries);
+        if (!options.learning || (await keyboardConversion().open()) !== "ready") return;
+        const text = target.value();
+        await options.learning.opened(root, () => pane === target && options.stillHere() && target.value() === text && !document.querySelector(".dialog-backdrop"));
+      });
     });
   };
   /**
@@ -2489,6 +2498,12 @@ export function mountEpisodeScreen(
       ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
     };
   };
+  const { learning, workRoot: learningRoot } = options;
+  /** キーボードの［形］の窓に出す、学習した文字変換の同期の行 */
+  const learningRow =
+    learning && learningRoot
+      ? { label: () => learning.label(), open: async () => learning.open(learningRoot, (await workUidOf(store, learningRoot)).title) }
+      : undefined;
   /** 打つ欄を作る（見たまま・自前のキーボード・右の線・ふつうの欄） */
   const mountPane = (): WritingPane =>
     wantsSeeingPane(globalThis.localStorage)
@@ -2501,7 +2516,7 @@ export function mountEpisodeScreen(
           ownCaret: Capacitor.getPlatform() === "ios" || globalThis.localStorage?.getItem("novelai.debug.ownCaret") === "on",
         })
       : usesOwnKeyboard(globalThis.localStorage) || readCompositionLine() === "right"
-        ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), usesOwnKeyboard(globalThis.localStorage), options.toast, () => switchKeyboard(false))
+        ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), usesOwnKeyboard(globalThis.localStorage), options.toast, () => switchKeyboard(false), learningRow)
         : mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
   /**
    * 自前のキーボードと端末のキーボードを替える。欄ごと作り直し、本文・カーソル・取り消しの手はそのまま持つ。

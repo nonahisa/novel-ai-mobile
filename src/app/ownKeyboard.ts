@@ -74,7 +74,7 @@ export interface OwnKeyboard {
   destroy(): void;
 }
 
-export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, conversion?: Pick<KeyboardConversion, "open" | "wake" | "close" | "convert" | "picked" | "fetch" | "segments">, toast: (text: string) => void = () => {}, toDevice?: () => void): OwnKeyboard {
+export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, conversion?: Pick<KeyboardConversion, "open" | "wake" | "close" | "convert" | "picked" | "fetch" | "segments">, toast: (text: string) => void = () => {}, toDevice?: () => void, learning?: { label(): Promise<string | undefined>; open(): Promise<void> }): OwnKeyboard {
   const layout = root.closest<HTMLElement>(".ms-layout");
   const parts = { left: document.createElement("div"), right: document.createElement("div"), band: document.createElement("div") };
   for (const [name, part] of Object.entries(parts)) {
@@ -424,6 +424,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     book.setConverter(conversion.convert);
     waking = true;
     paintCandidates();
+    // 起きるのを待つあいだに［形］を押しても待たせないように、先に訊いておく
+    void learning?.label();
     await conversion.wake();
     waking = false;
     if (!gone) paintCandidates();
@@ -469,7 +471,10 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const items = kinds.map(([id, label, change]) => ({ id, change, label: label + now(Object.entries(change).every(([key, value]) => key === "left" || key === "right" || prefs[key as keyof KeyboardPrefs] === value)) }));
     const live = converting === "ready" ? [{ id: "live", label: prefs.live ? "ライブ変換の停止" : "ライブ変換の再開" }] : [];
     const data = converting === "needsModels" && fetching === undefined ? [{ id: "models", label: `変換のデータのダウンロード（${megabytes}MB）` }] : [];
-    const answer = await chooseFrom([...items, ...live, ...data], "やめる", "キーボードの形");
+    // 同期できるエンジンが無いあいだは、行を出さない
+    const label = converting === "ready" ? await learning?.label() : undefined;
+    const answer = await chooseFrom([...items, ...live, ...data, ...(label ? [{ id: "learning", label }] : [])], "やめる", "キーボードの形");
+    if (answer === "learning") await learning!.open();
     if (answer === "models") void fetchModels();
     if (answer === "live") {
       prefs = { ...prefs, live: !prefs.live };

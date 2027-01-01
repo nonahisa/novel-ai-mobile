@@ -373,12 +373,15 @@ async function sendWorkNow(
     fetcher?: ApiFetch;
     apiBase?: string;
     adopt?: (commit: string) => Promise<void>;
+    /** 学習した文字変換の同期が入のときだけ渡す（`workPush.ts` の `prepareLearning`） */
+    prepareLearning?: (place: { dir: string; prefix: string; owner: string; repo: string }) => Promise<string | undefined>;
   }
 ): Promise<SyncOutcome> {
   const { dir, prefix } = workRepo(deps.root, deps.base);
   const target = await readRepoTarget(deps.fs, dir);
   if (!target) return { kind: "no_remote" };
   if (await isHalfImported(deps.fs, dir)) return { kind: "half_import" };
+  const { prepareLearning } = deps;
   const result = await pushWork({
     fs: deps.fs,
     dir,
@@ -391,6 +394,7 @@ async function sendWorkNow(
     filter: prefix ? (path) => path.startsWith(prefix) : undefined,
     ...(deps.confirmMassDelete ? { confirmMassDelete: deps.confirmMassDelete } : {}),
     ...(deps.askDeleted ? { askDeleted: deps.askDeleted } : {}),
+    ...(prepareLearning ? { prepareLearning: () => prepareLearning({ dir, prefix, owner: target.owner, repo: target.repo }) } : {}),
     fetcher: deps.fetcher,
     apiBase: deps.apiBase,
     adopt: deps.adopt,

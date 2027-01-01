@@ -92,6 +92,8 @@ import { dayLabel, libraryWorkUnsent, revisedEpisodeLabel, syncFlag, unpostedEpi
 import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { countedState, latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
+import { LearningFlow } from "./learningFlow";
+import { keyboardConversion } from "./keyboardConversion";
 import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
@@ -430,6 +432,16 @@ function githubPendingStore(): PendingStore {
 function secretVault(): SecretVault {
   vault ??= Capacitor.isNativePlatform() ? new DeviceSecretVault() : new MemorySecretVault();
   return vault;
+}
+let learning: LearningFlow | undefined;
+/** 学習した文字変換の同期。アプリに1つ（1度だけの問いと、読み込んだ写しの覚えを、画面をまたいで持つ） */
+function learningFlow(): LearningFlow {
+  return (learning ??= new LearningFlow({
+    engine: keyboardConversion().engine,
+    fs: () => createGitFs(new CapacitorGitFsBackend(), { snapshot: true }),
+    token: () => secretVault().get(GITHUB_TOKEN_SECRET),
+    storage: globalThis.localStorage,
+  }));
 }
 function githubClientId(): string {
   return pickGithubClientId(Capacitor.isNativePlatform(), (globalThis as { __novelaiTestGithubClientId?: unknown }).__novelaiTestGithubClientId);
@@ -1124,6 +1136,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             toast,
             stillHere,
             workRoot: episodeRoot,
+            learning: learningFlow(),
             openEpisodeAt: (target, offset) => {
               pendingCaret = { path: target, offset };
               location.hash = episodeHash(episodeRoot, target);
@@ -2523,7 +2536,8 @@ async function sendRepo(
   const askDeleted = rescued.unsure.map((path) => path.slice(path.indexOf("/") + 1));
   const unsent = (state ?? (await readWorkSync(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), root).catch(() => undefined)))?.unsent ?? [];
   const message = pushMessage(unsent.map((file) => file.path));
-  const outcome = await sendWork({ fs, root, token, author: githubIdentity(user.login, user.id), message, ...(askDeleted.length > 0 ? { askDeleted } : {}), ...(confirmMassDelete ? { confirmMassDelete } : {}) });
+  const prepareLearning = learningFlow().preparer(token, fs);
+  const outcome = await sendWork({ fs, root, token, author: githubIdentity(user.login, user.id), message, ...(prepareLearning ? { prepareLearning } : {}), ...(askDeleted.length > 0 ? { askDeleted } : {}), ...(confirmMassDelete ? { confirmMassDelete } : {}) });
   // 送ると最後の版の日（一覧の「最後に書いた日」）が変わる
   if (outcome.kind === "pushed") touchWorkList(root);
   return outcome;

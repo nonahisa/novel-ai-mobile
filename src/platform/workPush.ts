@@ -135,10 +135,11 @@ export interface WorkPushInput extends RepoRef {
   /** 送る道を絞る（書庫の中の1つの作品だけ） */
   filter?: (path: string) => boolean;
   /**
-   * 一緒に送る、この端末の学習の写し（`learningPathOf`）。**`checkLearningRepo` が "private" と答えた回だけ渡す**。
-   * これだけが変わっているときは、何も送らない（学習だけの版を作らない。書いていた日時が、いまより細かく残るため）
+   * 一緒に送る、この端末の学習の写しを用意して、その道を返す（`learningSync.ts` の `prepareLearning`）。送らないなら undefined。
+   * **確かめの窓を閉じたあと、送る直前に呼ぶ**（窓を出しているあいだに、公開した・人を招いたかもしれない）。
+   * ほかに送る物が無ければ呼ばない（学習だけの版を作らない。書いていた日時が、いまより細かく残るため）。投げても原稿は送る
    */
-  learningPath?: string;
+  prepareLearning?: () => Promise<string | undefined>;
   /**
    * 消える物が多すぎるとき（`massDelete.ts`）に、作者に確かめる。true なら送る。**省けば送らずに止める**
    * （作者が見ていない全体同期などで、端末の読み違いを GitHub へ広げない）
@@ -279,8 +280,9 @@ async function newlyMarked(input: WorkPushInput, head: string, changes: readonly
 /** 手元の作品を送る */
 export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   const { fs, dir } = input;
+  let learningPath: string | undefined;
   const collect = async () => {
-    const found = await collectChanges(fs, dir, input.touched ?? [], input.filter, input.learningPath);
+    const found = await collectChanges(fs, dir, input.touched ?? [], input.filter, learningPath);
     return found.every((change) => isLearningPath(change.path)) ? [] : found;
   };
   let changes = await collect();
@@ -289,12 +291,27 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   const baseCommit = await git.resolveRef({ fs, dir, ref: "HEAD" });
   // 確かめの窓を出しているあいだに話が戻る・変わることがあるので、［自分で消した］のあとは集め直し、見せた物と違えばもう一度訊く
   let agreed: string | undefined;
+  let prepared = !input.prepareLearning;
   for (;;) {
     const found = await findMassDeletion(input, baseCommit, changes);
     const key = found && JSON.stringify(found);
-    if (!found || key === agreed) break;
+    if (!found || key === agreed) {
+      if (prepared) break;
+      prepared = true;
+      learningPath = await input.prepareLearning!().catch((error: unknown) => {
+        noteFailure("学習した文字変換の同期（送信の準備）", error);
+        return undefined;
+      });
+      // 用意しているあいだに書いた話・消えた話も、いまの中身で見直す
+      changes = await collect();
+      if (changes.length === 0) return { kind: "nothing_to_push" };
+      continue;
+    }
     if (!(await input.confirmMassDelete?.(found))) return { kind: "mass_delete", found };
     agreed = key;
+    // 窓を出しているあいだに置き場が変わったかもしれないので、用意からやり直す
+    prepared = !input.prepareLearning;
+    learningPath = undefined;
     changes = await collect();
     if (changes.length === 0) return { kind: "nothing_to_push" };
   }

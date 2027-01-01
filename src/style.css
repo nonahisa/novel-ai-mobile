@@ -874,6 +874,53 @@ a.menu-item {
   text-align: center;
   text-decoration: none;
 }
+/* 学習した文字変換の同期の窓（`learningDialog.ts`）。低い画面では文だけを送り、ボタンは見えたままにする */
+.learning-dialog {
+  display: flex;
+  flex-direction: column;
+  max-block-size: 100%;
+}
+.learning-body {
+  min-block-size: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  margin-block-end: 12px;
+}
+.learning-body h2,
+.learning-body h3 {
+  margin: 0 0 8px;
+  color: var(--ink);
+  font-size: 16px;
+}
+.learning-body h3 {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+.learning-body h3:first-child {
+  margin-block-start: 0;
+}
+.learning-body p {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.learning-body ul {
+  margin: 0;
+  padding-inline-start: 1.3em;
+  font-size: 13px;
+}
+.learning-body .learning-state {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.learning-dialog .dialog-list,
+.learning-dialog .dialog-actions {
+  flex: none;
+}
+.learning-dialog .dialog-list button {
+  text-align: center;
+}
 /* 字を1行打つ窓（`dialog.ts` の askText） */
 .dialog-input {
   inline-size: 100%;

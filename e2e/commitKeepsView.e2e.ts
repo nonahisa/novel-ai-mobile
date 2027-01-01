@@ -62,9 +62,9 @@ for (const kind of KINDS)
       await pressEdge(page, vertical);
       const pressed = await place(page);
       if (kind === "自前のキーボード") {
-        for (let n = 0; n < 2; n += 1) await page.locator('.own-kb [data-flick="1"]').first().click();
+        for (let n = 0; n < 2; n += 1) await page.locator('.own-kb [data-flick="1"]').last().click();
         expect(await place(page)).toEqual(pressed);
-        await page.locator('.own-kb [data-act="enter"]').first().click();
+        await page.locator('.own-kb [data-act="enter"]').last().click();
         await page.waitForTimeout(300);
         await expect(page.locator("#msEditor")).toContainText("かか");
         expect(await place(page)).toEqual(pressed);
@@ -89,7 +89,7 @@ for (const vertical of [true, false])
     const pressed = await place(page);
     const cdp = await page.context().newCDPSession(page);
     const long = "とうだいのあかりがふねをまっていた".repeat(14);
-    for (let n = 5; n <= long.length; n += 7) {
+    for (let n = 7; n <= long.length; n += 7) {
       await cdp.send("Input.imeSetComposition", { text: long.slice(0, n), selectionStart: n, selectionEnd: n });
       await page.waitForTimeout(30);
       if (n > 140) expect(await caretInside(page)).toBe(true);

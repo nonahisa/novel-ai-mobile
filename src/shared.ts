@@ -15,7 +15,8 @@ export {
   parsePostingLedger,
   postedSites,
   postingEpisodeKey,
-  siteEpisodeIdFor,
+  checkedSiteEpisodeIdFor,
+  foldAddedSites,
   siteWorkNumberFor,
   sitesNeedingRevision,
   unpostedSites,
@@ -50,7 +51,7 @@ export const SHARED_VERSION: string = __SHARED_VERSION__;
 */
 export {
   ACTION_TREE,
-  isItemShownInActionList,
+  isItemVisibleInRuntime,
   type ActionGroup,
   type ActionItem,
   type ActionSection,
@@ -125,6 +126,8 @@ export {
 export { normalizeEpisodePath } from "novel-ai-assistant/src/models/chapter";
 export { BOOK_DIR, BOOK_FILE, BOOK_SCHEMA_VERSION } from "novel-ai-assistant/src/models/book";
 export { POSTING_FILE, POSTING_SCHEMA_VERSION } from "novel-ai-assistant/src/models/posting";
+// あとから足した投稿先（ネオページ）の分けて置く形（引継ぎ書 406章）
+export { POSTING_ADDED_SITES_VERSION, unfoldAddedSites } from "novel-ai-assistant/src/models/postingAddedSites";
 export { TIMELINE_SCHEMA_VERSION } from "novel-ai-assistant/src/models/timeline";
 export { findLatestEpisode } from "novel-ai-assistant/src/core/latestEpisode";
 export { parseEpisodeMetadata } from "novel-ai-assistant/src/core/metadataParser";
@@ -384,7 +387,7 @@ export { convertForPosting, noteCopyMessage } from "novel-ai-assistant/src/core/
 export { postingCopyTargets, type PostingCopyTarget } from "novel-ai-assistant/src/core/postingCopyTargets";
 export { extractEpisodeParts, postingCopySource } from "novel-ai-assistant/src/core/episodeCopy";
 export { postingPageUrl, revisionPageUrl } from "novel-ai-assistant/src/core/postingSiteUrls";
-export { postingDoubt } from "novel-ai-assistant/src/core/postingDoubt";
+export { postingDoubt, publishedByReaderStats, restsOnLine } from "novel-ai-assistant/src/core/postingDoubt";
 export { nothingPostedToSave, withBaselinePosts } from "novel-ai-assistant/src/models/posting";
 export { chapterFileBody } from "novel-ai-assistant/src/models/chapter";
 export { synopsisFileBody } from "novel-ai-assistant/src/models/synopsis";
@@ -478,7 +481,7 @@ export { ORGANIZATION_SCHEMA_VERSION } from "novel-ai-assistant/src/models/organ
 export { LOCATION_SCHEMA_VERSION } from "novel-ai-assistant/src/models/location";
 export { WORLD_SCHEMA_VERSION } from "novel-ai-assistant/src/models/world";
 // 人物相関図の材料（設計書6.38。AI を使わない。設定資料の1件 → 関係を見る）
-export { buildRelationGraph, egoGraph, type RelationEdge } from "novel-ai-assistant/src/core/relationGraph";
+export { buildRelationGraph, type RelationEdge } from "novel-ai-assistant/src/core/relationGraph";
 // コミュニティ（Discord）の招待の URL（本体と同じ1つ。［ほか］→ ヘルプ → コミュニティ（Discord））
 export { BUG_REPORT_CHANNEL_URL, COMMUNITY_DISCORD_URL } from "novel-ai-assistant/src/core/community";
 /*

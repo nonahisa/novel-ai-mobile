@@ -1,4 +1,4 @@
-import { detectJsonFileFormat, decideSettingsConflict, formatJsonForFile, parsePostingLedger, postingEpisodeKey, POSTING_SCHEMA_VERSION } from "../shared";
+import { detectJsonFileFormat, decideSettingsConflict, foldAddedSites, formatJsonForFile, parsePostingLedger, postingEpisodeKey, POSTING_SCHEMA_VERSION, unfoldAddedSites } from "../shared";
 
 /**
  * **投稿の記録がぶつかったとき、両方の印を残して合わせる**（2026-11-28 作者の答え「ぶつかったら両方の印を残す」。引継ぎ書 380章）。
@@ -24,10 +24,13 @@ function same(a: unknown, b: unknown): boolean {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => same(a[key], b[key]));
 }
 
+/** あとから足した投稿先（ネオページ。`addedSites`）の分は、ほかの投稿先と同じ一覧へ畳んで返す（書くときに分ける。引継ぎ書 406章） */
 function read(text: string): Json | undefined {
   try {
-    const value: unknown = JSON.parse(text.replace(/^\ufeff/, ""));
-    if (!isJson(value) || value.schemaVersion !== POSTING_SCHEMA_VERSION) return undefined;
+    const raw: unknown = JSON.parse(text.replace(/^\ufeff/, ""));
+    if (!isJson(raw)) return undefined;
+    const value = foldAddedSites(raw);
+    if (value.schemaVersion !== POSTING_SCHEMA_VERSION) return undefined;
     parsePostingLedger(value);
     return value;
   } catch {
@@ -172,7 +175,7 @@ export function mergePostingLedgers(input: { path: string; base?: string; ours: 
     ...(revisions.length > 0 || Array.isArray(ours.revisions) || Array.isArray(theirs.revisions) ? { revisions } : {}),
     ...(sites.length > 0 ? { nothingPostedYet: { ...otherNothing, sites } } : {}),
   };
-  const text = formatJsonForFile(merged, detectJsonFileFormat(new TextEncoder().encode(input.ours)));
+  const text = formatJsonForFile(unfoldAddedSites(merged), detectJsonFileFormat(new TextEncoder().encode(input.ours)));
   return read(text) ? text : undefined;
 }
 

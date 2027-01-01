@@ -2,10 +2,12 @@ import {
   POSTING_FILE,
   isPosted,
   parsePostingLedger,
+  publishedByReaderStats,
+  restsOnLine,
   postingDoubt,
   postingPageUrl,
   revisionPageUrl,
-  siteEpisodeIdFor,
+  checkedSiteEpisodeIdFor,
   siteProfile,
   siteWorkNumberFor,
   type PostingLedger,
@@ -15,7 +17,7 @@ import { joinStorePath, type FileStore } from "./fileStore";
 import { readTextFile } from "./textFile";
 import { toStorePath } from "./paths";
 import { nfcLedger, nfcTarget, pickCollected, relativeOf, targetOf } from "./postingMark";
-import { isLineChecked, publishedByReaderStats, restsOnLine } from "./postingLine";
+import { isLineChecked } from "./postingLine";
 import { readWorkLayout, scanWorkFolder } from "./workScan";
 
 /**
@@ -102,7 +104,8 @@ export async function readPostingPage(
       site,
       profile: siteProfile(ledger, site),
       postUrl: entry?.newEpisodeUrl ?? null,
-      siteEpisodeId: (target && siteEpisodeIdFor(ledger, target, site)) ?? null,
+      // 題と照らして確かめた番号だけ（別の話の編集画面を開くと、公開中のその話を書き換える。統合 1.36.0。引継ぎ書 406章）
+      siteEpisodeId: (target && checkedSiteEpisodeIdFor(ledger, target, site)) ?? null,
       siteWorkNumber: siteWorkNumberFor(ledger, site) ?? null,
     }) ?? undefined;
   if (target && isPosted(ledger, target, site)) return { kind: "posted", ...(revision ? { page: revision } : {}) };

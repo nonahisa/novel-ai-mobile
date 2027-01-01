@@ -267,6 +267,9 @@ const AUTHOR_KEYS: Readonly<Record<string, string>> = {
   narrates: "語り手の印",
   aiNotes: "承認したメモ",
   sketchPosition: "見取り図の位置",
+  introductionUse: "まとめた紹介を使うか",
+  placement: "略図の置き場",
+  group: "まとまり",
 };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

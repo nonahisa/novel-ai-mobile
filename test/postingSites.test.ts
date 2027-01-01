@@ -84,8 +84,10 @@ describe("写したあとに開く画面：公開済みの話に、新しい話�
   });
 
   it("もう出した話は、直す画面（番号が分かれば話の編集画面）", async () => {
-    const page = await read(2, [post(1), post(2, { siteEpisodeId: "1177354099" })]);
+    const page = await read(2, [post(1), post(2, { siteEpisodeId: "1177354099", siteEpisodeIdChecked: "1177354099" })]);
     expect(page).toMatchObject({ kind: "posted", page: { kind: "episode" } });
+    // 題と照らしていない番号では、話の編集画面を開かない（別の公開中の話かもしれない。引継ぎ書 406章）
+    expect(await read(2, [post(1), post(2, { siteEpisodeId: "1177354099" })])).toMatchObject({ kind: "posted", page: { kind: "work" } });
     expect((await read(2, [post(1), post(2)]))!.kind).toBe("posted");
     expect(JSON.stringify(await read(2, [post(1), post(2)]))).not.toContain("episodes/new");
   });

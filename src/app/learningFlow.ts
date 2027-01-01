@@ -1,7 +1,7 @@
 import { noteFailure } from "../platform/failureLog";
 import type { createGitFs } from "../platform/gitFs";
 import { checkLearningRepo } from "../platform/learningShare";
-import { learningStateOf, prepareLearning, readLearningSwitch, receiveLearning, writeLearningSwitch, type LearningEngine, type LearningPlace } from "../platform/learningSync";
+import { learningStateOf, prepareLearning, readLearningSwitch, receiveLearning, writeLearningSwitch, type LearningEngine, type LearningSend } from "../platform/learningSync";
 import { learningFilesIn } from "../platform/workPush";
 import { workRepo } from "../platform/workSync";
 import { readRepoTarget } from "../platform/workSyncRun";
@@ -97,7 +97,7 @@ export class LearningFlow {
   }
 
   /** 送信に渡す物。切なら undefined */
-  preparer(token: string, fs: GitFs): ((place: LearningPlace) => Promise<string | undefined>) | undefined {
+  preparer(token: string, fs: GitFs): ((place: LearningSend) => Promise<readonly string[]>) | undefined {
     return this.on() ? (place) => prepareLearning(fs, place, token, this.deps.engine, this.deps.check) : undefined;
   }
 

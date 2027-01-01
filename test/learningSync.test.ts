@@ -158,6 +158,23 @@ describe("送る", () => {
     expect(s.sent).toEqual([STORY]);
   });
 
+  test("書庫：中の作品ごとに、自分の番号で写しを送る。番号の無い作品は飛ばし、公開範囲は1回だけ訊く", async () => {
+    const s = await setup({ choice: "on", config: "{}\n" });
+    const uid = (n: number) => `0f8fad5b-d9cb-469f-a165-70867728950${n}`;
+    await s.write("い/.aiwriter/config.json", `{"workUid":"${uid(1)}"}\n`);
+    await s.write("ろ/.aiwriter/config.json", `{"workUid":"${uid(2)}"}\n`);
+    await s.write("は/.aiwriter/config.json", "{}\n");
+    const run = s.engine.exportWork;
+    s.engine.exportWork = async (id) => {
+      if (id === uid(2)) throw new Error("読めない");
+      return run(id);
+    };
+    expect(await s.send()).toMatchObject({ kind: "pushed" });
+    expect([s.engine.asked, s.now.checks]).toEqual([[uid(1)], 1]);
+    expect(s.sent.filter((path) => path.includes("/ime/"))).toEqual([`い/${MINE}`]);
+    expect(s.sent).toContain("ろ/.aiwriter/config.json");
+  });
+
   test("消えた話の確かめの窓を出しているあいだに公開したら、学習は送らず、原稿は送る", async () => {
     const s = await setup({ choice: "on" });
     await s.write("本文/第2話.txt", "新しい話\n");

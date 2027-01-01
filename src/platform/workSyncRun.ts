@@ -374,7 +374,7 @@ async function sendWorkNow(
     apiBase?: string;
     adopt?: (commit: string) => Promise<void>;
     /** 学習した文字変換の同期が入のときだけ渡す（`workPush.ts` の `prepareLearning`） */
-    prepareLearning?: (place: { dir: string; prefix: string; owner: string; repo: string }) => Promise<string | undefined>;
+    prepareLearning?: (place: { dir: string; prefixes: readonly string[]; owner: string; repo: string }) => Promise<readonly string[]>;
     /** 学習した文字変換の記録を消すだけ（`workPush.ts` の `removeLearning`） */
     removeLearning?: true;
   }
@@ -396,7 +396,7 @@ async function sendWorkNow(
     filter: prefix ? (path) => path.startsWith(prefix) : undefined,
     ...(deps.confirmMassDelete ? { confirmMassDelete: deps.confirmMassDelete } : {}),
     ...(deps.askDeleted ? { askDeleted: deps.askDeleted } : {}),
-    ...(prepareLearning ? { prepareLearning: () => prepareLearning({ dir, prefix, owner: target.owner, repo: target.repo }) } : {}),
+    ...(prepareLearning ? { prepareLearning: async () => prepareLearning({ dir, prefixes: prefix ? [prefix] : ["", ...[...(await libraryWorks(deps.fs, dir))].map((work) => `${work}/`)], owner: target.owner, repo: target.repo }) } : {}),
     ...(deps.removeLearning ? { removeLearning: true } : {}),
     fetcher: deps.fetcher,
     apiBase: deps.apiBase,

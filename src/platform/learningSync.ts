@@ -66,18 +66,39 @@ export async function learningStateOf(fs: GitFs, place: LearningPlace, token: st
   return repo === "private" && !(await uidAt(fs, place)) ? "no_uid" : repo;
 }
 
+/** 送る作品（書庫の同期では、中の作品の全部。`prefixes` は作品ごとの `prefix`） */
+export type LearningSend = Omit<LearningPlace, "prefix"> & { prefixes: readonly string[] };
+
 /**
- * 送る直前に、この端末の写しを作品のフォルダーへ書き直し、その道を返す。同期できない作品・学習がまだ無いときは undefined
- * （作品のフォルダーには何も書かない）
+ * 送る直前に、この端末の写しを作品のフォルダーへ書き直し、その道を返す（作品ごとに1つ）。同期できない作品・学習がまだ無い作品の分は無い
+ * （作品のフォルダーには何も書かない）。公開範囲はリポジトリに1つなので、1回だけ確かめる
  */
-export async function prepareLearning(fs: GitFs, place: LearningPlace, token: string, engine: LearningEngine, check: typeof checkLearningRepo = checkLearningRepo): Promise<string | undefined> {
-  const uid = await uidAt(fs, place);
-  if (!uid || !(await engine.canSync())) return undefined;
-  if ((await check({ owner: place.owner, repo: place.repo, token })) !== "private") return undefined;
+export async function prepareLearning(fs: GitFs, place: LearningSend, token: string, engine: LearningEngine, check: typeof checkLearningRepo = checkLearningRepo): Promise<string[]> {
+  const works: { prefix: string; uid: string }[] = [];
+  for (const prefix of place.prefixes) {
+    const uid = await uidAt(fs, { dir: place.dir, prefix });
+    if (uid) works.push({ prefix, uid });
+  }
+  if (works.length === 0 || !(await engine.canSync())) return [];
+  if ((await check({ owner: place.owner, repo: place.repo, token })) !== "private") return [];
+  const paths: string[] = [];
+  for (const { prefix, uid } of works) {
+    try {
+      const path = await writeOwnCopy(fs, place.dir, prefix, uid, engine);
+      if (path) paths.push(path);
+    } catch (error) {
+      // 1つの作品で失敗しても、ほかの作品の分は送る
+      noteFailure("学習した文字変換の同期（送信の準備）", error);
+    }
+  }
+  return paths;
+}
+
+async function writeOwnCopy(fs: GitFs, dir: string, prefix: string, uid: string, engine: LearningEngine): Promise<string | undefined> {
   const { device, text, lines } = await engine.exportWork(uid);
-  const path = learningPathOf(place.prefix, device);
+  const path = learningPathOf(prefix, device);
   if (!path) return undefined;
-  const at = `${place.dir}/${path}`;
+  const at = `${dir}/${path}`;
   // 学習がまだ無ければ、空の写しを増やさない。前に送った写しが在れば、消去のあとの中身にそろえる
   if (lines === 0 && !(await fs.promises.stat(at).then(() => true, () => false))) return undefined;
   const folder = at.slice(0, at.lastIndexOf("/"));

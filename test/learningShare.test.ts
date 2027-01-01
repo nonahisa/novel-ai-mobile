@@ -71,7 +71,7 @@ async function setup(files: Record<string, string> = { [STORY]: "一\n", ".aiwri
   const store = new GitFsFileStore(backend);
   const common = { fs, root: WORK, base: BASE, token: "tkn" };
   const sending = { author: githubIdentity("sakka", 1234), message: "書いた", fetcher: gh.fetch, apiBase: "https://api.test", adopt: copyCommit };
-  const push = (learningPath?: string) => pushWork({ fs, dir: DIR, owner: "sakka", repo: "toudai", branch: "main", token: "tkn", ...sending, ...(learningPath ? { prepareLearning: async () => learningPath } : {}) });
+  const push = (learningPath?: string) => pushWork({ fs, dir: DIR, owner: "sakka", repo: "toudai", branch: "main", token: "tkn", ...sending, ...(learningPath ? { prepareLearning: async () => [learningPath] } : {}) });
   const fetch = (extra: { fastForwardOnly?: boolean } = {}) => fetchWork({ ...common, store, storeDir: `works/${WORK}`, fetchHead, ...extra });
   const read = (path: string) => fs.promises.readFile(`${DIR}/${path}`, "utf8").catch(() => undefined);
   return { gh, fs, write, push, fetch, fetchHead, read, store, common, sending };
@@ -182,7 +182,7 @@ describe("送信", () => {
     const { gh, write, fs, sending } = await setup({ [STORY]: "一\n", ".gitignore": ".aiwriter/ime/\n" });
     await write(MINE, copy(ME));
     await write(STORY, "二\n");
-    expect(await pushWork({ fs, dir: DIR, owner: "sakka", repo: "toudai", branch: "main", token: "tkn", ...sending, prepareLearning: async () => MINE, touched: [MINE] })).toMatchObject({ kind: "pushed", adopted: true });
+    expect(await pushWork({ fs, dir: DIR, owner: "sakka", repo: "toudai", branch: "main", token: "tkn", ...sending, prepareLearning: async () => [MINE], touched: [MINE] })).toMatchObject({ kind: "pushed", adopted: true });
     expect(await gh.files()).toEqual({ [STORY]: "二\n", ".gitignore": ".aiwriter/ime/\n" });
   });
 

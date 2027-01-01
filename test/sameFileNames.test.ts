@@ -439,6 +439,65 @@ test.each(both)("自動の受信も引き下げの更新も、区別できない
   expect(result.failures).toMatchObject([{ kind: "same_names" }]);
 });
 
+test("途中で止まった受信のあとでも、2つの設定を訊かずに混ぜない", async () => {
+  const [a, b] = ["設定/が.json".normalize("NFC"), "設定/が.json".normalize("NFD")];
+  const { io, gh, fetch, stories, write } = await withGitHub("ios", { [a]: '{"b":2}', [b]: '{"a":1}', [OTHER]: "二話。\n" }, { [b]: '{"a":1}', [OTHER]: "二話。\n" });
+  // 両方とも消えた版を受信している途中で止まる（消したことは控えた）
+  await gh.commitFiles({ [a]: null, [b]: null, "設定/ん.json": '{"z":1}' });
+  await fetch();
+  const create = io.store.writeFile.bind(io.store);
+  io.store.writeFile = async (path, bytes, options) => {
+    if (path.includes("ん.json")) throw new Error("止まった");
+    return create(path, bytes, options);
+  };
+  await expect(integrateIncoming(io)).rejects.toThrow("止まった");
+  io.store.writeFile = create;
+  await write(a, '{"a":1,"x":9}');
+  await gh.commitFiles({ [a]: '{"b":2}' });
+  await fetch();
+  expect((await integrateIncoming(io)).kind).toBe("conflicts");
+  expect(await stories()).toContain('{"a":1,"x":9}');
+});
+
+test("3つの名前のうち1つだけを GitHub で直した：残る2つの中身が違えば、何も動かさずに止める", async () => {
+  const [a, b, c] = ["本文/Ep1.txt", "本文/ep1.txt", "本文/EP1.txt"];
+  for (const draft of [undefined, "書きかけ\n"]) {
+    const { io, gh, fetch, stories, write } = await withGitHub("simulator", { [a]: "一\n", [b]: "二\n", [c]: "三\n" }, { [a]: "一\n" });
+    if (draft) await write(a, draft);
+    await gh.commitFiles({ [a]: null, "本文/別名.txt": "一\n" });
+    await fetch();
+    expect((await integrateIncoming(io)).kind).toBe("same_names");
+    expect(await stories()).toEqual([draft ?? "一\n"]);
+  }
+});
+
+test("追記だけの台帳は、どちらに書き足したか分からなくても訊かず、両方の行を残す", async () => {
+  const [a, b] = ["がけ/.aiwriter/proposals/proposals.jsonl".normalize("NFC"), "がけ/.aiwriter/proposals/proposals.jsonl".normalize("NFD")];
+  const { io, gh, fetch, text, write } = await withGitHub("ios", { [a]: '{"id":"a"}\n', [b]: '{"id":"b"}\n' }, { [a]: '{"id":"a"}\n' });
+  await write(a, '{"id":"a"}\n{"id":"c"}\n');
+  await gh.commitFiles({ [a]: null });
+  await fetch();
+  expect((await integrateIncoming(io)).kind).toBe("integrated");
+  for (const id of ["a", "b", "c"]) expect(await text(b)).toContain(`{"id":"${id}"}`);
+});
+
+test("濁点を分けた名前の話でも、［両方残す］の別ファイルの名前は、在る名前を避ける", async () => {
+  const { io, gh, fetch, stories, write } = await withGitHub("ios", { [NFD]: "一話。\n" }, { [NFD]: "一話。\n" });
+  // 本物の置き場（`capacitorFileStore.ts`）は、一覧を1字の形にそろえて返す
+  const list = io.store.listFiles.bind(io.store);
+  io.store.listFiles = async (path) => (await list(path)).map((name) => name.normalize("NFC"));
+  const now = new Date("2027-01-02T00:00:00Z");
+  for (const n of [1, 2]) {
+    await write(NFD, `こちら${n}\n`);
+    await gh.commitFiles({ [NFD]: `あちら${n}\n` });
+    await fetch();
+    const material = (await readConflict({ ...io, path: NFD }))!;
+    expect(await applyConflictChoice({ ...io, material, choice: "both", now })).toMatchObject({ ok: true });
+    expect((await integrateIncoming(io)).kind).toBe("integrated");
+  }
+  expect(await stories()).toEqual(["こちら2\n", "あちら1\n", "あちら2\n"].sort());
+});
+
 test("知らせは、どの話かと次の操作を言う", () => {
   const paths = [NFC, NFD];
   expect(outcomeText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。端末の話はそのままです。パソコンか GitHub で、片方を別の名前に変更してから、もう一度お試しください");

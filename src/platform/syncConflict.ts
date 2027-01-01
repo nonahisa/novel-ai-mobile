@@ -248,7 +248,9 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
   const absent = new Set<string>();
   /** 残る名前 → 古い名前のときの中身（分かれる前） */
   const before = new Map<string, (string | null)[]>();
-  const clashing = key ? clashingNames(theirsFiles, key, (path) => theirsChanged.has(path)) : [];
+  // 変わった名前そのものでなく、同じファイルになる名前が変わった組も見る（3つのうち1つだけを直した回に、残る2つの違いを見落とさない）
+  const changedKeys = new Set(key ? [...theirsChanged].map(key) : []);
+  const clashing = key ? clashingNames(theirsFiles, key, (path) => changedKeys.has(key(path))) : [];
   if (key) {
     const names = new Set([...baseFiles.keys(), ...theirsFiles.keys(), ...theirsChanged]);
     for (const group of sameFileGroups(names, key).values()) {
@@ -282,8 +284,9 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
       entries.push({ path, kind: o === t ? "same" : "theirs_only", base: o, ours: o, theirs: t });
       continue;
     }
-    const taken = o === null ? undefined : received.get(path);
     const old = before.get(path);
+    // 同じファイルになる名前の組では、「消した」という控えは端末のファイルの中身を言わない（もう片方の名前の中身かもしれない）ので、使わない
+    const taken = o === null || (old !== undefined && received.get(path) === null) ? undefined : received.get(path);
     // 古い名前のときの中身のままなら、こちらでは直していない
     const untouched = old !== undefined && o !== null && old.includes(o) ? o : undefined;
     // 前に同期した版に、中身の違う2つが並んでいた：端末の1つだけのファイルを、どちらから書いた・どちらを消したのかは決められない。
@@ -297,7 +300,7 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
     const entry: IncomingEntry = { path, kind, base: b, ours: o, theirs: t };
     const chosen = record?.theirs === theirs ? record.entries[path] : undefined;
     if (kind === "conflict" && chosen && chosen.ours === o) entry.decision = chosen.choice;
-    if (kind === "conflict" && !entry.decision && !unsure) {
+    if (kind === "conflict" && !entry.decision && (!unsure || isAppendOnlyPath(path))) {
       const merged = await mergeableLedger(fs, dir, entry, base, theirs);
       if (merged !== undefined) {
         entry.decision = "merge";
@@ -830,7 +833,8 @@ export async function applyConflictChoice(
     const folder = dirname(storePath);
     let existing = new Set<string>();
     try {
-      existing = new Set(await store.listFiles(folder));
+      // 一覧は1字の形、`material.path` は2字の形のことがある（iPhone・iPad）。どちらの書き方でも、在る名前に気づくように
+      existing = new Set((await store.listFiles(folder)).flatMap((name) => [name, name.normalize("NFC"), name.normalize("NFD")]));
     } catch {
       // 読めなくても止めない。作るのは「無いときだけ」なので、在るファイルは潰さない
     }

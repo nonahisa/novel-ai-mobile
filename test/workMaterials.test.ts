@@ -64,8 +64,10 @@ describe("設定資料（E）を見る形にして読む（読むだけ）", () 
     expect(findMaterial(materials, "character", "char_013_乙.json")!.summary).toBe("スマホで足した");
     // 番号で引く画面へ、使われていないほうからは行けない
     const html = renderMaterialDetail(items[1]!, "灯台守_確認用");
-    expect(html).toContain("「丙」と番号（char_013）が同じです");
-    expect(html).toContain("ここでは見るだけです");
+    expect(html).toContain("「丙」と番号が同じなので、いまは見るだけです。");
+    expect(html).not.toContain("materialSameId");
+    expect(renderMaterialDetail(items[1]!, "灯台守_確認用", true)).toContain(`${encodeURIComponent("char_013_乙.json")}/sameId`);
+    expect(renderMaterialDetail(items[2]!, "灯台守_確認用", true)).not.toContain("materialSameId");
     expect(html).not.toContain("materialEdit");
     expect(html).not.toContain("materialEnrich");
     expect(renderMaterialDetail(items[0]!, "灯台守_確認用")).toContain("materialEdit");

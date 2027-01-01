@@ -217,7 +217,13 @@ test("サブタイトル案を押して［名前を変える］と答えると�
   await page.locator(".synopsis-subtitle", { hasText: "霧の朝" }).click();
   await expect(page.locator(".dialog-message")).toContainText("「第5話.txt」を「第5話_霧の朝.txt」にします");
   await expect(page.locator("[data-answer=\"yes\"]")).toHaveText("名前の変更");
-  await page.locator('[data-answer="yes"]').click();
+  // 変え終わるまでは画面を覆う（前の名前のまま話を開かせない）
+  const cover = await page.evaluate(async () => {
+    document.querySelector<HTMLElement>('[data-answer="yes"]')!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return document.querySelector(".dialog-backdrop")?.textContent;
+  });
+  expect(cover).toBe("名前を変更しています…");
   await expect(page.locator(".synopsis-renamed")).toHaveText("ファイル名を「第5話_霧の朝.txt」にしました");
   await expect(page.locator(".synopsis-subtitle", { hasText: "姉の手紙" })).toBeDisabled();
   expect(await readFakeFile(page, episode)).toBeUndefined();

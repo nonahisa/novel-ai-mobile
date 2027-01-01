@@ -77,9 +77,17 @@ export function openHeadingMenu(button: HTMLElement, on: ReadonlySet<NoteFormatR
   menu.setAttribute("aria-label", "見出し");
   menu.innerHTML = NOTE_HEADINGS.map((item) => `<button type="button" role="menuitemradio" data-heading="${item.id}" aria-checked="${on.has(item.id)}">${item.label}</button>`).join("");
   document.body.appendChild(menu);
-  const at = button.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(at.left, innerWidth - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${Math.max(8, at.top - menu.offsetHeight - 8)}px`;
+  // キーボードの出入りや端末の回転で帯が動いても、閉じずにボタンの上へ付いていく（大きさが変わったら閉じる形では、iOS でキーボードが動いた拍子に選べなかった）
+  let frame = 0;
+  const place = () => {
+    const at = button.getBoundingClientRect();
+    const left = `${Math.max(8, Math.min(at.left, innerWidth - menu.offsetWidth - 8))}px`;
+    const top = `${Math.max((window.visualViewport?.offsetTop ?? 0) + 8, at.top - menu.offsetHeight - 8)}px`;
+    if (menu.style.left !== left) menu.style.left = left;
+    if (menu.style.top !== top) menu.style.top = top;
+    frame = requestAnimationFrame(place);
+  };
+  place();
   const onOutside = (event: Event) => {
     if (!menu.contains(event.target as Node) && !button.contains(event.target as Node)) close();
   };
@@ -89,12 +97,11 @@ export function openHeadingMenu(button: HTMLElement, on: ReadonlySet<NoteFormatR
   const close = () => {
     document.removeEventListener("pointerdown", onOutside, true);
     document.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("resize", close);
+    cancelAnimationFrame(frame);
     menu.remove();
   };
   document.addEventListener("pointerdown", onOutside, true);
   document.addEventListener("keydown", onKey, true);
-  window.addEventListener("resize", close);
   menu.addEventListener("close", close);
   menu.addEventListener("pointerdown", (event) => event.preventDefault());
   menu.addEventListener("click", (event) => {

@@ -64,6 +64,29 @@ test("［見出し］は一覧から大・小を選び、付いている物に�
   expect(await text(page)).toBe("用意xした物\n本文\n題\n");
 });
 
+test("ボタンを押すと焦点が外れる端末（iOS）でも、［見出し］の一覧が残って選べ、続けて打てる", async ({ page }) => {
+  await open(page, "用意した物\n本文\n");
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: size.width, height: size.height - 260 });
+  // iOS の形：押し終わりに欄の焦点が外れる（click はそのあと）
+  await page.evaluate(() => document.addEventListener("pointerup", () => (document.activeElement as HTMLElement | null)?.blur(), true));
+  await select(page, 0, 2);
+  await press(page, "heading");
+  await expect(page.locator("#msEditor")).toBeFocused();
+  // キーボードの出入りで画面の大きさが変わっても閉じず、ボタンの上へ付いていく
+  await page.setViewportSize(size);
+  await page.waitForTimeout(200);
+  const menu = (await page.locator(".note-heading-menu").boundingBox())!;
+  const button = (await note(page, "heading").boundingBox())!;
+  expect(Math.abs(menu.y + menu.height + 8 - button.y)).toBeLessThan(2);
+  await page.getByRole("menuitemradio", { name: "小見出し" }).click();
+  expect(await text(page)).toBe("### 用意した物\n本文\n");
+  await expect(page.locator(".note-heading-menu")).toHaveCount(0);
+  await expect(page.locator("#msEditor")).toBeFocused();
+  await page.keyboard.type("x");
+  expect(await text(page)).toBe("### 用意xした物\n本文\n");
+});
+
 test("選んで［太字］［取り消し線］、行に［箇条書き］［番号つき］［引用］。もう一度押すと外れ、［取り消し］で戻る", async ({ page }) => {
   await open(page, "紙の灯台を作る\n");
   await select(page, 0, 0, 4);

@@ -1918,6 +1918,11 @@ export function mountEpisodeScreen(
     writingAtToolPress = false;
     const note = (event.target as HTMLElement).closest<HTMLElement>("[data-note]")?.dataset.note as NoteToolId | undefined;
     closeHeadingMenu?.();
+    // 戻すのは、押した操作のうちに（あとからではキーボードが出ない）。右傍線の面の変換中は、確定を待ってから `settleTyping` が戻す。ルビの読みを訊く窓が焦点を持っているなら触らない
+    const keepWriting = (target: WritingPane) => {
+      const active = document.activeElement;
+      if (writing && (active === null || active === document.body || strip.contains(active))) target.refocus?.();
+    };
     if (id === "consult") startConsult(consultButton()?.classList.contains("off") ?? false);
     else if (note === "heading" && pane) {
       const target = pane;
@@ -1925,12 +1930,12 @@ export function mountEpisodeScreen(
         void runNoteFormat(action, target);
         if (writing && !host.contains(document.activeElement)) target.refocus?.();
       });
+      // iOS はボタンを押しただけで欄の焦点が外れる。選ぶのを待つあいだも、キーボードを出したままにする
+      keepWriting(target);
     } else if ((id || note) && pane) {
       if (id) void runTool(id, pane);
       else if (note && note !== "heading") void runNoteFormat(note, pane);
-      // 戻すのは、押した操作のうちに（あとからではキーボードが出ない）。右傍線の面の変換中は、確定を待ってから `settleTyping` が戻す。ルビの読みを訊く窓が焦点を持っているなら触らない
-      const active = document.activeElement;
-      if (writing && (active === null || active === document.body || strip.contains(active))) pane.refocus?.();
+      keepWriting(pane);
     }
   });
   /*

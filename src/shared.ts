@@ -602,3 +602,28 @@ export { emptyCharacter } from "novel-ai-assistant/src/models/character";
 export { normalizeName as normalizeCharacterName } from "novel-ai-assistant/src/core/characterMerge";
 export { isFatalProviderFailure } from "novel-ai-assistant/src/ai/types";
 export { describeSharedFirstPersonNotices, findSharedFirstPersonNotices } from "novel-ai-assistant/src/core/sharedFirstPersonNotice";
+export {
+  DUPLICATE_ID_FOLDERS,
+  DUPLICATE_ID_SINGLE_FILES,
+  filesBlockingRepair,
+  findDuplicateIds,
+  findIdReferences,
+  firstMadeMember,
+  groupKey,
+  likelySameRecord,
+  memberByRecordedName,
+  mentionsId,
+  parseRepairNote,
+  planDuplicateIdRepair,
+  resumeNotedRepair,
+  sameNameElsewhere,
+  unreadableDuplicates,
+  type DuplicateIdFile,
+  type DuplicateIdGroup,
+  type DuplicateIdMember,
+  type DuplicateIdPlan,
+  type DuplicateIdRepairNote,
+  type IdReference,
+  type NotedGroup,
+  type PlannedChange,
+} from "novel-ai-assistant/src/core/duplicateIds";

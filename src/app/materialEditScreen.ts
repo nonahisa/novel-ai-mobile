@@ -66,6 +66,9 @@ export function currentValues(container: HTMLElement): Record<string, string> {
   return values;
 }
 
+/** 保存しているあいだに打った字が在るときの知らせ。画面は閉じない */
+export const LATE_TYPING_NOTICE = "ここまでを保存しました。保存しているあいだに打った字は、まだ保存していません。もう一度［保存］を押してください。";
+
 export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): { isDirty: () => boolean; destroy: () => void } {
   screen.innerHTML = `${renderAppBar("資料を直す", { back: true })}<div class="enrich" id="editSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#editSlot")!;
@@ -79,13 +82,15 @@ export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): 
   };
   void (async () => {
     if (!isEnrichKind(deps.kind)) return fail("この種類の資料は、ここでは直せません");
+    const kind = deps.kind;
     let file: RecordFile | undefined;
-    let settingsDir: string;
+    let settingsDir = "";
+    let narratorField = false;
     try {
       settingsDir = (await readWorkLayout(deps.store, deps.root)).settings;
-      file = await readRecordFile(deps.store, settingsDir, deps.kind, deps.id);
+      file = await readRecordFile(deps.store, settingsDir, kind, deps.id);
       // 人物は「地の文の語り手」の欄を出すかを先に決める（一人称の作品か、印のある作品だけ。`narratorField.ts`）
-      const narratorField = file?.kind === "character" ? await narratorFieldShownFor(deps.store, deps.root, settingsDir) : false;
+      narratorField = file?.kind === "character" ? await narratorFieldShownFor(deps.store, deps.root, settingsDir) : false;
       if (file) fields = await editFieldsOf(deps.store, settingsDir, file, { narratorField });
     } catch (error) {
       return fail(error instanceof Error ? error.message : String(error));
@@ -96,13 +101,14 @@ export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): 
     if (title) title.textContent = `直す：${file.record.name}`;
     slot.removeAttribute("aria-busy");
     slot.innerHTML = renderEditForm(fields);
-    const target = file;
+    let target = file;
     const save = slot.querySelector<HTMLButtonElement>("#editSave")!;
     const progress = slot.querySelector<HTMLElement>("#editProgress")!;
     slot.querySelector<HTMLButtonElement>("#editCancel")!.addEventListener("click", () => deps.done());
     save.addEventListener("click", () => {
       void (async () => {
-        const changed = changedValues(fields, currentValues(slot));
+        const pressed = currentValues(slot);
+        const changed = changedValues(fields, pressed);
         if (Object.keys(changed).length === 0) return deps.toast("変えた欄がありません");
         save.disabled = true;
         let result;
@@ -115,6 +121,25 @@ export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): 
         if (!result.ok) {
           save.disabled = false;
           progress.textContent = result.notice;
+          return;
+        }
+        // **書いているあいだに打った字が在れば、画面を閉じない**（閉じると、訊かれずに消えた。2027-01-01）。書いた資料を
+        // 読み直して新しい元にし、打った字はその場に残して、もう一度［保存］を押してもらう
+        const typedLate = () => {
+          const shown = currentValues(slot);
+          return Object.keys(shown).some((key) => shown[key] !== pressed[key]);
+        };
+        if (typedLate()) {
+          fields = fields.map((field) => ({ ...field, value: pressed[field.key] ?? field.value }));
+          try {
+            const written = await readRecordFile(deps.store, settingsDir, kind, deps.id);
+            if (written) target = written;
+          } catch {
+            /* 読み直せなければ元のまま。次の［保存］が、ファイルが変わっていると言って止まる（字は画面に残る） */
+          }
+          if (!deps.stillHere()) return;
+          save.disabled = false;
+          progress.textContent = LATE_TYPING_NOTICE;
           return;
         }
         saved = true;

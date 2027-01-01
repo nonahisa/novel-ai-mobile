@@ -464,3 +464,27 @@ test("原稿の札 →［資料を開く］→［直す］で紹介を書き換�
   await expect(page.locator("#termSheet")).toContainText("岬で灯を守る姉");
   await expect(page.locator("#termSheet")).not.toContainText("灯台に住む姉");
 });
+
+test("資料を直す：［保存］を押してから書き終わるまでに打った字は、消えずに画面に残り、もう一度［保存］で入る", async ({ page }) => {
+  await openWithWorks(page, `#/materials/${encodeURIComponent("灯台守_確認用")}/character/char_001/edit`, MATERIALS);
+  const field = (key: string) => page.locator(`.edit-field[data-key="${key}"] .edit-input`);
+  await field("summary").fill("岬で灯を守る姉");
+  // 押したすぐあと（書いているさいちゅう）に、同じ欄とほかの欄へ打つ
+  await page.evaluate(() => {
+    const input = (key: string) => document.querySelector<HTMLInputElement>(`.edit-field[data-key="${key}"] .edit-input`)!;
+    const type = (key: string, text: string) => {
+      input(key).value += text;
+      input(key).dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    document.querySelector<HTMLButtonElement>("#editSave")!.click();
+    type("summary", "。手紙を待つ");
+    type("personality", "辛抱強い");
+  });
+  await expect(page.locator("#editProgress")).toContainText("保存しているあいだに打った字は、まだ保存していません");
+  await expect(page).toHaveURL(/char_001\/edit$/);
+  await expect(field("summary")).toHaveValue("岬で灯を守る姉。手紙を待つ");
+  await page.locator("#editSave").click();
+  await expect(page).toHaveURL(/char_001$/);
+  await expect(page.locator(".materials-detail")).toContainText("岬で灯を守る姉。手紙を待つ");
+  await expect(page.locator(".materials-detail")).toContainText("辛抱強い");
+});

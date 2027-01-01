@@ -260,7 +260,8 @@ export function mountEditContextPane(
       keeper.reset();
       render();
     },
-    focus: () => element.focus(),
+    // 送らずに当てる：ふつうに当てると、Chromium は欄を文の頭まで送る（離れた所を長押しすると、話の頭へ飛んだ。T0001）
+    focus: () => element.focus({ preventScroll: true }),
     destroy() {
       element.removeEventListener("keydown", onKeyDown);
       element.removeEventListener("pointerdown", onPointerDown);

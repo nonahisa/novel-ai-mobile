@@ -740,6 +740,8 @@ function mountRightLinePane(
       onChange(edit.text, "other");
     },
     placeCaret(offset) {
+      // この欄はブラウザが送ってくれないので、行き先の行をこちらで見せる（付箋・指摘を押しても、その行が出なかった）
+      showKeepAnchor(element, paneMeasure(element), { offset, place: "caret" });
       pane.setTextAt(pane.getText(), offset);
       pane.focus();
     },

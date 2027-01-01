@@ -376,3 +376,14 @@ it("似ている度合いは、行の重なりで数える", () => {
   expect(likeness("一\n一", "一")).toBe(0.5);
   expect(likeness("", "")).toBe(0);
 });
+
+it("学習した文字変換の写しは、無くなっていても戻さず、訊かない（元はエンジンの記録にある）", async () => {
+  const { fs, put, lose, rescue, read } = await setup();
+  const path = ".aiwriter/ime/0123456789abcdef.jsonl";
+  await put(`${REPO}/${path}`, "{}\n");
+  await git.add({ fs, dir: DIR, filepath: path });
+  await git.commit({ fs, dir: DIR, message: "写し", author });
+  await lose(path, "{}\n");
+  expect(await rescue({ ask: async () => Promise.reject(new Error("訊かない")) })).toEqual({ restored: [], unsure: [] });
+  expect(await read(path)).toBeUndefined();
+});

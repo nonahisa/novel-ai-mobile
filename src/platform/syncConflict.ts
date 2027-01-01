@@ -18,6 +18,7 @@ import { isSettingsJsonPath, mergeSettingsTexts } from "./settingsMerge";
 import { clearReceived, forgetReceived, readReceived, receivedRecorder } from "./receivedNote";
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
 import { collectChanges } from "./workPush";
+import { isLearningPath } from "./learningShare";
 
 /**
  * 同期の食い違いの扱い（設計書 6章「競合したら、両方とも残す」。決まりは共通設計書 2.8・本体の設計書 5.5.4）。
@@ -240,6 +241,11 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
   for (const path of [...theirsChanged].sort()) {
     const t = theirsFiles.get(path) ?? null;
     const o = await worktreeOid(fs, dir, path);
+    // 学習の写しは作者に選ばせない。いつもあちらの中身にする（元はエンジンの記録にあり、次に送るとき書き直す）
+    if (isLearningPath(path)) {
+      entries.push({ path, kind: o === t ? "same" : "theirs_only", base: o, ours: o, theirs: t });
+      continue;
+    }
     const taken = o === null ? undefined : received.get(path);
     const b = taken === undefined ? (baseFiles.get(path) ?? null) : taken;
     // 「こちらだけ」は、受け取ったあとにこちらで直した物だけ（ここに来るのは、あちらが HEAD から変えた道か、受け取り終えた道）
@@ -397,18 +403,27 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
     for (const entry of [...incoming.filter((item) => !late(item.path)), ...incoming.filter((item) => late(item.path))]) {
       // 書く直前にもう一度読む（分けたあとに打った字を潰さない）。照らしたバイト列のハッシュを添え、置き場が置く直前にも照らす
       const storePath = joinStorePath(storeDir, entry.path);
+      // 学習の写しは、こちらで書き換わっていても止めない（原稿の受信を巻き込まない。次に送るとき、元の記録から書き直す）
+      const skippable = isLearningPath(entry.path);
       let expectedHash: string | undefined;
       if (entry.base === null) {
-        if ((await worktreeOid(fs, dir, entry.path).catch(() => undefined)) !== null) return { kind: "changed_meanwhile", path: entry.path };
+        if ((await worktreeOid(fs, dir, entry.path).catch(() => undefined)) !== null) {
+          if (skippable) continue;
+          return { kind: "changed_meanwhile", path: entry.path };
+        }
       } else {
         let now: Uint8Array;
         try {
           now = await store.readFile(storePath);
         } catch (error) {
+          if (error instanceof FileNotFoundError && skippable) continue;
           if (error instanceof FileNotFoundError) return { kind: "changed_meanwhile", path: entry.path };
           throw error;
         }
-        if ((await git.hashBlob({ object: now })).oid !== entry.base) return { kind: "changed_meanwhile", path: entry.path };
+        if ((await git.hashBlob({ object: now })).oid !== entry.base) {
+          if (skippable) continue;
+          return { kind: "changed_meanwhile", path: entry.path };
+        }
         expectedHash = hashBytes(now);
       }
       if (isReceivable(entry.path)) await received.forget(entry.path);
@@ -428,7 +443,9 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
           }
         }
       } catch (error) {
-        if (error instanceof FileChangedError || error instanceof FileNotFoundError) return { kind: "changed_meanwhile", path: entry.path };
+        const changed = error instanceof FileChangedError || error instanceof FileNotFoundError;
+        if (changed && skippable) continue;
+        if (changed) return { kind: "changed_meanwhile", path: entry.path };
         throw error;
       }
       taken.push(entry.path);

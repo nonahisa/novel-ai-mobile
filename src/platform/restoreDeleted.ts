@@ -7,6 +7,7 @@ import { forgetReceived } from "./receivedNote";
 import type { RescueResult } from "./rescueLost";
 import { readTouched } from "./touchedPaths";
 import { isRecoveryPath } from "./workPush";
+import { isLearningPath } from "./learningShare";
 
 /**
  * **この端末から無くなったファイルを、前に同期したときの中身で戻す**（引継ぎ書 366章。2026-12-24 作者の答え「窓と同期の画面の両方」）。
@@ -42,7 +43,7 @@ export async function listDeleted({ store, fs, root, base = "" }: Where): Promis
   } catch {
     return [];
   }
-  const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => path.startsWith(inside) && !isRecoveryPath(path));
+  const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => path.startsWith(inside) && !isRecoveryPath(path) && !isLearningPath(path));
   const folders = new Map<string, string[]>();
   for (const path of before) {
     const folder = dirname(joinStorePath(repo, path));

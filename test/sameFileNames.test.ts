@@ -536,6 +536,111 @@ test("濁点を分けた名前の話でも、［両方残す］の別ファイ�
   expect(await stories()).toEqual(["こちら2\n", "あちら1\n", "あちら2\n"].sort());
 });
 
+/** アプリの置き場は、消した物を控える（控えの在る物は、消した数が少なければ訊かずに送る） */
+const recordDeletes = (env: Awaited<ReturnType<typeof withGitHub>>): void => {
+  const remove = env.io.store.deleteFile.bind(env.io.store);
+  env.io.store.deleteFile = async (path, options) => {
+    await remove(path, options);
+    await noteDeleted(env.fs, DIR, path.slice(WORK.length + 1));
+  };
+};
+const MANY: Files = Object.fromEntries([2, 3, 4, 5].map((n) => [`本文/第${n}話.txt`, `${n}話。\n`]));
+
+test.each(both)("話の多い作品でも、片方が消された受信と次の送信で、残る話が端末からも GitHub からも消えない（%s）", async (_name, kind, gone, left) => {
+  const files: Files = { [gone]: "一話。\n", [left]: "一話。\n", ...MANY };
+  const env = await withGitHub(kind, files, files);
+  recordDeletes(env);
+  await env.gh.commitFiles({ [gone]: null });
+  await env.fetch();
+  expect((await integrateIncoming(env.io)).kind).toBe("integrated");
+  expect(await env.stories()).toContain("一話。\n");
+  expect((await env.send()).kind).toBe("nothing_to_push");
+  expect(Object.keys(await env.gh.files()).sort()).toEqual([left, ...Object.keys(MANY)].sort());
+  expect(env.asked()).toBe(0);
+});
+
+describe.each(both)("2つ並んでいない作品へ、同じファイルになる名前の話が新しく届く：%s", (_name, kind, mine, added) => {
+  test.each(["そのまま", "書き足す", "消す"] as const)("端末は「%s」：端末の話も GitHub の話も変えずに止まり、選んでも選ばなくても消えない。GitHub で名前を変更すれば、どの話も残る", async (here) => {
+    const env = await withGitHub(kind, { [mine]: "一話。\n", ...MANY }, { [mine]: "一話。\n", ...MANY });
+    const { io, gh, fetch, send, write, stories, text } = env;
+    recordDeletes(env);
+    const draft = "一話。\n書き足し\n";
+    if (here === "書き足す") await write(mine, draft);
+    if (here === "消す") await io.store.deleteFile(`${WORK}/${mine}`, {});
+    await gh.commitFiles({ [added]: "届いた話。\n" });
+    await fetch();
+    const before = await stories();
+    const remote = await gh.files();
+    expect((await integrateIncoming(io)).kind).toBe("same_names");
+    // 競合の画面を開いても、どれも選べない（選ばずに閉じても同じ）
+    for (const { path } of (await planIncoming(io)).undecided) {
+      const material = (await readConflict({ ...io, path }))!;
+      for (const choice of material.choices) expect(await applyConflictChoice({ ...io, material, choice })).toMatchObject({ ok: false, reason: "not_offered" });
+    }
+    expect(await stories()).toEqual(before);
+    // 次の送信：GitHub が先へ進んでいるので、何も送らない
+    expect(["behind", "nothing_to_push"]).toContain((await send([mine])).kind);
+    expect(await gh.files()).toEqual(remote);
+
+    await gh.commitFiles({ [added]: null, "本文/別名.txt": "届いた話。\n" });
+    await fetch();
+    expect((await integrateIncoming(io)).kind).toBe("integrated");
+    expect((await send([mine])).kind).toBe(here === "そのまま" ? "nothing_to_push" : "pushed");
+    const left = Object.values(await gh.files());
+    expect(left).toContain("届いた話。\n");
+    if (here === "消す") expect(await text(mine)).toBeUndefined();
+    else expect(left).toContain(here === "書き足す" ? draft : "一話。\n");
+  });
+
+  test("端末の話が、まだ GitHub に無い：1つの競合として訊き、閉じても何も変わらず、選んだとおりに残る", async () => {
+    for (const choice of ["none", "ours", "theirs", "both"] as const) {
+      const env = await withGitHub(kind, MANY, MANY);
+      recordDeletes(env);
+      await env.write(mine, "端末の話。\n");
+      await env.gh.commitFiles({ [added]: "届いた話。\n" });
+      await env.fetch();
+      const result = await integrateIncoming(env.io);
+      expect(result.kind).toBe("conflicts");
+      expect(result.kind === "conflicts" && result.plan.undecided.map((entry) => entry.path)).toEqual([added]);
+      if (choice === "none") {
+        expect((await env.send([mine])).kind).toBe("behind");
+        expect(await env.stories()).toContain("端末の話。\n");
+        continue;
+      }
+      const material = (await readConflict({ ...env.io, path: added }))!;
+      expect(await applyConflictChoice({ ...env.io, material, choice })).toMatchObject({ ok: true });
+      expect((await integrateIncoming(env.io)).kind).toBe("integrated");
+      expect((await env.send([mine])).kind).toBe(choice === "theirs" ? "nothing_to_push" : "pushed");
+      const left = Object.values(await env.gh.files());
+      if (choice !== "ours") expect(left).toContain("届いた話。\n");
+      if (choice !== "theirs") expect(left).toContain("端末の話。\n");
+      expect(left).toHaveLength(choice === "both" ? 6 : 5);
+      expect(env.asked()).toBe(0);
+    }
+  });
+
+  test("両方で直した話の名前が、書き方だけ替わって届く：「消した」とは言わず、どれを選んでも選んだとおりに残る", async () => {
+    for (const choice of ["ours", "theirs", "both"] as const) {
+      const env = await withGitHub(kind, { [mine]: "一話。\n", ...MANY }, { [mine]: "一話。\n", ...MANY });
+      recordDeletes(env);
+      await env.write(mine, "こちらの直し。\n");
+      await env.gh.commitFiles({ [mine]: null, [added]: "あちらの直し。\n" });
+      await env.fetch();
+      expect((await planIncoming(env.io)).undecided.map((entry) => entry.path)).toEqual([added]);
+      const material = (await readConflict({ ...env.io, path: added }))!;
+      expect([material.ours.exists, material.theirs.exists, material.choices.length]).toEqual([true, true, 3]);
+      expect(await applyConflictChoice({ ...env.io, material, choice })).toMatchObject({ ok: true });
+      expect((await integrateIncoming(env.io)).kind).toBe("integrated");
+      expect((await env.send([mine])).kind).toBe(choice === "theirs" ? "nothing_to_push" : "pushed");
+      const left = Object.values(await env.gh.files());
+      if (choice !== "ours") expect(left).toContain("あちらの直し。\n");
+      if (choice !== "theirs") expect(left).toContain("こちらの直し。\n");
+      expect(left).toHaveLength(choice === "both" ? 6 : 5);
+      expect(env.asked()).toBe(0);
+    }
+  });
+});
+
 test("知らせは、どの話かと次の操作を言う", () => {
   const paths = [NFC, NFD];
   expect(outcomeText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。端末の話はそのままです。パソコンか GitHub で、片方を別の名前に変更してから、もう一度お試しください");

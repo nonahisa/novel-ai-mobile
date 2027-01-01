@@ -500,7 +500,7 @@ test("資料を直す：［保存］を押してから書き終わるまでに�
   // ここでアプリが落ちても、まだ保存していない分は欄へ戻る
   await page.reload();
   await expect(field("summary")).toHaveValue("岬で灯を守る姉。手紙を待つ");
-  await expect(field("personality")).toHaveValue("辛抱強い");
+  await expect(field("personality")).toHaveValue("静か辛抱強い");
   await expect(page.locator("#editStale")).toHaveCount(0);
   await page.locator("#editSave").click();
   await expect(page).toHaveURL(/char_001$/);

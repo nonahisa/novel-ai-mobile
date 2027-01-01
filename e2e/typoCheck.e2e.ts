@@ -147,7 +147,7 @@ test.describe("誤字脱字", () => {
     await expect(page.locator(".note-sheet h2")).toHaveText("AI で見る・第1話 手紙");
   });
 
-  test("推敲（2026-11-18）：［提案］の頭から走らせ、観点と説明つきの指摘が並び、採ると本文が直る。誤字脱字の指摘は残る", async ({ page }) => {
+  test("推敲（2026-11-18）：［提案］の頭から走らせ、観点と説明つきの指摘が並び、走らせても誤字脱字の指摘は残る。採ると本文が直り、同じ所の誤字脱字の指摘も並ばなくなる", async ({ page }) => {
     const prompts: string[] = [];
     await page.route("https://api.anthropic.com/v1/messages", (route) => {
       if (route.request().method() === "OPTIONS") return route.fulfill({ headers: CORS });
@@ -186,8 +186,8 @@ test.describe("誤字脱字", () => {
     await pressOnNote(page, proofreadItem, "[data-accept]");
     await expect(page.locator("#toast")).toHaveText("本文を直しました");
     expect(await readFakeFile(page, FIRST)).toBe("姉から手紙が届いた。\n");
-    // 誤字脱字の指摘は消えずに残る（本文が直ったので、採ろうとすると外れる）
-    await expect(page.locator('.proposal[data-kind="typo"]')).toHaveCount(1);
+    // 同じ所の誤字脱字の指摘は、本文がもう直っているので並ばない（T0003。前は残り、採ろうとすると外れた）
+    await expect(page.locator('.proposal[data-kind="typo"]')).toHaveCount(0);
   });
 
   test("何話かまとめて（2026-11-18 母艦の順 C）：［話を選ぶ］で話を選び、選んだ話ごとに見て［提案］へ。競合の話は選べない", async ({ page }) => {

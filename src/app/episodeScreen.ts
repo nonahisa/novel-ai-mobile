@@ -48,6 +48,7 @@ import { readSeriesTerms, readWorkTerms } from "../platform/workTerms";
 import { termAtFrom, termFinderFrom, termOnCharFrom, termTagLabel } from "./termHighlight";
 import { charFromPoint, readCharBoxes } from "./tapCaret";
 import { readProposals, withoutProposal, writeProposals } from "./typoProposals";
+import { withoutFixed } from "./fixedByHand";
 import { mergeNoteRows, renderNoteBoard } from "./noteBoard";
 import { AMBIGUOUS_AI_REASON, CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON, UNSURE_TARGET_REASON, acceptProposalCarrying, applyFindingCarrying, recordLineChange } from "../platform/sameLine";
 import { reviewLockNoticeFor } from "../platform/reviewLockGate";
@@ -1703,7 +1704,9 @@ export function mountEpisodeScreen(
   const relPath = options.workRoot && path.startsWith(`${options.workRoot}/`) ? path.slice(options.workRoot.length + 1) : path;
   const paintBoard = () => {
     const memos = boardMarkers && pane ? parseMemos(pane.value(), path, boardMarkers).filter((memo) => !memo.unclosed) : [];
-    const ai = readProposals(globalThis.localStorage).filter((item) => item.path === path);
+    const mine = readProposals(globalThis.localStorage).filter((item) => item.path === path);
+    // 手で直した指摘は出さない（`fixedByHand.ts`）
+    const ai = pane ? withoutFixed(mine, pane.value()) : mine;
     boardBody.innerHTML = renderNoteBoard(mergeNoteRows(memos, editorProposals, ai));
     // 編集部の作品では、AI の指摘は本文に当てず提案として置く（ボタンの名前もそう言う）
     if (readOnly) for (const button of boardBody.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";

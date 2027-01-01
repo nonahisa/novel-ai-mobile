@@ -488,3 +488,25 @@ test("資料を直す：［保存］を押してから書き終わるまでに�
   await expect(page.locator(".materials-detail")).toContainText("岬で灯を守る姉。手紙を待つ");
   await expect(page.locator(".materials-detail")).toContainText("辛抱強い");
 });
+
+test("本文から読み直し：AI を替えて描き直しても、打った留意点が残る。反映を書いているあいだは、案の欄を直せない（T0084）", async ({ page }) => {
+  await setUpAi(page, SISTER_ANSWER);
+  await openSisterEnrich(page);
+  await page.locator("#enrichNotes").fill("灯の情報が混ざっています");
+  await page.locator("#enrichAi").click();
+  // AI を選び、つぎにモデルを選ぶ
+  await page.locator(".dialog [data-choice]").first().click();
+  await page.locator(".dialog [data-choice]", { hasText: "claude" }).first().click();
+  await expect(page.locator(".dialog")).toHaveCount(0);
+  await expect(page.locator("#enrichNotes")).toHaveValue("灯の情報が混ざっています");
+  await page.locator("#enrichRun").click();
+  await page.locator('[data-answer="yes"]').click();
+  await expect(page.locator(".enrich-row")).toHaveCount(2);
+  const locked = await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>("#enrichApply")!.click();
+    return Array.from(document.querySelectorAll<HTMLTextAreaElement>(".enrich-after"), (field) => field.disabled);
+  });
+  expect(locked.length).toBeGreaterThan(0);
+  expect(locked).not.toContain(false);
+  await expect(page).toHaveURL(/char_001$/);
+});

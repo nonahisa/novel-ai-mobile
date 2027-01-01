@@ -1633,6 +1633,8 @@ a.menu-item {
   color: var(--accent);
 }
 .ms-tools button:disabled {
+  /* 押しは帯が受ける（iOS は、押せないボタンを押しても欄の焦点が外れる） */
+  pointer-events: none;
   opacity: 0.45;
 }
 /* 電話の幅で、［AIに相談］までが送らずに見え、次の［「」］が画面の端からのぞく（右に続きがあると分かる）ように */

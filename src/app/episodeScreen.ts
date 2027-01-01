@@ -56,7 +56,7 @@ import { reviewLockNoticeFor } from "../platform/reviewLockGate";
 import { DEVICE_KEYBOARD_KEY, usesOwnKeyboard, wantsOwnKeyboard } from "./kanaKeys";
 import { keyboardConversion, workUidOf } from "./keyboardConversion";
 import { mountNotePane } from "./notePane";
-import { addNoteTools, markNoteTools, noteFormatsAt, openHeadingMenu, type NoteToolId } from "./noteTools";
+import { addNoteTools, emptyPairAt, markNoteTools, noteFormatsAt, openHeadingMenu, type NoteToolId } from "./noteTools";
 import { noteRules } from "./noteShape";
 import { applyNoteFormat, memoLineMask, noteFormatRefusal, type NoteFormatRequest } from "../shared";
 import { isNoteArticle } from "../platform/noteArticle";
@@ -1442,7 +1442,7 @@ export function mountEpisodeScreen(
   const button = (id: ToolId) => strip.querySelector<HTMLButtonElement>(`[data-tool="${id}"]`)!;
   /** note の記事：付いている書式のボタンを青くする（打つたび・カーソルが動くたびに呼ばれるので、次の描画で1回だけ） */
   let noteFrame = 0;
-  const formatsNow = () => (pane ? noteFormatsAt(pane.value(), pane.selection(), notationModeFor(path), noteMarkers) : new Set<NoteFormatRequest>());
+  const formatsNow = () => (pane ? noteFormatsAt(pane.value(), pane.selection(), notationModeFor(path), noteMarkers, pane.emptyPair?.()) : new Set<NoteFormatRequest>());
   const markNoteSoon = () => {
     if (!noteArticle || strip.hidden) return;
     cancelAnimationFrame(noteFrame);
@@ -1955,7 +1955,7 @@ export function mountEpisodeScreen(
       if (id) void runTool(id, pane);
       else if (note && note !== "heading") void runNoteFormat(note, pane);
       keepWriting(pane);
-    }
+    } else if (pane) keepWriting(pane); // 押せないボタン（灰色の［取り消し］）・ボタンの隙間でも、キーボードを閉じない
   });
   /*
     範囲の近くの帯（右の線の欄。設計書 4.4.1）。［ルビ］［傍点］は道具帯と同じ。［資料を見る］は、選んだ範囲の頭の字を含む
@@ -2384,6 +2384,9 @@ export function mountEpisodeScreen(
     if (typingOutsideText(target)) await settleTyping(target);
     if (destroyed || pane !== target) return;
     target.settleHeld?.();
+    // 中身の無い［太字］のまま［取り消し線］を押した（逆も）：前の記号を片づけてから付け替える（入れ子にすると、外側の記号が原稿に残る）
+    const waiting = target.emptyPair?.();
+    if (waiting !== undefined && (action === "bold" || action === "strike") && emptyPairAt(target.value(), waiting) !== action) target.tidyBeforeLeave?.();
     const text = target.value();
     const { start, end } = target.selection();
     const reason = noteFormatRefusal(text, start, end, action);
@@ -2394,6 +2397,10 @@ export function mountEpisodeScreen(
     // 何も選ばずに押して、カーソルの所に記号だけが入ったか
     const mark = action === "bold" ? "****" : action === "strike" ? "~~~~" : "";
     const added = mark !== "" && start === end && edit.start === start + 2 && edit.end === edit.start && edit.text === text.slice(0, start) + mark + text.slice(start);
+    // 作者の書いた「*」の間や隣では、付けも外しもしない（作者の記号を消したり、記号だけが増えて残ったりする）
+    if (mark !== "" && start === end && target.emptyPair?.() !== start && (emptyPairAt(text, start) === action || (added && !emptyPairAt(edit.text, edit.start)))) {
+      return options.toast(`「${mark[0]}」の隣には${action === "bold" ? "太字" : "取り消し線"}を付けられません`);
+    }
     target.apply({ text: edit.text, selStart: edit.start, selEnd: edit.end, ...(edit.leftFrom === undefined ? {} : { leftFrom: edit.leftFrom }), emptyPair: added });
     markNoteSoon();
   };

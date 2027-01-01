@@ -251,6 +251,7 @@ export {
   TYPO_DICTIONARY_LIMIT,
 } from "novel-ai-assistant/src/prompts/typoCheck";
 export { parseTypoCheckResult, validateTypoIssues, looksArchaicText, type AcceptedTypoIssue } from "novel-ai-assistant/src/core/typoCheckValidation";
+export { canCheckFixedInText, isFixedInText } from "novel-ai-assistant/src/core/findingFixedInText";
 export { applyFindingToText, carriedAimOf, type CarriedAim, type LineEdit } from "novel-ai-assistant/src/core/findingApply";
 // 同じ行に指摘・提案が2件あるときの付け替え（本体 1.15.2。設計書 6.96.5。`platform/sameLine.ts` が呼ぶ）
 export { AMBIGUOUS_AI_REASON, LineEditJournal, SAME_LINE_OVERLAP_REASON, carryAroundDetection } from "novel-ai-assistant/src/core/lineEditJournal";

@@ -1,4 +1,4 @@
-import { followCaretInside, revealCaret, watchVisibleBand } from "./caretVisible";
+import { followCaretInside, noteCaretColumn, revealCaret, watchVisibleBand } from "./caretVisible";
 import { termsKeeper } from "./composingTerms";
 import { tcyRuns } from "../shared";
 import { isLineKey, lineKeyMove } from "./caretKeys";
@@ -11,6 +11,7 @@ import {
   rangeOf,
   selectRange,
   snapOutOfRuns,
+  verticalRuns,
   initialPaneState,
   renderPaneHtml,
   type CompositionFormat,
@@ -120,7 +121,7 @@ export function mountEditContextPane(
   const render = () => {
     // 変換中の字も含めた今の本文で探す（確定する前から色が付く。位置がずれない）
     // 変換中は用語を探し直さず、前に探した位置をずらすだけ（`composingTerms.ts`）
-    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, state.composing), tcyOf(state.text));
+    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, state.composing), element.classList.contains("vertical") ? verticalRuns(state.text) : []);
     reportBounds();
     // 変換中はページを送らない（見えない受け口と同じ。確定の描き直しで送る）
     if (document.activeElement === element && !state.composing) revealCaret(element.querySelector(".caret"), element);
@@ -134,7 +135,8 @@ export function mountEditContextPane(
   });
   const changed = () => {
     render();
-    if (!state.composing) followCaretInside(element);
+    // 変換中も、次の列へ出た字は確定を待たずに見せる（待つと、確定でまとめて動く。T0094）
+    followCaretInside(element);
     onChange(state.text);
   };
 
@@ -170,7 +172,8 @@ export function mountEditContextPane(
     const rects: DOMRect[] = [];
     for (let i = e.rangeStart; i < e.rangeEnd; i++) {
       const span = element.querySelector(`[data-i="${i}"]`);
-      rects.push(span ? span.getBoundingClientRect() : new DOMRect());
+      // まとめて描いた字（縦中横・続くダッシュ）の2字目からは、その箱の位置を返す
+      rects.push(span?.getBoundingClientRect() ?? rects.at(-1) ?? new DOMRect());
     }
     ec.updateCharacterBounds(e.rangeStart, rects);
   });
@@ -184,11 +187,12 @@ export function mountEditContextPane(
     tellSelection();
     changed();
   };
-  const moveCaret = (to: number) => {
+  const moveCaret = (to: number, byTap = false) => {
     state = collapseTo(state, snapOutOfRuns(tcyOf(state.text), to, to - state.selection));
     tellSelection();
     render();
-    followCaretInside(element);
+    if (byTap) noteCaretColumn(element);
+    else followCaretInside(element);
   };
   /** 範囲を選ぶ。縦中横の字の中では止まらない */
   const setRange = (anchor: number, focus: number) => {
@@ -228,7 +232,7 @@ export function mountEditContextPane(
   const onPointerDown = (e: PointerEvent) => {
     // 字の無い所（列の下の端の先など）を押しても、いちばん近い列のその位置へ置く（`tapCaret.ts`）
     const to = caretFromPoint(readCharBoxes(element), e.clientX, e.clientY, element.classList.contains("vertical"));
-    if (to !== undefined) moveCaret(to);
+    if (to !== undefined) moveCaret(to, true);
   };
   element.addEventListener("keydown", onKeyDown);
   element.addEventListener("pointerdown", onPointerDown);
@@ -263,7 +267,8 @@ export function mountEditContextPane(
       keeper.reset();
       render();
     },
-    focus: () => element.focus(),
+    // 送らずに当てる：ふつうに当てると、Chromium は欄を文の頭まで送る（離れた所を長押しすると、話の頭へ飛んだ。T0001）
+    focus: () => element.focus({ preventScroll: true }),
     destroy() {
       element.removeEventListener("keydown", onKeyDown);
       element.removeEventListener("pointerdown", onPointerDown);

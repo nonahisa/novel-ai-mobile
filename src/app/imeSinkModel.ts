@@ -1,4 +1,4 @@
-import { collapseTo, rangeOf, renderPaneHtml, type PaneState } from "./editContextModel";
+import { collapseTo, rangeOf, renderPaneHtml, type DrawnRun, type PaneState } from "./editContextModel";
 import type { TermSpan } from "./termHighlight";
 
 /**
@@ -50,7 +50,7 @@ export function sinkDisplayState(state: SinkState): PaneState {
   };
 }
 
-export function renderSinkHtml(state: SinkState, terms: readonly TermSpan[] = [], tcy: readonly { start: number; end: number }[] = []): string {
+export function renderSinkHtml(state: SinkState, terms: readonly TermSpan[] = [], tcy: readonly DrawnRun[] = []): string {
   return renderPaneHtml(sinkDisplayState(state), terms, tcy);
 }
 

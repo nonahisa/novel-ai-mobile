@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ja" data-look="washi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>番号の重なりの修正の案</title>
+<!-- ［番号の重なりの修正］の画面の案（2027-01-01。作者の答え D0273「スマホでも直したい」）。絵だけで、押せない。色と釦の形はアプリの本物の見た目を読む。
+  作品も人物も数も作り物。訊く順と決め方は、パソコンの統合の［番号の重なりの修正］と同じ。末尾に #1 … #5 を付けると、その1枚だけを出す -->
+<link rel="stylesheet" href="../../src/style.css" />
+<link rel="stylesheet" href="../../src/looks.css" />
+<style>
+  :root { color-scheme: light; }
+  body { background: #cfc8ba; padding: 16px; margin: 0; max-width: none; width: max-content; }
+  .row { display: flex; gap: 20px; align-items: flex-start; }
+  .col > h3 { font-size: 16px; margin: 0 0 8px; color: #2b2620; }
+  .dev { width: 360px; height: 760px; position: relative; overflow: hidden; background: var(--paper); border: 1px solid #a79f8f; border-radius: 16px; display: flex; flex-direction: column; }
+  .dev .appbar { position: static; margin: 0; flex: none; }
+  .body { flex: 1; min-height: 0; overflow: hidden; padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .body p { margin: 0; }
+  .lead { font-size: 14px; line-height: 1.7; }
+  .small { font-size: 13px; line-height: 1.6; color: var(--muted); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pair span { min-height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 15px; }
+  .pair .on { border: 2px solid var(--accent); color: var(--accent); font-weight: 700; }
+  .body .estimate { margin: 0; }
+  .go { min-height: 48px; width: 100%; font-size: 16px; font-weight: 700; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips span { font-size: 13px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); white-space: nowrap; }
+  .chips .on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .group { font-size: 13px; color: var(--muted); letter-spacing: .08em; }
+  .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .cards > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+  .box { width: 22px; height: 22px; border: 2px solid var(--muted); border-radius: 5px; display: grid; place-items: center; color: #fff; box-sizing: border-box; margin-top: 1px; }
+  .box.on { background: var(--accent); border-color: var(--accent); }
+  .box.no { opacity: .35; border-style: dashed; }
+  .box svg { width: 16px; height: 16px; }
+  .name { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .tag { font-size: 12px; font-weight: 400; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
+  .tag.author { color: var(--shu); border-color: var(--shu); }
+  .f { font-size: 14px; line-height: 1.6; }
+  .f b { font-weight: 400; color: var(--muted); margin-right: 6px; }
+  .f del { color: var(--shu); } .f ins { color: var(--accent); font-weight: 700; text-decoration: none; }
+  .foot { flex: none; border-top: 1px solid var(--line); background: var(--surface); padding: 10px 16px; display: grid; gap: 6px; }
+  .foot p { margin: 0; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; } .bar i { display: block; height: 100%; background: var(--accent); }
+  .warn { font-size: 14px; line-height: 1.6; background: var(--shu-soft); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
+  .warn .line { display: flex; justify-content: flex-end; }
+  .warn .again { font-size: 14px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 7px 16px; }
+  .kinds { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+  .kinds li { display: grid; grid-template-columns: 24px 1fr auto 16px; gap: 10px; align-items: center; min-height: 48px; padding: 0 12px; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .kinds li:last-child { border-bottom: 0; }
+  .kinds small { font-size: 13px; color: var(--muted); }
+  .kinds > li > svg { width: 16px; height: 16px; color: var(--muted); }
+  .who { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 4px; }
+  .who .name { font-size: 17px; }
+  .wide { min-height: 48px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 16px; }
+  .wide.main { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .wide.off { opacity: .4; }
+  .ask { font-size: 16px; font-weight: 700; line-height: 1.6; }
+  .ref { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+  .ref .what { font-size: 15px; line-height: 1.5; } .ref .what small { display: block; font-size: 13px; color: var(--muted); }
+  .ids { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 14px; }
+  .ids span:nth-child(even) { color: var(--muted); }
+  .kv { display: grid; grid-template-columns: 72px 1fr; gap: 4px 8px; font-size: 14px; line-height: 1.6; margin: 0; } .kv dt { color: var(--muted); } .kv dd { margin: 0; }
+  .toastlike { background: var(--ink, #2b2620); color: #fff; border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.7; }
+</style>
+</head>
+<body>
+<script>
+  const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const bar = (title) => `<header class="appbar"><span class="appbar-back">${svg('<path d="M15 5l-7 7 7 7"/>')}</span><span class="appbar-title">${title}</span></header>`;
+  const only = location.hash.slice(1);
+  const dev = (id, title, inner) => (only && only !== id ? "" : `<div class="col"><h3>${title}</h3><div class="dev">${inner}</div></div>`);
+  const kv = (rows) => `<dl class="kv">${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>`;
+  const who = (name, rows) => `<div class="who"><p class="name">${name}</p>${kv(rows)}</div>`;
+  const ferry = [["紹介", "川を渡す老人"], ["外見", "日に焼けた腕"], ["登場", "第3話から"], ["作った日", "12月20日"]];
+  const bell = [["紹介", "寺の若い僧"], ["外見", "黒い衣"], ["登場", "第5話から"], ["作った日", "12月22日"]];
+  const two = (left, right, on) => `<div class="pair"><span class="${on === 0 ? "on" : ""}">${left}</span><span class="${on === 1 ? "on" : ""}">${right}</span></div>`;
+  const ref = (what, where, on) => `<div class="ref"><p class="what">${what}<small>${where}</small></p>${two("渡し守", "鐘つき", on)}</div>`;
+  const door = bar("設定資料") + `<div class="body">
+    <p class="name" style="font-size:20px">鐘つき<span class="tag author">番号の重なり</span></p>
+    <p class="small">「渡し守」と番号が同じなので、いまは見るだけです。</p>
+    <span class="wide main">番号の重なりの修正</span>
+    ${kv(bell)}</div>`;
+  const same = bar("番号の重なりの修正") + `<div class="body">
+    <p class="ask">この2件は、同じ人物ですか</p>
+    ${who("渡し守", ferry)}${who("鐘つき", bell)}</div>
+    <div class="foot"><p class="small">「別の人物」を選ぶ前に、ほかの端末とパソコンで同期を済ませてください</p>
+    <div class="pair"><span class="wide">同じ人物</span><span class="wide">別の人物</span></div></div>`;
+  const refs = bar("番号の重なりの修正") + `<div class="body">
+    <p class="ask">次の記録は、どちらの人物のことですか</p>
+    ${ref("能力「舟歌」の使い手", "書いてある名前：渡し守", 0)}
+    ${ref("朗読の声の割り当て", "書いてある名前：鐘つき", 1)}
+    ${ref("「トウジ」の呼称の相手", "名前は書いてありません", -1)}</div>
+    <div class="foot"><div class="ids"><span>渡し守</span><span>char_013 のまま</span><span>鐘つき</span><span>char_013 → char_021</span></div>
+    <p class="small">あと1件選ぶと、押せます</p><span class="wide main off">修正</span></div>`;
+  const done = bar("設定資料") + `<div class="body">
+    <p class="name" style="font-size:20px">鐘つき</p>
+    ${kv(bell)}
+    <span class="wide">直す</span><span class="wide">本文から読み直し</span><span class="wide">関係を見る</span>
+    <div style="flex:1"></div>
+    <div class="toastlike">番号の重なりを直しました。ほかで直す前に、同期してください。<div style="display:flex;justify-content:flex-end;gap:18px;margin-top:8px;font-weight:700"><span>閉じる</span><span>同期</span></div></div></div>`;
+  const keep = bar("番号の重なりの修正") + `<div class="body">
+    <p class="ask">2件とも、変えていません</p>
+    <p class="lead">同じ人物の資料は、残したい中身を片方へ写し、もう片方はパソコンで片づけてください。本文の色付けと AI に使うのは「渡し守」です。</p>
+    ${who("渡し守", ferry)}${who("鐘つき", bell)}</div>
+    <div class="foot"><span class="wide">閉じる</span></div>`;
+  document.body.innerHTML = `<div class="row">${dev("1", "1　入口（見るだけの資料に釦）", door)}${dev("2", "2　同じか、別か", same)}${dev("3", "3　指している記録を選ぶ", refs)}${dev("4", "4　済んだあと", done)}${dev("5", "5　「同じ人物」を選んだとき", keep)}</div>`;
+</script>
+</body>
+</html>

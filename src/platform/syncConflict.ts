@@ -248,6 +248,8 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
   const absent = new Set<string>();
   /** 残る名前 → 古い名前のときの中身（分かれる前） */
   const before = new Map<string, (string | null)[]>();
+  /** 途中で止まった受信で「あちらが消した」と控えた名前を含む組の、残る名前 */
+  const erased = new Set<string>();
   // 変わった名前そのものでなく、同じファイルになる名前が変わった組も見る（3つのうち1つだけを直した回に、残る2つの違いを見落とさない）
   const changedKeys = new Set(key ? [...theirsChanged].map(key) : []);
   const clashing = key ? clashingNames(theirsFiles, key, (path) => changedKeys.has(key(path))) : [];
@@ -260,7 +262,10 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
       const oids = gone.map((path) => baseFiles.get(path) ?? received.get(path) ?? null);
       if (left.length > 0) {
         for (const path of gone) absent.add(path);
-        for (const path of left) before.set(path, oids), theirsChanged.add(path);
+        // 途中で止まった受信で、古い名前のときに受け取った中身も「こちらでは直していない」中身
+        const taken = gone.map((path) => received.get(path) ?? null);
+        for (const path of left) before.set(path, [...oids, ...taken]), theirsChanged.add(path);
+        if (group.some((path) => received.get(path) === null)) for (const path of left) erased.add(path);
       } else {
         // どの名前も消された：1つの話として扱う（名前ごとに訊くと、［こちら］で残した話を、もう1つの名前の分が消す）
         const now = await worktreeOid(fs, dir, gone[0]!);
@@ -291,7 +296,9 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
     const untouched = old !== undefined && o !== null && old.includes(o) ? o : undefined;
     // 前に同期した版に、中身の違う2つが並んでいた：端末の1つだけのファイルを、どちらから書いた・どちらを消したのかは決められない。
     // 残る名前の中身から書いたとみなすと、訊かずにもう片方の話を上書きする・消すので、必ず訊く
-    const unsure = old !== undefined && taken === undefined && untouched === undefined && new Set([baseFiles.get(path) ?? null, ...old].filter((one) => one !== null)).size > 1;
+    const mixed = old !== undefined && taken === undefined && untouched === undefined && new Set([baseFiles.get(path) ?? null, ...old].filter((one) => one !== null)).size > 1;
+    // 消したと控えたあとに端末で書いた物も、前の版から直した物とはみなさない
+    const unsure = mixed || (old !== undefined && taken === undefined && untouched === undefined && o !== null && erased.has(path));
     const b = unsure ? null : taken === undefined ? (untouched ?? baseFiles.get(path) ?? old?.find((one) => one !== null) ?? null) : taken;
     // 「こちらだけ」は、受け取ったあとにこちらで直した物だけ（ここに来るのは、あちらが HEAD から変えた道か、受け取り終えた道）
     // 新しく増えた資料を受け取ったあとに消したなら、黙って作り直さない

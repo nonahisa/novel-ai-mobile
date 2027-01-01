@@ -459,6 +459,44 @@ test("途中で止まった受信のあとでも、2つの設定を訊かずに�
   expect(await stories()).toContain('{"a":1,"x":9}');
 });
 
+describe("途中で止まった受信のあと、GitHub で設定が前の中身に戻った", () => {
+  const [a, b, late] = ["設定/が.json".normalize("NFC"), "設定/が.json".normalize("NFD"), "設定/ん.json"];
+  /** `first` を受信している途中（`late` を書くところ）で止める */
+  const stopped = async (head: Files, first: Record<string, string | null>) => {
+    const env = await withGitHub("ios", head, head);
+    await env.gh.commitFiles({ ...first, [late]: '{"z":1}' });
+    await env.fetch();
+    const write = env.io.store.writeFile.bind(env.io.store);
+    env.io.store.writeFile = async (path, bytes, options) => {
+      if (path.includes("ん.json")) throw new Error("止まった");
+      return write(path, bytes, options);
+    };
+    await expect(integrateIncoming(env.io)).rejects.toThrow("止まった");
+    env.io.store.writeFile = write;
+    return env;
+  };
+
+  test("端末で何も書いていなければ、取り下げられた中身を送り返さない", async () => {
+    const { io, gh, fetch, send, text } = await stopped({ [a]: '{"a":1}', [b]: '{"a":1}' }, { [a]: null, [b]: '{"b":2}' });
+    expect(await text(a)).toBe('{"b":2}');
+    await gh.commitFiles({ [a]: '{"a":1}', [b]: null });
+    await fetch();
+    expect((await integrateIncoming(io)).kind).toBe("integrated");
+    expect(await text(a)).toBe('{"a":1}');
+    expect((await send([a])).kind).toBe("nothing_to_push");
+  });
+
+  test.each([["2つあった", true, a], ["2つあった・逆", true, b], ["1つだけで、別の書き方で戻った", false, b]] as const)("消えたあと端末で作り直していれば、訊く（%s）", async (_name, two, back) => {
+    const { io, gh, fetch, write, stories } = await stopped({ [a]: '{"a":1}', ...(two ? { [b]: '{"a":1}' } : {}) }, { [a]: null, ...(two ? { [b]: null } : {}) });
+    expect(await stories()).toEqual([]);
+    await write(a, '{"x":9}');
+    await gh.commitFiles({ [back]: '{"a":1}' });
+    await fetch();
+    expect((await integrateIncoming(io)).kind).toBe("conflicts");
+    expect(await stories()).toEqual(['{"x":9}']);
+  });
+});
+
 test("3つの名前のうち1つだけを GitHub で直した：残る2つの中身が違えば、何も動かさずに止める", async () => {
   const [a, b, c] = ["本文/Ep1.txt", "本文/ep1.txt", "本文/EP1.txt"];
   for (const draft of [undefined, "書きかけ\n"]) {

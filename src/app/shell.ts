@@ -2638,7 +2638,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
   };
   /** 同期の結果を1行にする。うまくいかなかったものは失敗の記録にも残す（障害報告用の記録の材料） */
   const told = (kind: "fetch" | "send", outcome: SyncOutcome): string => {
-    if (outcome.kind === "failed" || outcome.kind === "changed_meanwhile" || outcome.kind === "mass_delete" || outcome.kind === "conflict_markers" || outcome.kind === "rewound" || outcome.kind === "rewritten" || outcome.kind === "unchecked") {
+    if (outcome.kind === "failed" || outcome.kind === "changed_meanwhile" || outcome.kind === "mass_delete" || outcome.kind === "conflict_markers" || outcome.kind === "same_names" || outcome.kind === "rewound" || outcome.kind === "rewritten" || outcome.kind === "unchecked") {
       noteFailure(kind === "fetch" ? "同期（受け取る）" : "同期（送る）", outcomeText(outcome), {
         種別: outcome.kind === "failed" ? outcome.reason : outcome.kind,
       });

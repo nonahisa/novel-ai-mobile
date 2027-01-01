@@ -1,0 +1,347 @@
+import "../src/platform/bufferShim";
+import git from "isomorphic-git";
+import { describe, expect, test } from "vitest";
+import { MemoryGitFsBackend, createGitFs, type GitFsStat } from "../src/platform/gitFs";
+import { applyConflictChoice, integrateIncoming, planIncoming, readConflict } from "../src/platform/syncConflict";
+import { collectChanges, pushWork } from "../src/platform/workPush";
+import { importWork } from "../src/platform/workImport";
+import { outcomeText } from "../src/platform/workSyncRun";
+import { importResultText } from "../src/app/importScreen";
+import { author } from "./support/fakeGitHub";
+import { GitFsFileStore } from "./support/gitFsFileStore";
+
+/**
+ * **GitHub では別の2つの名前が、端末では同じ1つのファイルになる置き場の同期**（受付 T0113。記録 432章）。
+ *
+ * - iPhone・iPad：濁点の書き方（「が」1字と、「か」＋濁点の2字）を区別しない
+ * - Mac のシミュレーター：そのうえ、大文字と小文字も区別しない（Mac の置き場の上で動くため）
+ * - Android：どちらも区別する（エミュレーターの作品の置き場で、実際に2つずつ作って見た）
+ *
+ * 片方が GitHub で消された回の受信で、端末の1つだけのファイルを消してはいけない。作品は作り物だけ
+ */
+type Kind = "ios" | "simulator" | "android";
+const fold = (kind: Kind, name: string) => (kind === "android" ? name : kind === "ios" ? name.normalize("NFC") : name.normalize("NFC").toLowerCase());
+
+/** 名前の違いを区別しない置き場のまね。在る物は、どの書き方でも開く。一覧は、作ったときの名前（iOS は濁点を分けた形） */
+class FoldingBackend extends MemoryGitFsBackend {
+  readonly decomposesNames: boolean;
+  constructor(private readonly kind: Kind) {
+    super();
+    this.decomposesNames = kind !== "android";
+  }
+  private async at(path: string): Promise<string> {
+    let here = "";
+    for (const part of path.split("/").filter(Boolean)) {
+      const names = await super.readdir(here || "/").catch(() => [] as string[]);
+      here += `/${names.find((name) => name === part) ?? names.find((name) => fold(this.kind, name) === fold(this.kind, part)) ?? (this.decomposesNames ? part.normalize("NFD") : part)}`;
+    }
+    return here || "/";
+  }
+  override async stat(path: string): Promise<GitFsStat | undefined> {
+    return super.stat(await this.at(path));
+  }
+  override async readFile(path: string): Promise<Uint8Array> {
+    return super.readFile(await this.at(path));
+  }
+  override async writeFile(path: string, bytes: Uint8Array): Promise<void> {
+    return super.writeFile(await this.at(path), bytes);
+  }
+  override async unlink(path: string): Promise<void> {
+    return super.unlink(await this.at(path));
+  }
+  override async mkdir(path: string): Promise<void> {
+    return super.mkdir(await this.at(path));
+  }
+  override async rmdir(path: string): Promise<void> {
+    return super.rmdir(await this.at(path));
+  }
+  override async readdir(path: string): Promise<string[]> {
+    return super.readdir(await this.at(path));
+  }
+  override async renameDirectory(from: string, to: string): Promise<void> {
+    return super.renameDirectory(await this.at(from), await this.at(to));
+  }
+}
+
+const WORK = "works/灯台_確認用";
+const DIR = `/${WORK}`;
+const utf8 = (text: string) => new TextEncoder().encode(text);
+type Files = Record<string, string>;
+
+async function setup(kind: Kind, head: Files, disk: Files = head) {
+  const backend = new FoldingBackend(kind);
+  const fs = createGitFs(backend, { steadyGitDir: true });
+  const store = new GitFsFileStore(backend);
+  await fs.promises.mkdir("/works");
+  await fs.promises.mkdir(DIR);
+  await git.init({ fs, dir: DIR, defaultBranch: "main" });
+  /** 名前の違う2つは、置き場を通さず、版の木へ直に書く */
+  const commit = async (files: Files, parent: string[]): Promise<string> => {
+    const tree = async (prefix: string): Promise<string> => {
+      const names = new Map<string, string | undefined>();
+      for (const path of Object.keys(files)) {
+        if (!path.startsWith(prefix)) continue;
+        const [name, ...rest] = path.slice(prefix.length).split("/");
+        names.set(name!, rest.length ? undefined : path);
+      }
+      const entries = [];
+      for (const [name, path] of names) {
+        entries.push(
+          path === undefined
+            ? { mode: "040000", path: name, oid: await tree(`${prefix}${name}/`), type: "tree" as const }
+            : { mode: "100644", path: name, oid: await git.writeBlob({ fs, dir: DIR, blob: utf8(files[path]!) }), type: "blob" as const }
+        );
+      }
+      return git.writeTree({ fs, dir: DIR, tree: entries });
+    };
+    return git.writeCommit({ fs, dir: DIR, commit: { message: "版\n", tree: await tree(""), parent, author, committer: author } });
+  };
+  const write = async (path: string, text: string) => {
+    let folder = DIR;
+    for (const part of path.split("/").slice(0, -1)) await fs.promises.mkdir((folder += `/${part}`)).catch(() => undefined);
+    await fs.promises.writeFile(`${DIR}/${path}`, utf8(text));
+  };
+  const base = await commit(head, []);
+  await git.writeRef({ fs, dir: DIR, ref: "refs/heads/main", value: base, force: true });
+  await git.writeRef({ fs, dir: DIR, ref: "HEAD", value: "refs/heads/main", symbolic: true, force: true });
+  for (const [path, text] of Object.entries(disk)) await write(path, text);
+  for (const path of Object.keys(head)) await git.resetIndex({ fs, dir: DIR, filepath: path });
+  const theirs = async (files: Files) => {
+    const oid = await commit(files, [base]);
+    await git.writeRef({ fs, dir: DIR, ref: "refs/remotes/origin/main", value: oid, force: true });
+  };
+  const text = async (path: string) => {
+    try {
+      return new TextDecoder().decode((await fs.promises.readFile(`${DIR}/${path}`)) as Uint8Array);
+    } catch {
+      return undefined;
+    }
+  };
+  /** 端末に在る話の中身（名前は問わない） */
+  const stories = async () => {
+    const out: string[] = [];
+    const walk = async (folder: string): Promise<void> => {
+      for (const name of await backend.readdir(folder)) {
+        if (name === ".git" || name.startsWith(".")) continue;
+        const path = `${folder}/${name}`;
+        if ((await backend.stat(path))!.type === "dir") await walk(path);
+        else out.push(new TextDecoder().decode(await backend.readFile(path)));
+      }
+    };
+    await walk(DIR);
+    return out.sort();
+  };
+  return { backend, fs, io: { fs, dir: DIR, store, storeDir: WORK }, theirs, text, stories, write };
+}
+
+const NFC = "本文/第1話_がけの灯.txt".normalize("NFC");
+const NFD = "本文/第1話_がけの灯.txt".normalize("NFD");
+const OTHER = "本文/第2話.txt";
+/** 置き場の種類ごとの、同じファイルになる2つの名前（話の名前・フォルダーの名前） */
+const PAIRS: [string, Kind, string, string][] = [
+  ["濁点の書き方（iPad）", "ios", NFC, NFD],
+  ["大文字と小文字（シミュレーター）", "simulator", "本文/Ep1.txt", "本文/ep1.txt"],
+  ["フォルダーの濁点（iPad）", "ios", "がけ/第1話.txt".normalize("NFC"), "がけ/第1話.txt".normalize("NFD")],
+  ["フォルダーの大文字と小文字（シミュレーター）", "simulator", "Text/第1話.txt", "text/第1話.txt"],
+];
+const both = PAIRS.flatMap(([name, kind, a, b]) => [[name, kind, a, b], [`${name}・逆`, kind, b, a]] as [string, Kind, string, string][]);
+
+describe.each(both)("受信：%s", (_name, kind, gone, left) => {
+  test("同じ中身の2つのうち、片方が消された：端末の話を消さない", async () => {
+    const { io, theirs, text, stories } = await setup(kind, { [gone]: "一話。\n", [left]: "一話。\n", [OTHER]: "二話。\n" });
+    await theirs({ [left]: "一話。\n", [OTHER]: "二話の直し。\n" });
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await text(left)).toBe("一話。\n");
+    expect(await stories()).toEqual(["一話。\n", "二話の直し。\n"].sort());
+    expect(await collectChanges(io.fs, DIR)).toEqual([]);
+  });
+
+  test("名前だけが替わった：端末の話を消さず、次に送る物も無い", async () => {
+    const { io, theirs, stories } = await setup(kind, { [gone]: "一話。\n" });
+    await theirs({ [left]: "一話。\n" });
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual(["一話。\n"]);
+    expect(await collectChanges(io.fs, DIR)).toEqual([]);
+  });
+
+  test("名前と中身が替わった：訊かずに、あちらの中身になる", async () => {
+    const { io, theirs, stories } = await setup(kind, { [gone]: "一話。\n" });
+    await theirs({ [left]: "一話の直し。\n" });
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual(["一話の直し。\n"]);
+  });
+
+  test("名前が替わり、こちらにも書きかけがある：書きかけが残る", async () => {
+    const { io, theirs, stories, write } = await setup(kind, { [gone]: "一話。\n" });
+    await write(gone, "一話の続き。\n");
+    await theirs({ [left]: "一話。\n" });
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual(["一話の続き。\n"]);
+  });
+
+  test("両方が直した：新しい名前の競合として訊く。［こちら］を選んでも［あちら］を選んでも、話は1つ残る", async () => {
+    for (const choice of ["ours", "theirs"] as const) {
+      const { io, theirs, stories, write } = await setup(kind, { [gone]: "一話。\n" });
+      await write(gone, "こちらの直し。\n");
+      await theirs({ [left]: "あちらの直し。\n" });
+      expect((await planIncoming(io)).undecided.map((entry) => entry.path)).toEqual([left]);
+      const material = (await readConflict({ ...io, path: left }))!;
+      expect(await applyConflictChoice({ ...io, material, choice })).toMatchObject({ ok: true });
+      expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+      expect(await stories()).toEqual([choice === "ours" ? "こちらの直し。\n" : "あちらの直し。\n"]);
+    }
+  });
+
+  test("中身の違う2つのうち、端末に在るほうが消された：残ったほうの中身になる", async () => {
+    const { io, theirs, stories } = await setup(kind, { [gone]: "消される話。\n", [left]: "残る話。\n" }, { [gone]: "消される話。\n" });
+    await theirs({ [left]: "残る話。\n" });
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual(["残る話。\n"]);
+  });
+
+  test("中身の違う2つのうち、端末に無いほうが消された：端末の話はそのまま", async () => {
+    const { io, theirs, stories } = await setup(kind, { [gone]: "消される話。\n", [left]: "残る話。\n" }, { [left]: "残る話。\n" });
+    await theirs({ [left]: "残る話。\n" });
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual(["残る話。\n"]);
+  });
+
+  test("両方とも消された：端末からも消える。書きかけがあれば1回だけ訊き、［こちら］なら残る", async () => {
+    const same = { [gone]: "一話。\n", [left]: "一話。\n", [OTHER]: "二話。\n" };
+    const plain = await setup(kind, same);
+    await plain.theirs({ [OTHER]: "二話。\n" });
+    expect(await integrateIncoming(plain.io)).toMatchObject({ kind: "integrated" });
+    expect(await plain.stories()).toEqual(["二話。\n"]);
+
+    const edited = await setup(kind, same);
+    await edited.write(gone, "書きかけ。\n");
+    await edited.theirs({ [OTHER]: "二話。\n" });
+    const asked = (await planIncoming(edited.io)).undecided;
+    expect(asked).toHaveLength(1);
+    const material = (await readConflict({ ...edited.io, path: asked[0]!.path }))!;
+    expect(await applyConflictChoice({ ...edited.io, material, choice: "ours" })).toMatchObject({ ok: true });
+    expect(await integrateIncoming(edited.io)).toMatchObject({ kind: "integrated" });
+    expect(await edited.stories()).toEqual(["二話。\n", "書きかけ。\n"].sort());
+  });
+
+  test("ふつうに消された話は、今までどおり消える", async () => {
+    const { io, theirs, stories } = await setup(kind, { [gone]: "一話。\n", [OTHER]: "二話。\n" });
+    await theirs({ [OTHER]: "二話。\n" });
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual(["二話。\n"]);
+  });
+
+  test("中身の違う2つが、新しく並んだ：何も書かずに止めて、どの2つかを返す", async () => {
+    const { io, theirs, stories } = await setup(kind, { [gone]: "一話。\n" });
+    await theirs({ [gone]: "一話。\n", [left]: "別の話。\n" });
+    const result = await integrateIncoming(io);
+    expect(result.kind).toBe("same_names");
+    expect((result as { paths: string[] }).paths.slice().sort()).toEqual([gone, left].sort());
+    expect(await stories()).toEqual(["一話。\n"]);
+  });
+});
+
+test("Android では、2つとも別の話のまま。片方が消されたら、その話だけが消える", async () => {
+  for (const [a, b] of [[NFC, NFD], ["本文/Ep1.txt", "本文/ep1.txt"]] as const) {
+    const { io, theirs, stories } = await setup("android", { [a]: "一つめ。\n", [b]: "二つめ。\n" });
+    expect(await stories()).toEqual(["一つめ。\n", "二つめ。\n"].sort());
+    await theirs({ [b]: "二つめ。\n" });
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual(["二つめ。\n"]);
+  }
+});
+
+describe.each(both)("送信：%s", (_name, kind, inHead, onDisk) => {
+  const send = (fs: ReturnType<typeof createGitFs>, touched: string[] = []) =>
+    pushWork({ fs, dir: DIR, owner: "o", repo: "r", branch: "main", token: "t", message: "送る", author, touched, fetcher: async () => { throw new Error("GitHub へは届かないはず"); }, confirmMassDelete: async () => true });
+
+  test("GitHub と書き方だけが違う名前で書いても、GitHub に在る名前で1つだけ送る", async () => {
+    const { fs, write } = await setup(kind, { [inHead]: "一話。\n" }, {});
+    await write(onDisk, "一話。\n");
+    expect(await collectChanges(fs, DIR, [onDisk])).toEqual([]);
+    await write(onDisk, "一話の続き。\n");
+    expect((await collectChanges(fs, DIR, [onDisk])).map((change) => change.path)).toEqual([inHead]);
+  });
+
+  test("中身の違う2つが並んだ作品では、片方の中身をもう片方へ送らずに止める", async () => {
+    const { fs, write } = await setup(kind, { [inHead]: "一つめ。\n", [onDisk]: "二つめ。\n" }, { [onDisk]: "二つめ。\n" });
+    await write(onDisk, "二つめの続き。\n");
+    const result = await send(fs);
+    expect(result.kind).toBe("same_names");
+    expect((result as { paths: string[] }).paths.slice().sort()).toEqual([inHead, onDisk].sort());
+  });
+});
+test.each(both)("GitHub から追加：%s。中身の違う2つが並んでいれば、何も置かずに止める。同じ中身なら追加できる", async (_name, kind, a, b) => {
+  for (const [second, want] of [["二つめ。\n", "same_names"], ["一つめ。\n", "imported"]] as const) {
+    const { backend } = await setup(kind, {});
+    const result = await importWork({
+      backend,
+      repo: { owner: "o", name: "追加_確認用", defaultBranch: "main" } as never,
+      token: "t",
+      base: "/works",
+      clone: async ({ fs, dir }) => {
+        await git.init({ fs, dir, defaultBranch: "main" });
+        let tree: { mode: string; path: string; oid: string; type: "blob" | "tree" }[] = [];
+        for (const [path, text] of [[a, "一つめ。\n"], [b, second]] as const) {
+          const [folder, name] = path.split("/") as [string, string];
+          const entry = { mode: "100644", path: name, oid: await git.writeBlob({ fs, dir, blob: utf8(text) }), type: "blob" as const };
+          const same = tree.find((one) => one.path === folder);
+          const inside = same ? (await git.readTree({ fs, dir, oid: same.oid })).tree : [];
+          tree = [...tree.filter((one) => one.path !== folder), { mode: "040000", path: folder, oid: await git.writeTree({ fs, dir, tree: [...inside, entry] }), type: "tree" as const }];
+        }
+        const commit = await git.writeCommit({ fs, dir, commit: { message: "版\n", tree: await git.writeTree({ fs, dir, tree }), parent: [], author, committer: author } });
+        await git.writeRef({ fs, dir, ref: "refs/heads/main", value: commit, force: true });
+      },
+    });
+    expect(result.kind).toBe(want);
+    expect((await backend.readdir("/works")).sort()).toEqual(want === "imported" ? ["灯台_確認用", "追加_確認用"].map((name) => name.normalize("NFD")).sort() : ["灯台_確認用".normalize("NFD")]);
+  }
+});
+
+test.each(both)("受信が途中で止まっても、やり直せば済み、話は減らない：%s", async (_name, kind, gone, left) => {
+  const { io, theirs, stories } = await setup(kind, { [gone]: "一話。\n", "本文/第9話.txt": "九話。\n" });
+  await theirs({ [left]: "一話の直し。\n", "本文/第9話.txt": "九話の直し。\n" });
+  const write = io.store.writeFile.bind(io.store);
+  io.store.writeFile = async (path, bytes, options) => {
+    if (path.includes("第9話")) throw new Error("止まった");
+    return write(path, bytes, options);
+  };
+  await expect(integrateIncoming(io)).rejects.toThrow("止まった");
+  expect(await stories()).toHaveLength(2);
+  io.store.writeFile = write;
+  expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+  expect(await stories()).toEqual(["一話の直し。\n", "九話の直し。\n"].sort());
+});
+
+test("でたらめな組み合わせ400通り：取り込めたら、GitHub に残る話は端末にも在り、こちらの書きかけは消えない", async () => {
+  let seed = 7;
+  const pick = <T,>(from: readonly T[]): T => from[(seed = (seed * 1103515245 + 12345) % 2147483648) % from.length]!;
+  for (let n = 0; n < 400; n++) {
+    const [, kind, a, b] = pick(both);
+    const some = (): Files => Object.fromEntries([a, b, OTHER].flatMap((path) => (pick([true, true, false]) ? [[path, pick(["い\n", "ろ\n"])]] : [])));
+    const head = some();
+    const mine = pick([a, b]);
+    const onDisk = a in head || b in head ? (mine in head ? mine : mine === a ? b : a) : undefined;
+    const { io, theirs, text, write, stories } = await setup(kind, head, { ...(OTHER in head ? { [OTHER]: head[OTHER]! } : {}), ...(onDisk ? { [onDisk]: head[onDisk]! } : {}) });
+    const edited = pick([true, false, false]);
+    if (edited) await write(mine, "書きかけ\n");
+    const next = some();
+    await theirs(next);
+    const label = JSON.stringify({ n, kind, head, onDisk, edited, mine, next });
+    const result = await integrateIncoming(io);
+    const after = await stories();
+    if (edited) expect(after, label).toContain("書きかけ\n");
+    if (result.kind !== "integrated") {
+      expect(["conflicts", "same_names", "up_to_date"], label).toContain(result.kind);
+      continue;
+    }
+    for (const path of Object.keys(next)) expect(await text(path), label).toBeDefined();
+    if (!edited && !(a in next && b in next && next[a] !== next[b])) for (const [path, want] of Object.entries(next)) expect(await text(path), label).toBe(want);
+  }
+}, 60_000);
+
+test("知らせは、どの話かと次の操作を言う", () => {
+  const paths = [NFC, NFD];
+  expect(outcomeText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。端末の話はそのままです。パソコンか GitHub で、片方を別の名前に変更してから、もう一度お試しください");
+  expect(importResultText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、追加できませんでした。パソコンか GitHub で、片方を別の名前に変更してから、もう一度お試しください。");
+});

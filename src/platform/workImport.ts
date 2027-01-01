@@ -7,6 +7,7 @@ import { carryLocalEdits, isHalfImported } from "./halfImport";
 import { removeTree } from "./git";
 import { GITHUB_API, type ApiFailureKind } from "./githubCommitApi";
 import { noteFailure } from "./failureLog";
+import { clashingInHead } from "./workPush";
 
 /**
  * **作品を GitHub から取り寄せる**（設計書 4.4.3「［作品］の［＋］→ GitHub から取り寄せる。作者のリポジトリを
@@ -89,6 +90,8 @@ type ImportOutcome =
   | { kind: "bad_name" }
   /** まだ何も入っていないリポジトリ（版が1つも無い）。端末には何も置かない */
   | { kind: "empty" }
+  /** この端末では同じファイルになり、中身の違う名前が並んでいる（`sameFileNames.ts`）。片方しか置けないので、端末には何も置かない */
+  | { kind: "same_names"; paths: string[] }
   /** `detail`：種類の分からない失敗の、元の短い訳（画面と失敗の記録に出す。2026-12-13 AQUOS。引継ぎ書 323章） */
   | { kind: "failed"; reason: ApiFailureKind; detail?: string };
 
@@ -238,6 +241,8 @@ async function takeWork(input: ImportInput, kept: string[]): Promise<ImportOutco
     });
     // 空のリポジトリは、部品がしくじらずに返る。そのまま出すと、ずっと「追加の途中で停止」に見える
     if (await hasNoVersion(fs, `${base}/${making}`)) return { kind: "empty" };
+    const same = await clashingInHead(fs, `${base}/${making}`);
+    if (same.length > 0) return { kind: "same_names", paths: same };
     if (!half) {
       if (!(await moveInTurn(backend, `${base}/${making}`, dir))) return { kind: "exists", root };
       return { kind: "imported", root };

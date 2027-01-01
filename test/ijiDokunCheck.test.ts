@@ -48,11 +48,11 @@ describe("異字同訓", () => {
   it("答えが読めない・頼みが失敗したら、失敗として返す（「0件」にしない）。違う字の答えは検算で落とす", async () => {
     const input = { path: PATH, text: TEXT, memoMarkers: noMarkers, keepWords: [] };
     const broken = await checkEpisodeIjiDokun(input, async () => "答えられません");
-    expect(broken.failures).toEqual([{ chunk: 1, reason: "AI の答えが読めませんでした" }]);
+    expect(broken.failures).toEqual([{ chunk: 1, reason: "AI の回答を読み込めませんでした" }]);
     const thrown = await checkEpisodeIjiDokun(input, async () => {
-      throw new Error("つながりません");
+      throw new Error("接続できません");
     });
-    expect(thrown.failures).toEqual([{ chunk: 1, reason: "つながりません" }]);
+    expect(thrown.failures).toEqual([{ chunk: 1, reason: "接続できません" }]);
     const wrong = await checkEpisodeIjiDokun(input, async () => JSON.stringify({ answers: [{ id: 1, kanji: "暑", quote: "体重を計る" }] }));
     expect(wrong.findings).toEqual([]);
     expect(wrong.rejected).toBe(1);
@@ -98,6 +98,6 @@ describe("訊く語の絞り（本体 v1.13.0。設計書6.9.4）", () => {
     store.putExternally("灯台守_確認用/設定/iji_dokun_choices.json", new TextEncoder().encode(JSON.stringify({ schemaVersion: 1, choices: [choice] })));
     expect((await readIjiDokunChoices(store, "灯台守_確認用/設定")).map((c) => c.kanji)).toEqual(["計"]);
     store.putExternally("灯台守_確認用/設定/iji_dokun_choices.json", new TextEncoder().encode("{壊れた"));
-    await expect(readIjiDokunChoices(store, "灯台守_確認用/設定")).rejects.toThrow("iji_dokun_choices.json が読めません");
+    await expect(readIjiDokunChoices(store, "灯台守_確認用/設定")).rejects.toThrow("iji_dokun_choices.json を読み込めません");
   });
 });

@@ -229,7 +229,7 @@ describe("編集部へ渡す", () => {
       copy.created = false;
       let count = 0;
       store.readFile = async (path) => {
-        if (path.endsWith("/editing.json") && ++count === failAt) throw new Error("読めない（作り物）");
+        if (path.endsWith("/editing.json") && ++count === failAt) throw new Error("読み込めない（作り物）");
         return real(path);
       };
       await shareWithEditor({ ...base, store, workRoot: WORK, allowCreate: true, fetcher: copy.fetch }).catch(() => undefined);

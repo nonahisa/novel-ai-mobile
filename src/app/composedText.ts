@@ -225,12 +225,12 @@ export function rubyTarget(text: string, tokens: readonly ComposedToken[], start
   );
   const only = over.length === 1 ? over[0]! : undefined;
   if (over.length > 0) {
-    if (!notationOverlapAllowed("ruby", over.length, only?.kind === "ruby")) return { kind: "none", reason: "傍点の塊や、2つ以上の塊を含む所には振れません" };
+    if (!notationOverlapAllowed("ruby", over.length, only?.kind === "ruby")) return { kind: "none", reason: "傍点の塊や、2つ以上の塊を含む範囲には振れません" };
     return { kind: "edit", chunk: only as Extract<ComposedChunk, { kind: "ruby" }> };
   }
   if (start !== end) {
     const base = text.slice(start, end);
-    if (BAD_IN_NOTATION[mode].test(base)) return { kind: "none", reason: `${BAD_LABEL[mode]} を含む所には振れません` };
+    if (BAD_IN_NOTATION[mode].test(base)) return { kind: "none", reason: `${BAD_LABEL[mode]} を含む範囲には振れません` };
     return { kind: "new", start, end, base };
   }
   const run = KANJI_RUN.exec(text.slice(0, start));
@@ -273,8 +273,8 @@ export function emphasisAction(text: string, tokens: readonly ComposedToken[], s
   if (start === end) return { kind: "none", reason: "傍点を付ける字を選んでから押してください" };
   const inner = text.slice(start, end);
   const over = tokens.filter((t) => isChunk(t) && t.start < end && t.start + t.src.length > start);
-  if (!notationOverlapAllowed("emphasis", over.length, over.length === 1 && over[0]!.kind === "ruby")) return { kind: "none", reason: "ルビの塊を含む所には付けられません" };
-  if (BAD_IN_NOTATION[mode].test(inner)) return { kind: "none", reason: `${BAD_LABEL[mode]} を含む所には付けられません` };
+  if (!notationOverlapAllowed("emphasis", over.length, over.length === 1 && over[0]!.kind === "ruby")) return { kind: "none", reason: "ルビの塊を含む範囲には付けられません" };
+  if (BAD_IN_NOTATION[mode].test(inner)) return { kind: "none", reason: `${BAD_LABEL[mode]} を含む範囲には付けられません` };
   return { kind: "add", start, end, src: mode === "site" ? `《《${inner}》》` : `{{${inner}}}` };
 }
 

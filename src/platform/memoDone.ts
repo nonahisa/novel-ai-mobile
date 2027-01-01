@@ -65,13 +65,13 @@ export function memoDoneText(outcome: MemoDoneOutcome): string {
     case "removed":
       return "付箋を消しました";
     case "changed":
-      return "本文が変わっているので、この付箋は消しませんでした";
+      return "本文が変わっているため、この付箋は消しませんでした";
     case "conflict":
       return "競合が残っている話の付箋は消せません";
     case "config":
-      return "作品の設定が読めないので、付箋は消しませんでした";
+      return "作品の設定を読み込めないため、付箋は消しませんでした";
     case "failed":
       if (outcome.reason === "review_locked" && outcome.detail !== undefined) return outcome.detail;
-      return outcome.reason === "modified_externally" ? "読んだあとで本文が変わったので、付箋は消しませんでした" : "本文を書けないので、付箋は消しませんでした";
+      return outcome.reason === "modified_externally" ? "読み込んだあとで本文が変わったため、付箋は消しませんでした" : "本文を保存できないため、付箋は消しませんでした";
   }
 }

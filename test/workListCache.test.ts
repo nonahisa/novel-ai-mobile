@@ -13,7 +13,7 @@ function setup(roots: string[]) {
     findRoots: async () => [...current],
     scan: async (root): Promise<WorkListItem> => {
       scanned.push(root);
-      if (root.includes("壊れた")) return { ok: false, root, title: root, error: "読めません" };
+      if (root.includes("壊れた")) return { ok: false, root, title: root, error: "読み込めません" };
       return { ok: true, work: { root, title: `${root}の題` } as never };
     },
   });

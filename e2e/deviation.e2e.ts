@@ -77,7 +77,7 @@ test("電話の幅：全画面で、本文のその文が光り、下に2つが�
 test("プロットが無ければ走らせず、訳を出す。AI は呼ばない", async ({ page }) => {
   const { [`${ROOT}/設定/plot.md`]: _plot, ...without } = WORKS;
   const { bodies } = await openEstimate(page, without, "{}");
-  await expect(page.locator("#typoProblem")).toContainText("照らすプロットがまだありません");
+  await expect(page.locator("#typoProblem")).toContainText("照合するプロットがありません");
   await expect(page.locator("#typoRun")).toHaveCount(0);
   expect(bodies).toEqual([]);
 });
@@ -93,5 +93,5 @@ test("答えが読めないときは、0件とは違う文を出す", async ({ p
   await openEstimate(page, WORKS, "お答えできません");
   await page.locator("#typoRun").click();
   await page.locator('[data-answer="yes"]').click();
-  await expect(page.locator("#typoProgress")).toHaveText("AI に見てもらえませんでした：AI の答えが読めませんでした");
+  await expect(page.locator("#typoProgress")).toHaveText("AI に見てもらえませんでした：AI の回答を読み込めませんでした");
 });

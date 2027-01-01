@@ -64,7 +64,7 @@ describe("設定資料（E）を見る形にして読む（読むだけ）", () 
     expect(findMaterial(materials, "character", "char_013_乙.json")!.summary).toBe("スマホで足した");
     // 番号で引く画面へ、使われていないほうからは行けない
     const html = renderMaterialDetail(items[1]!, "灯台守_確認用");
-    expect(html).toContain("「丙」と番号が同じなので、いまは見るだけです。");
+    expect(html).toContain("「丙」と番号が同じため、現在は閲覧のみ可能です。");
     expect(html).not.toContain("materialSameId");
     expect(renderMaterialDetail(items[1]!, "灯台守_確認用", true)).toContain(`${encodeURIComponent("char_013_乙.json")}/sameId`);
     expect(renderMaterialDetail(items[2]!, "灯台守_確認用", true)).not.toContain("materialSameId");
@@ -87,7 +87,7 @@ describe("設定資料（E）を見る形にして読む（読むだけ）", () 
     expect(materials.groups[0]!.items.map((i) => i.name)).toEqual(["姉"]);
     expect(materials.errors.map((e) => e.file)).toEqual(["characters/char_009.json", "characters/char_010.json"]);
     // 壊れた JSON の訳は日本語で（端末の JSON.parse の英語をそのまま出さない。2026-11-21 AQUOS で見つけた）
-    expect(materials.errors[0]!.message).toBe("JSON の書き方が崩れていて読めません");
+    expect(materials.errors[0]!.message).toBe("JSON の形式が正しくないため読み込めません");
     expect(new TextDecoder().decode(await store.readFile(`${SET}/characters/char_009.json`))).toBe("{ こわれている");
   });
 

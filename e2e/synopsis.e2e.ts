@@ -67,7 +67,7 @@ test("話の長押しからあらすじを作り、台帳に書く。作者が�
 
   // もう一度開くと、作り直さない（AI を呼ばない）
   await longPressFirstEpisode(page);
-  await expect(page.locator("#typoProblem")).toHaveText("本文が変わっていないので、作り直しません");
+  await expect(page.locator("#typoProblem")).toHaveText("本文が変わっていないため、作り直しません");
   await expect(page.locator(".synopsis-row")).toContainText("灯台に住む姉から手紙が届く。");
   expect(ai.calls()).toBe(1);
 });
@@ -126,7 +126,7 @@ test("何話かまとめて：iOS で裏に回したら、いまの1回で止め
   await page.locator("#pickDone").click();
   await page.locator("#typoRun").click();
   await page.locator('[data-answer="yes"]').click();
-  await expect(page.locator("#typoPaused")).toContainText("裏に回したので「第3話 霧笛」の前で止めました");
+  await expect(page.locator("#typoPaused")).toContainText("アプリがバックグラウンドに移ったため、「第3話 霧笛」の前で停止しました");
   expect(ai.calls()).toBe(1);
   // 第1話のあらすじは台帳に残っている
   let ledger = JSON.parse((await readFakeFile(page, LEDGER))!);
@@ -229,7 +229,7 @@ test("サブタイトル案を押して［名前を変える］と答えると�
 
   // 新しい名前で開き直しても、本文が同じなので作り直さない（名前を付けるとサブタイトル案を頼まなくなり版の文字が変わるが、本体 v1.0.39 と同じく作り直さない）
   await page.evaluate((path) => (location.hash = `#/synopsis/${encodeURIComponent("灯台守_確認用")}/${encodeURIComponent(path)}`), "本文/第5話_霧の朝.txt");
-  await expect(page.locator("#typoProblem")).toHaveText("本文が変わっていないので、作り直しません");
+  await expect(page.locator("#typoProblem")).toHaveText("本文が変わっていないため、作り直しません");
   expect(calls).toBe(1);
 });
 

@@ -23,15 +23,15 @@ describe("Android の声の見出し", () => {
     ]);
     expect(rows.map((row) => row.label)).toEqual([
       "日本語の既定の声",
-      "女声1（端末の中）",
-      "女声1（ネットが要る）",
-      "女声2（端末の中）",
-      "女声2（ネットが要る）",
-      "男声1（端末の中）",
-      "男声1（ネットが要る）",
-      "男声2（端末の中）",
+      "女声1（端末に保存済み）",
+      "女声1（インターネット接続が必要）",
+      "女声2（端末に保存済み）",
+      "女声2（インターネット接続が必要）",
+      "男声1（端末に保存済み）",
+      "男声1（インターネット接続が必要）",
+      "男声2（端末に保存済み）",
       // まだ聞いていない声
-      "声1（端末の中）",
+      "声1（端末に保存済み）",
     ]);
     // 覚えるのは今までどおり端末の名前
     expect(rows.map((row) => row.id)).toEqual(["ja-JP-language", "ja-jp-x-htm-local", "ja-jp-x-htm-network", "ja-jp-x-jab-local", "ja-jp-x-jab-network", "ja-jp-x-jac-local", "ja-jp-x-jac-network", "ja-jp-x-jad-local", "ja-jp-x-zzz-local"]);
@@ -40,7 +40,7 @@ describe("Android の声の見出し", () => {
   it("形の違う名前はそのまま出す（読めない名前に番号を振らない）", () => {
     expect(androidVoiceChoices([raw("Samsung Japanese"), raw("ja-jp-x-jad-network", true)]).map((row) => row.label)).toEqual([
       "Samsung Japanese",
-      "男声1（ネットが要る）",
+      "男声1（インターネット接続が必要）",
     ]);
   });
 });

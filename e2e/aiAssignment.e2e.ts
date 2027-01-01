@@ -20,7 +20,7 @@ test.describe("機能ごとの AI の割り当て", () => {
     });
     await openWithWorks(page, "#/ai");
     await expect(page.locator(".ai-features .ep")).toHaveCount(12);
-    await expect(page.locator("#aiDefault")).toContainText("選んでいません");
+    await expect(page.locator("#aiDefault")).toContainText("未選択");
 
     // 鍵が無ければ選べない
     await page.locator("[data-ai-default]").click();
@@ -51,7 +51,7 @@ test.describe("機能ごとの AI の割り当て", () => {
     // 鍵を消すと、割り当ては残したまま、既定で動くと出す
     await page.locator('[data-ai-remove="claude"]').click();
     await page.locator('[data-answer="yes"]').click();
-    await expect(typo).toContainText("鍵が無いので既定で動きます");
+    await expect(typo).toContainText("APIキーが未登録のため、既定の AI を使用します");
 
     // 既定のままに戻す（鍵を入れ直して）
     await page.locator('[data-ai-set="claude"]').click();

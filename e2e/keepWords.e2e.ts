@@ -95,7 +95,7 @@ test("話の画面の横の板からも［対象外］にできる", async ({ pa
 
 test("壊れた記録・編集部の作品では、書き換える押し口を出さない", async ({ page }) => {
   await openWithWorks(page, LIST, { ...WORKS, [FILE]: "{壊れ" });
-  await expect(page.locator("#keepWordSlot .flag")).toContainText("読めませんでした");
+  await expect(page.locator("#keepWordSlot .flag")).toContainText("読み込めませんでした");
   await expect(page.locator("#addKeepWord")).toBeHidden();
   expect(await readFakeFile(page, FILE)).toBe("{壊れ");
   await openWithWorks(page, LIST, { ...WORKS, [`${ROOT}/.aiwriter/editor-share-manifest.json`]: "{}" });

@@ -133,11 +133,11 @@ describe("速さの測り：送る・取ってくる", () => {
     for (const steady of [false, true]) {
       const label = steady ? "（.git を覚える）" : "（いまの形）";
       const a = await setup(60, steady);
-      await a.fs.promises.writeFile(`${DIR}/本文/第3話.txt`, utf8("こちらで書き換えた。\n"));
-      await a.fs.promises.writeFile(`${DIR}/本文/第7話.txt`, utf8("こちらで書き換えた。\n"));
+      await a.fs.promises.writeFile(`${DIR}/本文/第3話.txt`, utf8("この端末で書き換えた。\n"));
+      await a.fs.promises.writeFile(`${DIR}/本文/第7話.txt`, utf8("この端末で書き換えた。\n"));
       lines.push(`送る${label}：${await measure(a.backend, a.send)}`);
       const b = await setup(60, steady);
-      await b.gh.commitFiles({ "本文/第4話.txt": "あちらで書き換えた。\n", "本文/第9話.txt": "あちらで書き換えた。\n" });
+      await b.gh.commitFiles({ "本文/第4話.txt": "GitHubで書き換えた。\n", "本文/第9話.txt": "GitHubで書き換えた。\n" });
       lines.push(`取ってくる${label}：${await measure(b.backend, b.fetch)}`);
     }
     process.stdout.write(["[測り] 遅れ " + LATENCY + "ms", ...lines, ""].join("\n"));

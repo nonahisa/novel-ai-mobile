@@ -49,8 +49,8 @@ describe("無くなった物を数える", () => {
   it("在るか調べられなければ投げる", async () => {
     const { drop, store, where } = await setup();
     await drop("甲/本文/第2話.txt");
-    store.readFile = async () => Promise.reject(new Error("読めない（作り物）"));
-    await expect(listDeleted(where)).rejects.toThrow("読めない");
+    store.readFile = async () => Promise.reject(new Error("読み込めない（作り物）"));
+    await expect(listDeleted(where)).rejects.toThrow("読み込めない");
   });
 });
 
@@ -90,6 +90,6 @@ describe("戻す", () => {
 describe("戻したあとの1行", () => {
   it("送っていない変更が無ければ「送信していない」と言わない（札は「送り済み」。引継ぎ書 392章）", () => {
     expect(restoredText({ restored: 2, failed: 0, later: 0, stuck: 0 }, false)).toBe("2件を戻しました");
-    expect(restoredText({ restored: 1, failed: 1, later: 0, stuck: 0 }, true)).toBe("1件を戻しました。1件は戻せませんでした。まだ送信していない変更があります");
+    expect(restoredText({ restored: 1, failed: 1, later: 0, stuck: 0 }, true)).toBe("1件を戻しました。1件は戻せませんでした。未送信の変更があります");
   });
 });

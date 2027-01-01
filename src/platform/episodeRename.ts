@@ -121,7 +121,7 @@ export function typedNameProblem(fileName: string, typed: string): string | unde
   if (was.chapterStart === now.chapterStart && was.chapterEnd === now.chapterEnd) return undefined;
   return was.chapterStart === null
     ? "名前の数字が話数として読まれます。話数の無い話に、話数は付けられません"
-    : "話数は変えられません（あらすじや登場話などが、話数でこの話を指しています）。話数の所は元のまま残してください";
+    : "話数は変えられません（あらすじや登場話などが、話数でこの話を指しています）。話数の部分は元のまま残してください";
 }
 
 /** 読んだ台帳（JSON をそのまま）と、書くときの照らし合わせ */
@@ -143,15 +143,15 @@ async function readLedger(store: FileStore, label: string, path: string, known: 
     content = await readTextFile(store, path);
   } catch (error) {
     if (error instanceof FileNotFoundError) return { kind: "missing" };
-    return { kind: "blocked", message: `${label}を読めないので、名前を変えませんでした` };
+    return { kind: "blocked", message: `${label}を読み込めないため、名前を変えませんでした` };
   }
   let value: unknown;
   try {
     value = JSON.parse(content.text);
   } catch {
-    return { kind: "blocked", message: `${label}が壊れているので、名前を変えませんでした（パソコンで直してください）` };
+    return { kind: "blocked", message: `${label}が破損しているため、名前を変えませんでした（パソコンで直してください）` };
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { kind: "blocked", message: `${label}の形が違うので、名前を変えませんでした` };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { kind: "blocked", message: `${label}の形が違うため、名前を変えませんでした` };
   if (known !== undefined) {
     const newer = ledgerShapeProblem(label, content.text, known);
     if (newer) return { kind: "blocked", message: `${newer}（名前も変えませんでした）` };
@@ -163,7 +163,7 @@ async function writeLedger(store: FileStore, ledger: LoadedLedger, value: Record
   const text = formatJsonForFile(value, detectJsonFileFormat(ledger.bytes));
   const written = await writeTextFilePreservingFormat(store, ledger.path, text, ledger.content, ledger.content.hash);
   if (written.ok) return undefined;
-  return written.reason === "modified_externally" ? `${ledger.label}は読んだあとで変わったので、付け替えませんでした` : `${ledger.label}に書けませんでした`;
+  return written.reason === "modified_externally" ? `${ledger.label}は読み込んだあとで変わったため、付け替えませんでした` : `${ledger.label}を保存できませんでした`;
 }
 
 const asArray = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? (value as Record<string, unknown>[]) : []);
@@ -178,7 +178,7 @@ async function moveFile(store: FileStore, from: string, to: string): Promise<voi
   const copied = await store.readFile(to).catch(() => undefined);
   if (!copied || !sameBytes(copied, bytes)) {
     await store.deleteFile(to).catch(() => undefined);
-    throw new Error("新しい名前のファイルの中身を確かめられなかったので、名前を変えませんでした");
+    throw new Error("新しい名前のファイルの内容を確認できなかったため、名前を変えませんでした");
   }
   try {
     // 写したあとに書かれた字を、旧い名前ごと消さない（違えば投げて、下で新しいほうを片づける）
@@ -220,7 +220,7 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
   try {
     body = await readTextFile(store, path);
   } catch {
-    return { ok: false, message: "話を読めないので、名前を変えませんでした" };
+    return { ok: false, message: "話を読み込めないため、名前を変えませんでした" };
   }
   if (containsConflictMarkers(body.text) || input.undecidedConflicts?.includes(path)) return { ok: false, message: "競合が残っている話の名前は変えません" };
   if ((await Promise.all(journalPathsFor(path).map((file) => exists(store, file)))).some(Boolean)) return { ok: false, message: "この話に書きかけの控えがあります。先に話を開いて、保存するか捨ててから、名前を変えてください" };
@@ -236,8 +236,8 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
   // 作品の直下の README など、話に数えない名前にすると、一覧から消える
   const settingsLoc = fromStorePath(layout.settings);
   const rootLoc = fromStorePath(root);
-  if (isKnownNonManuscript(fromStorePath(newPath), path.slice(0, slash) === root ? rootLoc : undefined, settingsLoc)) return { ok: false, message: `「${newFileName}」は話に数えない名前なので、付けられません` };
-  if (lockOfFile(work.locks, relative)) return { ok: false, message: "校閲中の話なので、名前を変えません" };
+  if (isKnownNonManuscript(fromStorePath(newPath), path.slice(0, slash) === root ? rootLoc : undefined, settingsLoc)) return { ok: false, message: `「${newFileName}」は話として扱われない名前のため、付けられません` };
+  if (lockOfFile(work.locks, relative)) return { ok: false, message: "校閲中の話のため、名前を変えません" };
 
   // 台帳を先に全部読む（1つでも書けないなら、名前を変えない）
   const settings = layout.settings;
@@ -257,7 +257,7 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
       parsePostingLedger(reads.posting.ledger.value);
       reads.posting.ledger.value = foldAddedSites(reads.posting.ledger.value);
     } catch {
-      return { ok: false, message: "投稿状態が壊れているので、名前を変えませんでした（パソコンで直してください）" };
+      return { ok: false, message: "投稿状態が破損しているため、名前を変えませんでした（パソコンで直してください）" };
     }
     if (reads.posting.ledger.value.addedSites !== undefined) {
       return { ok: false, message: "投稿状態に、モバイル版の知らない投稿先の記録があります。モバイル版を更新するまで、名前は変えません" };

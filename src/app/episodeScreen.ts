@@ -83,8 +83,8 @@ import { openSuiteSheet, type SuiteCheckId } from "./proofreadSuite";
 /** 「もう出していますか」と訊く訳（統合 1.37.3 と同じ文） */
 const ASK_REASON = {
   unsure: "投稿の記録からは分かりませんでした",
-  oldLine: "まとめて付けた「投稿済み」が正しいかを確かめます",
-  readerStats: "読者の反応の話数では、もう公開されているようです",
+  oldLine: "まとめて付けた「投稿済み」が正しいかを確認します",
+  readerStats: "読者の反応の話数では、すでに公開されているようです",
 } as const;
 
 /**
@@ -103,8 +103,8 @@ const ASK_REASON = {
 
 /** 控えたあとで本文がほかで変わっていて、合わせられないとき（2026-11-16 作者の答え「本文が変わったときだけ訊く」。合わせる道は {@link mergeRestoredDraft}） */
 export const RESTORE_QUESTION =
-  "書きかけを残したあとで、この話がほかで書き換えられています。両方を合わせられないので、どちらかを選んでください。\n\n" +
-  "［書きかけを戻す］：ほかで変わった分は、この話から消えます\n［戻さない］：書きかけは消えます";
+  "書きかけを残したあとで、この話がほかのアプリや端末で変更されています。両方を合わせられないため、どちらかを選んでください。\n\n" +
+  "［書きかけを戻す］：ほかで変更された内容は、この話から消えます\n［戻さない］：書きかけは消えます";
 
 export type WritingOrientation = "vertical" | "horizontal";
 
@@ -178,7 +178,7 @@ function readVerticalRepaint(ios: boolean): "value" | "style" | undefined {
 }
 
 export function orientationButtonLabel(current: WritingOrientation): string {
-  return current === "vertical" ? "横で書く" : "縦で書く";
+  return current === "vertical" ? "横書き" : "縦書き";
 }
 
 /** 話のファイルの名前から題（`.txt`・`.md` を除く） */
@@ -201,7 +201,7 @@ function renderToolStrip(): string {
 /** 前に崩れた端末の知らせは、アプリを開いているあいだに一度だけ */
 let remindedVerticalBroken = false;
 
-export const EXTERNAL_CHANGE_MESSAGE = "外で変わったので、保存を止めました\n書きかけは残っています";
+export const EXTERNAL_CHANGE_MESSAGE = "ほかのアプリや端末で変更されたため、保存を中止しました\n書きかけは残っています";
 
 /** 書く欄（いまは textarea。替えるときはここだけ） */
 interface WritingPane {
@@ -868,7 +868,7 @@ function writeSideOpen(open: boolean): void {
 }
 
 /** 編集部の作品で、本文を書き換える操作を押したときの訳（設計書 13.1） */
-export const EDITOR_BLOCKED_TEXT = "編集部として受け取った作品なので、本文を書き換える操作は使えません（直す所は、編集者メニューの「4. 修正提案・メモ（意見）」で作者へ送ります）";
+export const EDITOR_BLOCKED_TEXT = "編集部として受信した作品のため、本文を書き換える操作は使えません（直したい箇所は、編集者メニューの「4. 修正提案・メモ（意見）」で作者へ送ります）";
 
 export function mountEpisodeScreen(
   screen: HTMLElement,
@@ -933,7 +933,7 @@ export function mountEpisodeScreen(
   // 原稿の欄は作り直さない（回転や分割画面で、書きかけ・カーソル・変換中の字を保つ。設計書 4.3・4.5）
   const sideOpen = readSideOpen();
   const boardOpen = readBoardOpen();
-  screen.innerHTML = `${renderAppBar(episodeScreenTitle(path), { back: true, subId: "saveState" })}<div class="ms-layout" id="msLayout" data-side="${sideOpen ? "open" : "closed"}" data-board="${boardOpen ? "open" : "closed"}"><aside class="ms-side" id="msSide" aria-label="話の一覧"></aside><aside class="ms-board" id="msBoard" aria-label="横の板"><div class="seg board-tabs" role="tablist"><button type="button" data-board-tab="proposals" aria-pressed="true">校正・メモ</button><button type="button" data-board-tab="term" aria-pressed="false">資料</button><button type="button" data-board-tab="plot" aria-pressed="false">単話プロット</button></div><div id="msBoardBody"></div><div id="msBoardTerm" hidden></div><div class="plot-body" id="msBoardPlot" hidden></div></aside><section class="consult" id="consult" aria-label="AIに相談" hidden></section><div class="ms-main"><p class="flag warn long review-lock" id="reviewLockBanner" role="status" hidden></p><div class="ms-host" id="msHost" aria-busy="true"></div><button type="button" class="term-tag" id="termTag" hidden></button>${renderToolStrip()}<div class="aloud-bar" id="aloudBar" role="status" hidden><p class="aloud-now" id="aloudNow"></p><button type="button" id="aloudFlag">⚑ 引っかかり</button><button type="button" id="aloudResume" hidden>続ける</button><button type="button" class="primary" id="aloudStop">止める</button></div></div></div><div class="term-sheet" id="termSheet" role="dialog" aria-labelledby="termSheetTitle" hidden><div class="term-sheet-head"><h2 id="termSheetTitle"></h2><button type="button" class="appbar-action" id="termSheetClose">閉じる</button></div><p id="termSheetSummary"></p><a class="term-sheet-open" id="termSheetOpen" hidden>資料を開く</a><ol class="term-hits" id="termSheetHits"></ol></div>`;
+  screen.innerHTML = `${renderAppBar(episodeScreenTitle(path), { back: true, subId: "saveState" })}<div class="ms-layout" id="msLayout" data-side="${sideOpen ? "open" : "closed"}" data-board="${boardOpen ? "open" : "closed"}"><aside class="ms-side" id="msSide" aria-label="話の一覧"></aside><aside class="ms-board" id="msBoard" aria-label="横の板"><div class="seg board-tabs" role="tablist"><button type="button" data-board-tab="proposals" aria-pressed="true">校正・メモ</button><button type="button" data-board-tab="term" aria-pressed="false">資料</button><button type="button" data-board-tab="plot" aria-pressed="false">単話プロット</button></div><div id="msBoardBody"></div><div id="msBoardTerm" hidden></div><div class="plot-body" id="msBoardPlot" hidden></div></aside><section class="consult" id="consult" aria-label="AIに相談" hidden></section><div class="ms-main"><p class="flag warn long review-lock" id="reviewLockBanner" role="status" hidden></p><div class="ms-host" id="msHost" aria-busy="true"></div><button type="button" class="term-tag" id="termTag" hidden></button>${renderToolStrip()}<div class="aloud-bar" id="aloudBar" role="status" hidden><p class="aloud-now" id="aloudNow"></p><button type="button" id="aloudFlag">⚑ 気になる箇所</button><button type="button" id="aloudResume" hidden>続ける</button><button type="button" class="primary" id="aloudStop">止める</button></div></div></div><div class="term-sheet" id="termSheet" role="dialog" aria-labelledby="termSheetTitle" hidden><div class="term-sheet-head"><h2 id="termSheetTitle"></h2><button type="button" class="appbar-action" id="termSheetClose">閉じる</button></div><p id="termSheetSummary"></p><a class="term-sheet-open" id="termSheetOpen" hidden>資料を開く</a><ol class="term-hits" id="termSheetHits"></ol></div>`;
   // 上のバーの［校正］（2026-12-14 作者の頼み「エディターの上部に校正ボタンが欲しいです。まとめて実行系です」・答え「案の2」）。
   // 窓で「この話／作品全体」と校正の印を選び、まとめ実行の画面へ。AI が使えない校正は灰色（印は残す。`proofreadSuite.ts`）
   if (options.runSuite) {
@@ -1717,7 +1717,7 @@ export function mountEpisodeScreen(
     const ai = pane ? withoutFixed(mine, pane.value()).map((item) => ({ ...item, line: lineNow(item, shownLines) })) : mine;
     boardBody.innerHTML = renderNoteBoard(mergeNoteRows(memos, editorProposals, ai));
     // 編集部の作品では、AI の指摘は本文に当てず提案として置く（ボタンの名前もそう言う）
-    if (readOnly) for (const button of boardBody.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案として置く";
+    if (readOnly) for (const button of boardBody.querySelectorAll<HTMLElement>("[data-accept]")) button.textContent = "提案に追加";
     // 編集者の提案の採否は作者の手（編集部の作品では出さない）
     if (readOnly) for (const actions of boardBody.querySelectorAll<HTMLElement>(".note-editor .proposal-actions")) actions.remove();
     // 伏線の台帳は作者の作品のもの。編集部の作品では登録しない
@@ -1802,7 +1802,7 @@ export function mountEpisodeScreen(
             if (next.kind === "overlap") return void tell(SAME_LINE_OVERLAP_REASON);
             if (next.kind === "configUnreadable") return void tell(CONFIG_UNREADABLE_REASON);
             if (next.kind === "unsureTarget") return void tell(UNSURE_TARGET_REASON);
-            return void tell("本文が変わっていて、提案の所が見つかりません。［見送る］か、本文を直してから決めてください");
+            return void tell("本文が変わっていて、提案の箇所が見つかりません。［見送る］か、本文を直してから決めてください");
           }
           if (next.kind === "applied") {
             const caret = next.offset + proposal.suggestion.length;
@@ -1852,14 +1852,14 @@ export function mountEpisodeScreen(
     // 編集部の作品では、本文に当てずに作者への提案として置く（3. 機械による検出。設計書 13.4）
     if (readOnly && options.workRoot) {
       const editor = readGithubUser(globalThis.localStorage)?.login;
-      if (!editor) return void tell("提案に付ける名前が分かりません。［ほか］→［GitHub］でサインインしてから、もう一度押してください");
+      if (!editor) return void tell("提案に付ける名前が分かりません。［ほか］→［GitHub］でサインインしてから、もう一度お試しください");
       void placeDetectedProposal({ store, workRoot: options.workRoot, path, finding: proposal, kind: proposal.kind ?? "typo", editor })
         .then(() => {
           writeProposals(globalThis.localStorage, withoutProposal(readProposals(globalThis.localStorage), proposal.id));
           paintBoard();
-          options.toast("提案として置きました。「6. 校閲終了・作者へ返却」で作者へ届きます");
+          options.toast("提案を追加しました。「6. 校閲終了・作者へ返却」で作者へ届きます");
         })
-        .catch(() => options.toast("提案を置けませんでした"));
+        .catch(() => options.toast("提案を追加できませんでした"));
       return;
     }
     // 同じ行の片方を先に採っていたら、控えから原文を付け替えて当てる（`sameLine.ts`）
@@ -1869,7 +1869,7 @@ export function mountEpisodeScreen(
     if (applied.kind === "unsureTarget") return void tell(AMBIGUOUS_AI_REASON);
     writeProposals(globalThis.localStorage, withoutProposal(all, proposal.id));
     if (applied.kind !== "applied") {
-      options.toast("本文が変わっていて、直す所が見つかりません。この指摘は外しました");
+      options.toast("本文が変わっていて、直す箇所が見つかりません。この指摘は除外しました");
       return paintBoard();
     }
     // 位置は全文の中の位置（前は行の中の位置をそのまま使っていて、2行目より下ではカーソルがずれていた）
@@ -1994,7 +1994,7 @@ export function mountEpisodeScreen(
     aloudBar.hidden = true;
     target.markReading?.(null);
     aloudPane = undefined;
-    if (end === "done" && !destroyed) options.toast("読み終えました");
+    if (end === "done" && !destroyed) options.toast("読み上げが終わりました");
   };
   const startAloud = async (): Promise<void> => {
     const target = pane;
@@ -2018,7 +2018,7 @@ export function mountEpisodeScreen(
     const readings = await aloudReadings(aloudText);
     if (destroyed || pane !== target || target.value() !== aloudText) return;
     const plan = readingPlanFor(aloudText, path, markers, readings);
-    if (plan.sentences.length === 0) return options.toast("読む文がありません");
+    if (plan.sentences.length === 0) return options.toast("読み上げる文章がありません");
     await readAloudFrom(target, plan, aloudStartIndex(plan, target.selection().start));
   };
   aloudFlag.addEventListener("click", () => {
@@ -2029,14 +2029,14 @@ export function mountEpisodeScreen(
     // 読み始めてから打った字があると、文の行がずれている（違う行の上に挿さない）
     if (text !== aloudText) {
       stopAloud();
-      return options.toast("読んでいるあいだに本文が変わったので、印を置きませんでした。もう一度［読み上げ］から始めてください");
+      return options.toast("読み上げ中に本文が変わったため、印を付けませんでした。もう一度［読み上げ］から始めてください");
     }
     const run = aloud;
     aloud = undefined;
     run.stop();
     const edit = readingMemoEdit(text, sentence.line, aloudMarkers);
     if (edit.kind === "already") {
-      options.toast("この文の上には、もう印があります");
+      options.toast("この文の上には、すでに印があります");
       aloudPausedAt = sentence.start;
       return showAloudBar(true);
     }
@@ -2063,7 +2063,7 @@ export function mountEpisodeScreen(
     const plan = readingPlanFor(aloudText, path, aloudMarkers, readings);
     if (plan.sentences.length === 0) {
       stopAloud();
-      return options.toast("読む文がありません");
+      return options.toast("読み上げる文章がありません");
     }
     void readAloudFrom(target, plan, resumeIndexAt(plan, at));
   });
@@ -2100,7 +2100,7 @@ export function mountEpisodeScreen(
       markers = options.workRoot ? await readWorkMemoMarkers(store, options.workRoot) : undefined;
     } catch {
       // 作品のメモの印が壊れていたら、付箋の行が本文に混ざらないよう写さない（本体と同じく止める）
-      return options.toast("作品の設定（メモの印）が読めないので、写せません");
+      return options.toast("作品の設定（メモの印）を読み込めないため、コピーできません");
     }
     const chosen = targets[Number(picked)]!;
     const result = exportCopy(target.value(), target.selection(), chosen, markers);
@@ -2138,7 +2138,7 @@ export function mountEpisodeScreen(
       const openPosted = async (message: string, revision: RevisionPage | undefined) =>
         revision
           ? tellWithLink(message, { label: revisionPageLabel(label, revision), url: revision.url })
-          : tell(`${message}\n${label}の、この話の編集画面を開いて貼り替えてください（こちらからは開けません）`);
+          : tell(`${message}\n${label}の、この話の編集画面を開いて貼り替えてください（このアプリからは開けません）`);
       const openNew = (message: string) => tellWithLink(message, { label: `${label}の投稿ページを開く`, url: page.kind === "posted" ? "" : page.url });
       if (page.kind === "posted") await openPosted(result.message, page.page);
       else if (page.kind === "new") await openNew(result.message);
@@ -2146,11 +2146,11 @@ export function mountEpisodeScreen(
         // 公開済みの話を新しい話のページへ貼ると、同じ話が2本公開される。記録から言えないときは、開く前に訊く
         const answer = await chooseFrom(
           [
-            { id: "posted", label: "もう出している" },
-            { id: "new", label: "まだ出していない" },
+            { id: "posted", label: "投稿済み" },
+            { id: "new", label: "未投稿" },
           ],
           "閉じる",
-          `${result.message}\nコピーした話を、${label}へもう出していますか（${ASK_REASON[page.why ?? "unsure"]}）`
+          `${result.message}\nコピーした話を、${label}へ投稿済みですか（${ASK_REASON[page.why ?? "unsure"]}）`
         );
         if (answer === undefined || destroyed) return;
         already = answer === "posted";
@@ -2168,7 +2168,7 @@ export function mountEpisodeScreen(
     if (destroyed || mark?.kind !== "ready" || !mark.sites.some((entry) => entry.site === site && !entry.posted)) return;
     const label = postingSiteInfo(site).label;
     const done = await askChoice(
-      `${label}へ${already ? "もう出しているなら" : "投稿したら"}、「${episodeScreenTitle(path)}」${mark.episodeLabel ? `の${mark.episodeLabel}` : ""}に投稿の印を付けます。付けた印は、アプリでは外せません。付けますか？`,
+      `${label}へ${already ? "投稿済みなら" : "投稿したら"}、「${episodeScreenTitle(path)}」${mark.episodeLabel ? `の${mark.episodeLabel}` : ""}に投稿の印を付けます。付けた印は、アプリでは取り消せません。付けますか？`,
       "付ける",
       "まだ"
     );
@@ -2189,8 +2189,8 @@ export function mountEpisodeScreen(
     let suggestion = "";
     let reason: string | undefined;
     if (kind === "memo") {
-      reason = await askText(`「${quoted}」の行への意見・気づいたこと（本文には書かず、作者への提案として置きます）`, {
-        okLabel: "置く",
+      reason = await askText(`「${quoted}」の行への意見・気づいたこと（本文には書かず、作者への提案に追加します）`, {
+        okLabel: "追加",
         validate: (value) => (value.trim() === "" ? "作者へ伝えることを書いてください" : undefined),
       });
       if (reason === undefined) return;
@@ -2200,13 +2200,13 @@ export function mountEpisodeScreen(
       suggestion = answer;
       const opinionOnly = isOpinionOnlyAnswer(suggestion, place.target);
       reason = await askText(
-        opinionOnly ? "修正提案（2/2）：作者へ伝える意見をひと言（修正案が無いので、必ず書いてください）" : "修正提案（2/2）：直す理由をひと言（空でも送れます）",
-        { okLabel: "置く", validate: (value) => (opinionOnly && value.trim() === "" ? "修正案が無いときは、意見を書いてください" : undefined) }
+        opinionOnly ? "修正提案（2/2）：作者へ伝える意見をひと言（修正案が無いため、必ず書いてください）" : "修正提案（2/2）：直す理由をひと言（空でも送れます）",
+        { okLabel: "追加", validate: (value) => (opinionOnly && value.trim() === "" ? "修正案が無いときは、意見を書いてください" : undefined) }
       );
       if (reason === undefined) return;
     }
     const editor = readGithubUser(globalThis.localStorage)?.login;
-    if (!editor) return void tell("提案に付ける名前が分かりません。［ほか］→［GitHub］でサインインしてから、もう一度押してください");
+    if (!editor) return void tell("提案に付ける名前が分かりません。［ほか］→［GitHub］でサインインしてから、もう一度お試しください");
     let saved: string;
     try {
       saved = (await readTextFile(store, path)).text.replace(/\r\n?/g, "\n");
@@ -2225,7 +2225,7 @@ export function mountEpisodeScreen(
       editor,
     }).catch((error: unknown) => ({ ok: false as const, reason: error instanceof Error ? error.message : String(error) }));
     if (!result.ok) return void tell(result.reason);
-    options.toast(`${place.line}行目に提案を置きました。「6. 校閲終了・作者へ返却」で作者へ届きます`);
+    options.toast(`${place.line}行目に提案を追加しました。「6. 校閲終了・作者へ返却」で作者へ届きます`);
   };
   const caretLine = (): number | undefined => (pane ? pane.value().slice(0, pane.selection().start).split("\n").length : undefined);
   /**
@@ -2234,11 +2234,11 @@ export function mountEpisodeScreen(
    * 合本はカーソルのある話に付ける（2026-12-06）。出したあとで直したサイトには［〇〇（出し直し）］で出し直しの印（2026-12-06）。付けた印を外す口は無い（本体の投稿キットにも無い。外すには台帳を手で直す）
    */
   const markPostedFlow = async (): Promise<void> => {
-    if (!options.workRoot) return options.toast("作品の中の話でないので、投稿の印は付けられません");
+    if (!options.workRoot) return options.toast("作品の中の話でないため、投稿の印は付けられません");
     const root = options.workRoot;
     if (session) {
       const status = await session.flush();
-      if (status !== "保存済み") return options.toast("保存できていないので、投稿の印は付けません");
+      if (status !== "保存済み") return options.toast("保存できていないため、投稿の印は付けません");
     }
     // 合本はカーソルのある話に付ける（保存を済ませたので、原稿の行は置き場の本文の行と同じ）
     const line = caretLine();
@@ -2260,7 +2260,7 @@ export function mountEpisodeScreen(
     if (picked.startsWith("revise:")) {
       const site = picked.slice("revise:".length) as PostingSiteId;
       const sure = await askChoice(
-        `「${episodeScreenTitle(path)}」${read.episodeLabel ? `の${read.episodeLabel}` : ""}を、${postingSiteInfo(site).label}へ出し直した印を付けます。付けた印は、アプリでは外せません。付けますか？`,
+        `「${episodeScreenTitle(path)}」${read.episodeLabel ? `の${read.episodeLabel}` : ""}を、${postingSiteInfo(site).label}へ出し直した印を付けます。付けた印は、アプリでは取り消せません。付けますか？`,
         "付ける",
         "やめる"
       );
@@ -2271,7 +2271,7 @@ export function mountEpisodeScreen(
     const site = picked as PostingSiteId;
     const posted = read.sites.filter((entry) => entry.posted).map((entry) => postingSiteInfo(entry.site).label);
     const sure = await askChoice(
-      `「${episodeScreenTitle(path)}」${read.episodeLabel ? `の${read.episodeLabel}` : ""}に、${postingSiteInfo(site).label}へ投稿した印を付けます。${posted.length > 0 ? `（出した印があるのは ${posted.join("・")}）` : ""}付けた印は、アプリでは外せません（パソコンの投稿キットにも外す釦はありません）。付けますか？`,
+      `「${episodeScreenTitle(path)}」${read.episodeLabel ? `の${read.episodeLabel}` : ""}に、${postingSiteInfo(site).label}へ投稿した印を付けます。${posted.length > 0 ? `（投稿の印があるのは ${posted.join("・")}）` : ""}付けた印は、アプリでは取り消せません（パソコンの投稿キットでも取り消せません）。付けますか？`,
       "付ける",
       "やめる"
     );
@@ -2302,7 +2302,7 @@ export function mountEpisodeScreen(
       }
       const clip = await navigator.clipboard.readText();
       if (destroyed || pane !== target) return;
-      if (!clip) return options.toast("貼り付ける字がありません");
+      if (!clip) return options.toast("貼り付ける文字がありません");
       // 写しを待つあいだ（許可の窓・遅い端末）に打った字・合わせた本文を、待つ前の本文で上書きしない。替わっていたら、いまのカーソルへ貼る
       if (typingOutsideText(target)) await settleTyping(target);
       if (destroyed || pane !== target) return;
@@ -2311,7 +2311,7 @@ export function mountEpisodeScreen(
       const caret = at.start + clip.length;
       target.apply({ text: now.slice(0, at.start) + clip + now.slice(at.end), selStart: caret, selEnd: caret });
     } catch {
-      options.toast(id === "copy" ? "コピーできませんでした" : "貼り付けられませんでした（端末の写しを読めません）");
+      options.toast(id === "copy" ? "コピーできませんでした" : "貼り付けられませんでした（クリップボードを読み込めません）");
     }
   };
   const runTool = async (id: Exclude<ToolId, "consult">, target: WritingPane): Promise<void> => {
@@ -2401,7 +2401,7 @@ export function mountEpisodeScreen(
    * 控えからも消えていた）。重なる所は、いま打っているほうを残す（合わせた本文は、もうファイルにある）
    */
   const keepLive = (live: string): string => {
-    void tell("打ち足した字を残しました。外で変わった本文は、この話の退避（.novelai-recovery）にあります");
+    void tell("入力した文字を残しました。ほかのアプリや端末で変更された本文は、この話の退避（.novelai-recovery）にあります");
     return live;
   };
   /** `from` から `live` までに打ち足した分を、`merged` に合わせる。合わせられなければ undefined */
@@ -2433,7 +2433,7 @@ export function mountEpisodeScreen(
     pane?.destroy();
     pane = undefined;
     host.innerHTML = `<p class="flag shu long work-warn">${escapeHtml(
-      result.reason === "conflict_markers" ? "⚠ 競合が残っているので開けません" : `⚠ 読めませんでした：${result.detail ?? ""}`
+      result.reason === "conflict_markers" ? "⚠ 競合が残っているため開けません" : `⚠ 読み込めませんでした：${result.detail ?? ""}`
     )}</p>`;
   };
   const startSession = async (): Promise<void> => {
@@ -2467,7 +2467,7 @@ export function mountEpisodeScreen(
       alreadySaved: (draft) => wasSavedBefore({ store, ...draftGit, path, until }, draft),
       mergeRestore: async (input) => {
         const merged = await mergeRestoredDraft(input);
-        if (merged !== undefined) restoredNotice = "書きかけと、ほかで変わった分を合わせました";
+        if (merged !== undefined) restoredNotice = "書きかけと、ほかで変更された内容を合わせました";
         return merged;
       },
       // 校閲中は書きかけの控えに触れない（戻さず・消さず・訊かない。外れてから開いたときに今までどおり）
@@ -2482,8 +2482,8 @@ export function mountEpisodeScreen(
         if (kind === "write") journalWarned = true;
         void tell(
           kind === "read"
-            ? "この話の前の書きかけを読めませんでした。消さずに残してあります。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
-            : "書きかけの控えを書けません（端末の空きが足りないのかもしれません）。\n打った字は、保存されるまで残らないことがあります"
+            ? "この話の前の書きかけを読み込めませんでした。消さずに残してあります。\n話の一覧へ戻って開き直すと、前の書きかけが戻ることがあります"
+            : "書きかけの控えを保存できません（端末の空き容量が不足している可能性があります）。\n入力した文字は、保存されるまで残らないことがあります"
         );
       },
       ...(options.beforeWrite ? { beforeWrite: options.beforeWrite } : {}),
@@ -2595,7 +2595,7 @@ export function mountEpisodeScreen(
     showState(session.status());
     session.onStatusChange((status) => {
       showState(status);
-      if (status === "外で変わりました") void mergeExternal();
+      if (status === "ほかのアプリや端末で変更されました") void mergeExternal();
       if (status === "保存済み") options.onSaved?.();
     });
     options.onOpened?.();
@@ -2616,7 +2616,7 @@ export function mountEpisodeScreen(
   /** 合わせを止めたあと、外の本文が `stopped` から変わるのを待って、もう一度始める */
   const watchExternal = (current: EpisodeSession, stopped: string | undefined, draft = current.text()): void => {
     window.setTimeout(async () => {
-      if (destroyed || session !== current || current.status() !== "外で変わりました") return;
+      if (destroyed || session !== current || current.status() !== "ほかのアプリや端末で変更されました") return;
       const now = await store.readFile(path).then(hashBytes, () => undefined);
       if (stopped !== undefined && (now === undefined || now === stopped) && !(retryOnEdit && current.text() !== draft)) return watchExternal(current, stopped, draft);
       void mergeExternal();
@@ -2693,7 +2693,7 @@ export function mountEpisodeScreen(
           if (next.ok) next.session.dispose();
           return;
         }
-        if (!next.ok) return void tell("外の変更と合わせて保存しましたが、開き直せませんでした。話の一覧へ戻って、もう一度開いてください");
+        if (!next.ok) return void tell("ほかで変更された内容と合わせて保存しましたが、開き直せませんでした。話の一覧へ戻って、もう一度開いてください");
         if (stillComposing(host, composingNow, committing)) {
           next.session.dispose();
           continue;
@@ -2720,11 +2720,11 @@ export function mountEpisodeScreen(
       const status = await session.flush();
       if (status === "保存済み") return true;
       return askChoice(
-        status === "外で変わりました"
-          ? "外で変わったので保存していません。書きかけは端末に残っています。戻りますか？"
-          : "保存できていません。書きかけは端末に残っています。戻りますか？",
+        status === "ほかのアプリや端末で変更されました"
+          ? "ほかのアプリや端末で変更されたため、保存していません。未保存の内容は端末に残っています。前の画面に戻りますか？"
+          : "保存できていません。未保存の内容は端末に残っています。前の画面に戻りますか？",
         "戻る",
-        "とどまる"
+        "編集を続ける"
       );
     },
     destroy() {

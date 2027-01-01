@@ -71,7 +71,7 @@ export function ollamaCaller(machine: LocalMachine, model: string, fetcher: Fetc
     // 入りきるか：送る字の見積もり＋出力の予備がモデルの文脈の長さを超えるなら送らない（Ollama は黙って切る）
     const needed = Math.ceil(promptChars * resolveTokensPerChar()) + OUTPUT_RESERVE;
     if (needed > window) {
-      throw new AIError(`この区切りはモデルの文脈（${window}）に入りきりません。文脈の長いモデルを選んでください`, "bad_response");
+      throw new AIError(`この区切りはモデルの文脈（${window}）の上限を超えています。文脈の長いモデルを選んでください`, "bad_response");
     }
     const numCtx = decideNumCtx({ promptChars, contextWindow: window, outputReserve: OUTPUT_RESERVE });
     const body = buildOllamaChatBody({ model, system, user, schema, ...(temperature !== undefined ? { temperature } : {}), numCtx, think: false, stream: false });
@@ -80,15 +80,15 @@ export function ollamaCaller(machine: LocalMachine, model: string, fetcher: Fetc
       response = await post(fetcher, `${machine.url}/api/chat`, body, signal);
     } catch (error) {
       if (signal?.aborted) throw error;
-      throw new AIError("パソコンにつながりませんでした。パソコンと Tailscale がついているかを確かめてください", "not_running");
+      throw new AIError("パソコンに接続できませんでした。パソコンと Tailscale が起動しているかを確認してください", "not_running");
     }
     const parsed = parseOllamaChatResponse(await textOf(response));
     if (!parsed.ok) {
       const kind = parsed.kind === "model_not_found" ? "model_not_found" : "bad_response";
-      throw new AIError(`Ollama の答えを読めませんでした（${parsed.kind}）`, kind, parsed.detail);
+      throw new AIError(`Ollama の回答を読み込めませんでした（${parsed.kind}）`, kind, parsed.detail);
     }
-    if (parsed.truncated) throw new AIError("Ollama の答えが途中で切れました", "bad_response", parsed.doneReason ?? "");
-    if (!parsed.text.trim()) throw new AIError("Ollama の答えが空でした", "bad_response");
+    if (parsed.truncated) throw new AIError("Ollama の回答が途中で終了しました", "bad_response", parsed.doneReason ?? "");
+    if (!parsed.text.trim()) throw new AIError("Ollama から回答がありませんでした", "bad_response");
     return parsed.text;
   };
 }
@@ -106,7 +106,7 @@ export function lmStudioCaller(machine: LocalMachine, model: string, fetcher: Fe
         response = await post(fetcher, `${machine.url}/v1/chat/completions`, body, signal);
       } catch (error) {
         if (signal?.aborted) throw error;
-        throw new AIError("パソコンにつながりませんでした。パソコンと Tailscale がついているかを確かめてください", "not_running");
+        throw new AIError("パソコンに接続できませんでした。パソコンと Tailscale が起動しているかを確認してください", "not_running");
       }
       const text = await textOf(response);
       if (response.status === 400) {
@@ -116,19 +116,19 @@ export function lmStudioCaller(machine: LocalMachine, model: string, fetcher: Fe
           continue;
         }
       }
-      if (!response.ok) throw new AIError(`LM Studio が断りました（HTTP ${response.status}）`, "bad_response", text.slice(0, 500));
+      if (!response.ok) throw new AIError(`LM Studio が処理を拒否しました（HTTP ${response.status}）`, "bad_response", text.slice(0, 500));
       let json: unknown;
       try {
         json = JSON.parse(text);
       } catch {
-        throw new AIError("LM Studio の答えを読めませんでした", "bad_response", text.slice(0, 500));
+        throw new AIError("LM Studio の回答を読み込めませんでした", "bad_response", text.slice(0, 500));
       }
       const parsed = parseLmStudioChatResponse(json);
-      if (!parsed.ok) throw new AIError(`LM Studio の答えを読めませんでした（${parsed.kind}）`, "bad_response", parsed.detail ?? "");
-      if (parsed.truncated) throw new AIError("LM Studio の答えが途中で切れました", "bad_response");
+      if (!parsed.ok) throw new AIError(`LM Studio の回答を読み込めませんでした（${parsed.kind}）`, "bad_response", parsed.detail ?? "");
+      if (parsed.truncated) throw new AIError("LM Studio の回答が途中で終了しました", "bad_response");
       return parsed.text;
     }
-    throw new AIError("LM Studio が断りました", "bad_response");
+    throw new AIError("LM Studio が処理を拒否しました", "bad_response");
   };
 }
 
@@ -141,13 +141,13 @@ export function localCallerFor(machine: LocalMachine, model: string, fetcher: Fe
 export async function localModelNames(machine: LocalMachine, fetcher: Fetcher = localFetch): Promise<string[]> {
   if (machine.kind === "ollama") {
     const response = await fetcher(`${machine.url}/api/tags`, { method: "GET" }, 10_000);
-    if (!response.ok) throw new AIError("モデルの一覧を読めませんでした", "bad_response");
+    if (!response.ok) throw new AIError("モデルの一覧を読み込めませんでした", "bad_response");
     return parseOllamaTags(await response.json())
       .filter((entry) => isGenerationModel(entry.name, entry.capabilities))
       .map((entry) => entry.name);
   }
   const response = await fetcher(`${machine.url}/v1/models`, { method: "GET" }, 10_000);
-  if (!response.ok) throw new AIError("モデルの一覧を読めませんでした", "bad_response");
+  if (!response.ok) throw new AIError("モデルの一覧を読み込めませんでした", "bad_response");
   return parseOpenAiModelEntries(await response.json())
     .map((entry) => entry.id)
     .filter((id) => !isLmStudioEmbeddingModel(id, undefined));

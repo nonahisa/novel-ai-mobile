@@ -63,7 +63,7 @@ test("［…］→ 新しい話：次の番号の名前を出し、空の話を�
   // 在る名前は断る
   await input.fill("第1話 手紙.txt");
   await page.locator('.dialog [data-answer="yes"]').click();
-  await expect(page.locator(".dialog")).toContainText("同じ名前の話がもうあります");
+  await expect(page.locator(".dialog")).toContainText("同じ名前の話がすでにあります");
   await input.fill("第5話 灯.txt");
   await page.locator('.dialog [data-answer="yes"]').click();
   await expect(page).toHaveURL(/#\/episode\/.*%E7%AC%AC5%E8%A9%B1/);
@@ -157,9 +157,9 @@ test("［…］→ 書き出し：台帳に登録した投稿先が先に並び�
   await page.locator(".dialog-choices button", { hasText: /^カクヨム$/ }).click();
   // 投稿の記録が1件も無い：公開済みの話を2本出さないよう、新しい話のページを出す前に訊く（引継ぎ書 379章）
   await expect(page.locator(".dialog-choices")).toContainText("カクヨム向けにコピーしました（21字）");
-  await expect(page.locator(".dialog-choices")).toContainText("カクヨムへもう出していますか");
+  await expect(page.locator(".dialog-choices")).toContainText("カクヨムへ投稿済みですか");
   await expect(page.locator("a.dialog-link")).toHaveCount(0);
-  await page.locator(".dialog-choices button", { hasText: "まだ出していない" }).click();
+  await page.locator(".dialog-choices button", { hasText: "未投稿" }).click();
   const dialog = page.locator(".dialog[role=alertdialog]");
   await expect(dialog.locator(".dialog-message")).toHaveText("新しい話の投稿ページを開きます");
   await expect(dialog.locator("a.dialog-link")).toHaveText("カクヨムの投稿ページを開く");
@@ -169,7 +169,7 @@ test("［…］→ 書き出し：台帳に登録した投稿先が先に並び�
   const ledger = "灯台守_確認用/設定/投稿状態.json";
   const before = await readFakeFile(page, ledger);
   await dialog.locator("button", { hasText: "閉じる" }).click();
-  await expect(page.locator(".dialog-message")).toHaveText(/^カクヨムへ投稿したら、「.+」に投稿の印を付けます。付けた印は、アプリでは外せません。付けますか？$/);
+  await expect(page.locator(".dialog-message")).toHaveText(/^カクヨムへ投稿したら、「.+」に投稿の印を付けます。付けた印は、アプリでは取り消せません。付けますか？$/);
   await page.locator(".dialog button", { hasText: "まだ" }).click();
   await expect(page.locator(".dialog")).toHaveCount(0);
   await expect(page.locator("textarea#msEditor")).toBeVisible();
@@ -197,7 +197,7 @@ test("［…］→ 書き出しのあと［付ける］で投稿の印が付く�
 
   await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 2));
   const closeLink = async (ask = true) => {
-    if (ask) await page.locator(".dialog-choices button", { hasText: "まだ出していない" }).click();
+    if (ask) await page.locator(".dialog-choices button", { hasText: "未投稿" }).click();
     await expect(page.locator(".dialog a.dialog-link")).toBeVisible();
     await page.locator(".dialog button", { hasText: "閉じる" }).click();
   };
@@ -237,10 +237,10 @@ test("［…］→ 書き出し：「もう出している」と答えると、�
   };
   await copy("閉じる");
   await expect(page.locator(".dialog")).toHaveCount(0);
-  await copy("もう出している");
+  await copy("投稿済み");
   await expect(page.locator(".dialog a.dialog-link")).toHaveText("カクヨムの管理画面を開く");
   await page.locator(".dialog button", { hasText: "閉じる" }).click();
-  await expect(page.locator(".dialog-message")).toContainText("もう出しているなら");
+  await expect(page.locator(".dialog-message")).toContainText("投稿済みなら");
   await page.locator(".dialog button", { hasText: "付ける" }).click();
   await expect.poll(async () => JSON.parse((await readFakeFile(page, ledger))!).posts).toEqual([expect.objectContaining({ site: "kakuyomu", importedBaseline: true, answeredAlone: true })]);
 });
@@ -260,7 +260,7 @@ test("［…］→ 書き出し：ネオページ（統合 1.38.0）も貼り付
     await page.locator(".dialog-choices button", { hasText: /^ネオページ$/ }).click();
   };
   await copy();
-  await page.locator(".dialog-choices button", { hasText: "まだ出していない" }).click();
+  await page.locator(".dialog-choices button", { hasText: "未投稿" }).click();
   await expect(page.locator(".dialog a.dialog-link")).toHaveAttribute("href", url);
   await page.locator(".dialog button", { hasText: "閉じる" }).click();
   await page.locator(".dialog button", { hasText: "付ける" }).click();
@@ -317,7 +317,7 @@ test("［…］→ 投稿の印：書きかけを保存してから、選んだ�
   await page.locator(".dialog-choices button", { hasText: "カクヨム" }).click();
   const sure = page.locator(".dialog[role=alertdialog]");
   await expect(sure.locator(".dialog-message")).toContainText("カクヨムへ投稿した印を付けます");
-  await expect(sure.locator(".dialog-message")).toContainText("出した印があるのは 小説家になろう");
+  await expect(sure.locator(".dialog-message")).toContainText("投稿の印があるのは 小説家になろう");
   await sure.locator('[data-answer="yes"]').click();
   await expect(page.locator("#toast")).toHaveText("投稿の印を付けました");
   expect(await readFakeFile(page, PATH)).toContain("足した");
@@ -505,7 +505,7 @@ test("［…］→ 読み上げ →［⚑ 引っかかった］：文の上に�
   // 読んでいるあいだにカーソルを三つ目へ動かしておく（挿した行の分だけ後ろへずれる）
   await editor.evaluate((el: HTMLTextAreaElement, at) => el.setSelectionRange(at, at), caret);
   // 2026-11-29 作者の答え：釦の名前は［⚑ 引っかかり］（メニューと釦を文章の形にしない）
-  await expect(page.locator("#aloudFlag")).toHaveText("⚑ 引っかかり");
+  await expect(page.locator("#aloudFlag")).toHaveText("⚑ 気になる箇所");
   await page.locator("#aloudFlag").click();
   const marked = "一つ目の文。\n// 音読：ここで引っかかった\n二つ目の文。\n三つ目の文。";
   await expect(editor).toHaveValue(marked);
@@ -520,7 +520,7 @@ test("［…］→ 読み上げ →［⚑ 引っかかった］：文の上に�
   await expect.poll(() => page.evaluate(() => (window as unknown as { __aloud: { spoken: string[] } }).__aloud.spoken)).toEqual(["二つ目の文。", "二つ目の文。"]);
   // 同じ文でもう一度押しても、2つ目は挿さない
   await page.locator("#aloudFlag").click();
-  await expect(page.locator("#toast")).toHaveText("この文の上には、もう印があります");
+  await expect(page.locator("#toast")).toHaveText("この文の上には、すでに印があります");
   await expect(editor).toHaveValue(marked);
   await page.locator("#aloudStop").click();
   await expect(page.locator("#aloudBar")).toBeHidden();
@@ -594,7 +594,7 @@ test("［…］→ 読み上げ：日本語の声が無ければ読まずに訳�
   await expect(page.locator("textarea#msEditor")).toBeVisible();
   await page.locator("#episodeMore").click();
   await page.locator(".dialog-choices button", { hasText: "読み上げ" }).click();
-  await expect(page.locator("#toast")).toContainText("日本語の読み上げの声が見つかりません", { timeout: 5000 });
+  await expect(page.locator("#toast")).toContainText("日本語の読み上げの音声が見つかりません", { timeout: 5000 });
   await expect(page.locator("#aloudBar")).toBeHidden();
 });
 

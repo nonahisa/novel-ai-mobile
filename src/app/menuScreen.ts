@@ -9,7 +9,7 @@ import { LINKS, type ActionEntry, type LinkId, type PlannedItem, type PlannedTab
  * 読み上げには `aria-disabled="true"` で「使えない」と伝える。
  */
 
-export const NOT_BUILT_MESSAGE = "まだ作っていません";
+export const NOT_BUILT_MESSAGE = "未対応の機能です";
 
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -103,7 +103,7 @@ export function renderActionRows(entries: readonly ActionEntry[]): string {
       const guide = entry.built === "works" ? ` data-guide="${escapeHtml(entry.place)}"` : "";
       html += `<button class="menu-item built" data-screen="${entry.built}"${guide}>${escapeHtml(entry.label)}${ai}${place}</button>`;
     } else {
-      const tell = `${NOT_BUILT_MESSAGE}。置く予定の所：${entry.place}`;
+      const tell = `${NOT_BUILT_MESSAGE}。追加予定の場所：${entry.place}`;
       html += `<button class="menu-item planned" aria-disabled="true" data-planned="${escapeHtml(tell)}">${escapeHtml(entry.label)}${ai}<span class="menu-badge">未</span>${place}</button>`;
     }
   }

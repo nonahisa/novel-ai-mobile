@@ -13,8 +13,8 @@
  */
 
 export const VERTICAL_INPUT_BROKEN_KEY = "novelai.verticalInputBroken";
-export const VERTICAL_INPUT_MESSAGE = "この端末では縦書きの入力が崩れることがあります。横で書くと確実です";
-export const VERTICAL_INPUT_REMINDER = "この端末では、前に縦書きの入力が崩れました。崩れたら［横で書く］で横書きにできます";
+export const VERTICAL_INPUT_MESSAGE = "この端末では縦書きの入力が崩れることがあります。横書きにすると確実です";
+export const VERTICAL_INPUT_REMINDER = "この端末では、前に縦書きの入力が崩れました。崩れたら［横書き］で切り替えられます";
 
 /** 確定した字が、確定のあとのカーソルのすぐ前に並んでいるか */
 export function committedArrived(value: string, caret: number, data: string): boolean {

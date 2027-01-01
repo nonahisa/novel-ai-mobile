@@ -131,7 +131,7 @@ describe("まとめて採る", () => {
     expect(read("第3話")).toBe(BODIES.第3話);
     expect(episodes).toHaveLength(2);
     expect(untouched).toBe(1);
-    expect(bulkResultText(episodes, untouched).text).toContain("手を付けていない話：1話");
+    expect(bulkResultText(episodes, untouched).text).toContain("変更していない話：1話");
   });
 
   it("同じ行の片方を1件ずつ採ったあとでも、残りをまとめて採れる（行の文を追って直す）", async () => {

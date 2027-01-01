@@ -46,7 +46,7 @@ export async function readInvitations(token: string, fetcher: Fetcher = (url, in
 /** 招待を受ける。招待が無くても、もう読めるリポジトリなら受けたことにする（本体の `acceptEditorInvitation` と同じ） */
 async function acceptInvitation(token: string, owner: string, repo: string, fetcher: Fetcher): Promise<{ ok: true } | { ok: false; reason: "notInvited" | "network" | "other"; detail: string }> {
   const listed = await readInvitations(token, fetcher);
-  if (!listed.ok) return { ok: false, reason: listed.offline ? "network" : "other", detail: "招待の一覧を読めません" };
+  if (!listed.ok) return { ok: false, reason: listed.offline ? "network" : "other", detail: "招待の一覧を読み込めません" };
   const found = listed.invitations.find((invitation) => invitation.fullName.toLowerCase() === `${owner}/${repo}`.toLowerCase());
   try {
     if (found) {
@@ -124,17 +124,17 @@ export async function joinAsEditor(input: {
 export function joinResultText(result: JoinResult): string {
   switch (result.kind) {
     case "joined":
-      return "編集部として作品を受け取りました";
+      return "編集部として作品を受信しました";
     case "already":
-      return "この作品はもう受け取っています。作者の最新の原稿は「1. 最新原稿の受け取り」で受け取ります";
+      return "この作品は受信済みです。作者の最新の原稿は「1. 最新原稿の受け取り」で受信します";
     case "bad_link":
-      return "GitHub のリポジトリのリンクとして読めませんでした";
+      return "GitHub のリポジトリのリンクとして認識できませんでした";
     case "not_invited":
-      return "このリポジトリへの招待が見つかりません。作者に、招待を送ってもらってから押してください";
+      return "このリポジトリへの招待が見つかりません。作者に招待を送ってもらってから、もう一度お試しください";
     case "failed":
-      return result.offline ? "通信できないので、招待を受けられませんでした" : "招待を受けられませんでした";
+      return result.offline ? "通信できないため、招待を承認できませんでした" : "招待を承認できませんでした";
     case "import_failed":
-      if (result.result.kind === "empty") return "招待は受けましたが、作者がまだ作品を送っていません。作者が送ったあとで、もう一度押してください";
-      return result.result.kind === "bad_name" ? "このリポジトリの名前では取り寄せられません" : "招待は受けましたが、作品を取り寄せられませんでした。もう一度押してください";
+      if (result.result.kind === "empty") return "招待は承認しましたが、作者が作品を送信していません。作者が送信したあとで、もう一度お試しください";
+      return result.result.kind === "bad_name" ? "このリポジトリの名前では追加できません" : "招待は承認しましたが、作品を追加できませんでした。もう一度お試しください";
   }
 }

@@ -46,7 +46,7 @@ export async function renameWork(store: FileStore, root: string, rawTitle: strin
   try {
     existing = await readTextFile(store, configPath);
   } catch (error) {
-    if (!(error instanceof FileNotFoundError)) return { kind: "failed", message: "作品の設定ファイルを読めませんでした" };
+    if (!(error instanceof FileNotFoundError)) return { kind: "failed", message: "作品の設定ファイルを読み込めませんでした" };
   }
   if (existing) {
     // モバイル版の知らない新しい形なら書かない（2026-11-21 作者の答え「台帳の形が変わったときだけ止める」）
@@ -58,7 +58,7 @@ export async function renameWork(store: FileStore, root: string, rawTitle: strin
     if (!written.ok) {
       return {
         kind: "failed",
-        message: written.reason === "modified_externally" ? "読んだあとで作品の設定ファイルが変わったので、題を変えませんでした" : "作品の設定ファイルに書けませんでした",
+        message: written.reason === "modified_externally" ? "読み込んだあとで作品の設定ファイルが変わったため、題を変えませんでした" : "作品の設定ファイルを保存できませんでした",
       };
     }
   } else {
@@ -68,7 +68,7 @@ export async function renameWork(store: FileStore, root: string, rawTitle: strin
     } catch (error) {
       return {
         kind: "failed",
-        message: error instanceof FileExistsError ? "作品の設定ファイルが外でできたので、題を変えませんでした" : "作品の設定ファイルを作れませんでした",
+        message: error instanceof FileExistsError ? "作品の設定ファイルがほかで作成されたため、題を変えませんでした" : "作品の設定ファイルを作れませんでした",
       };
     }
   }
@@ -80,7 +80,7 @@ export async function renameWork(store: FileStore, root: string, rawTitle: strin
     const plot = await readTextFile(store, plotPath);
     const renamed = renamePlotHeading(plot.text, oldTitle, newTitle);
     if (!renamed.changed) {
-      if (/^#(?!#)[ \t]+/m.test(plot.text)) notes.push("プロットの見出しは元の題と違ったので変えていません");
+      if (/^#(?!#)[ \t]+/m.test(plot.text)) notes.push("プロットの見出しは元の題と違ったため変えていません");
     } else {
       const written = await writeTextFilePreservingFormat(store, plotPath, renamed.text.replace(/\r\n?/g, "\n"), plot, plot.hash);
       if (!written.ok) notes.push("プロットの見出しは書き換えられませんでした");

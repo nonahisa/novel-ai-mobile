@@ -31,7 +31,7 @@ test("［作品を見る］の窓から開き、未回収・回収済みの順�
   await expect(page.locator("#foreshadowSub")).toHaveText("灯台守の手紙_確認用");
   await expect(page.locator("#foreshadowSlot h2")).toHaveText(["未回収・1件", "回収済み・1件"]);
   await expect(page.locator(".foreshadow-card h3")).toHaveText(["銀の懐中時計", "古い手紙"]);
-  await expect(page.locator(".foreshadow-card").first().locator("dt")).toHaveText(["張った所（第1話）", "作者メモ"]);
+  await expect(page.locator(".foreshadow-card").first().locator("dt")).toHaveText(["伏線の箇所（第1話）", "作者メモ"]);
   await page.locator(".appbar-back").click();
   await expect(page).toHaveURL(/#\/proposals$/);
   expect(await readFakeFile(page, CLOCK)).toBe(WORKS[CLOCK]);
@@ -63,12 +63,12 @@ test("編集部の作品では、見られるが状態は変えられない", as
 test("無い・読めないを分けて出す", async ({ page }) => {
   const { [CLOCK]: _clock, [LETTER]: _letter, ...none } = WORKS;
   await openWithWorks(page, LIST, none);
-  await expect(page.locator("#foreshadowSlot")).toHaveText("登録してある伏線はまだありません");
+  await expect(page.locator("#foreshadowSlot")).toHaveText("登録済みの伏線はありません");
 });
 
 test("壊れた件は、名前を出して残りを並べる", async ({ page }) => {
   await openWithWorks(page, LIST, { ...WORKS, [LETTER]: "{ 壊れ" });
-  await expect(page.locator("#foreshadowSlot > .flag")).toHaveText("ほかに、読めない伏線が 1件あります");
+  await expect(page.locator("#foreshadowSlot > .flag")).toHaveText("ほかに、読み込めない伏線が 1件あります");
   await expect(page.locator(".materials-errors code")).toHaveText("foreshadow_002_古い手紙.json");
   await expect(page.locator(".foreshadow-card h3")).toHaveText(["銀の懐中時計"]);
 });

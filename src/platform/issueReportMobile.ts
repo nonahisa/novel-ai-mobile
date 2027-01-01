@@ -135,7 +135,7 @@ export function mobileReportSteps(platform: DevicePlatform, fileName: string, fo
     "1. 下の［#不具合報告 を開く］で Discord を開く",
     "2. #不具合報告 で /不具合報告 と打ち、「添付」の欄を押す",
     pick,
-    "4. 送ったあと、出てくる［入力窓を開く］を押す",
+    "4. 送信したあと、表示される［入力窓を開く］を押す",
     "5. 再現手順・期待した動き・実際の動きを書いて送る",
   ];
 }
@@ -147,7 +147,7 @@ export function mobileReportSteps(platform: DevicePlatform, fileName: string, fo
 export function placeReportFailure(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   if (/denied permission|permission denied/i.test(message)) {
-    return "記録を置けませんでした。ファイルの許しが要ります。もう一度押して［許可］を選ぶか、［要約をコピー］で要約だけを貼ってください";
+    return "記録を保存できませんでした。ファイルへのアクセスの許可が必要です。もう一度押して［許可］を選ぶか、［要約をコピー］で要約だけを貼ってください";
   }
-  return `記録を置けませんでした（${message}）`;
+  return `記録を保存できませんでした（${message}）`;
 }

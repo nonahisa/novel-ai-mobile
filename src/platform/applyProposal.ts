@@ -55,15 +55,15 @@ export function applyOutcomeText(outcome: ApplyOutcome): string {
     case "applied":
       return "本文を直しました";
     case "stale":
-      return "本文が変わっていて、直す所が見つかりません。この指摘は外しました";
+      return "本文が変わっていて、直す箇所が見つかりません。この指摘は除外しました";
     case "overlap":
       return SAME_LINE_OVERLAP_REASON;
     case "unsureTarget":
       return AMBIGUOUS_AI_REASON;
     case "conflict":
-      return "競合が残っている話には当てません";
+      return "競合が残っている話には反映しません";
     case "failed":
       if (outcome.reason === "review_locked" && outcome.detail !== undefined) return outcome.detail;
-      return outcome.reason === "modified_externally" ? "読んだあとで本文が変わったので、当てませんでした" : "本文を書けませんでした";
+      return outcome.reason === "modified_externally" ? "読み込んだあとで本文が変わったため、反映しませんでした" : "本文を保存できませんでした";
   }
 }

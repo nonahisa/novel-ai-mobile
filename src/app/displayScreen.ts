@@ -19,7 +19,7 @@ export function renderFontRow(view: FontView): string {
       return `<div class="font-row" aria-busy="true">${name}</div>`;
     case "absent": {
       const failure = view.failure ? `<span class="flag warn">${escapeHtml(view.failure)}</span>` : "";
-      return `<div class="font-row">${name}${failure}<button data-font="get">${escapeHtml(`取り寄せる（${sizeLabel(MINCHO_FONT.size)}）`)}</button></div>`;
+      return `<div class="font-row">${name}${failure}<button data-font="get">${escapeHtml(`ダウンロード（${sizeLabel(MINCHO_FONT.size)}）`)}</button></div>`;
     }
     case "downloading":
       return `<div class="font-row" aria-busy="true">${name}<span class="font-progress" role="status">${view.percent}%</span><button data-font="stop">やめる</button></div>`;
@@ -33,8 +33,8 @@ export function renderDisplayScreen(view: FontView): string {
 }
 
 export const FONT_FAILURE = {
-  mismatch: "届いた中身が違うので使いません",
-  failed: "取り寄せられませんでした",
+  mismatch: "ダウンロードしたファイルの内容が正しくないため、使用しません",
+  failed: "ダウンロードできませんでした",
 } as const;
 
 /** 変換のエンジンの許諾の全文（`scripts/rittokuLicenses.mjs` が作る） */
@@ -49,8 +49,8 @@ export function renderLicenses(text: string | undefined, engine?: string): strin
     (engine === undefined
       ? ""
       : `<section class="menu-section" id="engineLicense"><h2>漢字の変換（Rittoku IME のエンジン）</h2>` +
-        `<p class="license-meta">変換のデータは、作った人の置き場（Hugging Face の esehe）から、この端末が直に取り寄せます。Diphylleia-v1.1-flash と Nandina-v1.0-tiny は Apache-2.0、setsuna-ime-dict は CC BY-SA 4.0 です。</p>` +
-        `<p class="license-meta">Diphylleia の説明に載っている学習データには、非商用の研究に限る物（Amazon Reviews Multi）や、改変禁止の物（livedoor ニュースコーパス）、条件を確かめられていない物（JESC）が含まれています。その条件が、できたモデルや変換した文章に及ぶかは判断できていません。気になる方は、モデルの説明（https://huggingface.co/esehe/Diphylleia-v1.1-flash）を見てから、使うかを決めてください。</p>` +
+        `<p class="license-meta">変換のデータは、作成者の公開先（Hugging Face の esehe）から、この端末に直接ダウンロードします。Diphylleia-v1.1-flash と Nandina-v1.0-tiny は Apache-2.0、setsuna-ime-dict は CC BY-SA 4.0 です。</p>` +
+        `<p class="license-meta">Diphylleia の説明に載っている学習データには、非商用の研究に限るデータ（Amazon Reviews Multi）や、改変禁止のデータ（livedoor ニュースコーパス）、条件を確認できていないデータ（JESC）が含まれています。その条件が、できたモデルや変換した文章に及ぶかは判断できていません。気になる方は、モデルの説明（https://huggingface.co/esehe/Diphylleia-v1.1-flash）を見てから、使うかを決めてください。</p>` +
         `<pre class="license-text">${escapeHtml(engine)}</pre></section>`)
   );
 }
@@ -64,7 +64,7 @@ export function renderLineSection(line: "left" | "right", leftColors = true): st
   const color = (on: boolean, label: string) => `<button data-term-colors="${on ? "on" : "off"}" aria-pressed="${leftColors === on}">${label}</button>`;
   return (
     `<section class="menu-section"><h2>変換中の線</h2><div class="seg line-choice">${button("left", "左")}${button("right", "右（テスト中）")}</div>` +
-    (line === "right" ? `<p class="flag warn long">テスト中：コピー・切り取り・貼り付けはまだできません</p>` : "") +
+    (line === "right" ? `<p class="flag warn long">テスト中：コピー・切り取り・貼り付けには未対応です</p>` : "") +
     `</section>` +
     // 右の線の欄はもともと用語に色が付く。左の線の欄に色を付けるかだけを選ぶ（2026-11-17 作者の答え。引継ぎ書 87章）
     (line === "left"

@@ -58,8 +58,8 @@ test.describe("GitHub から取り寄せる", () => {
     await page.locator("[data-choice=new]").click();
     await page.locator("#dialogInput").fill("港の灯_確認用");
     await page.locator("[data-answer=yes]").click();
-    await expect(page.locator(".dialog-message")).toHaveText("「港の灯_確認用」の置き場");
-    await expect(page.locator(".dialog-actions button")).toHaveText(["クラウド（GitHub）に置く", "この端末だけ", "やめる"]);
+    await expect(page.locator(".dialog-message")).toHaveText("「港の灯_確認用」の保存先");
+    await expect(page.locator(".dialog-actions button")).toHaveText(["クラウド（GitHub）に保存", "この端末だけ", "やめる"]);
     await expect(page.locator(".dialog-caution")).toContainText("原稿がこの端末にしかありません");
     await page.locator("[data-choice=cloud]").click();
     await expect(page).toHaveURL(/#\/github$/);
@@ -191,7 +191,7 @@ test.describe("新しく作る", () => {
     await page.locator("[data-answer=yes]").click();
     await expect(page.locator(".dialog-message")).toHaveText("GitHub に非公開のリポジトリ「minato-kakuninyou」を作ります");
     await page.locator("[data-answer=yes]").click();
-    await expect(page.locator(".dialog-message")).toContainText("同じ名前のリポジトリが、もう GitHub にあります");
+    await expect(page.locator(".dialog-message")).toContainText("同じ名前のリポジトリが、すでに GitHub にあります");
     expect(created).toEqual([{ name: "minato-kakuninyou", description: "港の灯_確認用", private: true, auto_init: true }]);
   });
 
@@ -210,7 +210,7 @@ test.describe("新しく作る", () => {
     await expect(card.locator("[data-sync]")).toHaveText("この端末だけ");
     await card.locator("[data-sync]").click();
     const link = page.locator("[data-link-cloud]");
-    await expect(link).toHaveText("クラウドに置く");
+    await expect(link).toHaveText("クラウドに保存");
     // まるごとの書き出し。置けたのを確かめてから、日付が付く
     await expect(page.locator(".local-export")).toHaveText("最後に書き出した日：なし");
     await page.locator("[data-export-zip]").click();
@@ -227,7 +227,7 @@ test.describe("新しく作る", () => {
     await link.click();
     await page.locator("#dialogInput").fill("minato-kakuninyou");
     await page.locator("[data-answer=yes]").click();
-    await expect(page.locator(".dialog-message")).toContainText("「港の灯_確認用」を GitHub に置きます。非公開のリポジトリ「minato-kakuninyou」を作ります");
+    await expect(page.locator(".dialog-message")).toContainText("「港の灯_確認用」を GitHub に保存します。非公開のリポジトリ「minato-kakuninyou」を作ります");
     await page.locator("[data-answer=no]").click();
     await expect(link).toBeEnabled();
   });

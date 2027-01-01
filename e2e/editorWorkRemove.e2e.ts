@@ -81,14 +81,14 @@ test("編集部の作品：送っていない提案を書き出してから外�
   await openWithWorks(page, "#/works", await repoWithUnsent());
   await pressRemove(page);
   const message = page.locator(".dialog[role=alertdialog] .dialog-message");
-  await expect(message).toContainText("送っていない提案・メモが 1件あります");
+  await expect(message).toContainText("未送信の提案・メモが 1件あります");
   // 書き出すまでは何も置かない
   expect(await exported(page)).toEqual([]);
   await page.locator('.dialog[role=alertdialog] [data-answer="yes"]').click();
   await expect(message).toContainText("書き出しました");
   const files = await exported(page);
   expect(files.length).toBe(1);
-  expect(files[0]!.path).toContain("送っていない提案_灯台守の手紙_確認用_");
+  expect(files[0]!.path).toContain("未送信の提案_灯台守の手紙_確認用_");
   expect(files[0]!.text).toContain("直した案：兄");
   expect(files[0]!.text).toContain(LINE.trim());
   // まだ消えていない
@@ -114,7 +114,7 @@ test("編集部の作品：書き出したあとでも、やめれば外れな�
 test("作者の作品：同じ形でも書き出しの道は無く、今までどおり外さない", async ({ page }) => {
   await openWithWorks(page, "#/works", await repoWithUnsent());
   await pressRemove(page);
-  await expect(page.locator(".dialog .dialog-message")).toContainText("送っていない変更が 1 つあるので外せません");
+  await expect(page.locator(".dialog .dialog-message")).toContainText("未送信の変更が 1 つあるため外せません");
   await page.locator(".dialog [data-answer]").first().click();
   expect(await listFakeFiles(page, `${WORK}/${PROPOSALS}`)).toHaveLength(1);
   expect(await exported(page)).toEqual([]);

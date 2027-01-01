@@ -63,7 +63,7 @@ describe("台帳から、この話をどのサイトへ出したかを読む", (
   });
 
   it("競合の印（<<<<<<<）が残っている話には印を付けない", async () => {
-    const store = await storeWith(ledgerOf({}), { [EP1]: "<<<<<<< こちら\nあ\n=======\nい\n>>>>>>> あちら\n" });
+    const store = await storeWith(ledgerOf({}), { [EP1]: "<<<<<<< この端末\nあ\n=======\nい\n>>>>>>> GitHub\n" });
     expect((await readPostingMark(store, ROOT, EP1)).kind).toBe("blocked");
   });
 });
@@ -210,12 +210,12 @@ describe("同期でぶつかった台帳（統合の `core/ledgerListMerge.ts` �
     const merged = JSON.parse(
       merge(
         { posts: [first, post("本文/2026-11-20_霧笛.txt", "note", "28")] },
-        { posts: [{ ...first, siteEpisodeId: "11" }, post("本文/2026-11-10_港.txt", "note", "27")], futureField: "あちらで足した" }
+        { posts: [{ ...first, siteEpisodeId: "11" }, post("本文/2026-11-10_港.txt", "note", "27")], futureField: "GitHubで足した" }
       )!
     );
     expect(merged.posts).toHaveLength(3);
     expect(merged.posts).toEqual(expect.arrayContaining([{ ...first, siteEpisodeId: "11" }, post("本文/2026-11-20_霧笛.txt", "note", "28"), post("本文/2026-11-10_港.txt", "note", "27")]));
-    expect(merged.futureField).toBe("あちらで足した");
+    expect(merged.futureField).toBe("GitHubで足した");
   });
 
   it("壊れていれば合わせない（話数で呼ぶ話の合わせは `postingLedgerMerge.test.ts`）", () => {

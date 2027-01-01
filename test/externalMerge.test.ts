@@ -12,19 +12,19 @@ const plan = (ours: string, theirs: string) => {
 
 describe("重ならない所は反映、重なる所だけ選ばせる", () => {
   test("こちらは一を、あちらは五を変えた：選ぶ所は無く、両方の変更が入る", () => {
-    const p = plan("一。書き足した。\n二。\n三。\n四。\n五。\n", "一。\n二。\n三。\n四。\n五。あちら。\n");
+    const p = plan("一。書き足した。\n二。\n三。\n四。\n五。\n", "一。\n二。\n三。\n四。\n五。GitHub。\n");
     expect(p.merge.regions).toEqual([]);
-    expect(finishMerge(p, [], base)).toEqual({ ok: true, text: "一。書き足した。\n二。\n三。\n四。\n五。あちら。\n" });
+    expect(finishMerge(p, [], base)).toEqual({ ok: true, text: "一。書き足した。\n二。\n三。\n四。\n五。GitHub。\n" });
   });
 
   test("両方が三を違うように変えた：そこだけ選ぶ。こちら・あちらのどちらの文も、そのまま写したもの", () => {
-    const p = plan("一。\n二。\n三。こちら。\n四。\n五。\n", "一。\n二。\n三。あちら。\n四。\n五。あちら。\n");
+    const p = plan("一。\n二。\n三。この端末。\n四。\n五。\n", "一。\n二。\n三。GitHub。\n四。\n五。GitHub。\n");
     const choices = regionChoices(p);
     expect(choices).toHaveLength(1);
-    expect(choices[0]!.ours!.lines).toEqual(["三。こちら。"]);
-    expect(choices[0]!.theirs!.lines).toEqual(["三。あちら。"]);
-    expect(finishMerge(p, [choices[0]!.ours!.option], base)).toEqual({ ok: true, text: "一。\n二。\n三。こちら。\n四。\n五。あちら。\n" });
-    expect(finishMerge(p, [choices[0]!.theirs!.option], base)).toEqual({ ok: true, text: "一。\n二。\n三。あちら。\n四。\n五。あちら。\n" });
+    expect(choices[0]!.ours!.lines).toEqual(["三。この端末。"]);
+    expect(choices[0]!.theirs!.lines).toEqual(["三。GitHub。"]);
+    expect(finishMerge(p, [choices[0]!.ours!.option], base)).toEqual({ ok: true, text: "一。\n二。\n三。この端末。\n四。\n五。GitHub。\n" });
+    expect(finishMerge(p, [choices[0]!.theirs!.option], base)).toEqual({ ok: true, text: "一。\n二。\n三。GitHub。\n四。\n五。GitHub。\n" });
     // 選びが足りなければ組まない
     expect(finishMerge(p, [], base)).toMatchObject({ ok: false });
   });
@@ -37,12 +37,12 @@ describe("重ならない所は反映、重なる所だけ選ばせる", () => {
   });
 
   test("選ぶ画面：重なった所ごとに［こちら］［あちら］。全部選ぶまで［合わせて保存］は押せない", () => {
-    const p: ExternalMergePlan = plan("一。\n二。\n三。こちら。\n四。\n五。\n", "一。\n二。\n三。<あちら>\n四。\n五。\n");
+    const p: ExternalMergePlan = plan("一。\n二。\n三。この端末。\n四。\n五。\n", "一。\n二。\n三。<GitHub>\n四。\n五。\n");
     const choices = regionChoices(p);
     const before = renderMergeChoices(choices, [undefined]);
-    expect(before).toContain("外の変更と、書きかけが重なった所：1");
+    expect(before).toContain("変更後のファイルと、書きかけが重なった箇所：1");
     expect(before).toContain(`data-merge-pick="ours" aria-pressed="false"`);
-    expect(before).toContain("三。&lt;あちら&gt;");
+    expect(before).toContain("三。&lt;GitHub&gt;");
     expect(before).toContain("data-merge-save disabled");
     expect(renderMergeChoices(choices, ["theirs"])).not.toContain("data-merge-save disabled");
   });

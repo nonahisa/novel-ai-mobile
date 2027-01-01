@@ -114,12 +114,12 @@ export function keyCheckText(check: KeyCheck): string {
     case "bad_key":
       return "APIキーが違うか、使えないキーです";
     case "offline":
-      return "つながりません";
+      return "接続できません";
     case "rate_limited":
-      return "回数の上限に当たりました。しばらく待ってから確かめてください";
+      return "利用回数の上限に達しました。しばらく待ってから確認してください";
     case "server":
-      return "相手の側で不具合が起きています";
+      return "接続先で障害が発生しています";
     case "unknown":
-      return "確かめられませんでした";
+      return "確認できませんでした";
   }
 }

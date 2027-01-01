@@ -94,7 +94,7 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
   if (repos.length === 0)
     return {
       signIn: false,
-      message: "GitHub とつないだ作品はありません",
+      message: "GitHub と連携した作品はありません",
       failures: [],
     };
   let received = 0;
@@ -203,7 +203,7 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
     if (offline === failures.length)
       return {
         signIn: false,
-        message: `通信できないので、前のままです${tail}`,
+        message: `通信できないため、更新していません${tail}`,
         failures,
       };
     const reasons = [...new Set(failures.map((failure) => failure.text))];
@@ -214,21 +214,21 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
     };
   }
   const parts: string[] = [];
-  if (received > 0) parts.push(`受け取りました（${received}作品）`);
-  if (sent > 0) parts.push(`送りました（${sent}作品）`);
+  if (received > 0) parts.push(`${received}作品を受信しました`);
+  if (sent > 0) parts.push(`${sent}作品を送信しました`);
   // 全部を次に回したなら、何も確かめていないので「新しい変更はありません」と言わない
   if (parts.length === 0 && conflicts === 0 && withDeleted === 0 && unreadable === 0 && skipped.length < repos.length)
     parts.push("新しい変更はありません");
   if (conflicts > 0)
     parts.push(
-      `両方で書き換えた話がある作品は送っていません（${conflicts}作品）。作品の一覧の「競合」を押して選んでください`,
+      `この端末と GitHub の両方で変更された話がある作品は、送信していません（${conflicts}作品）。作品の一覧の「競合」を押して選んでください`,
     );
   if (withDeleted > 0)
     parts.push(
-      `消した話がある作品は送っていません（${withDeleted}作品）。作品の一覧の［同期］を押して、確かめてから送ってください`,
+      `削除した話がある作品は、送信していません（${withDeleted}作品）。作品の一覧の［同期］を押し、確認してから送信してください`,
     );
   if (unreadable > 0)
-    parts.push(`状態を読めない作品は送っていません（${unreadable}作品）。作品の一覧の［同期］を押して、同期の画面から送ってください`);
+    parts.push(`状態を読み込めない作品は、送信していません（${unreadable}作品）。作品の一覧の［同期］を押し、同期の画面から送信してください`);
   if (failures.length > 0) parts.push(`できなかった作品：${failures.length}`);
   const message = parts.join("。") + tail;
   return { signIn: false, message: message.startsWith("。") ? message.slice(1) : message, failures };

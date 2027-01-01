@@ -46,7 +46,7 @@ const LABEL: Readonly<Record<AiAction, string>> = { typo: "誤字脱字の検知
 /** 押したときの窓の文（統合と同じ形。圏外は、なぜ届かないかが分かるように頭に添える） */
 export function aiBlockedText(action: AiAction, block: AiBlock): string {
   const label = LABEL[action];
-  return block.kind === "offline" ? `圏外なので、${label}に使う AI（${block.ai}）に届きません。` : `${label}に使う AI がありません。`;
+  return block.kind === "offline" ? `通信できないため、${label}に使用する AI（${block.ai}）に接続できません。` : `${label}に使う AI がありません。`;
 }
 
 /** AI の短い名前（「Claude（クラウド・有料）」→「Claude」、「Ollama（mypc）」→「Ollama」） */

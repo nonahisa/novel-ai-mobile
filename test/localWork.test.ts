@@ -96,10 +96,10 @@ test("つなぐ：在るファイルは1字も変わらず、足すのは README
 test("取り寄せ・置くところで止まっても、作品は「この端末だけ」のまま。中身も変わらない", async () => {
   for (const [how, broken] of [
     ["取り寄せ", { clone: async () => Promise.reject(new TypeError("Failed to fetch")) }],
-    ["置く", {}],
+    ["追加", {}],
   ] as const) {
     const { backend, link } = await setup();
-    if (how === "置く") backend.renameDirectory = async () => Promise.reject(new Error("替えられない（作り物）"));
+    if (how === "追加") backend.renameDirectory = async () => Promise.reject(new Error("替えられない（作り物）"));
     const before = await contents(backend);
     expect(await link(broken), how).toEqual({ kind: "half", repo: "sakka/minato" });
     expect(await backend.stat(`/${TITLE}/.git`), how).toBeUndefined();

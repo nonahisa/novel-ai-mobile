@@ -14,7 +14,7 @@ export type ImportView =
   | { kind: "failed"; reason: ApiFailureKind }
   | { kind: "repos"; repos: GithubRepo[]; existing: ReadonlySet<string> };
 
-export const IMPORTED_LABEL = "取り寄せ済み";
+export const IMPORTED_LABEL = "追加済み";
 export const SAME_NAME_LABEL = "同じ名前の作品があります";
 
 export function failureText(reason: ApiFailureKind): string {
@@ -22,15 +22,15 @@ export function failureText(reason: ApiFailureKind): string {
     case "sign_in_again":
       return "GitHub にサインインし直してください。";
     case "offline":
-      return "ネットにつながってから、もう一度押してください。";
+      return "インターネットに接続してから、もう一度お試しください。";
     case "no_access":
-      return "このリポジトリを読めません。";
+      return "このリポジトリを読み込めません。";
     case "rate_limited":
-      return "GitHub の回数の上限に当たりました。しばらく待ってから押してください。";
+      return "GitHub の利用回数の上限に達しました。しばらく待ってから、もう一度お試しください。";
     case "server":
-      return "GitHub の側で不具合が起きています。しばらく待ってから押してください。";
+      return "GitHub で障害が発生しています。しばらく待ってから、もう一度お試しください。";
     default:
-      return "取り寄せられませんでした。";
+      return "追加できませんでした。";
   }
 }
 
@@ -39,11 +39,11 @@ export function importResultText(result: ImportResult): string | undefined {
     case "imported":
       return undefined;
     case "exists":
-      return "同じ名前の作品が、もう端末にあります。";
+      return "同じ名前の作品が、すでに端末にあります。";
     case "bad_name":
-      return "この名前のリポジトリは取り寄せられません。";
+      return "この名前のリポジトリは追加できません。";
     case "empty":
-      return "このリポジトリには、まだ何も入っていません。パソコンから作品を送ったあとで、もう一度追加してください。";
+      return "このリポジトリは空です。パソコンから作品を送ったあとで、もう一度追加してください。";
     case "failed":
       return result.detail ? `${failureText(result.reason)}（${result.detail}）` : failureText(result.reason);
   }

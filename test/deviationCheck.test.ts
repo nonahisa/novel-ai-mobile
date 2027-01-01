@@ -71,18 +71,18 @@ describe("1話を見る", () => {
   it("本文に無い引用・プロットに無い語句は外して数える。「該当なし」の埋め草は、外した数にも入れない", async () => {
     const result = await checkEpisodeDeviation(input(BODY), ground, ["逸脱"], answer([item({ excerpt: "姉は空を飛んだ" }), item({ plotReference: "宇宙船の修理" }), item({ excerpt: "該当箇所なし", lineStart: 0 })]));
     expect(result).toMatchObject({ findings: [], rejected: 2, failures: [] });
-    expect(typoResultText(result, "本文やプロット")).toBe("指摘はありませんでした（本文やプロットと合わない 2件は外しました）");
+    expect(typoResultText(result, "本文やプロット")).toBe("指摘はありませんでした（本文やプロットと合わない 2件は除外しました）");
   });
 
   it("読めない答え・つながらないときは失敗にする。「ありませんでした」とは言わない", async () => {
     const broken = await checkEpisodeDeviation(input(BODY), ground, ["逸脱"], async () => "答えられません");
-    expect(typoResultText(broken)).toBe("AI に見てもらえませんでした：AI の答えが読めませんでした");
+    expect(typoResultText(broken)).toBe("AI に見てもらえませんでした：AI の回答を読み込めませんでした");
     const thrown = await checkEpisodeDeviation(input(BODY), ground, ["逸脱"], async () => {
-      throw new Error("つながりません");
+      throw new Error("接続できません");
     });
-    expect(typoResultText(thrown)).toBe("AI に見てもらえませんでした：つながりません");
-    const partly = { findings: [], failures: [{ chunk: 1, reason: "つながりません" }], calls: 3, rejected: 0 };
-    expect(typoResultText(partly)).toBe("指摘はありませんでした。3回のうち1回は AI に見てもらえませんでした：つながりません");
+    expect(typoResultText(thrown)).toBe("AI に見てもらえませんでした：接続できません");
+    const partly = { findings: [], failures: [{ chunk: 1, reason: "接続できません" }], calls: 3, rejected: 0 };
+    expect(typoResultText(partly)).toBe("指摘はありませんでした。3回のうち1回は AI に見てもらえませんでした：接続できません");
   });
 
   it("空の話は送らない（回数は0）。小さいモデルには「間延び」を見せない", () => {

@@ -83,7 +83,7 @@ const optionalLogin = (login: string | undefined): { editorLogin?: string } => (
 
 /** 断りの文。括弧の中は本体の `reviewLockDetail`、2文目はモバイル版の解き方 */
 export function reviewLockRefusal(fileName: string, detail: string): string {
-  return `「${fileName}」は編集者が校閲中のため、書き込めません（${detail}）。編集者と連絡がつかないときは、話の一覧でこの話を長く押して［校閲の鍵を外す］で外せます。`;
+  return `「${fileName}」は編集者が校閲中のため、書き込めません（${detail}）。編集者と連絡がつかないときは、話の一覧でこの話を長押しし、［校閲中の解除］で解除できます。`;
 }
 
 /** 道の最後の名前（拡張子つき） */

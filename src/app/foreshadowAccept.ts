@@ -27,29 +27,29 @@ export async function registerForeshadow(deps: RegisterForeshadowDeps, id: strin
   if (!item || (!item.foreshadow && !item.resolution)) return;
   try {
     // 編集部の作品の台帳には書かない（見分けられないときも書かない）
-    if ((await isEditorWork(deps.store, item.root)) !== false) return deps.toast("編集部として受け取った作品なので、伏線の記録は書き換えられません");
-    if (deps.busyRepos().includes(item.root.split("/")[0]!)) return deps.toast("この作品はいま同期しています。済んでから押してください");
+    if ((await isEditorWork(deps.store, item.root)) !== false) return deps.toast("編集部として受信した作品のため、伏線の記録は書き換えられません");
+    if (deps.busyRepos().includes(item.root.split("/")[0]!)) return deps.toast("この作品は同期中です。完了後に、もう一度お試しください");
     const { settings } = await readWorkLayout(deps.store, item.root);
     if (item.resolution) {
       const { resolution, root } = item;
-      if (hasForeshadowConflict(await deps.undecidedConflicts(root), settings, resolution.id)) return deps.toast("この伏線は競合が残っています。同期の画面で選んでから押してください");
+      if (hasForeshadowConflict(await deps.undecidedConflicts(root), settings, resolution.id)) return deps.toast("この伏線は競合が残っています。同期の画面で選んでから、もう一度お試しください");
       const result = await resolveForeshadow(deps.store, settings, resolution, deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {});
-      if (result.kind === "missing") return deps.toast(`伏線「${resolution.label}」の記録が見つからないか読めないので、書きませんでした`);
+      if (result.kind === "missing") return deps.toast(`伏線「${resolution.label}」の記録が見つからないか読み込めないため、保存しませんでした`);
       if (result.kind === "refused") return deps.toast(result.detail);
       // 前に走らせた分に、同じ伏線の別の候補が残っていることがある。1つの伏線に回収は1つなので、まとめて外す
       writeProposals(
         globalThis.localStorage,
         readProposals(globalThis.localStorage).filter((other) => other.root !== root || other.resolution?.id !== resolution.id)
       );
-      return deps.toast(result.kind === "resolved" ? `伏線「${result.label}」を回収済みにしました` : `伏線「${result.label}」は、もう未回収ではありません`);
+      return deps.toast(result.kind === "resolved" ? `伏線「${result.label}」を回収済みにしました` : `伏線「${result.label}」は、すでに未回収ではありません`);
     }
     if (!item.foreshadow) return;
     const result = await addForeshadow(deps.store, settings, item.foreshadow, deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {});
-    if (result.kind === "unreadable") return deps.toast(`読めない伏線の記録が ${result.count}件あるので、登録しませんでした。どの記録かは、伏線一覧に出ます`);
+    if (result.kind === "unreadable") return deps.toast(`読み込めない伏線の記録が ${result.count}件あるため、登録しませんでした。どの記録かは、伏線一覧に出ます`);
     writeProposals(globalThis.localStorage, withoutProposal(readProposals(globalThis.localStorage), id));
-    deps.toast(result.kind === "added" ? `伏線「${result.record.label}」を登録しました` : `もう登録されています（伏線「${result.record.label}」）`);
+    deps.toast(result.kind === "added" ? `伏線「${result.record.label}」を登録しました` : `すでに登録されています（伏線「${result.record.label}」）`);
   } catch (error) {
     noteFailure(item.resolution ? "伏線の回収済み" : "伏線の登録", error);
-    deps.toast(item.resolution ? "伏線を回収済みにできませんでした。もう一度押してください" : "伏線を登録できませんでした。もう一度押してください");
+    deps.toast(item.resolution ? "伏線を回収済みにできませんでした。もう一度お試しください" : "伏線を登録できませんでした。もう一度お試しください");
   }
 }

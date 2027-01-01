@@ -59,8 +59,8 @@ export function rescueQuestion(title: string, text: string): string {
   const clip = (line: string) => (line.length > 40 ? `${line.slice(0, 40)}…` : line);
   const body = lines.length > 3 ? [...lines.slice(0, 2), "…", lines[lines.length - 1]!] : lines;
   return [
-    `「${title}」が、この端末から無くなっています。前の保存が途中で止まったせいかもしれません。`,
-    `残っていた中身（この話の物とは限りません。${text.length.toLocaleString("ja-JP")}字）で戻しますか？ 自分で消した・名前を変えたのなら、［戻さない］を押してください。`,
+    `「${title}」が、この端末で見つかりません。前回の保存が途中で止まった可能性があります。`,
+    `残っていた内容（この話のものとは限りません。${text.length.toLocaleString("ja-JP")}字）で復元しますか？ 自分で削除した場合や、名前を変えた場合は、［戻さない］を押してください。`,
     "",
     ...body.map(clip),
   ].join("\n");

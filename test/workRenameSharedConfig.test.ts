@@ -110,7 +110,7 @@ describe("在る設定ファイルを壊さない", () => {
     class Unreadable extends MemoryFileStore {
       writes: string[] = [];
       override async readFile(path: string): Promise<Uint8Array> {
-        if (path === CONFIG) throw new Error("読めない（作り物）");
+        if (path === CONFIG) throw new Error("読み込めない（作り物）");
         return super.readFile(path);
       }
       override async writeFile(path: string, bytes: Uint8Array, options: { mode: "create" | "overwrite" }): Promise<void> {
@@ -134,7 +134,7 @@ describe("在る設定ファイルを壊さない", () => {
     }
     const store = new Late();
     store.putExternally(CONFIG, utf8("外でできた"));
-    expect(await renameWork(store, ROOT, "霧笛の灯台", NOW)).toEqual({ kind: "failed", message: "作品の設定ファイルが外でできたので、題を変えませんでした" });
+    expect(await renameWork(store, ROOT, "霧笛の灯台", NOW)).toEqual({ kind: "failed", message: "作品の設定ファイルがほかで作成されたため、題を変えませんでした" });
     expect(textOf(store, CONFIG)).toBe("外でできた");
   });
 });

@@ -49,7 +49,7 @@ export async function loadSynopses(store: FileStore, settingsDir: string): Promi
     // 本体と同じく、保存されてしまった文字化け（`<0xE5>…`）を読むたびに戻す
     parsed = parseSynopsisSet(JSON.parse(decodeByteFallback(content.text)));
   } catch (error) {
-    throw new Error(`${CHAPTER_SYNOPSES_FILE} を読めませんでした：${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`${CHAPTER_SYNOPSES_FILE} を読み込めませんでした：${error instanceof Error ? error.message : String(error)}`);
   }
   const deduped = dedupeSynopsisEpisodes(parsed.episodes);
   return { set: deduped.removed === 0 ? parsed : { ...parsed, episodes: deduped.episodes }, content };
@@ -86,6 +86,6 @@ export async function saveSynopses(store: FileStore, settingsDir: string, set: C
 export function saveFailureText(result: Extract<SaveSynopsesResult, { ok: false }>): string {
   if (result.reason === "newer_shape" && result.detail) return result.detail;
   return result.reason === "modified_externally" || result.reason === "created_externally"
-    ? `読んだあとで ${CHAPTER_SYNOPSES_FILE} が変わったので、書きませんでした（同期のあとでもう一度）`
-    : `${CHAPTER_SYNOPSES_FILE} に書けませんでした`;
+    ? `読み込んだあとで ${CHAPTER_SYNOPSES_FILE} が変わったため、保存しませんでした（同期してから、もう一度お試しください）`
+    : `${CHAPTER_SYNOPSES_FILE} を保存できませんでした`;
 }

@@ -107,8 +107,8 @@ describe("作品の直下の「以前のバージョン」は、送っていな�
 
   for (const [shape, episode, config] of [
     ["本文フォルダーのある作品", "本文/第1話.txt", "{}"],
-    ["原稿を直下に置く作品", "第1話.txt", "{}"],
-    ["作品の設定が壊れていて読めない作品", "本文/第1話.txt", "{"],
+    ["原稿を直下に追加作品", "第1話.txt", "{}"],
+    ["作品の設定が壊れていて読み込めない作品", "本文/第1話.txt", "{"],
   ] as const) {
     test(shape, async () => {
       for (const [repoName, prefix] of [["灯台守_確認用", ""], ["書庫_確認用", "港_確認用/"]] as const) {
@@ -128,19 +128,19 @@ describe("作品の直下の「以前のバージョン」は、送っていな�
 describe("同期の状態の印", () => {
   test("送っていない話の数・ほかの変更だけ・同期済み・git で持っていなければ出さない", () => {
     const file = { path: "灯台守_確認用/本文/第1話.txt", deleted: false };
-    expect(syncFlag({ unsent: [file], otherCount: 2 })).toEqual({ text: "送っていない話：1", tone: "warn" });
-    expect(syncFlag({ unsent: [], otherCount: 2 })).toEqual({ text: "送っていない変更：2", tone: "warn" });
-    expect(syncFlag({ unsent: [], otherCount: 0 })).toEqual({ text: "送り済み", tone: "ok" });
+    expect(syncFlag({ unsent: [file], otherCount: 2 })).toEqual({ text: "未送信の話：1", tone: "warn" });
+    expect(syncFlag({ unsent: [], otherCount: 2 })).toEqual({ text: "未送信の変更：2", tone: "warn" });
+    expect(syncFlag({ unsent: [], otherCount: 0 })).toEqual({ text: "送信済み", tone: "ok" });
     expect(syncFlag(undefined)).toBeUndefined();
   });
   test("git で持っているのに数えられなければ「状態を読めません」（2026-12-04 作者の iPad で札が出ず、同期の画面へ入れなかった）", () => {
-    expect(syncFlag("unreadable")).toEqual({ text: "状態を読めません", tone: "shu" });
+    expect(syncFlag("unreadable")).toEqual({ text: "状態を読み込めません", tone: "shu" });
     expect(syncFlag("unreadable", 2)).toEqual({ text: "競合：2話", tone: "shu" });
   });
   test("取ってきた版と競合して、まだ選んでいない話があれば、それをいちばん先に出す（自動の取得で見つかったものも）", () => {
     const file = { path: "灯台守_確認用/本文/第1話.txt", deleted: false };
     expect(syncFlag({ unsent: [file], otherCount: 0 }, 2)).toEqual({ text: "競合：2話", tone: "shu" });
-    expect(syncFlag({ unsent: [], otherCount: 0 }, 0)).toEqual({ text: "送り済み", tone: "ok" });
+    expect(syncFlag({ unsent: [], otherCount: 0 }, 0)).toEqual({ text: "送信済み", tone: "ok" });
   });
 });
 

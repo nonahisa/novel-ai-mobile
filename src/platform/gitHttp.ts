@@ -77,7 +77,7 @@ export function nativeBodyBytes(data: unknown, status: number): Uint8Array {
   } catch (error) {
     if (status >= 400) return new TextEncoder().encode(data);
     const head = data.slice(0, 80).replace(/\s+/g, " ");
-    throw new Error(`GitHub の答え（${status}）を2進として読めませんでした：${head}`, { cause: error });
+    throw new Error(`GitHub の応答（${status}）を2進として読み込めませんでした：${head}`, { cause: error });
   }
 }
 
@@ -111,7 +111,7 @@ async function* streamed(stream: NativeGitStream, path: string, size: number): A
   try {
     for (let at = 0; at < size; ) {
       const part = await stream.read(path, at, Math.min(STREAM_PART_BYTES, size - at));
-      if (part.length === 0) throw new Error(`取得の答えを読めませんでした（${at}/${size}）`);
+      if (part.length === 0) throw new Error(`取得した内容を読み込めませんでした（${at}/${size}）`);
       yield part;
       at += part.length;
     }

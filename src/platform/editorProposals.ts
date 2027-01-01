@@ -84,7 +84,7 @@ export function handPlaceOf(
   if (!selected.ok) {
     return {
       ok: false,
-      reason: selected.problem === "multiLine" ? "提案は1行の中で選んでください（行をまたいだ選択は置けません）" : "直したい所を本文で選んでから押してください",
+      reason: selected.problem === "multiLine" ? "提案は1行の中で選んでください（行をまたいだ選択は追加できません）" : "直したい箇所を本文で選んでから、もう一度お試しください",
     };
   }
   const picked = handProposalTarget(lines[selected.line] ?? "", selected.start, selected.end);
@@ -128,7 +128,7 @@ export async function placeHandProposal(input: {
   });
   if (!built.ok) return { ok: false, reason: built.reason };
   if (!matchesSavedText(input.savedText, built.proposal, input.place)) {
-    return { ok: false, reason: "選んだ所が、保存されている本文と合いません。「1. 最新原稿の受け取り」で受け取り直してから、もう一度選んでください" };
+    return { ok: false, reason: "選択箇所が、保存されている本文と一致しません。「1. 最新原稿の受け取り」で受信し直してから、もう一度選んでください" };
   }
   await appendLedger(input.store, input.workRoot, EDITOR_PROPOSALS_PATH, proposalLinesOf([built.proposal]));
   const history = handProposalHistory(input.kind, input.place.line, built.proposal);
@@ -168,7 +168,7 @@ const unrecordedKey = (workRoot: string, proposalId: string) => `${workRoot}\u00
 export const isAppliedUnrecorded = (workRoot: string, proposalId: string): boolean => unrecorded.has(unrecordedKey(workRoot, proposalId));
 /** 採否を書けなかったときの1行 */
 export const decisionFailedText = (workRoot: string, proposalId: string): string =>
-  isAppliedUnrecorded(workRoot, proposalId) ? "本文は直しましたが、採ったことを記録できませんでした。もう一度［採る］を押すと、記録だけをします" : "採否を書けませんでした";
+  isAppliedUnrecorded(workRoot, proposalId) ? "本文は直しましたが、採ったことを記録できませんでした。もう一度［採る］を押すと、記録だけをします" : "採否を保存できませんでした";
 
 /** 作者が［採る］を押したときの本文（その行の中の直す所だけを替える）。本文が変わっていて見つからなければ undefined */
 export function acceptedText(text: string, proposal: Pick<ProposalView, "line" | "original" | "target" | "suggestion" | "targetOffset">): { text: string; caret: number } | undefined {

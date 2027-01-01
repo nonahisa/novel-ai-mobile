@@ -45,7 +45,7 @@ type Named = { id: string; name: string; aliases: string[]; summary?: string | n
  * 本体の検証の訳（日本語）はそのまま
  */
 export function readErrorMessage(error: unknown): string {
-  if (error instanceof SyntaxError) return "JSON の書き方が崩れていて読めません";
+  if (error instanceof SyntaxError) return "JSON の形式が正しくないため読み込めません";
   return error instanceof Error ? error.message : String(error);
 }
 

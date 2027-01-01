@@ -73,23 +73,23 @@ export function renderEnrichOutcome(outcome: EnrichOutcome): string {
     .join("");
   const held =
     outcome.heldBack.length > 0
-      ? `<section class="enrich-held"><h3>作者の資料の書かれた欄なので、案にしなかったもの</h3><ul>${outcome.heldBack
+      ? `<section class="enrich-held"><h3>作者の資料で入力済みの項目のため、案にしなかった内容</h3><ul>${outcome.heldBack
           .map((item) => `<li><b>${escapeHtml(item.label)}</b>：${escapeHtml(item.after)}</li>`)
           .join("")}</ul></section>`
       : "";
   const dropped =
-    outcome.dropped.length > 0 ? `<section class="enrich-dropped"><h3>検算で外した案</h3><ul>${outcome.dropped.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul></section>` : "";
+    outcome.dropped.length > 0 ? `<section class="enrich-dropped"><h3>確認で除外した案</h3><ul>${outcome.dropped.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul></section>` : "";
   const misattributed =
     outcome.misattributed.length > 0
       ? `<section class="enrich-misattributed"><h3>この資料のものではない、と AI が判断した記述</h3><p class="enrich-note">${
           outcome.misattributed.some((entry) => entry.destination)
-            ? "押すと、その人物の資料へ入れます（書かれている値は上書きしません）"
-            : "行き先の資料へ入れられるのは、登場人物を読み直したときだけです"
+            ? "押すと、その人物の資料に追加します（入力済みの項目は上書きしません）"
+            : "行き先の資料に追加できるのは、登場人物を読み直したときだけです"
         }</p><ul>${outcome.misattributed.map((entry, index) => renderMisattributed(entry, index)).join("")}</ul></section>`
       : "";
   const moves =
     outcome.moves.length > 0
-      ? `<section class="enrich-moves"><h3>語り手の取り違えで入った疑いのある値</h3><p class="enrich-note">選ぶと、この資料から外して移し先の資料へ足します（移し先の書かれた値は上書きしません）</p>${outcome.moves
+      ? `<section class="enrich-moves"><h3>語り手の取り違えで入った疑いのある値</h3><p class="enrich-note">選ぶと、この資料から外して移し先の資料に追加します（移し先の入力済みの項目は上書きしません）</p>${outcome.moves
           .map((item, index) => renderNarratorMove(item, index))
           .join("")}</section>`
       : "";
@@ -130,7 +130,7 @@ export function chosenMoves(container: HTMLElement): Record<string, string> {
 export function renderMisattributed(entry: MisattributedItem, index: number): string {
   const place = entry.destination
     ? `<button type="button" class="enrich-place" data-index="${index}">${escapeHtml(
-        entry.destination.kind === "existing" ? `「${entry.destination.name}」へ入れる` : `「${entry.destination.name}」を新しく起こして入れる`
+        entry.destination.kind === "existing" ? `「${entry.destination.name}」に追加` : `「${entry.destination.name}」の資料を新規作成して追加`
       )}</button>`
     : "";
   return `<li data-index="${index}"><b>${escapeHtml(entry.belongsTo)}</b>の${escapeHtml(entry.fieldLabel)}：${escapeHtml(entry.value)}<span class="enrich-evidence">「${escapeHtml(entry.evidence)}」</span>${place}</li>`;
@@ -188,7 +188,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
       // AI を替えて描き直しても、打った留意点を残す（前は消えた。T0084）
       const typed = slot.querySelector<HTMLTextAreaElement>("#enrichNotes")?.value ?? "";
       const priceLine = choice && provider ? paidUsageNotice(provider.displayName, choice.model, { sends: "", calls: 1 }).lines[2]?.replace(/^料金[:：]\s*/, "") : undefined;
-      const problem = excerptCount === 0 ? `本文に「${name}」の出る場面が見つかりません` : !choice || !provider ? "読み直しに使う AI がまだありません" : undefined;
+      const problem = excerptCount === 0 ? `本文に「${name}」の出る場面が見つかりません` : !choice || !provider ? "読み直しに使う AI が登録されていません" : undefined;
       slot.removeAttribute("aria-busy");
       slot.innerHTML =
         `<label class="enrich-notes-label" for="enrichNotes">留意点（空でもかまいません）</label>` +
@@ -196,8 +196,8 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
         `<dl class="estimate">` +
         `<div class="estimate-row"><dt>本文</dt><dd>名前の出る場面 ${excerptCount}か所</dd></div>` +
         (usable.entries.length > 0
-          ? `<div class="estimate-row"><dt>AI</dt><dd><button type="button" class="estimate-switch" id="enrichAi">${escapeHtml(choice ? usable.describe(choice) : "まだ選んでいません")}</button></dd></div>`
-          : `<div class="estimate-row"><dt>AI</dt><dd>${escapeHtml(choice ? usable.describe(choice) : "まだ選んでいません")}</dd></div>`) +
+          ? `<div class="estimate-row"><dt>AI</dt><dd><button type="button" class="estimate-switch" id="enrichAi">${escapeHtml(choice ? usable.describe(choice) : "未選択")}</button></dd></div>`
+          : `<div class="estimate-row"><dt>AI</dt><dd>${escapeHtml(choice ? usable.describe(choice) : "未選択")}</dd></div>`) +
         `<div class="estimate-row"><dt>料金</dt><dd>${escapeHtml(priceLine ?? "—")}</dd></div></dl>` +
         (problem
           ? `<p class="flag shu long" id="enrichProblem">${escapeHtml(problem)}</p>` + (choice ? "" : `<div class="menu-items"><button class="menu-item built" data-screen="ai">AI の設定</button></div>`)
@@ -243,7 +243,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
       if (!caller) return deps.toast("APIキーが見つかりません");
       run.disabled = true;
       slot.querySelector<HTMLTextAreaElement>("#enrichNotes")?.setAttribute("disabled", "");
-      progress.textContent = "AI に見せています";
+      progress.textContent = "AI が処理しています";
       let outcome: EnrichOutcome;
       try {
         outcome = await whileWorking(deps.background ?? backgroundWork(), "本文から読み直し", 1, async (step) => {
@@ -266,7 +266,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
       if (!deps.stillHere()) return;
       run.remove();
       const count = outcome.rows.length + outcome.moves.length;
-      progress.textContent = count > 0 ? `案が${count}つあります。選んで［選んだ項目を反映］を押すと、資料に書きます` : "";
+      progress.textContent = count > 0 ? `案が${count}つあります。選んで［選んだ項目を反映］を押すと、資料に保存します` : "";
       after.innerHTML = renderEnrichOutcome(outcome);
       after.querySelector<HTMLButtonElement>("#enrichDiscard")?.addEventListener("click", () => deps.done());
       let items = outcome.misattributed;
@@ -301,7 +301,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
           if (!deps.stillHere()) return;
           after.querySelectorAll<HTMLButtonElement>(".enrich-place").forEach((other) => {
             const next = items[Number(other.dataset.index)]?.destination;
-            if (next) other.textContent = next.kind === "existing" ? `「${next.name}」へ入れる` : `「${next.name}」を新しく起こして入れる`;
+            if (next) other.textContent = next.kind === "existing" ? `「${next.name}」に追加` : `「${next.name}」の資料を新規作成して追加`;
           });
         })();
       });

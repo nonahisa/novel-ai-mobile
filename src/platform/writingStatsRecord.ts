@@ -133,9 +133,9 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
     const work = await (deps.scan ?? ((at: string) => scanWorkFolder(deps.store, at)))(root);
     if (work.unreadable) {
       // 黙って数えなくなると気づけないので、作品ごとに1度だけ障害の記録に残す
-      if (!unreadableStories.has(root)) noteFailure("字数の記録（本文の読み込み）", `読めない話 ${work.unreadable}`, { 種別: "読めない話があるので書かなかった" });
+      if (!unreadableStories.has(root)) noteFailure("字数の記録（本文の読み込み）", `読み込めない話 ${work.unreadable}`, { 種別: "読み込めない話があるため書かなかった" });
       unreadableStories.add(root);
-      throw new Error(`読めない話があるので、字数を記録しませんでした（${work.unreadable}）`);
+      throw new Error(`読み込めない話があるため、字数を記録しませんでした（${work.unreadable}）`);
     }
     unreadableStories.delete(root);
     return work;
@@ -154,7 +154,7 @@ export function createWritingRecorder(deps: WritingRecorderDeps): WritingRecorde
     } catch (error) {
       if (error instanceof StatsUnreadableError && !unreadable.has(root)) {
         unreadable.add(root);
-        noteFailure("字数の記録（読み込み）", error.message, { 種別: "読めないので書かずに残した" });
+        noteFailure("字数の記録（読み込み）", error.message, { 種別: "読み込めないため書かずに残した" });
       }
       throw error;
     }

@@ -78,9 +78,9 @@ describe("取り寄せる", () => {
       await fs.promises.mkdir(dir);
     };
     await importWork({ backend, repo: repo("toudai"), token: "tkn", clone, onProgress: (phase, loaded, total) => seen.push(progressLabel(phase, loaded, total)) });
-    expect(seen).toEqual(["受け取り 25%", "組み立て 5"]);
+    expect(seen).toEqual(["受信 25%", "組み立て 5"]);
     expect(progressLabel("Counting objects", 0)).toBe("準備");
-    expect(progressLabel("Updating workdir", 7, 7)).toBe("ファイルを置く 100%");
+    expect(progressLabel("Updating workdir", 7, 7)).toBe("ファイルを保存 100%");
   });
 
   test("途中で失敗したら作りかけのフォルダーを消し、失敗の種類を返す", async () => {
@@ -97,7 +97,7 @@ describe("取り寄せる", () => {
 
 test("画面：取り寄せ済みの行は押せず印。ほかは押せる。サインインしていなければサインインへ", () => {
   const html = renderImportView({ kind: "repos", repos: [repo("toudai"), repo("ame"), repo("minato")], existing: new Set(["toudai", "sakka/toudai", "minato"]) });
-  expect(html).toContain(`<div class="ep" aria-disabled="true"><span class="no"></span><span class="name">toudai</span><span class="chars"><span class="flag ok">取り寄せ済み</span>`);
+  expect(html).toContain(`<div class="ep" aria-disabled="true"><span class="no"></span><span class="name">toudai</span><span class="chars"><span class="flag ok">追加済み</span>`);
   expect(html).toContain(`data-import="sakka/ame"`);
   expect(renderImportView({ kind: "signedOut" })).toContain(`data-github-start`);
 });
@@ -112,7 +112,7 @@ describe("取り寄せの種類の分からない失敗（2026-12-13 AQUOS。引
     const result = await importWork({ backend, repo: repo("toudai"), token: "tkn", clone });
     expect(result).toEqual({ kind: "failed", reason: "unknown", detail: "readTimeout" });
     expect(await backend.stat("/toudai")).toBeFalsy();
-    expect(importResultText(result)).toBe("取り寄せられませんでした。（readTimeout）");
+    expect(importResultText(result)).toBe("追加できませんでした。（readTimeout）");
   });
   test("空のリポジトリ（版が1つも無い）は、そう答え、端末には何も置かない", async () => {
     const backend = new MemoryGitFsBackend();
@@ -122,7 +122,7 @@ describe("取り寄せの種類の分からない失敗（2026-12-13 AQUOS。引
       await git.addRemote({ fs, dir, remote: "origin", url: "https://github.com/sakka/kara.git" });
     } });
     expect(result).toEqual({ kind: "empty" });
-    expect(importResultText(result)).toContain("まだ何も入っていません");
+    expect(importResultText(result)).toContain("このリポジトリは空です");
     expect(await backend.readdir("/")).toEqual([]);
   });
 });

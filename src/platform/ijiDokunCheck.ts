@@ -74,7 +74,7 @@ export async function readIjiDokunChoices(store: FileStore, settingsDir: string)
   try {
     return parseIjiDokunChoiceSet(JSON.parse(raw)).choices;
   } catch {
-    throw new Error(`設定/${IJI_DOKUN_CHOICES_FILE} が読めません。パソコンで開いて直してください（モバイル版は書き換えません）`);
+    throw new Error(`設定/${IJI_DOKUN_CHOICES_FILE} を読み込めません。パソコンで開いて直してください（モバイル版は書き換えません）`);
   }
 }
 
@@ -144,7 +144,7 @@ export async function checkEpisodeIjiDokun(input: IjiDokunInput, call: ModelCall
     }
     const answers = parseIjiDokunAnswers(text);
     if (!answers) {
-      result.failures.push({ chunk: index + 1, reason: "AI の答えが読めませんでした" });
+      result.failures.push({ chunk: index + 1, reason: "AI の回答を読み込めませんでした" });
       continue;
     }
     const check = validateIjiDokunAnswers(answers, batch);

@@ -61,8 +61,8 @@ describe("表記ゆれの助言を訊く", () => {
   });
 
   it("揃えないの答え・理由の無い答えの言い方。揃える先は画面のボタンと同じ名前で出す", () => {
-    expect(describeNotationAdvice({ choice: "揃えない", noUnify: true, reason: "台詞だけ崩している" })).toBe("AIの答え：揃えないほうがよい——台詞だけ崩している");
-    expect(describeNotationAdvice({ choice: "て", noUnify: false, reason: "" }, (surface) => (surface === "て" ? "て行く" : surface))).toBe("AIの答え：「て行く」に揃える（理由は返りませんでした）");
-    expect(describeNotationAdvice({ choice: "全角", noUnify: false, width: "full", reason: "縦書き" })).toBe("AIの答え：全角に揃える——縦書き");
+    expect(describeNotationAdvice({ choice: "揃えない", noUnify: true, reason: "台詞だけ崩している" })).toBe("AIの回答：揃えないほうがよい——台詞だけ崩している");
+    expect(describeNotationAdvice({ choice: "て", noUnify: false, reason: "" }, (surface) => (surface === "て" ? "て行く" : surface))).toBe("AIの回答：「て行く」に揃える（理由は返りませんでした）");
+    expect(describeNotationAdvice({ choice: "全角", noUnify: false, width: "full", reason: "縦書き" })).toBe("AIの回答：全角に揃える——縦書き");
   });
 });

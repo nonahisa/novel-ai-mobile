@@ -18,7 +18,7 @@ describe("同期の画面", () => {
     expect(html).toContain(`<button data-sync-run="fetch">GitHub から受信</button><button data-sync-run="send">GitHub へ送信</button>`);
     expect(html).toContain(`data-episode="灯台守_確認用/本文/第1話 &lt;手紙&gt;.txt" data-root="灯台守_確認用"`);
     expect(html).toContain(`<div class="ep" aria-disabled="true"><span class="no"></span><span class="name">第2話</span>`);
-    expect(visibleText(html)).toContain("送っていない話：2");
+    expect(visibleText(html)).toContain("未送信の話：2");
     expect(visibleText(html)).toContain("ほかの変更：1");
     expect(visibleText(html)).toContain(DELETED_STORY_LABEL);
     // 無くなった話があるときだけ、戻す押し所が出る
@@ -27,16 +27,16 @@ describe("同期の画面", () => {
   });
 
   test("送っていなければ「同期済み」だけ。git で持っていなければ空の形", () => {
-    expect(visibleText(renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready"))).toBe("GitHub から受信GitHub へ送信送り済み");
+    expect(visibleText(renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready"))).toBe("GitHub から受信GitHub へ送信送信済み");
     const none = renderSyncScreen("灯台守_確認用", undefined);
     expect(none).toContain("work-empty");
     expect(visibleText(none)).toBe("GitHub から受信GitHub へ送信");
-    expect(none.match(/data-planned="この作品の GitHub の置き場が分かりません"/g)).toHaveLength(2);
+    expect(none.match(/data-planned="この作品の GitHub のリポジトリが見つかりません"/g)).toHaveLength(2);
   });
 
   test("数えられない（状態を読めない）ときも、［受信］［送信］は押せて、読めないことを出す", () => {
     const html = renderSyncScreen("novels", "unreadable", "ready");
-    expect(visibleText(html)).toBe("GitHub から受信GitHub へ送信状態を読めません");
+    expect(visibleText(html)).toBe("GitHub から受信GitHub へ送信状態を読み込めません");
     expect(html).not.toContain("data-planned");
     expect(html).toContain('data-sync-run="send"');
   });
@@ -81,7 +81,7 @@ describe("書庫の同期の画面", () => {
     const html = renderSyncScreen("書庫_確認用", state, "ready", [], true);
     expect(html).not.toContain(`data-episode="書庫_確認用/はぐれ.txt"`);
     expect(visibleText(html)).toContain("はぐれ");
-    expect(visibleText(html)).toContain("送っていない話：3");
+    expect(visibleText(html)).toContain("未送信の話：3");
   });
 
   test("作品の同期の画面は、いままでどおりその作品で開く", () => {

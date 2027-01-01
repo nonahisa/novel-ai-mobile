@@ -66,7 +66,7 @@ test("機能の行：本体の12機能の並びと名前。割り当てた AI �
   expect(rows.find((r) => r.feature === "chat")!.fellBack).toBe(true);
   expect(rows.at(-1)!.label).toBe("朗読の台詞の話者と感情");
   const html = renderFeatureRows(rows);
-  expect(html).toContain("鍵が無いので既定で動きます");
+  expect(html).toContain("APIキーが未登録のため、既定の AI を使用します");
   expect(html).toContain("既定のまま");
   expect(describeChoice({ provider: "sakura", model: "s" })).toBe("さくらのAI Engine・s");
 });

@@ -57,7 +57,7 @@ function renderExample(group: NotationVariantGroup): string {
 
 function renderAdvice(index: number, view: NotationAdviceView | undefined, busy: boolean): string {
   const line = view
-    ? `<p class="variant-advice-text${!view.asking && view.trouble ? " trouble" : ""}" role="status">${escapeHtml(view.asking ? "AI に訊いています…" : view.text)}</p>`
+    ? `<p class="variant-advice-text${!view.asking && view.trouble ? " trouble" : ""}" role="status">${escapeHtml(view.asking ? "AI に問い合わせています…" : view.text)}</p>`
     : "";
   return `<div class="variant-advice"><button type="button" class="ghost variant-ask" data-ask="${index}"${busy ? " disabled" : ""}>AI の助言</button>${line}</div>`;
 }
@@ -81,11 +81,11 @@ export function notationFixTotal(groups: readonly NotationVariantGroup[], choice
 /** 組の一覧（DOM の無い試験で中身を確かめる） */
 export function renderNotation(scan: NotationScan, choices: ReadonlyMap<string, string>, advice: ReadonlyMap<string, NotationAdviceView> = new Map()): string {
   const skipped = [
-    ...(scan.conflicted.length > 0 ? [`競合が残っている話は見ていません：${scan.conflicted.map(episodeName).join("、")}`] : []),
-    ...(scan.unreadable.length > 0 ? [`読めない話は見ていません：${scan.unreadable.map(episodeName).join("、")}`] : []),
+    ...(scan.conflicted.length > 0 ? [`競合が残っている話は確認していません：${scan.conflicted.map(episodeName).join("、")}`] : []),
+    ...(scan.unreadable.length > 0 ? [`読み込めない話は確認していません：${scan.unreadable.map(episodeName).join("、")}`] : []),
   ].map((text) => `<p class="flag warn long">${escapeHtml(text)}</p>`);
   if (scan.groups.length === 0) {
-    const none = scan.keptGroupCount > 0 ? `揃っていない書き方は ${scan.keptGroupCount}組ありますが、どれも「指摘対象外」に入っています` : "揃っていない書き方はありません";
+    const none = scan.keptGroupCount > 0 ? `表記ゆれが ${scan.keptGroupCount}組ありますが、どれも「指摘対象外」に入っています` : "表記ゆれはありません";
     return `${skipped.join("")}<p class="menu-empty">${none}</p>`;
   }
   const total = notationFixTotal(scan.groups, choices, scan.dismissed);
@@ -93,7 +93,7 @@ export function renderNotation(scan: NotationScan, choices: ReadonlyMap<string, 
   const busy = [...advice.values()].some((view) => view.asking);
   return (
     skipped.join("") +
-    `<div class="draft-actions"><button type="button" id="variantMajority">どれも多いほうへ</button></div>` +
+    `<div class="draft-actions"><button type="button" id="variantMajority">すべて多いほうに統一</button></div>` +
     `<div class="variant-list">${scan.groups.map((group, index) => renderGroup(group, index, choices.get(group.key), advice.get(group.key), busy, dismissedInGroup(group, scan.dismissed).length)).join("")}</div>` +
     `<div class="variant-foot"><div class="draft-actions"><button type="button" class="primary" id="variantSend"${total === 0 ? " disabled" : ""}>${total.toLocaleString("ja-JP")}件を校正・メモへ</button></div></div>`
   );
@@ -209,7 +209,7 @@ export function mountNotation(screen: HTMLElement, deps: NotationScreenDeps): ()
     if (outcome.kind === "answered") advice.set(group.key, { asking: false, text: describeNotationAdvice(outcome.advice, shown), trouble: false });
     else if (outcome.kind === "cancelled") advice.delete(group.key);
     else {
-      const text = outcome.kind === "failed" ? `AI に訊けませんでした：${outcome.reason}` : "AI の答えを読み取れませんでした（もう一度押すと訊き直します）";
+      const text = outcome.kind === "failed" ? `AI に問い合わせできませんでした：${outcome.reason}` : "AI の回答を読み取れませんでした（もう一度押すと、問い合わせ直します）";
       noteFailure("表記ゆれの助言", outcome.kind === "failed" ? outcome.reason : "答えを読み取れない", { 組: group.label, 使用中のAI: `${provider.displayName} / ${choice.model}` });
       advice.set(group.key, { asking: false, text, trouble: true });
     }
@@ -220,7 +220,7 @@ export function mountNotation(screen: HTMLElement, deps: NotationScreenDeps): ()
     const next = replaceWorkProposals(readProposals(globalThis.localStorage), deps.root, findings, "notation");
     writeProposals(globalThis.localStorage, next);
     // 数が多いと端末の覚えに入りきらないことがある（`writeProposals` は黙って続ける）。入ったかを読み直す
-    if (readProposals(globalThis.localStorage).length !== next.length) return void tell("数が多く、この端末に覚えきれませんでした。揃える組を減らして、もう一度押してください。");
+    if (readProposals(globalThis.localStorage).length !== next.length) return void tell("数が多く、この端末に保存しきれませんでした。そろえる組を減らして、もう一度お試しください。");
     location.hash = "#/proposals";
     if (unplaced > 0) void tell(`同じ行に同じ語が続いていて、${unplaced}件は場所を1つに決められませんでした。ほかを採ってから、もう一度［表記ゆれ］を実行すると出ます。`);
   };

@@ -440,15 +440,15 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
       if (!gone) void startConverting();
       toast("漢字に変換できるようになりました");
     } catch (error) {
-      noteFailure("変換のデータの取り寄せ", error);
-      toast("変換のデータを取り寄せられませんでした。［形］から、続きを取り寄せられます");
+      noteFailure("変換のデータのダウンロード", error);
+      toast("変換のデータをダウンロードできませんでした。［形］から、続きをダウンロードできます");
     } finally {
       fetching = undefined;
       paintCandidates();
     }
   };
   const openSettings = async (): Promise<void> => {
-    const now = (on: boolean) => (on ? "（いま）" : "");
+    const now = (on: boolean) => (on ? "（使用中）" : "");
     // タブレットは、1つだけ（シングル）と左右2つ（ダブル）を、名前で一度に選ぶ（2026-12-20 作者「シングルフリックとダブルフリック両方」。
     // 前は「12キーを左右2つ」が別の行で、1つだけの形があると気づきにくかった）。置くのは右か左の端（同じ日の作者の答え）
     const pads = (kind: "flick" | "toggle", name: string): [string, string, Partial<KeyboardPrefs>][] =>
@@ -468,7 +468,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     ];
     const items = kinds.map(([id, label, change]) => ({ id, change, label: label + now(Object.entries(change).every(([key, value]) => key === "left" || key === "right" || prefs[key as keyof KeyboardPrefs] === value)) }));
     const live = converting === "ready" ? [{ id: "live", label: prefs.live ? "ライブ変換の停止" : "ライブ変換の再開" }] : [];
-    const data = converting === "needsModels" && fetching === undefined ? [{ id: "models", label: `変換のデータの取り寄せ（${megabytes}MB）` }] : [];
+    const data = converting === "needsModels" && fetching === undefined ? [{ id: "models", label: `変換のデータのダウンロード（${megabytes}MB）` }] : [];
     const answer = await chooseFrom([...items, ...live, ...data], "やめる", "キーボードの形");
     if (answer === "models") void fetchModels();
     if (answer === "live") {
@@ -682,7 +682,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     if (state === "ready") return void startConverting();
     if (state !== "needsModels" || storage?.getItem(MODELS_ASKED_KEY)) return;
     storage?.setItem(MODELS_ASKED_KEY, "1");
-    const answer = await chooseFrom([{ id: "fetch", label: `取り寄せる（${megabytes}MB）` }], "あとで", "漢字に変換するためのデータを取り寄せますか。\n許諾と学習データの注意は、［ほか］→ ヘルプ → ライセンスにあります");
+    const answer = await chooseFrom([{ id: "fetch", label: `ダウンロード（${megabytes}MB）` }], "あとで", "漢字に変換するためのデータをダウンロードしますか。\n許諾と学習データの注意は、［ほか］→ ヘルプ → ライセンスにあります");
     if (gone) return;
     if (answer === "fetch") void fetchModels();
     pane.focus();

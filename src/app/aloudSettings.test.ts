@@ -53,7 +53,7 @@ describe("renderAloudSettings", () => {
   it("覚えた声がこの端末に無ければ、端末の決まりを選んだ形で出し、そう書く", () => {
     const html = renderAloudSettings({ rate: 1, voice: "無い声" }, [{ id: "声A", label: "声A" }]);
     expect(html).toContain('data-aloud-voice="" aria-pressed="true"');
-    expect(html).toContain("前に選んだ声がこの端末に見つかりません");
+    expect(html).toContain("前に選んだ音声がこの端末に見つかりません");
   });
 
   it("0.2.4 で名前だけを覚えた声は、その名前の最初の声を選んだ形で出す（見つからないとは言わない）", () => {

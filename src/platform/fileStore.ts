@@ -55,7 +55,7 @@ export interface WriteOptions {
 
 export class FileChangedError extends Error {
   constructor(readonly path: string) {
-    super(`読んだあとで中身が変わっています: ${path}`);
+    super(`読み込んだあとで中身が変わっています: ${path}`);
     this.name = "FileChangedError";
   }
 }

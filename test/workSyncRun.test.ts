@@ -127,17 +127,17 @@ describe("送る", () => {
   test("向こうが先へ進んでいたら送らず、先に取ってくるよう出す。取ってきて取り込めば送れる", async () => {
     const { gh, fs, send, fetch, read } = await setup("https://github.com/sakka/toudai.git");
     // もう1台が第2話を書き換えて送った
-    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("こちらで書いた\n"));
-    const other = await gh.commitFiles({ "本文/第2話 灯.txt": "あちらで書いた\n" });
+    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("この端末で書いた\n"));
+    const other = await gh.commitFiles({ "本文/第2話 灯.txt": "GitHubで書いた\n" });
     expect(other).toBe(gh.head);
     const behind = await send();
     expect(behind).toEqual({ kind: "behind" });
     expect(outcomeText(behind)).toContain("［GitHub から受信］");
     expect(await fetch()).toEqual({ kind: "fetched", taken: 1, kept: 1 });
-    expect(await read("本文/第2話 灯.txt")).toBe("あちらで書いた\n");
-    expect(await read("本文/第1話 手紙.txt")).toBe("こちらで書いた\n");
+    expect(await read("本文/第2話 灯.txt")).toBe("GitHubで書いた\n");
+    expect(await read("本文/第1話 手紙.txt")).toBe("この端末で書いた\n");
     expect(await send()).toEqual({ kind: "pushed", adopted: true });
-    expect(await gh.files()).toMatchObject({ "本文/第1話 手紙.txt": "こちらで書いた\n", "本文/第2話 灯.txt": "あちらで書いた\n" });
+    expect(await gh.files()).toMatchObject({ "本文/第1話 手紙.txt": "この端末で書いた\n", "本文/第2話 灯.txt": "GitHubで書いた\n" });
   });
 
   test("合言葉が切れていれば（401）サインインし直すよう出す", async () => {
@@ -158,52 +158,52 @@ describe("取ってくる", () => {
 
   test("両方で同じ話を書き換えていたら、何も動かさずに競合の話を返す", async () => {
     const { gh, fs, fetch, read } = await setup("https://github.com/sakka/toudai.git");
-    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("こちら\n"));
-    await gh.commitFiles({ "本文/第1話 手紙.txt": "あちら\n" });
+    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("この端末\n"));
+    await gh.commitFiles({ "本文/第1話 手紙.txt": "GitHub\n" });
     const head = await git.resolveRef({ fs, dir: DIR, ref: "HEAD" });
     const result = await fetch();
     expect(result).toEqual({ kind: "conflicts", paths: ["本文/第1話 手紙.txt"] });
     expect(outcomeText(result)).toContain("1話");
-    expect(await read("本文/第1話 手紙.txt")).toBe("こちら\n");
+    expect(await read("本文/第1話 手紙.txt")).toBe("この端末\n");
     expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(head);
   });
 
   test("競合の話を並べ、選び終えたら取り込む。そのあと送れる", async () => {
     const { gh, fs, fetch, send, read, store } = await setup("https://github.com/sakka/toudai.git");
-    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("こちら\n"));
-    await fs.promises.writeFile(`${DIR}/本文/第2話 灯.txt`, utf8("こちら二\n"));
-    await gh.commitFiles({ "本文/第1話 手紙.txt": "あちら\n", "本文/第2話 灯.txt": "あちら二\n" });
+    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("この端末\n"));
+    await fs.promises.writeFile(`${DIR}/本文/第2話 灯.txt`, utf8("この端末二\n"));
+    await gh.commitFiles({ "本文/第1話 手紙.txt": "GitHub\n", "本文/第2話 灯.txt": "GitHub二\n" });
     expect(await fetch()).toMatchObject({ kind: "conflicts" });
     expect(await listConflicts(fs, WORK, BASE)).toEqual([{ path: "本文/第1話 手紙.txt" }, { path: "本文/第2話 灯.txt" }]);
     const io = { fs, root: WORK, base: BASE, store, storeDir: `works/${WORK}` };
     const first = (await readConflictMaterial({ ...io, path: "本文/第1話 手紙.txt" }))!;
-    expect([first.ours.text, first.theirs.text]).toEqual(["こちら\n", "あちら\n"]);
+    expect([first.ours.text, first.theirs.text]).toEqual(["この端末\n", "GitHub\n"]);
     // 1つ目を選んだだけでは取り込まない
     expect(await chooseConflict({ ...io, material: first, choice: "ours" })).toEqual({ applied: { ok: true, choice: "ours" } });
     expect(await listConflicts(fs, WORK, BASE)).toEqual([{ path: "本文/第1話 手紙.txt", decision: "ours" }, { path: "本文/第2話 灯.txt" }]);
     const second = (await readConflictMaterial({ ...io, path: "本文/第2話 灯.txt" }))!;
     const done = await chooseConflict({ ...io, material: second, choice: "theirs" });
     expect(done).toEqual({ applied: { ok: true, choice: "theirs", exact: true }, outcome: { kind: "fetched", taken: 0, kept: 1 } });
-    expect(await read("本文/第2話 灯.txt")).toBe("あちら二\n");
+    expect(await read("本文/第2話 灯.txt")).toBe("GitHub二\n");
     expect(await listConflicts(fs, WORK, BASE)).toEqual([]);
     expect(await send()).toEqual({ kind: "pushed", adopted: true });
-    expect(await gh.files()).toMatchObject({ "本文/第1話 手紙.txt": "こちら\n", "本文/第2話 灯.txt": "あちら二\n" });
+    expect(await gh.files()).toMatchObject({ "本文/第1話 手紙.txt": "この端末\n", "本文/第2話 灯.txt": "GitHub二\n" });
   });
 
   test("自動の取得（早送りだけ）：こちらに送っていない変更が無ければ取り込み、あれば取ってくるだけで原稿に触れない", async () => {
     const clean = await setup();
-    await clean.gh.commitFiles({ "本文/第2話 灯.txt": "あちらで書いた\n" });
+    await clean.gh.commitFiles({ "本文/第2話 灯.txt": "GitHubで書いた\n" });
     expect(await clean.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 1, kept: 0 });
-    expect(await clean.read("本文/第2話 灯.txt")).toBe("あちらで書いた\n");
+    expect(await clean.read("本文/第2話 灯.txt")).toBe("GitHubで書いた\n");
     expect(await clean.fetch({ fastForwardOnly: true })).toEqual({ kind: "up_to_date" });
 
     const dirty = await setup();
-    await dirty.fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("こちらで書いた\n"));
-    await dirty.gh.commitFiles({ "本文/第2話 灯.txt": "あちらで書いた\n" });
+    await dirty.fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("この端末で書いた\n"));
+    await dirty.gh.commitFiles({ "本文/第2話 灯.txt": "GitHubで書いた\n" });
     const head = await git.resolveRef({ fs: dirty.fs, dir: DIR, ref: "HEAD" });
     expect(await dirty.fetch({ fastForwardOnly: true })).toEqual({ kind: "held" });
     expect(await dirty.read("本文/第2話 灯.txt")).toBe("二\n");
-    expect(await dirty.read("本文/第1話 手紙.txt")).toBe("こちらで書いた\n");
+    expect(await dirty.read("本文/第1話 手紙.txt")).toBe("この端末で書いた\n");
     expect(await git.resolveRef({ fs: dirty.fs, dir: DIR, ref: "HEAD" })).toBe(head);
     // 押した［取ってくる］なら取り込む
     expect(await dirty.fetch()).toEqual({ kind: "fetched", taken: 1, kept: 1 });
@@ -215,7 +215,7 @@ describe("取ってくる", () => {
   */
   test("自動の取得：作業の木をたどる下調べは1回だけ", async () => {
     const env = await setup();
-    await env.gh.commitFiles({ "本文/第2話 灯.txt": "あちらで書いた\n" });
+    await env.gh.commitFiles({ "本文/第2話 灯.txt": "GitHubで書いた\n" });
     let walks = 0;
     const readdir = env.fs.promises.readdir.bind(env.fs.promises);
     env.fs.promises.readdir = (async (path: string) => {
@@ -232,9 +232,9 @@ describe("取ってくる", () => {
     await env.fs.promises.mkdir(`${DIR}/.aiwriter`).catch(() => undefined);
     await env.fs.promises.mkdir(`${DIR}/.aiwriter/stats`).catch(() => undefined);
     await env.fs.promises.writeFile(`${DIR}/.aiwriter/stats/phone1.json`, utf8(stats));
-    await env.gh.commitFiles({ "本文/第2話 灯.txt": "あちらで書いた\n" });
+    await env.gh.commitFiles({ "本文/第2話 灯.txt": "GitHubで書いた\n" });
     expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 1, kept: 1 });
-    expect(await env.read("本文/第2話 灯.txt")).toBe("あちらで書いた\n");
+    expect(await env.read("本文/第2話 灯.txt")).toBe("GitHubで書いた\n");
     expect(await env.read(".aiwriter/stats/phone1.json")).toBe(stats);
   });
 
@@ -252,11 +252,11 @@ describe("取ってくる", () => {
 
     test("港に送っていない話があり、あちらが岬だけを変えたら、岬を取り込み、港はそのまま残す", async () => {
       const env = await setup(undefined, undefined, library);
-      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこちらが書いた\n"));
-      await env.gh.commitFiles({ [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこの端末が書いた\n"));
+      await env.gh.commitFiles({ [`${MISAKI}/本文/第1話.txt`]: "岬でGitHubが書いた\n" });
       expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 1, kept: 1 });
-      expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬であちらが書いた\n");
-      expect(await env.read(`${MINATO}/本文/第1話.txt`)).toBe("港でこちらが書いた\n");
+      expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬でGitHubが書いた\n");
+      expect(await env.read(`${MINATO}/本文/第1話.txt`)).toBe("港でこの端末が書いた\n");
       // 港の「送っていない話」は、取り込んだあとも同じに数える（送れば港の1話だけが届く）
       const state = await readWorkSync(env.fs, `${WORK}/${MINATO}`, BASE);
       expect(state?.unsent.map((file) => file.path)).toEqual([`${WORK}/${MINATO}/本文/第1話.txt`]);
@@ -265,8 +265,8 @@ describe("取ってくる", () => {
 
     test("あちらが港（送っていない話がある作品）の別の話も変えていたら、書庫ごと止める（HEAD は1つなので、港だけを残して進められない）", async () => {
       const env = await setup(undefined, undefined, library);
-      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこちらが書いた\n"));
-      await env.gh.commitFiles({ [`${MINATO}/本文/第2話.txt`]: "港二をあちらが書いた\n", [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこの端末が書いた\n"));
+      await env.gh.commitFiles({ [`${MINATO}/本文/第2話.txt`]: "港二をGitHubが書いた\n", [`${MISAKI}/本文/第1話.txt`]: "岬でGitHubが書いた\n" });
       const head = await git.resolveRef({ fs: env.fs, dir: DIR, ref: "HEAD" });
       expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "held" });
       expect(await env.read(`${MINATO}/本文/第2話.txt`)).toBe("港二\n");
@@ -276,18 +276,18 @@ describe("取ってくる", () => {
 
     test("書庫の直下のファイルに送っていない変更があっても、あちらが岬だけを変えたなら取り込む。直下をあちらも変えたら止める", async () => {
       const env = await setup(undefined, undefined, library);
-      await env.fs.promises.writeFile(`${DIR}/README.md`, utf8("書庫（こちら）\n"));
-      await env.gh.commitFiles({ [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      await env.fs.promises.writeFile(`${DIR}/README.md`, utf8("書庫（この端末）\n"));
+      await env.gh.commitFiles({ [`${MISAKI}/本文/第1話.txt`]: "岬でGitHubが書いた\n" });
       expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 1, kept: 1 });
-      await env.gh.commitFiles({ "NOTES.md": "あちらの覚え書き\n" });
+      await env.gh.commitFiles({ "NOTES.md": "GitHubの覚え書き\n" });
       expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "held" });
-      expect(await env.read("README.md")).toBe("書庫（こちら）\n");
+      expect(await env.read("README.md")).toBe("書庫（この端末）\n");
     });
 
     test("両方が同じに書き換えた話（同じ）は、送っていない分に数えず止めない", async () => {
       const env = await setup(undefined, undefined, library);
       await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("同じ文\n"));
-      await env.gh.commitFiles({ [`${MINATO}/本文/第1話.txt`]: "同じ文\n", [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      await env.gh.commitFiles({ [`${MINATO}/本文/第1話.txt`]: "同じ文\n", [`${MISAKI}/本文/第1話.txt`]: "岬でGitHubが書いた\n" });
       expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 1, kept: 0 });
       expect(await readWorkSync(env.fs, `${WORK}/${MINATO}`, BASE)).toEqual({ unsent: [], otherCount: 0 });
     });
@@ -295,12 +295,12 @@ describe("取ってくる", () => {
     test("ほかの機械の字数の記録だけが、送っていない話のある作品で変わっていても止めずに取り込む（2026-12-04 作者の答え A'。引継ぎ書 252章）", async () => {
       const other = `${MINATO}/.aiwriter/stats/note-pc.json`;
       const env = await setup(undefined, undefined, { ...library, [other]: "{\"days\":[]}\n" });
-      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこちらが書いた\n"));
-      await env.gh.commitFiles({ [other]: "{\"days\":[1]}\n", [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこの端末が書いた\n"));
+      await env.gh.commitFiles({ [other]: "{\"days\":[1]}\n", [`${MISAKI}/本文/第1話.txt`]: "岬でGitHubが書いた\n" });
       expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "fetched", taken: 2, kept: 1 });
       expect(await env.read(other)).toBe("{\"days\":[1]}\n");
-      expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬であちらが書いた\n");
-      expect(await env.read(`${MINATO}/本文/第1話.txt`)).toBe("港でこちらが書いた\n");
+      expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬でGitHubが書いた\n");
+      expect(await env.read(`${MINATO}/本文/第1話.txt`)).toBe("港でこの端末が書いた\n");
       const state = await readWorkSync(env.fs, `${WORK}/${MINATO}`, BASE);
       expect(state?.unsent.map((file) => file.path)).toEqual([`${WORK}/${MINATO}/本文/第1話.txt`]);
       expect(state?.otherCount).toBe(0);
@@ -310,15 +310,15 @@ describe("取ってくる", () => {
       const mine = `${MINATO}/.aiwriter/stats/note-pc.json`;
       const env = await setup(undefined, undefined, { ...library, [mine]: "{\"days\":[]}\n" });
       await env.fs.promises.writeFile(`${DIR}/${mine}`, utf8("{\"days\":[2]}\n"));
-      await env.gh.commitFiles({ [mine]: "{\"days\":[1]}\n", [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      await env.gh.commitFiles({ [mine]: "{\"days\":[1]}\n", [`${MISAKI}/本文/第1話.txt`]: "岬でGitHubが書いた\n" });
       expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "held" });
       expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬一\n");
     });
 
     test("競合が1つでもあれば、書庫ごと止める（選ぶのは同期の画面）", async () => {
       const env = await setup(undefined, undefined, library);
-      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこちらが書いた\n"));
-      await env.gh.commitFiles({ [`${MINATO}/本文/第1話.txt`]: "港であちらが書いた\n", [`${MISAKI}/本文/第1話.txt`]: "岬であちらが書いた\n" });
+      await env.fs.promises.writeFile(`${DIR}/${MINATO}/本文/第1話.txt`, utf8("港でこの端末が書いた\n"));
+      await env.gh.commitFiles({ [`${MINATO}/本文/第1話.txt`]: "港でGitHubが書いた\n", [`${MISAKI}/本文/第1話.txt`]: "岬でGitHubが書いた\n" });
       expect(await env.fetch({ fastForwardOnly: true })).toEqual({ kind: "held" });
       expect(await env.read(`${MISAKI}/本文/第1話.txt`)).toBe("岬一\n");
     });
@@ -481,8 +481,8 @@ describe("GitHub の枝が、前に同期した版より古い版へ戻された
   test("受け取れなかったときに「送れませんでした」と言わない", async () => {
     const { fetch } = await rewind();
     const outcome = await fetch({ fetchHead: async () => Promise.reject(new Error("分からない失敗")) });
-    expect(outcomeText(outcome)).toContain("受け取れませんでした");
-    expect(outcomeText({ kind: "failed", reason: "unknown" })).toContain("送れませんでした");
+    expect(outcomeText(outcome)).toContain("受信できませんでした");
+    expect(outcomeText({ kind: "failed", reason: "unknown" })).toContain("送信できませんでした");
   });
   test("送った直後の古い答えなら、もう一度聞いて新しい版に替わっていれば、訊かない", async () => {
     const { synced, old, fetch } = await rewind();
@@ -671,10 +671,10 @@ test("受信の下調べで話を1回読めなかったら、何も動かさず�
     const real = fs.promises.readFile.bind(fs.promises);
     let left = 1;
     fs.promises.readFile = (async (...args: Parameters<typeof real>) => {
-      if (args[0] === `${DIR}/本文/第1話 手紙.txt` && left-- > 0) throw new Error("読めない（作り物）");
+      if (args[0] === `${DIR}/本文/第1話 手紙.txt` && left-- > 0) throw new Error("読み込めない（作り物）");
       return real(...args);
     }) as typeof fs.promises.readFile;
-    await expect(fetch(extra)).rejects.toThrow("読めない");
+    await expect(fetch(extra)).rejects.toThrow("読み込めない");
     expect(await git.resolveRef({ fs, dir: DIR, ref: "HEAD" })).toBe(head);
     expect(await read("本文/第1話 手紙.txt")).toBe("一\n");
     expect(await fetch(extra)).toMatchObject({ kind: "fetched", taken: 2 });

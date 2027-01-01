@@ -90,7 +90,7 @@ describe("速さの測り", () => {
       const store = new SlowStore(works());
       const start = performance.now();
       const terms = await readWorkTerms(store, "作品1_確認用/設定");
-      lines.push(`設定資料 ${(performance.now() - start).toFixed(0)}ms（呼び出し ${store.calls}・語 ${terms.entries.length}・読めない ${terms.errors.length}）`);
+      lines.push(`設定資料 ${(performance.now() - start).toFixed(0)}ms（呼び出し ${store.calls}・語 ${terms.entries.length}・読み込めない ${terms.errors.length}）`);
     }
     report(lines);
   }, 120_000);

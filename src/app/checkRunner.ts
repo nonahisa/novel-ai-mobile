@@ -195,7 +195,7 @@ export interface CheckPlan {
  */
 export function typoResultText(result: TypoCheckResult, against = "本文", noun = "指摘"): string {
   const reasons = [...new Set(result.failures.map((f) => f.reason))].join("／");
-  const dropped = result.rejected > 0 ? `（${against}と合わない ${result.rejected}件は外しました）` : "";
+  const dropped = result.rejected > 0 ? `（${against}と合わない ${result.rejected}件は除外しました）` : "";
   // 1回も見てもらえなかった：指摘の数は言わない（「ありません」と読ませない）
   if (result.failures.length > 0 && result.failures.length >= result.calls) return `AI に見てもらえませんでした：${reasons}`;
   const head = (result.findings.length > 0 ? `${noun} ${result.findings.length}件` : `${noun}はありませんでした`) + dropped;
@@ -206,11 +206,11 @@ export function typoResultText(result: TypoCheckResult, against = "本文", noun
 /** 矛盾検知で、指摘のほかに言うこと（取り下げ・確かめられなかった・見ていない・読めなかった）。無ければ空 */
 export function contradictionNotes(counts: { withdrawn: number; unverified: number; unmatched: number; badSettings: number; skippedEpisodes: number }): string {
   return [
-    counts.withdrawn > 0 ? `もう一度確かめて、${counts.withdrawn}件を取り下げました` : "",
-    counts.unverified > 0 ? `${counts.unverified}件は確かめられなかったので、そのまま出しています` : "",
-    counts.unmatched > 0 ? `設定資料の名前が出てこない ${counts.unmatched}か所は見ていません` : "",
-    counts.badSettings > 0 ? `設定資料 ${counts.badSettings}件は読めませんでした` : "",
-    counts.skippedEpisodes > 0 ? `前の話の材料にできなかった話が ${counts.skippedEpisodes}話あります（競合が残っているか、読めません）` : "",
+    counts.withdrawn > 0 ? `もう一度確認し、${counts.withdrawn}件を取り下げました` : "",
+    counts.unverified > 0 ? `${counts.unverified}件は確認できなかったため、そのまま表示しています` : "",
+    counts.unmatched > 0 ? `設定資料の名前が出てこない ${counts.unmatched}か所は確認していません` : "",
+    counts.badSettings > 0 ? `設定資料 ${counts.badSettings}件は読み込めませんでした` : "",
+    counts.skippedEpisodes > 0 ? `前の話の資料に使えなかった話が ${counts.skippedEpisodes}話あります（競合が残っているか、読み込めません）` : "",
   ]
     .filter(Boolean)
     .map((line) => `。${line}`)
@@ -220,8 +220,8 @@ export function contradictionNotes(counts: { withdrawn: number; unverified: numb
 /** 伏線検知で、候補のほかに言うこと（もう在るので出していない・読めない台帳）。無ければ空 */
 export function foreshadowNotes(counts: { duplicates: number; unreadable: number }): string {
   return (
-    (counts.duplicates > 0 ? `。もう登録してあるか、同じものの ${counts.duplicates}件は出していません` : "") +
-    (counts.unreadable > 0 ? `。登録してある伏線のうち ${counts.unreadable}件は読めないので、同じものが候補に出ることがあります` : "")
+    (counts.duplicates > 0 ? `。登録済みか、内容が同じ ${counts.duplicates}件は表示していません` : "") +
+    (counts.unreadable > 0 ? `。登録済みの伏線のうち ${counts.unreadable}件は読み込めないため、同じ伏線が候補に出ることがあります` : "")
   );
 }
 
@@ -229,11 +229,11 @@ export function foreshadowNotes(counts: { duplicates: number; unreadable: number
 export function resolutionProblem(ledger: ForeshadowLedger, open: number, calls: number): string | undefined {
   if (ledger.records.length === 0)
     return ledger.errors.length > 0
-      ? `登録してある伏線 ${ledger.errors.length}件が、どれも読めません。パソコンで直し、同期してください（AI は呼びません）`
-      : "登録してある伏線がまだありません。パソコンの「伏線検知」で登録し、同期してください（AI は呼びません）";
-  const unreadable = ledger.errors.length > 0 ? `。ほかに ${ledger.errors.length}件は読めません` : "";
-  if (open === 0) return `まだ回収していない伏線がありません${unreadable}（AI は呼びません）`;
-  if (calls === 0) return `選んだ話までに張った、まだ回収していない伏線がありません${unreadable}（AI は呼びません）`;
+      ? `登録済みの伏線 ${ledger.errors.length}件が、どれも読み込めません。パソコンで直し、同期してください（AI は呼びません）`
+      : "登録済みの伏線がありません。パソコンの「伏線検知」で登録し、同期してください（AI は呼びません）";
+  const unreadable = ledger.errors.length > 0 ? `。ほかに ${ledger.errors.length}件は読み込めません` : "";
+  if (open === 0) return `未回収の伏線がありません${unreadable}（AI は呼びません）`;
+  if (calls === 0) return `選んだ話までに張った、未回収の伏線がありません${unreadable}（AI は呼びません）`;
   return undefined;
 }
 
@@ -282,13 +282,13 @@ export async function planCheck(work: CheckWork, check: CheckKind): Promise<Chec
     label,
     callsFor,
     problem(loaded, calls) {
-      if (check === "deviation" && !ground) return "照らすプロットがまだありません。パソコンの「プロット自力作成」か「プロット逆算」で作り、同期してください（AI は呼びません）";
-      if (check === "contradiction" && !settingGround) return "照らす設定資料がまだありません。パソコンの「一括抽出」で作り、同期してください（AI は呼びません）";
+      if (check === "deviation" && !ground) return "照合するプロットがありません。パソコンの「プロット自力作成」か「プロット逆算」で作り、同期してください（AI は呼びません）";
+      if (check === "contradiction" && !settingGround) return "照合する設定資料がありません。パソコンの「一括抽出」で作り、同期してください（AI は呼びません）";
       if (calls === 0 && check === "contradiction") return "本文に、設定資料の名前が出てきません（AI は呼びません）";
       if (calls === 0 && check === "ijidokun")
         return loaded.some((item) => ijiDokunCallsOf(item.input) > 0)
-          ? "確かめる語は、どれも作品の中で同じ字に揃っているか、パソコンで「この字で通す」と決めた語です（AI は呼びません）"
-          : "使い分けを確かめる語が本文にありません（AI は呼びません）";
+          ? "確認の対象になる語は、どれも作品の中で同じ字に揃っているか、パソコンで「この字で通す」と決めた語です（AI は呼びません）"
+          : "使い分けを確認する語が本文にありません（AI は呼びません）";
       if (check === "resolution") return resolutionProblem(ledger!, open().length, calls);
       return undefined;
     },
@@ -298,17 +298,17 @@ export async function planCheck(work: CheckWork, check: CheckKind): Promise<Chec
         // プロットは話の数だけ繰り返し送る。1回ぶんの字数と、毎回送ることを言う
         (ground ? `・プロット 約${ground.plot.length.toLocaleString("ja-JP")}字（1回ごと）${ground.synopses.length > 0 ? "・前後の話のあらすじ" : ""}` : "") +
         (check === "resolution"
-          ? `・まだ回収していない伏線 ${new Set(list.flatMap((input) => resolutionSendsOf(work.withChapter(input), open()).flatMap((send) => send.targets.map((target) => target.id)))).size}件の名前と説明と張った所`
+          ? `・未回収の伏線 ${new Set(list.flatMap((input) => resolutionSendsOf(work.withChapter(input), open()).flatMap((send) => send.targets.map((target) => target.id)))).size}件の名前と説明と伏線の箇所`
           : "") +
-        (check === "foreshadow" && ledger && ledger.records.length > 0 ? `・登録してある伏線の名前 ${Math.min(ledger.records.length, 60)}件` : "") +
+        (check === "foreshadow" && ledger && ledger.records.length > 0 ? `・登録済みの伏線の名前 ${Math.min(ledger.records.length, 60)}件` : "") +
         // 設定資料と前の話も送る。本文より多くなることがあるので、頼みの文も入れた全部の字数を言う
         (settingGround
-          ? `・本文に出てくる設定資料・前の話のあらすじと場面。全部で約${list.reduce((sum, input) => sum + contradictionPlan(input).chars, 0).toLocaleString("ja-JP")}字。指摘が出たら、1件ごとに前後の数行をもう1回送って確かめる`
+          ? `・本文に出てくる設定資料・前の話のあらすじと場面。全部で約${list.reduce((sum, input) => sum + contradictionPlan(input).chars, 0).toLocaleString("ja-JP")}字。指摘が出たら、1件ごとに前後の数行をもう1回送って確認する`
           : "")
       );
     },
     priceNote(calls) {
-      return check === "contradiction" && calls > 0 ? "。指摘1件ごとに、確かめがもう1回" : "";
+      return check === "contradiction" && calls > 0 ? "。指摘1件ごとに、確認がもう1回" : "";
     },
     async run(request) {
       const { list, call, signal } = request;
@@ -382,7 +382,7 @@ export async function planCheck(work: CheckWork, check: CheckKind): Promise<Chec
         (ground?.trimmedNote ? `。${ground.trimmedNote}` : "") +
         (settingGround ? contradictionNotes(outcome.notes) : "") +
         (check === "foreshadow" && ledger ? foreshadowNotes({ duplicates: outcome.notes.duplicates, unreadable: ledger.errors.length }) : "") +
-        (check === "resolution" && ledger && ledger.errors.length > 0 ? `。登録してある伏線のうち ${ledger.errors.length}件は読めないので、照らしていません` : "")
+        (check === "resolution" && ledger && ledger.errors.length > 0 ? `。登録済みの伏線のうち ${ledger.errors.length}件は読み込めないため、照合していません` : "")
       );
     },
   };

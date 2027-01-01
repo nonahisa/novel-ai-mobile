@@ -71,7 +71,7 @@ describe("書体を取り寄せる", () => {
 describe("表示の画面", () => {
   test("取り寄せる前に大きさを示す。取り寄せ中は割合と［やめる］。使っていれば印と［消す］", () => {
     expect(sizeLabel(MINCHO_FONT.size)).toBe("6.2MB");
-    expect(renderFontRow({ kind: "absent" })).toContain("取り寄せる（6.2MB）");
+    expect(renderFontRow({ kind: "absent" })).toContain("ダウンロード（6.2MB）");
     expect(renderFontRow({ kind: "downloading", percent: 42 })).toContain(">42%<");
     expect(renderFontRow({ kind: "installed" })).toContain("使っています");
     expect(renderLicenses("SIL OPEN FONT LICENSE <x>")).toContain("SIL OPEN FONT LICENSE &lt;x&gt;");

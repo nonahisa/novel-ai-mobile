@@ -12,7 +12,7 @@ describe("編集者メニュー", () => {
   });
 
   it("編集部の作品が無ければ、招待から作品を追加するよう1行で案内する", () => {
-    expect(renderEditorMenu({ ready: new Set(), works: 0 })).toContain("まだ編集部の作品がありません");
+    expect(renderEditorMenu({ ready: new Set(), works: 0 })).toContain("編集部の作品がありません");
     expect(renderEditorMenu({ ready: new Set(), works: 2 })).not.toContain("まだ編集部の作品がありません");
   });
 });

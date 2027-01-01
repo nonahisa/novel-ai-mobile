@@ -138,12 +138,12 @@ export async function runSynopses(
     }
     const parsed = parseSynopsisResult(text);
     if (!parsed) {
-      result.failures.push({ label: part.label, reason: "AI の答えが読めませんでした" });
+      result.failures.push({ label: part.label, reason: "AI の回答を読み込めませんでした" });
       continue;
     }
     const validated = validateSynopsisResult(parsed);
     if (!validated.synopsis) {
-      result.failures.push({ label: part.label, reason: "あらすじが空でした" });
+      result.failures.push({ label: part.label, reason: "あらすじがありませんでした" });
       continue;
     }
     set = upsertSynopsis(set, {

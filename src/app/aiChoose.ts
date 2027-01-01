@@ -18,7 +18,7 @@ export async function chooseAiForRun(
   if (!entry) return undefined;
   const list = await usable.models(entry.id);
   if (!list.ok || list.models.length === 0) {
-    toast(list.ok ? "選べるモデルがありません" : "モデルの一覧を読めませんでした");
+    toast(list.ok ? "選べるモデルがありません" : "モデルの一覧を読み込めませんでした");
     return undefined;
   }
   const model = await chooseFrom(list.models.map((name) => ({ id: name, label: name })));

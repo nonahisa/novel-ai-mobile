@@ -159,7 +159,7 @@ describe("打って保存する", () => {
     const { store, session } = await open();
     session.edit("姉から手紙が届いた。妹へ。\n");
     store.putExternally(FILE, utf8("同期で入れ替わった本文\n"));
-    expect(await session.flush()).toBe("外で変わりました");
+    expect(await session.flush()).toBe("ほかのアプリや端末で変更されました");
     expect(textOf(await store.readFile(FILE))).toBe("同期で入れ替わった本文\n");
     expect(await journalText(store)).toBe("姉から手紙が届いた。妹へ。\n");
   });
@@ -374,14 +374,14 @@ describe("控えたあとで本文が変わっていたら訊く（2026-11-16 �
   test("外で変わって保存を止めた書きかけは、開き直すと訊く", async () => {
     const { store, session } = await open(utf8(SAVED));
     store.putExternally(FILE, utf8("外で変わった。\n"));
-    session.edit("こちらの書きかけ。\n");
+    session.edit("この端末の書きかけ。\n");
     await vi.advanceTimersByTimeAsync(2500);
-    expect(session.status()).toBe("外で変わりました");
+    expect(session.status()).toBe("ほかのアプリや端末で変更されました");
     session.dispose();
     await vi.runAllTimersAsync();
     const { session: again, confirmRestore } = await reopen(store, true);
     expect(confirmRestore).toHaveBeenCalledTimes(1);
-    expect(again.text()).toBe("こちらの書きかけ。\n");
+    expect(again.text()).toBe("この端末の書きかけ。\n");
     again.dispose();
   });
 });
@@ -419,7 +419,7 @@ describe("控えが在るのに読めないとき（引継ぎ書 363章）", () 
     store.putExternally(journalPathFor(FILE), utf8(encodeJournal(DRAFT, "姉から手紙が届いた。\n")));
     const readFile = store.readFile.bind(store);
     let left = times;
-    store.readFile = async (path) => (path === journalPathFor(FILE) && left-- > 0 ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+    store.readFile = async (path) => (path === journalPathFor(FILE) && left-- > 0 ? Promise.reject(new Error("読み込めない（作り物）")) : readFile(path));
     return store;
   };
 
@@ -455,7 +455,7 @@ describe("控えが在るのに読めないとき（引継ぎ書 363章）", () 
     if (!result.ok) throw new Error(result.reason);
     store.putExternally(FILE, utf8("外で変わった。\n"));
     result.session.edit("その回に打った字。\n");
-    expect(await result.session.flush()).toBe("外で変わりました");
+    expect(await result.session.flush()).toBe("ほかのアプリや端末で変更されました");
     result.session.dispose();
     expect([await journalText(store), await second(store)]).toEqual([DRAFT, "その回に打った字。\n"]);
     const asked = vi.fn(async () => true);
@@ -472,7 +472,7 @@ describe("控えが在るのに読めないとき（引継ぎ書 363章）", () 
     store.putExternally(secondJournalPathFor(FILE), utf8("あとで打った字。\n"));
     const readFile = store.readFile.bind(store);
     const broken = new Set([secondJournalPathFor(FILE)]);
-    store.readFile = async (path) => (broken.has(path) ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+    store.readFile = async (path) => (broken.has(path) ? Promise.reject(new Error("読み込めない（作り物）")) : readFile(path));
     for (const both of [false, true]) {
       if (both) broken.add(journalPathFor(FILE));
       const onJournalError = vi.fn();
@@ -499,7 +499,7 @@ describe("外の変更と合わせて書いたあとの開き直し（控えを�
     const before = first.session;
     before.edit("書きかけ。\n");
     store.putExternally(FILE, utf8("外の本文。\n"));
-    expect(await before.flush()).toBe("外で変わりました");
+    expect(await before.flush()).toBe("ほかのアプリや端末で変更されました");
     store.putExternally(FILE, utf8(MERGED)); // 合わせて書いた
     const open = async () => {
       const next = await openEpisode(store, FILE, { visibility: new FakeVisibility(), continueFrom: before, confirmRestore: async () => Promise.reject(new Error("訊かない")) });

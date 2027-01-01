@@ -750,7 +750,7 @@ export async function applyConflictChoice(
     const original = material.ours.content!;
     const bytes = encodeForNewFile(material.theirs.text, original);
     if (!bytes) {
-      return { ok: false, reason: "encoding_error", detail: `あちらの文に、元の文字コード（${original.encoding}）で書けない字があります` };
+      return { ok: false, reason: "encoding_error", detail: `GitHub の内容に、元の文字コード（${original.encoding}）で保存できない文字があります` };
     }
     const folder = dirname(storePath);
     let existing = new Set<string>();

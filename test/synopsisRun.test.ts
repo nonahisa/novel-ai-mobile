@@ -71,7 +71,7 @@ describe("作る", () => {
   });
   test("読めない答え・空のあらすじ・失敗は、その話の失敗にする（台帳は変えない）", async () => {
     const parts = planSynopses(EPISODE, emptySynopsisSet(), "m", DEFAULT_MEMO_MARKERS);
-    for (const call of [calling("読めない"), calling(answer({ synopsis: "" })), (async () => { throw new Error("待ち切れました"); }) as ModelCall]) {
+    for (const call of [calling("読み込めない"), calling(answer({ synopsis: "" })), (async () => { throw new Error("待ち切れました"); }) as ModelCall]) {
       const result = await runSynopses(parts, EPISODE, emptySynopsisSet(), "m", [], call);
       expect(result.failures).toHaveLength(1);
       expect(result.set.episodes).toEqual([]);

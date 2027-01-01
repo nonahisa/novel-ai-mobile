@@ -39,7 +39,7 @@ describe("ollamaCaller", () => {
   it("モデルの文脈に入りきらない頼みは送らずに投げる（Ollama は黙って切るので）", async () => {
     const pc = fakePc({ "/api/show": show(4096), "/api/chat": () => json({ message: { content: "x" }, done: true }) });
     const call = ollamaCaller(OLLAMA, "tiny", pc.fetcher);
-    await expect(call({ ...request, user: "字".repeat(20000) })).rejects.toThrow(/入りきりません/);
+    await expect(call({ ...request, user: "字".repeat(20000) })).rejects.toThrow(/の上限を超えています/);
     expect(pc.sent.some((s) => s.url.endsWith("/api/chat"))).toBe(false);
   });
 

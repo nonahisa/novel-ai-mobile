@@ -76,7 +76,7 @@ function change(store: FileStore, settingsDir: string, next: (loaded: Loaded) =>
     try {
       loaded = await load(store, settingsDir);
     } catch (error) {
-      return { kind: "refused", detail: `指摘対象外の記録を読めないので、書きませんでした：${messageOf(error)}` };
+      return { kind: "refused", detail: `指摘対象外の記録を読み込めないため、保存しませんでした：${messageOf(error)}` };
     }
     const newer = ledgerShapeProblem("指摘対象外", loaded.content?.text, KEEP_WORD_SCHEMA_VERSION);
     if (newer) return { kind: "refused", detail: newer };
@@ -93,12 +93,12 @@ function change(store: FileStore, settingsDir: string, next: (loaded: Loaded) =>
     const written = await writeTextFilePreservingFormat(store, path, text, loaded.content, loaded.content.hash);
     if (written.ok) return { kind: "changed" };
     if (written.reason === "modified_externally") return "again";
-    return { kind: "refused", detail: written.detail ?? "指摘対象外の記録に書けませんでした" };
+    return { kind: "refused", detail: written.detail ?? "指摘対象外の記録を保存できませんでした" };
   };
   const run = async (): Promise<KeepWordChange> => {
     const first = await once();
     const result = first === "again" ? await once() : first;
-    return result === "again" ? { kind: "refused", detail: "読んだあとで指摘対象外の記録が変わったので、書きませんでした。もう一度押してください" } : result;
+    return result === "again" ? { kind: "refused", detail: "読み込んだあとで指摘対象外の記録が変わったため、保存しませんでした。もう一度お試しください" } : result;
   };
   const result = queue.then(run, run);
   queue = result.catch(() => undefined);

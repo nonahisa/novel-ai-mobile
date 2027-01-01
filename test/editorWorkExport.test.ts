@@ -61,10 +61,10 @@ describe("送っていない提案の文書", () => {
     if (made.kind !== "ready") throw new Error(made.kind);
     expect(made.proposals).toBe(2);
     expect(made.body).toContain("本文/第1話.txt 3行目");
-    expect(made.body).toContain("直す所：姉");
+    expect(made.body).toContain("直す箇所：姉");
     expect(made.body).toContain("直した案：兄");
     expect(made.body).toContain("理由・意見：前の話と合わない");
-    expect(made.body).toContain("意見のある所：手紙");
+    expect(made.body).toContain("意見のある箇所：手紙");
     for (const line of [NEW_FIX, NEW_MEMO, '{"kind":"acquire","file":"本文/第1話.txt"}']) expect(made.body).toContain(line.trim());
     expect(made.body).not.toContain("着いた");
     // 同じ中身なら同じ文書（外す直前の照らし）。足せば変わる
@@ -97,7 +97,7 @@ describe("送っていない提案の文書", () => {
   });
 
   test("ファイルの名前に、使えない字を入れない", () => {
-    expect(unsentExportName('灯台/守:"春"?', new Date(2026, 11, 10, 9, 5, 7))).toBe("送っていない提案_灯台守春_20261210-090507.txt");
+    expect(unsentExportName('灯台/守:"春"?', new Date(2026, 11, 10, 9, 5, 7))).toBe("未送信の提案_灯台守春_20261210-090507.txt");
     expect(unsentExportName("///", new Date(2026, 11, 10))).toContain("_作品_");
   });
 });

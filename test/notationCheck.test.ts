@@ -41,7 +41,7 @@ describe("表記ゆれ検知", () => {
   it("競合が残っている話は数えず、名前を返す（印のある話と、まだ選んでいない話）", async () => {
     const store = await work({
       "本文/第1話 手紙.txt": "　良い風だ。\n",
-      "本文/第2話 霧.txt": "<<<<<<< こちら\n　よい霧だ。\n=======\n　よい夜だ。\n>>>>>>> あちら\n",
+      "本文/第2話 霧.txt": "<<<<<<< この端末\n　よい霧だ。\n=======\n　よい夜だ。\n>>>>>>> GitHub\n",
     });
     const marked = await scanNotation(store, ROOT);
     expect(marked.groups).toEqual([]);

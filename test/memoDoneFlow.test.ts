@@ -56,7 +56,7 @@ describe("付箋の［済み］の流れ", () => {
     ["編集部の作品", {}, { [`${ROOT}/.aiwriter/editor-share-manifest.json`]: "{}" }],
     ["同期中の作品", { busyRepos: () => [ROOT] }, {}],
     ["まだ選んでいない競合の話", { undecidedConflicts: async () => [PATH] }, {}],
-    ["競合を調べられない", { undecidedConflicts: async () => Promise.reject(new Error("読めない")) }, {}],
+    ["競合を調べられない", { undecidedConflicts: async () => Promise.reject(new Error("読み込めない")) }, {}],
   ])("消さない：%s", async (_name, extra, files) => {
     const { deps, storage, toasts, read } = await setup(extra, files);
     expect(await finishMemo(deps, ROOT, PATH, memo)).toBe(false);

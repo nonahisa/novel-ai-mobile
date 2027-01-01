@@ -59,9 +59,9 @@ export function suggestEpisodeName(work: Pick<ScannedWork, "episodes" | "format"
 export function checkEpisodeName(raw: string, existing: readonly string[]): string | undefined {
   const name = raw.trim();
   if (!name) return "ファイルの名前を入れてください";
-  if (FORBIDDEN.test(name)) return "ファイルの名前に使えない字が入っています";
+  if (FORBIDDEN.test(name)) return "ファイルの名前に使えない文字が入っています";
   if (!EXTENSIONS.includes(extOf(name))) return "名前の終わりは .txt か .md にしてください";
-  if (existing.some((other) => other.toLowerCase() === name.toLowerCase())) return "同じ名前の話がもうあります";
+  if (existing.some((other) => other.toLowerCase() === name.toLowerCase())) return "同じ名前の話がすでにあります";
   return undefined;
 }
 

@@ -94,7 +94,7 @@ it("形の違う件が混ざっていても、ほかの語は読める。足す�
 describe("一覧の描き方", () => {
   it("無い・読めないを分ける。編集部の作品では［外す］を出さない", () => {
     expect(renderKeepWords({ kind: "words", words: [] }, true)).toContain("まだありません");
-    expect(renderKeepWords({ kind: "unreadable", detail: "壊れ" }, true)).toContain("読めませんでした");
+    expect(renderKeepWords({ kind: "unreadable", detail: "壊れ" }, true)).toContain("読み込めませんでした");
     const words = [{ word: "<はよ>", note: "姉", addedAt: "" }];
     expect(renderKeepWords({ kind: "words", words }, true)).toContain('data-keep-remove="&lt;はよ&gt;"');
     expect(renderKeepWords({ kind: "words", words }, false)).not.toContain("data-keep-remove");
@@ -154,7 +154,7 @@ describe("指摘の［対象外］", () => {
     await keepProposalWord(d, "a");
     await expect(store.readFile(FILE)).rejects.toThrow();
     expect(left()).toHaveLength(5);
-    expect(d.toast).toHaveBeenCalledWith("この作品はいま同期しています。済んでから押してください");
+    expect(d.toast).toHaveBeenCalledWith("この作品は同期中です。完了後に、もう一度お試しください");
   });
   it("出すのは誤字脱字・推敲・表記ゆれの、原文に在る2〜20字だけ", () => {
     expect(["typo", "proofread", "notation"].every((kind) => canKeepWord(item({ kind: kind as never })))).toBe(true);

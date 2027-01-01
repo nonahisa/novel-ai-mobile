@@ -1186,7 +1186,7 @@ a.menu-item {
   font-size: 13px;
 }
 /* 保存の状態（題の下の小さい補い）。止まったときだけ朱 */
-.appbar-title small[data-state="外で変わりました"] {
+.appbar-title small[data-state="ほかのアプリや端末で変更されました"] {
   color: var(--shu);
 }
 .ms-host {

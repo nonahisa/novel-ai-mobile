@@ -68,7 +68,7 @@ export interface ConsultPanel {
   destroy(): void;
 }
 
-export const CONSULT_CONFLICT_REASON = "競合が残っている話には AI を当てません";
+export const CONSULT_CONFLICT_REASON = "競合が残っている話は、AI の処理の対象外です";
 
 /** 「約3,700字」（1,000字より少なければ、そのままの数） */
 export function aboutChars(chars: number): string {
@@ -101,7 +101,7 @@ export function renderConsultList(exchanges: readonly ConsultExchange[], pending
     return html;
   };
   const rows = exchanges.map((item) => ask({ question: item.question, place: item.place, quote: item.quote ?? "" }) + `<div class="consult-reply"><p>${escapeHtml(item.reply)}</p></div>`);
-  if (pending) rows.push(ask(pending) + `<div class="consult-reply consult-wait" role="status"><p>AI の答えを待っています</p></div>`);
+  if (pending) rows.push(ask(pending) + `<div class="consult-reply consult-wait" role="status"><p>AI の回答を待っています</p></div>`);
   else rows.push(head(here));
   return rows.join("");
 }
@@ -112,7 +112,7 @@ const PART_LABELS: Readonly<Record<ConsultPart, string>> = {
   synopses: "前後の話のあらすじ",
   names: "登場人物の名前",
   settings: "設定資料",
-  history: "これまでのやり取り",
+  history: "これまでの会話",
   question: "質問",
   rules: "AI への頼み方",
 };
@@ -129,7 +129,7 @@ export function renderConsultParts(all: ConsultPlan, now: ConsultPlan, include: 
       case "plot":
         return plan.plotTruncated ? "一部だけ" : "";
       case "settings":
-        return [plan.settingNames.join("・"), plan.settingsLeftOut > 0 ? `入りきらない ${plan.settingsLeftOut}件` : ""].filter(Boolean).join("／");
+        return [plan.settingNames.join("・"), plan.settingsLeftOut > 0 ? `送信量の上限を超えた ${plan.settingsLeftOut}件` : ""].filter(Boolean).join("／");
       case "history":
         return `${plan.historySent}回分`;
       default:
@@ -138,7 +138,7 @@ export function renderConsultParts(all: ConsultPlan, now: ConsultPlan, include: 
   };
   const rows = all.parts.map(({ part, chars }) => {
     const ground = (CONSULT_GROUND_PARTS as readonly ConsultPart[]).includes(part) ? (part as ConsultGroundPart) : undefined;
-    const name = part === "text" && all.fromSelection ? "選んだ所" : PART_LABELS[part];
+    const name = part === "text" && all.fromSelection ? "選択箇所" : PART_LABELS[part];
     const note = cuts(all, part);
     // 見出しの字は「AI への頼み方」に入れて数えるので、外した材料があると変わる。いま送る分の数を出す
     const count = ground ? chars : (now.parts.find((entry) => entry.part === part)?.chars ?? 0);
@@ -147,13 +147,13 @@ export function renderConsultParts(all: ConsultPlan, now: ConsultPlan, include: 
       ? `<label class="consult-part${include.has(ground) ? "" : " out"}"><input type="checkbox" data-consult-part="${ground}"${include.has(ground) ? " checked" : ""} />${body}</label>`
       : `<div class="consult-part">${body}</div>`;
   });
-  const unread = errors.length > 0 ? `<p class="flag shu long">読めなかったので送らない物：${escapeHtml(errors.map((entry) => entry.file).join("、"))}</p>` : "";
+  const unread = errors.length > 0 ? `<p class="flag shu long">読み込めなかったため送信しない資料：${escapeHtml(errors.map((entry) => entry.file).join("、"))}</p>` : "";
   return `<div class="consult-parts">${rows.join("")}</div><p class="consult-total"><span>合わせて</span><span>${aboutChars(now.chars)}</span></p>${unread}`;
 }
 
 /** 手元の AI の文脈に入りきらないときは、送る物を減らす道も言う（部品の文はモデルの変更だけを勧める） */
 export function consultFailureText(message: string): string {
-  return message.includes("入りきりません") ? `${message}。［送る物］の印を外すと、送る量を減らせます`.replace("。。", "。") : message;
+  return message.includes("の上限を超えています") ? `${message}。［送信する内容］の選択を外すと、送信量を減らせます`.replace("。。", "。") : message;
 }
 
 /** 開いたときに1度読むもの */
@@ -225,7 +225,7 @@ export function mountConsultPanel(element: HTMLElement, deps: ConsultPanelDeps):
     ai.textContent = entry ? consultAiName(entry) : "AI がありません";
     const plan = planNow(session.include)?.plan;
     parts.hidden = !plan;
-    if (plan) parts.innerHTML = `<span>送る物</span><span>${aboutChars(plan.chars)}</span>`;
+    if (plan) parts.innerHTML = `<span>送信する内容</span><span>${aboutChars(plan.chars)}</span>`;
     const problem = problemNow();
     const text = problem ?? session.failure;
     note.hidden = text === undefined;
@@ -331,8 +331,8 @@ export function mountConsultPanel(element: HTMLElement, deps: ConsultPanelDeps):
           providerName: entry.displayName,
           model: choice.model,
           notice: {
-            sends: `質問・本文・資料・これまでのやり取り（1回目は${aboutChars(ready.plan.chars)}）`,
-            more: ["会話が続くほど、これまでのやり取りも一緒に送るため、送る量が増えます。", "この確認は、相談を始めるときに一度だけです。AI を替えると、もう一度確認します。"],
+            sends: `質問・本文・資料・これまでの会話（1回目は${aboutChars(ready.plan.chars)}）`,
+            more: ["会話が長くなるほど、送信量が増えます（これまでの会話も送信するため）。", "この確認は、相談を始めるときに一度だけです。AI を替えると、もう一度確認します。"],
           },
         });
         if (!ok || destroyed) return;
@@ -366,7 +366,7 @@ export function mountConsultPanel(element: HTMLElement, deps: ConsultPanelDeps):
     const errors = loaded.ground.errors;
     const backdrop = document.createElement("div");
     backdrop.className = "dialog-backdrop note-sheet consult-sheet";
-    backdrop.innerHTML = `<div class="note-sheet-body" role="dialog" aria-modal="true" aria-labelledby="consultPartsTitle"><div class="note-sheet-head"><h2 id="consultPartsTitle">送る物</h2><button type="button" data-answer="no">閉じる</button></div><div id="consultPartsBody"></div></div>`;
+    backdrop.innerHTML = `<div class="note-sheet-body" role="dialog" aria-modal="true" aria-labelledby="consultPartsTitle"><div class="note-sheet-head"><h2 id="consultPartsTitle">送信する内容</h2><button type="button" data-answer="no">閉じる</button></div><div id="consultPartsBody"></div></div>`;
     const body = backdrop.querySelector<HTMLElement>("#consultPartsBody")!;
     const fill = () => {
       const all = planNow(new Set(CONSULT_GROUND_PARTS));
@@ -405,11 +405,11 @@ export function mountConsultPanel(element: HTMLElement, deps: ConsultPanelDeps):
   };
 
   const more = async () => {
-    if ((await chooseFrom([{ id: "clear", label: "やり取りの消去" }])) !== "clear" || destroyed) return;
-    if (!(await askChoice("この作品の相談のやり取りを、この端末から全部消します。元に戻せません", "消す", "やめる"))) return;
+    if ((await chooseFrom([{ id: "clear", label: "会話の削除" }])) !== "clear" || destroyed) return;
+    if (!(await askChoice("この作品の相談の会話を、この端末からすべて削除します。元に戻せません", "消す", "やめる"))) return;
     await session.clear().catch((error: unknown) => {
-      noteFailure("相談のやり取りの消去", error);
-      deps.toast("やり取りを消せませんでした");
+      noteFailure("相談の会話の削除", error);
+      deps.toast("会話を削除できませんでした");
     });
   };
 
@@ -439,7 +439,7 @@ export function mountConsultPanel(element: HTMLElement, deps: ConsultPanelDeps):
       element.innerHTML =
         `<header class="appbar consult-bar"><button type="button" class="appbar-back consult-back" aria-label="戻る">${ICON_BACK}</button><span class="appbar-title">AIに相談</span>` +
         `<button type="button" class="appbar-action" id="consultMore" aria-label="相談の操作">…</button><button type="button" class="appbar-action" id="consultClose">閉じる</button></header>` +
-        `<div class="consult-list" id="consultList" role="log" aria-label="やり取り"></div>` +
+        `<div class="consult-list" id="consultList" role="log" aria-label="会話"></div>` +
         `<div class="consult-compose"><p class="flag shu long" id="consultNote" role="status" hidden></p>` +
         `<div class="consult-meta"><button type="button" id="consultAi" hidden></button><button type="button" id="consultParts" hidden></button></div>` +
         `<div class="consult-row"><textarea id="consultInput" rows="1" lang="ja" aria-label="質問" placeholder="質問"></textarea><button type="button" class="primary" id="consultSend" disabled>送信</button></div></div>`;

@@ -65,7 +65,7 @@ test.describe("GitHub と同期", () => {
     const seen = await fakeGitHub(page, [{ error: "access_denied" }]);
     await openWithWorks(page, "#/github");
     await page.getByRole("button", { name: "サインイン" }).click();
-    await expect(page.locator(".gh-state")).toContainText("GitHub で断りました", { timeout: 10_000 });
+    await expect(page.locator(".gh-state")).toContainText("GitHub で許可されませんでした", { timeout: 10_000 });
     await page.getByRole("button", { name: "サインイン" }).click();
     await expect(page.locator(".gh-code")).toBeVisible();
     await page.getByRole("button", { name: "やめる" }).click();

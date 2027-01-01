@@ -29,7 +29,7 @@ export interface SameIdScreenDeps {
   onError?: (error: unknown) => void;
 }
 
-const RESUMED = "前に途中で止まった分の続きです。";
+const RESUMED = "前回、途中で停止した分の続きです。";
 
 const byFileName = (members: readonly DuplicateIdMember[]): DuplicateIdMember[] => [...members].sort((left, right) => (baseName(left.path) < baseName(right.path) ? -1 : 1));
 
@@ -110,7 +110,7 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
     const start = await startSameIdRepair(io, deps.kind, deps.id);
     if (!deps.stillHere()) return;
     if (start.kind === "none") {
-      show(`<p class="same-id-ask">番号の重なりは、もうありません</p><div class="same-id-foot"><button type="button" id="sameIdClose">閉じる</button></div>`);
+      show(`<p class="same-id-ask">番号の重なりはありません</p><div class="same-id-foot"><button type="button" id="sameIdClose">閉じる</button></div>`);
       return on("#sameIdClose", close);
     }
     if (start.kind === "stopped") return stopped(io, start);
@@ -126,7 +126,7 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
       const picked = await chooseFrom(
         [{ id: "restart", label: "初めからやり直す" }],
         "やめる",
-        "番号の重なりの修正を、初めからやり直しますか。途中までの分は、そのまま残ります。同じ資料が2件になっていないか、呼称などの相手が入れ替わっていないかを、あとで確かめてください。ほかの端末やパソコンでは、続きをしないでください。"
+        "番号の重なりの修正を、初めからやり直しますか。途中までの分は、そのまま残ります。同じ資料が2件になっていないか、呼称などの相手が入れ替わっていないかを、あとで確認してください。ほかの端末やパソコンでは、続きをしないでください。"
       );
       if (picked !== "restart" || !deps.stillHere()) return;
       await restartSameIdRepair(io, restart!);
@@ -238,7 +238,7 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
     const count = () => {
       const rest = cards.filter((card) => card.keys.some((key) => !answers.has(key))).length;
       run.disabled = rest > 0;
-      left.textContent = rest > 0 ? `あと${rest}件選ぶと、押せます` : "";
+      left.textContent = rest > 0 ? `残り${rest}件を選択してください` : "";
     };
     const paint = () => {
       list.innerHTML = cards.map((card, index) => renderReferenceCard(one, card, index, chosenOf(card))).join("");
@@ -286,7 +286,7 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
     const used = members.every(inside) ? byFileName(members)[0] : undefined;
     if (
       !show(
-        `<p class="same-id-ask">${members.length}件とも、変えていません</p><p class="same-id-lead">同じ${label}の資料は、残したい中身を片方へ写し、もう片方はパソコンで片づけてください。${used ? `本文の色付けと AI に使うのは「${escapeHtml(used.name)}」です。` : ""}</p>` +
+        `<p class="same-id-ask">${members.length}件とも、変えていません</p><p class="same-id-lead">同じ${label}の資料は、残したい内容を片方へコピーし、もう片方はパソコンで片づけてください。${used ? `本文の色付けと AI に使うのは「${escapeHtml(used.name)}」です。` : ""}</p>` +
           `${members.map((member) => memberCard(one, member)).join("")}<div class="same-id-foot"><button type="button" id="sameIdClose">閉じる</button></div>`
       )
     )
@@ -317,7 +317,7 @@ export function showRepairNotice(screen: HTMLElement, root: string, sync: () => 
   const box = document.createElement("div");
   box.className = "same-id-notice";
   box.setAttribute("role", "status");
-  box.innerHTML = `<p>番号の重なりを直しました。ほかで直す前に、同期してください。</p><div><button type="button" data-close>閉じる</button><button type="button" data-sync>同期</button></div>`;
+  box.innerHTML = `<p>番号の重なりを直しました。ほかの端末やパソコンで直す前に、同期してください。</p><div><button type="button" data-close>閉じる</button><button type="button" data-sync>同期</button></div>`;
   const dismiss = () => {
     notices.delete(root);
     box.remove();

@@ -46,10 +46,10 @@ describe("送る", () => {
     const ai = held();
     const sent = session.send(request(ai.call));
     session.draft = "つぎの問い";
-    ai.fail(new Error("AI の答えが途中で切れました"));
+    ai.fail(new Error("AI の回答が途中で終了しました"));
     await sent;
     expect(session.draft).toBe("伝わる？\nつぎの問い");
-    expect(session.failure).toBe("AI の答えが途中で切れました");
+    expect(session.failure).toBe("AI の回答が途中で終了しました");
     expect(session.exchanges).toEqual([]);
     expect(history.append).not.toHaveBeenCalled();
     const next = session.send(request(async () => "はい"));
@@ -75,7 +75,7 @@ describe("送る", () => {
     await session.load();
     await session.send(request(async () => "答え"));
     expect(session.exchanges.map((item) => item.reply)).toEqual(["答え"]);
-    expect(session.failure).toContain("端末に残せませんでした");
+    expect(session.failure).toContain("端末に保存できませんでした");
     expect(session.draft).toBe("");
     await session.load();
     expect(session.exchanges.map((item) => item.reply)).toEqual(["答え"]);
@@ -90,7 +90,7 @@ describe("控え", () => {
     const call = vi.fn(async () => "答え");
     expect(await session.send(request(call))).toBe(false);
     await session.load();
-    expect(session.historyProblem).toContain("読めませんでした");
+    expect(session.historyProblem).toContain("読み込めませんでした");
     expect(await session.send(request(call))).toBe(false);
     expect(call).not.toHaveBeenCalled();
     await session.clear();

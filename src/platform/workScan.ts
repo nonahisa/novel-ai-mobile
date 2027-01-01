@@ -258,7 +258,7 @@ export async function scanWorkFolder(store: FileStore, root: string, options: Sc
     let workInfo = false;
     try {
       // 読めなかったファイルは0字として並べ、走査は止めない（本体と同じ）
-      if (!file.bytes) throw new Error("読めなかった");
+      if (!file.bytes) throw new Error("読み込めなかった");
       const text = decodeBytes(file.bytes).text;
       if (isWorkInfoFile(fileName, text)) {
         workInfo = true;

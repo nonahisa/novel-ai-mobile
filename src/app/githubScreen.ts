@@ -49,14 +49,14 @@ export interface GithubUser {
 
 export const FAILURE_TEXT: Readonly<Record<DeviceFailureKind, string>> = {
   expired: "時間切れになりました",
-  denied: "GitHub で断りました",
-  disabled: "登録したアプリでデバイスフローが許されていません",
+  denied: "GitHub で許可されませんでした",
+  disabled: "登録したアプリでデバイスフローが許可されていません",
   bad_client: "Client ID が違います",
-  network: "GitHub に届きません",
+  network: "GitHub に接続できません",
   unknown: "サインインできませんでした",
 };
 
-export const SIGN_OUT_QUESTION = "この端末から GitHub の合言葉を消します。\nGitHub へ送信・GitHub から受信するには、サインインし直します";
+export const SIGN_OUT_QUESTION = "この端末から GitHub のサインイン情報を削除します。\nGitHub へ送信・GitHub から受信するには、サインインし直します";
 
 export type GithubView =
   | { kind: "busy" }
@@ -79,7 +79,7 @@ export function renderGithubView(view: GithubView): string {
       return (
         `<div class="gh-panel">` +
         `<p class="gh-code" aria-label="コード">${escapeHtml(view.userCode)}</p>` +
-        `<a class="primary gh-open" data-gh="open" href="${escapeHtml(view.verificationUri)}">コードを写して GitHub を開く</a>` +
+        `<a class="primary gh-open" data-gh="open" href="${escapeHtml(view.verificationUri)}">コードをコピーして GitHub を開く</a>` +
         `<p class="gh-hint">${escapeHtml(CODE_HINT)}</p>` +
         `<button data-gh="cancel">やめる</button>` +
         `</div>`

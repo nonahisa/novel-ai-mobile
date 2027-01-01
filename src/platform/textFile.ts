@@ -138,7 +138,7 @@ export async function writeTextFilePreservingFormat(
     return {
       ok: false,
       reason: "encoding_error",
-      ...(encoded.unencodable.length > 0 ? { detail: `Shift_JIS で書けない字：${describeUnencodable(encoded.unencodable)}` } : {}),
+      ...(encoded.unencodable.length > 0 ? { detail: `Shift_JIS で保存できない文字：${describeUnencodable(encoded.unencodable)}` } : {}),
     };
   }
   if (encoded.substitutions.length > 0) {

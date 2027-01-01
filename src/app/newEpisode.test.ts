@@ -28,9 +28,9 @@ describe("新しい話の名前（［…］→ 新しい話）", () => {
   });
   it("名前を確かめる", () => {
     expect(checkEpisodeName("  ", [])).toBe("ファイルの名前を入れてください");
-    expect(checkEpisodeName("第3話?.txt", [])).toBe("ファイルの名前に使えない字が入っています");
+    expect(checkEpisodeName("第3話?.txt", [])).toBe("ファイルの名前に使えない文字が入っています");
     expect(checkEpisodeName("第3話", [])).toBe("名前の終わりは .txt か .md にしてください");
-    expect(checkEpisodeName("第1話 手紙.txt", ["第1話 手紙.txt"])).toBe("同じ名前の話がもうあります");
+    expect(checkEpisodeName("第1話 手紙.txt", ["第1話 手紙.txt"])).toBe("同じ名前の話がすでにあります");
     expect(checkEpisodeName("第3話.txt", ["第1話 手紙.txt"])).toBeUndefined();
   });
 });

@@ -96,7 +96,7 @@ export async function readPostingPage(
     return undefined;
   }
   const relative = relativeOf(workRoot, episodePath);
-  const picked = await pickCollected(text, caretLine, async () => undefined).catch(() => "読めない");
+  const picked = await pickCollected(text, caretLine, async () => undefined).catch(() => "読み込めない");
   const target = relative === undefined || typeof picked === "string" ? undefined : nfcTarget(targetOf(relative, picked));
   const entry = ledger.sites.find((one) => one.site === site);
   const revision =

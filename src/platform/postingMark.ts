@@ -91,7 +91,7 @@ async function loadLedger(store: FileStore, workRoot: string): Promise<LedgerRea
   try {
     path = joinStorePath((await readWorkLayout(store, workRoot)).settings, POSTING_FILE);
   } catch {
-    return { kind: "blocked", message: "作品の設定が読めないので、投稿の印は付けられません" };
+    return { kind: "blocked", message: "作品の設定を読み込めないため、投稿の印は付けられません" };
   }
   let bytes: Uint8Array;
   let content: TextFileContent;
@@ -100,7 +100,7 @@ async function loadLedger(store: FileStore, workRoot: string): Promise<LedgerRea
     content = await readTextFile(store, path);
   } catch (error) {
     if (error instanceof FileNotFoundError) return { kind: "none" };
-    return { kind: "blocked", message: "投稿の台帳が読めないので、印は付けられません" };
+    return { kind: "blocked", message: "投稿の記録を読み込めないため、印は付けられません" };
   }
   const newer = ledgerShapeProblem("投稿状態", content.text, POSTING_ADDED_SITES_VERSION);
   if (newer) return { kind: "blocked", message: newer };
@@ -110,9 +110,9 @@ async function loadLedger(store: FileStore, workRoot: string): Promise<LedgerRea
     raw = JSON.parse(content.text);
     ledger = nfcLedger(parsePostingLedger(raw));
   } catch {
-    return { kind: "blocked", message: "投稿の台帳が壊れているので、印は付けられません（パソコンで直してください）" };
+    return { kind: "blocked", message: "投稿の記録が破損しているため、印は付けられません（パソコンで直してください）" };
   }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { kind: "blocked", message: "投稿の台帳の形が違うので、印は付けられません" };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { kind: "blocked", message: "投稿の記録の形式が違うため、印は付けられません" };
   if (ledger.sites.length === 0) return { kind: "none" };
   // 生の記録も、あとから足した投稿先の分を元の一覧へ畳んで渡す（書くときに `ledgerFileText` が分ける。引継ぎ書 406章）
   return { kind: "loaded", loaded: { path, raw: foldAddedSites(raw as Record<string, unknown>), ledger, content, bytes } };
@@ -172,7 +172,7 @@ export async function pickCollected(
   if (caretLine === undefined) return "何話かをまとめたファイルは、原稿でその話にカーソルを置いてから印を付けます";
   const order = starts[collectedEpisodeIndexAt(starts, caretLine)]?.order;
   const episode = episodes.find((candidate) => candidate.order === order);
-  if (!episode) return "まとめたファイルのどの話かが読めないので、投稿の印は付けられません";
+  if (!episode) return "まとめたファイルのどの話かを読み取れないため、投稿の印は付けられません";
   const head = collectedChapterLabel({ insideCollected: true, chapterStart: episode.chapter }, `${episode.order}番目`, await format());
   return { chapter: episode.chapter, order: episode.order, title: episode.title, body: episode.body, label: episode.title ? `${head}　${episode.title}` : head };
 }
@@ -197,7 +197,7 @@ export async function readPostingMark(
   try {
     text = (await readTextFile(store, episodePath)).text;
   } catch {
-    return { kind: "blocked", message: "話が読めないので、投稿の印は付けられません" };
+    return { kind: "blocked", message: "話を読み込めないため、投稿の印は付けられません" };
   }
   const problem = episodeProblem(text);
   if (problem) return { kind: "blocked", message: problem };
@@ -253,19 +253,19 @@ export async function markPosted(input: {
     text = (await readTextFile(store, episodePath)).text;
     const scanned = await scanWorkFolder(store, workRoot);
     const episode = scanned.episodes.find((candidate) => toStorePath(candidate.filePath) === episodePath);
-    if (!episode) return { ok: false, message: "話が作品の一覧に見つからないので、印を付けませんでした" };
+    if (!episode) return { ok: false, message: "話が作品の一覧に見つからないため、印を付けませんでした" };
     subtitle = episode.subtitle;
     format = scanned.format;
     markers = await readWorkMemoMarkers(store, workRoot);
   } catch {
-    return { ok: false, message: "話か作品の設定が読めないので、印を付けませんでした" };
+    return { ok: false, message: "話か作品の設定を読み込めないため、印を付けませんでした" };
   }
   const problem = episodeProblem(text);
   if (problem) return { ok: false, message: problem };
   const picked = await pickCollected(text, input.caretLine, async () => format);
   if (typeof picked === "string") return { ok: false, message: picked };
   const target = targetOf(relative, picked);
-  if (isPosted(loaded.ledger, nfcTarget(target), site)) return { ok: false, message: "この話は、もうこのサイトへ出した印があります" };
+  if (isPosted(loaded.ledger, nfcTarget(target), site)) return { ok: false, message: "この話には、すでにこのサイトへの投稿の印があります" };
   const extracted = extractEpisodeParts(text, subtitle);
   const parts = picked ? { subtitle: picked.title ?? extracted.subtitle, body: picked.body } : extracted;
   if (!parts.body.trim()) return { ok: false, message: "本文が無い話には、印を付けません" };
@@ -292,8 +292,8 @@ export async function markPosted(input: {
       ok: false,
       message:
         written.reason === "modified_externally"
-          ? "投稿の台帳が読んだあとで変わったので、印を付けませんでした。もう一度押してください"
-          : "投稿の台帳に書けませんでした",
+          ? "投稿の記録が読み込んだあとで変わったため、印を付けませんでした。もう一度お試しください"
+          : "投稿の記録を保存できませんでした",
     };
   }
   return { ok: true, message: picked ? `${picked.label}に投稿の印を付けました` : "投稿の印を付けました" };
@@ -317,12 +317,12 @@ async function episodeMaterial(store: FileStore, workRoot: string, episodePath: 
     text = (await readTextFile(store, episodePath)).text;
     const scanned = await scanWorkFolder(store, workRoot);
     const episode = scanned.episodes.find((candidate) => toStorePath(candidate.filePath) === episodePath);
-    if (!episode) return { ok: false, message: "話が作品の一覧に見つからないので、印を付けませんでした" };
+    if (!episode) return { ok: false, message: "話が作品の一覧に見つからないため、印を付けませんでした" };
     subtitle = episode.subtitle;
     format = scanned.format;
     markers = await readWorkMemoMarkers(store, workRoot);
   } catch {
-    return { ok: false, message: "話か作品の設定が読めないので、印を付けませんでした" };
+    return { ok: false, message: "話か作品の設定を読み込めないため、印を付けませんでした" };
   }
   const problem = episodeProblem(text);
   if (problem) return { ok: false, message: problem };
@@ -392,7 +392,7 @@ export async function markRevised(input: {
   const loaded = read.loaded;
   const material = await episodeMaterial(store, workRoot, episodePath, input.caretLine);
   if (!material.ok) return { ok: false, message: material.message };
-  if (!postedSites(loaded.ledger, nfcTarget(material.target)).includes(site)) return { ok: false, message: "このサイトへ出した印が無いので、出し直しの印は付けません（先に［投稿の印］）" };
+  if (!postedSites(loaded.ledger, nfcTarget(material.target)).includes(site)) return { ok: false, message: "このサイトへの投稿の印がないため、出し直しの印は付けません（先に［投稿の印］）" };
   if (!material.parts.body.trim()) return { ok: false, message: "本文が無い話には、印を付けません" };
   const recorded = withRevision(
     loaded.ledger,
@@ -413,8 +413,8 @@ export async function markRevised(input: {
       ok: false,
       message:
         written.reason === "modified_externally"
-          ? "投稿の台帳が読んだあとで変わったので、印を付けませんでした。もう一度押してください"
-          : "投稿の台帳に書けませんでした",
+          ? "投稿の記録が読み込んだあとで変わったため、印を付けませんでした。もう一度お試しください"
+          : "投稿の記録を保存できませんでした",
     };
   }
   return { ok: true, message: material.picked ? `${material.picked.label}に出し直しの印を付けました` : "出し直しの印を付けました" };

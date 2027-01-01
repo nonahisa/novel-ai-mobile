@@ -33,7 +33,7 @@ import { readKind, type WorkTerms } from "./workTerms";
  */
 const DIRECTORY = "foreshadows";
 
-const OTHER_RECORD_TEXT = "伏線の記録が、ほかの端末で変わったようなので、書きませんでした。一覧を開き直してから、もう一度確かめてください";
+const OTHER_RECORD_TEXT = "伏線の記録が、ほかの端末で変更された可能性があるため、保存しませんでした。一覧を開き直してから、もう一度確認してください";
 
 export interface ForeshadowLedger {
   records: Foreshadow[];
@@ -116,7 +116,7 @@ export function resolveForeshadow(store: FileStore, settingsDir: string, draft: 
     if (written.ok) return { kind: "resolved", label: record.label };
     return {
       kind: "refused",
-      detail: written.reason === "modified_externally" ? "読んだあとで伏線の記録が変わったので、書きませんでした。同期が済んでから、もう一度押してください" : (written.detail ?? "伏線の記録に書けませんでした"),
+      detail: written.reason === "modified_externally" ? "読み込んだあとで伏線の記録が変わったため、保存しませんでした。同期の完了後に、もう一度お試しください" : (written.detail ?? "伏線の記録を保存できませんでした"),
     };
   });
 }
@@ -168,13 +168,13 @@ export function setForeshadowOpenness(
     const newer = ledgerShapeProblem("伏線", content.text, FORESHADOW_SCHEMA_VERSION);
     if (newer) return { kind: "refused", detail: newer };
     const next = replaceTopLevelText(content.text, "status", change.to);
-    if (next === undefined) return { kind: "refused", detail: "伏線の記録の書き方が読み取れないので、書きませんでした" };
+    if (next === undefined) return { kind: "refused", detail: "伏線の記録の形式を読み取れないため、保存しませんでした" };
     await options.beforeWrite?.(path);
     const written = await writeTextFilePreservingFormat(store, path, next, content, content.hash);
     if (written.ok) return { kind: "changed", label: record.label };
     return {
       kind: "refused",
-      detail: written.reason === "modified_externally" ? "読んだあとで伏線の記録が変わったので、書きませんでした。もう一度押してください" : (written.detail ?? "伏線の記録に書けませんでした"),
+      detail: written.reason === "modified_externally" ? "読み込んだあとで伏線の記録が変わったため、保存しませんでした。もう一度お試しください" : (written.detail ?? "伏線の記録を保存できませんでした"),
     };
   });
 }
@@ -209,7 +209,7 @@ async function write(store: FileStore, settingsDir: string, draft: ForeshadowDra
       if (!(error instanceof FileExistsError)) throw error;
     }
   }
-  throw new Error("伏線の台帳が続けて変わっているので、登録しませんでした。同期が済んでから、もう一度押してください");
+  throw new Error("伏線の記録が続けて変わっているため、登録しませんでした。同期の完了後に、もう一度お試しください");
 }
 
 function sameText(left: string, right: string): boolean {

@@ -55,7 +55,7 @@ describe("題を変える", () => {
     expect(text(store, PLOT)).toBe("# 霧笛の灯台\n\n## あらすじ\n");
     const other = new MemoryFileStore();
     other.putExternally(PLOT, utf8("# 作者が付けた見出し\n"));
-    expect(await renameWork(other, ROOT, "霧笛の灯台")).toEqual({ kind: "renamed", notes: ["プロットの見出しは元の題と違ったので変えていません"] });
+    expect(await renameWork(other, ROOT, "霧笛の灯台")).toEqual({ kind: "renamed", notes: ["プロットの見出しは元の題と違ったため変えていません"] });
     expect(text(other, PLOT)).toBe("# 作者が付けた見出し\n");
   });
   test("見出しの替え方は本体と同じ（## は題と読まない）", () => {
@@ -135,15 +135,15 @@ describe("登録から外す", () => {
     const { fs } = await gitWork(ROOT, files);
     const store = storeOf();
     const readFile = store.readFile.bind(store);
-    store.readFile = async (path) => (path.startsWith(".novelai-drafts/") ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
-    expect(await checkRemovable(store, fs, ROOT, "/works")).toEqual({ ok: false, reason: "書きかけの控えを読めない話があるので外せません。もう一度押してください" });
+    store.readFile = async (path) => (path.startsWith(".novelai-drafts/") ? Promise.reject(new Error("読み込めない（作り物）")) : readFile(path));
+    expect(await checkRemovable(store, fs, ROOT, "/works")).toEqual({ ok: false, reason: "書きかけの控えを読み込めない話があるため外せません。もう一度お試しください" });
   });
   test("送っていない話があれば外さない", async () => {
     const { fs } = await gitWork(ROOT, files);
     await fs.promises.writeFile(`/works/${ROOT}/本文/第1話.txt`, utf8("書き足した。"));
     const check = await checkRemovable(storeOf(), fs, ROOT, "/works");
     expect(check.ok).toBe(false);
-    expect(check.ok ? "" : check.reason).toContain("送っていない話が 1 話");
+    expect(check.ok ? "" : check.reason).toContain("未送信の話が 1 話");
   });
   test("GitHub と結んでいない作品（git の置き場が無い）は外さない", async () => {
     const fs = createGitFs(new MemoryGitFsBackend(1_000));

@@ -298,7 +298,7 @@ export class CapacitorGitFsBackend implements GitFsBackend {
     let at = first.length;
     while (at < info.size) {
       const part = await this.readPart(where, at);
-      if (part.length === 0 || at + part.length > info.size) throw new Error(`${path} を分けて読めませんでした（${at}/${info.size}）`);
+      if (part.length === 0 || at + part.length > info.size) throw new Error(`${path} を分けて読み込めませんでした（${at}/${info.size}）`);
       all.set(part, at);
       at += part.length;
     }
@@ -311,7 +311,7 @@ export class CapacitorGitFsBackend implements GitFsBackend {
   }
 
   async renameDirectory(from: string, to: string): Promise<void> {
-    if (!this.fsApi.rename) throw new Error("名前を替えられない置き場です");
+    if (!this.fsApi.rename) throw new Error("名前を変えられない保存先です");
     await this.fsApi.rename({ from: this.full(from), to: this.full(to), directory: this.directory, toDirectory: this.directory });
   }
 

@@ -130,6 +130,6 @@ describe("表記ゆれを走らせ直す", () => {
     expect(readProposals(storage)).toHaveLength(3);
     await store.writeFile(FILE, encoder.encode("[壊れた"), { mode: "create" });
     await dismissProposal(deps, list[0]!.id);
-    expect(toasts).toEqual(["この作品はいま同期しています。済んでから押してください", "見送りを覚えられませんでした。もう一度表記ゆれを実行すると、また出ます"]);
+    expect(toasts).toEqual(["この作品は同期中です。完了後に、もう一度お試しください", "見送りを記録できませんでした。もう一度表記ゆれを実行すると、また出ます"]);
   });
 });

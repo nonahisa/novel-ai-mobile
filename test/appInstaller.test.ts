@@ -69,8 +69,8 @@ describe("Android：新しい版を取り寄せて照らし、端末のインス
     });
     await installUpdate(asset, deps);
     const told = log.find((l) => l.startsWith("tell "));
-    expect(told).toContain("取り寄せたファイルが配布した物と一致しないので、入れませんでした");
-    expect(told).toContain("［今すぐ確かめる］");
+    expect(told).toContain("ダウンロードしたファイルが配布したファイルと一致しないため、インストールしませんでした");
+    expect(told).toContain("［今すぐ確認］");
   });
 
   it("取り寄せが落ちたら、わけを当てずに、もう一度の一手を出す", async () => {
@@ -83,6 +83,6 @@ describe("Android：新しい版を取り寄せて照らし、端末のインス
       },
     });
     await installUpdate(asset, deps);
-    expect(log.find((l) => l.startsWith("tell "))).toBe("tell 取り寄せられませんでした。通信のあるところで、もう一度［入れる］を押してください");
+    expect(log.find((l) => l.startsWith("tell "))).toBe("tell ダウンロードできませんでした。インターネットに接続してから、もう一度［インストール］を押してください");
   });
 });

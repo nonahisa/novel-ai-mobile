@@ -231,7 +231,7 @@ test("確定した字を押すと、カーソルが動き、候補も出る。�
 
 for (const way of ["縦", "横"] as const) test(`${way}書きの［大きく］：弾いて候補、なぞってひらがなに戻し、［確定］で入る。［戻る］なら何も替わらない`, async ({ page }) => {
   await open(page);
-  if (way === "横") await page.getByRole("button", { name: "横で書く" }).first().click();
+  if (way === "横") await page.getByRole("button", { name: "横書き" }).first().click();
   await page.locator("#msEditor").focus();
   await typeRedSlope(page);
   await tap(page, "坂");

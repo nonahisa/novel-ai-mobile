@@ -58,7 +58,7 @@ test("候補の［回収済み］で、その伏線の状態と回収の記録�
   const { bodies } = await openEstimate(page, answer(found));
   await expect(page.locator(".appbar-title")).toContainText("伏線回収確認");
   await page.locator("#typoRun").click();
-  await expect(page.locator(".paid-lines")).toContainText("まだ回収していない伏線 2件");
+  await expect(page.locator(".paid-lines")).toContainText("未回収の伏線 2件");
   await page.locator('[data-answer="yes"]').click();
   await expect(page.locator("#typoProgress")).toHaveText("候補 1件");
   expect(bodies).toHaveLength(1);
@@ -66,7 +66,7 @@ test("候補の［回収済み］で、その伏線の状態と回収の記録�
 
   await page.locator('#typoAfter [data-tab="proposals"]').click();
   await expect(items(page)).toHaveCount(1);
-  await expect(items(page).locator("dt")).toHaveText(["張った所（第1話）", "回収した所（第2話）"]);
+  await expect(items(page).locator("dt")).toHaveText(["伏線の箇所（第1話）", "回収の箇所（第2話）"]);
   await expect(items(page).locator("dd")).toHaveText([clock.plantedQuote, found.quote]);
   await pressOnNote(page, items(page), '[data-foreshadow]:text-is("回収済み")');
   await expect(page.locator("#toast")).toHaveText("伏線「銀の懐中時計」を回収済みにしました");
@@ -98,7 +98,7 @@ test("何話かまとめて走らせても、1つの伏線の候補は早い話�
   expect(bodies).toHaveLength(3);
   await page.locator('#typoAfter [data-tab="proposals"]').click();
   await expect(items(page)).toHaveCount(1);
-  await expect(items(page).locator("dt").nth(1)).toHaveText("回収した所（第2話）");
+  await expect(items(page).locator("dt").nth(1)).toHaveText("回収の箇所（第2話）");
 });
 
 test("走らせたあとで、もう回収済みになっていたら書かず、候補を外してそう言う", async ({ page }) => {
@@ -112,16 +112,16 @@ test("走らせたあとで、もう回収済みになっていたら書かず�
   await page.evaluate((value) => localStorage.setItem("novelai.proposals.typo", value!), list);
   await page.reload();
   await pressOnNote(page, items(page), "[data-foreshadow]");
-  await expect(page.locator("#toast")).toHaveText("伏線「銀の懐中時計」は、もう未回収ではありません");
+  await expect(page.locator("#toast")).toHaveText("伏線「銀の懐中時計」は、すでに未回収ではありません");
   await expect(items(page)).toHaveCount(0);
   expect(await readFakeFile(page, CLOCK)).toBe(once);
 });
 
 for (const [name, files, text] of [
-  ["伏線が無い", { [CLOCK]: undefined, [DOOR]: undefined }, "登録してある伏線がまだありません"],
-  ["どれも読めない", { [CLOCK]: "{ 壊れ", [DOOR]: "{ 壊れ" }, "登録してある伏線 2件が、どれも読めません"],
-  ["未回収が無い", { [CLOCK]: JSON.stringify({ ...clock, status: "resolved" }), [DOOR]: JSON.stringify({ ...door, status: "intentional" }) }, "まだ回収していない伏線がありません"],
-  ["あとの話で張った", { [CLOCK]: JSON.stringify({ ...clock, plantedChapter: 5 }), [DOOR]: JSON.stringify({ ...door, plantedChapter: 5 }) }, "選んだ話までに張った、まだ回収していない伏線がありません"],
+  ["伏線が無い", { [CLOCK]: undefined, [DOOR]: undefined }, "登録済みの伏線がありません"],
+  ["どれも読み込めない", { [CLOCK]: "{ 壊れ", [DOOR]: "{ 壊れ" }, "登録済みの伏線 2件が、どれも読み込めません"],
+  ["未回収が無い", { [CLOCK]: JSON.stringify({ ...clock, status: "resolved" }), [DOOR]: JSON.stringify({ ...door, status: "intentional" }) }, "未回収の伏線がありません"],
+  ["あとの話で張った", { [CLOCK]: JSON.stringify({ ...clock, plantedChapter: 5 }), [DOOR]: JSON.stringify({ ...door, plantedChapter: 5 }) }, "選んだ話までに張った、未回収の伏線がありません"],
 ] as const) {
   test(`${name}ときは、訳を出して AI を呼ばない`, async ({ page }) => {
     const works = Object.fromEntries(Object.entries({ ...WORKS, ...files }).filter((entry): entry is [string, string] => entry[1] !== undefined));

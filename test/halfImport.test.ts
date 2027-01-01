@@ -115,14 +115,14 @@ describe("途中で止まった作品", () => {
     expect(await read(kept.find((path) => path.startsWith(".aiwriter/.novelai-recovery/config.json."))!)).toBe('{"端末":1}\n');
   });
   test("取り直しがしくじったら、元の物はそのまま（取り寄せ・読めない・名前の変更）", async () => {
-    for (const how of ["取り寄せ", "読めない", "名前"]) {
+    for (const how of ["取り寄せ", "読み込めない", "名前"]) {
       const { backend, take, read } = await setup("master", ALL.slice(0, 7));
       await backend.writeFile(`${DIR}/本文/第01話.txt`, utf8("端末の字\n"));
       const readFile = backend.readFile.bind(backend);
       const rename = backend.renameDirectory.bind(backend);
       let extra = {};
       if (how === "取り寄せ") extra = { clone: async () => Promise.reject(new TypeError("Failed to fetch")) };
-      if (how === "読めない") backend.readFile = async (path) => (path === `${DIR}/本文/第01話.txt` ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+      if (how === "読み込めない") backend.readFile = async (path) => (path === `${DIR}/本文/第01話.txt` ? Promise.reject(new Error("読み込めない（作り物）")) : readFile(path));
       if (how === "名前") backend.renameDirectory = async (from, to) => (to === DIR && !(await backend.stat(`${from}/本文/第01話.txt`).then(async () => (await readFile(`${from}/本文/第01話.txt`)).length === utf8("端末の字\n").length)) ? Promise.reject(new Error("替えられない（作り物）")) : rename(from, to));
       expect((await take(extra)).kind, how).toBe("failed");
       backend.readFile = readFile;

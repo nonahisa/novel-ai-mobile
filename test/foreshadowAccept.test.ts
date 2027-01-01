@@ -43,7 +43,7 @@ describe("伏線の［登録］と［回収済み］", () => {
   it("同期の最中は、どちらも書かない", async () => {
     await run("p1", { busy: [ROOT] });
     await run("p2", { busy: [ROOT] });
-    expect(said).toEqual(Array(2).fill("この作品はいま同期しています。済んでから押してください"));
+    expect(said).toEqual(Array(2).fill("この作品は同期中です。完了後に、もう一度お試しください"));
     expect(await store.listFiles(DIR)).toHaveLength(1);
     expect(await status()).toBe("open");
     expect(left()).toEqual(["p1", "p2"]);

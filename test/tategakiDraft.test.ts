@@ -77,10 +77,10 @@ describe("保存と読み戻し（本体の決まりで書き戻す）", () => {
     // ほかの所が書き換えた
     await store.deleteFile(DRAFT_PATH);
     await store.writeFile(DRAFT_PATH, new TextEncoder().encode("ほかの所\n"), { mode: "create" });
-    const saved = await saveDraft(store, "こちらの書き換え", first.readBack);
+    const saved = await saveDraft(store, "この端末の書き換え", first.readBack);
     expect(saved).toEqual({ ok: false, reason: "modified_externally", detail: undefined });
     expect((await readTextFile(store, DRAFT_PATH)).text).toBe("ほかの所\n");
-    expect(saveFailureMessage("modified_externally")).toContain("上書きしないで止めました");
+    expect(saveFailureMessage("modified_externally")).toContain("上書きせずに中止しました");
   });
 
   test("はじめての保存のとき、もう在れば上書きしない", async () => {

@@ -133,7 +133,7 @@ describe("資料の抽出：頼む・確かめる・案にする", () => {
     const outcome = await run(storeWith(), fakeAi([["銀色の髪", answer({ characters: [person({ name: "ゲンゾウ", summary: "本文にいない", evidence: "ゲンゾウは笑った" })] })]]));
     expect(outcome.proposals).toEqual([]);
     expect(outcome.rejected).toBe(1);
-    expect(extractResultText(outcome)).toBe("新しい資料も、足せる欄もありませんでした（本文と合わないなどの 1件は外しました）");
+    expect(extractResultText(outcome)).toBe("新しい資料も、追加できる項目もありませんでした（本文と合わないなどの 1件は除外しました）");
   });
 
   it("見積もりは、実際に頼む回数と字数に合う（名前が増える前の1回ぶんは同じ字数）", async () => {
@@ -159,20 +159,20 @@ describe("資料の抽出：頼む・確かめる・案にする", () => {
 describe("資料の抽出：失敗を「0件」にしない", () => {
   it("読めない答え・断りは、その区切りの失敗。読めた区切りの案は残る", async () => {
     for (const [reply, reason] of [
-      ["すみません、できません", "AI の答えが読めませんでした"],
-      [new Error("AI の答えが途中で切れました"), "AI の答えが途中で切れました"],
+      ["すみません、できません", "AI の回答を読み込めませんでした"],
+      [new Error("AI の回答が途中で終了しました"), "AI の回答が途中で終了しました"],
     ] as const) {
       const outcome = await run(storeWith(), fakeAi([["銀色の髪", ANSWER1], ["トウジは", reply]]));
       expect(outcome.failures).toEqual([{ label: "第2話", reason }]);
       expect(named(outcome, "ミナト").status).toBe("new");
-      expect(extractResultText(outcome)).toBe(`新しい資料 2件。2か所のうち1か所は AI に見てもらえませんでした（第2話）：${reason}`);
+      expect(extractResultText(outcome)).toBe(`新しい資料 2件。2か所のうち1か所は AI で処理できませんでした（第2話）：${reason}`);
     }
   });
 
   it("全部失敗なら「無かった」と言わない", async () => {
-    const bad = new Error("AI がこの本文の処理を断りました");
+    const bad = new Error("AI がこの本文の処理を拒否しました");
     const outcome = await run(storeWith(), fakeAi([["銀色の髪", bad], ["トウジは", bad]]));
-    expect(extractResultText(outcome)).toBe("AI に見てもらえませんでした：AI がこの本文の処理を断りました");
+    expect(extractResultText(outcome)).toBe("AI に見てもらえませんでした：AI がこの本文の処理を拒否しました");
   });
 
   it("鍵や残高の失敗は、続けても同じなので止める。残りは「まだ頼んでいない」に数える", async () => {
@@ -206,7 +206,7 @@ describe("資料の抽出：失敗を「0件」にしない", () => {
     const outcome = await runExtract(await prepare(storeWith()), call, { signal: abort.signal });
     expect(outcome.read).toBe(1);
     expect(outcome.unsent).toEqual(["第2話"]);
-    expect(extractResultText(outcome)).toContain("1か所はまだ頼んでいません");
+    expect(extractResultText(outcome)).toContain("1か所は未処理です");
   });
 });
 
@@ -330,14 +330,14 @@ describe("守り：作者の書いた設定資料を変えない", () => {
 
   it("読めない資料が1件でもあれば、AI を呼ぶ前に止める。書く前にも見る", async () => {
     const broken = { [`${SET}/locations/loc_009_灯台.json`]: "{ 壊れた" };
-    await expect(prepare(storeWith(broken))).rejects.toThrow("読めない設定資料があるので、抽出しません：locations/loc_009_灯台.json");
+    await expect(prepare(storeWith(broken))).rejects.toThrow("読み込めない設定資料があるため、抽出しません：locations/loc_009_灯台.json");
     // 番号の決め方を渡し、在る資料への追加も選ぶ（渡さないと、この守りが無くても新しい資料は書かれない）
     const store = storeWith({ [MINATO]: minato({}) });
     const outcome = await run(store);
     store.putExternally(`${SET}/locations/loc_009_灯台.json`, enc("{ 壊れた"));
     const result = await write(store, outcome.proposals, outcome.proposals.map((proposal) => proposal.key), testId);
     expect(result.written).toEqual([]);
-    expect(result.notice).toContain("何も書いていません");
+    expect(result.notice).toContain("何も保存していません");
     expect(await filesIn(store, "characters")).toEqual(["char_001_ミナト.json"]);
     expect(dec(store.peek(MINATO)!)).toBe(minato({}));
   });
@@ -374,9 +374,9 @@ describe("書く：作者が選んだ分だけ", () => {
   it("選んだ物だけを、本体と同じ名前と形で新しく作る。選ばなければ何も書かない", async () => {
     const store = storeWith();
     const outcome = await run(store);
-    expect((await write(store, outcome.proposals, [])).notice).toBe("資料に入れる物を選んでください");
+    expect((await write(store, outcome.proposals, [])).notice).toBe("資料に追加する項目を選んでください");
     const result = await write(store, outcome.proposals, [named(outcome, "ミナト").key, named(outcome, "港町").key], testId);
-    expect(result.notice).toBe("2件を設定資料に入れました");
+    expect(result.notice).toBe("2件を設定資料に追加しました");
     expect(await filesIn(store, "characters")).toEqual(["char_501_ミナト.json"]);
     expect(await filesIn(store, "locations")).toEqual(["loc_501_港町.json"]);
     expect(await filesIn(store, "organizations")).toEqual([]);

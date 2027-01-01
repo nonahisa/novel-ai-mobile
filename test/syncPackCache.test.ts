@@ -97,7 +97,7 @@ async function library(): Promise<Fs> {
   }
   const base = await commitAll(fs, "手元");
   await write(fs, "作品1_確認用/本文/第1章/第2話.txt", "第1作の二話。パソコンで書き足した。\n");
-  const theirs = await commitAll(fs, "あちら");
+  const theirs = await commitAll(fs, "GitHub");
   // 作業の木と HEAD は手元の版へ戻し、あちらの版は取ってきた版として置く
   await git.writeRef({ fs, dir: DIR, ref: "refs/remotes/origin/main", value: theirs, force: true });
   await git.writeRef({ fs, dir: DIR, ref: "refs/heads/main", value: base, force: true });

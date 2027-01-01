@@ -139,7 +139,7 @@ export function ledgerProblem(ledger: Pick<ExtractLedger, "errors">): string | u
   if (ledger.errors.length === 0) return undefined;
   const first = ledger.errors[0]!;
   const rest = ledger.errors.length > 1 ? `（ほか${ledger.errors.length - 1}件）` : "";
-  return `読めない設定資料があるので、抽出しません：${first.file} ${first.message}${rest}。パソコンで直してから、もう一度実行してください`;
+  return `読み込めない設定資料があるため、抽出しません：${first.file} ${first.message}${rest}。パソコンで直してから、もう一度実行してください`;
 }
 
 /** 案の1件（新しい資料か、在る資料へ足す物）。**選ぶ単位はこの1件** */
@@ -304,7 +304,7 @@ export function authorDataTouched(before: EnrichRecord, after: EnrichRecord): st
 
 function touchedProblem(before: EnrichRecord, after: EnrichRecord): string | undefined {
   const touched = authorDataTouched(before, after);
-  return touched.length > 0 ? `作者の書いた所（${touched.join("・")}）が変わってしまうので、書きません` : undefined;
+  return touched.length > 0 ? `作者が書いた項目（${touched.join("・")}）が変わるため、保存しません` : undefined;
 }
 
 /* ---------- 守り：承認待ち ---------- */
@@ -363,7 +363,7 @@ export interface WriteExtractionInput {
 }
 
 /** 番号の決め方が無いので、新しい資料を書かなかった訳 */
-export const NEW_RECORDS_WAITING_TEXT = "新しい資料は、まだモバイル版では作れません（今ある資料に足すことはできます）";
+export const NEW_RECORDS_WAITING_TEXT = "新しい資料の作成は、モバイル版では未対応です（既存の資料への追加はできます）";
 
 export interface WriteExtractionResult {
   written: { key: string; name: string; path: string }[];
@@ -393,13 +393,13 @@ export async function writeExtraction(input: WriteExtractionInput): Promise<Writ
   const { store, settingsDir, now } = input;
   const result: WriteExtractionResult = { written: [], refused: [], notice: "" };
   const picked = input.proposals.filter((proposal) => input.chosen.has(proposal.key));
-  if (picked.length === 0) return { ...result, notice: "資料に入れる物を選んでください" };
+  if (picked.length === 0) return { ...result, notice: "資料に追加する項目を選んでください" };
 
   // 頼んでいるあいだに、同期などで資料が変わったかもしれない。書く前に全部読み直す
   const fresh = await readExtractLedger(store, settingsDir);
   const problem = ledgerProblem(fresh);
   if (problem) {
-    return { written: [], refused: picked.map(({ key, name }) => ({ key, name, reason: problem })), notice: `何も書いていません。${problem}` };
+    return { written: [], refused: picked.map(({ key, name }) => ({ key, name, reason: problem })), notice: `何も保存していません。${problem}` };
   }
   const waiting = await pendingCharacterIds(store, input.root);
   // 新しい資料の番号を先に決める（場所どうしは番号で相手を指すので、書き始める前にそろえる）
@@ -414,7 +414,7 @@ export async function writeExtraction(input: WriteExtractionInput): Promise<Writ
     }
     const taken = new Set([...fresh.files[kind].map((file) => file.record.id), ...[...assigned].filter(([other]) => other.startsWith(`${kind}:`)).map(([, id]) => id)]);
     const id = input.newId(kind, record, taken);
-    if (taken.has(id)) reasons.set(key, "同じ番号の資料がもうあるので、作りませんでした");
+    if (taken.has(id)) reasons.set(key, "同じ番号の資料がすでにあるため、作りませんでした");
     else assigned.set(key, id);
   }
 
@@ -490,8 +490,8 @@ function withRealTargets(record: Location, before: Location | undefined, proposa
 
 function writeNotice(result: WriteExtractionResult): string {
   const refused = result.refused.map((entry) => `「${entry.name}」：${entry.reason}`).join("／");
-  if (result.written.length === 0) return `何も書いていません。${refused}`;
-  return `${result.written.length}件を設定資料に入れました` + (refused ? `。${result.refused.length}件は入れていません：${refused}` : "");
+  if (result.written.length === 0) return `何も保存していません。${refused}`;
+  return `${result.written.length}件を設定資料に追加しました` + (refused ? `。${result.refused.length}件は追加していません：${refused}` : "");
 }
 
 /** 案の種類の名前（「登場人物」など） */

@@ -22,6 +22,6 @@ export function renderEditorMenu(view: EditorMenuView): string {
     return `<li><button type="button" class="editor-step${ready ? "" : " planned"}" data-editor-step="${escapeHtml(step.key)}"${ready ? "" : ' aria-disabled="true"'}>${escapeHtml(step.label)}</button></li>`;
   }).join("");
   const join = `<button type="button" class="editor-join" data-editor-join>招待から作品を追加</button>`;
-  const note = view.works === 0 ? `<p class="editor-hint">まだ編集部の作品がありません。「招待から作品を追加」で、作者から届いた招待の作品を受け取ります</p>` : "";
+  const note = view.works === 0 ? `<p class="editor-hint">編集部の作品がありません。「招待から作品を追加」で、作者から招待された作品を受信します</p>` : "";
   return `<section class="editor-menu" aria-label="編集者メニュー"><h2>編集者メニュー</h2>${join}${note}<ol class="editor-steps">${steps}</ol></section>`;
 }

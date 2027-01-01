@@ -81,7 +81,7 @@ describe("照らす設定資料", () => {
     expect(await ground({}, [{ ...CHIHARU, isMob: true }])).toBeUndefined();
   });
   it("在るのに1件も読めないときは、「無い」と言わずに投げる", async () => {
-    await expect(ground({ "設定/characters/char_009.json": "{ 壊れ" }, [])).rejects.toThrow("設定資料が読めないので、照らせません（1件");
+    await expect(ground({ "設定/characters/char_009.json": "{ 壊れ" }, [])).rejects.toThrow("設定資料を読み込めないため、照合できません（1件");
   });
   it("壊れた資料・競合が残った話は、黙って減らさずに返す", async () => {
     const read = await ground({ "設定/characters/char_009.json": "{ 壊れ", "本文/第2話 鍵.txt": "<<<<<<< ours\n船\n=======\n舟\n>>>>>>> theirs\n" });
@@ -194,7 +194,7 @@ describe("1話を見る", () => {
     expect(made).toMatchObject({ findings: [], rejected: 1, failures: [], calls: 2 });
     const broken = await checkEpisodeContradictions(input(), read, big, async () => "わかりません");
     // 設定との照らし合わせが読めなければ、あとの話とは照らさない（本体と同じ）
-    expect(broken).toMatchObject({ calls: 1, findings: [], failures: [{ chunk: 1, reason: "AI の答えが読めませんでした" }] });
+    expect(broken).toMatchObject({ calls: 1, findings: [], failures: [{ chunk: 1, reason: "AI の回答を読み込めませんでした" }] });
     const refused = await checkEpisodeContradictions(input(), read, big, async () => {
       throw new Error("鍵が違います");
     });
@@ -221,8 +221,8 @@ describe("画面に出す形", () => {
   it("取り下げ・確かめられなかった・見ていない・読めなかったを、指摘の数と分けて言う。無ければ何も足さない", () => {
     const none = { withdrawn: 0, unverified: 0, unmatched: 0, badSettings: 0, skippedEpisodes: 0 };
     expect(contradictionNotes(none)).toBe("");
-    expect(contradictionNotes({ ...none, withdrawn: 2, unmatched: 1 })).toBe("。もう一度確かめて、2件を取り下げました。設定資料の名前が出てこない 1か所は見ていません");
-    expect(contradictionNotes({ withdrawn: 0, unverified: 1, unmatched: 0, badSettings: 3, skippedEpisodes: 4 })).toContain("設定資料 3件は読めませんでした");
+    expect(contradictionNotes({ ...none, withdrawn: 2, unmatched: 1 })).toBe("。もう一度確認し、2件を取り下げました。設定資料の名前が出てこない 1か所は確認していません");
+    expect(contradictionNotes({ withdrawn: 0, unverified: 1, unmatched: 0, badSettings: 3, skippedEpisodes: 4 })).toContain("設定資料 3件は読み込めませんでした");
   });
   it("同じ文に別の観点の食い違いがあっても、片方を落とさずに覚える", async () => {
     const result = await checkEpisodeContradictions(

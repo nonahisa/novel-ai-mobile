@@ -15,7 +15,7 @@ import { author } from "./support/fakeGitHub";
 
 /** 「在るのに読めない」を「無い」とみなして、書く・消す・外せると言う所（2026-12-24 のレビュー。引継ぎ書 364章）。作品は作り物 */
 const utf8 = (text: string) => new TextEncoder().encode(text);
-const BROKEN = new Error("読めない（作り物）");
+const BROKEN = new Error("読み込めない（作り物）");
 const storeOf = (files: Record<string, string>) => {
   const store = new MemoryFileStore();
   for (const [path, body] of Object.entries({ ".aiwriter/config.json": "{}", ...files })) store.putExternally(`作品/${path}`, utf8(body));

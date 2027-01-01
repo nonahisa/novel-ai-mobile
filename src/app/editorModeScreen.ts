@@ -8,8 +8,8 @@ import { renderAppBar } from "./menuScreen";
  * 戻す道はいつも同じ所に残す
  */
 export const EDITOR_MODE_ON_TEXT =
-  "編集者として使うと、［作品］には編集部として受け取った作品だけが並び、上に編集者メニューが出ます。編集部の作品は読むだけで開き、本文は書き換えません。自分の作品は、切ると元どおり並びます。";
-export const EDITOR_MODE_OFF_TEXT = "作者として使うと、［作品］には自分の作品だけが並びます。編集部として受け取った作品は、編集者として使うと並びます。";
+  "編集者として使うと、［作品］には編集部として受信した作品だけが並び、上に編集者メニューが出ます。編集部の作品は読むだけで開き、本文は書き換えません。自分の作品は、切ると元どおり並びます。";
+export const EDITOR_MODE_OFF_TEXT = "作者として使うと、［作品］には自分の作品だけが並びます。編集部として受信した作品は、編集者として使うと並びます。";
 
 export function renderEditorModeScreen(on: boolean): string {
   return (

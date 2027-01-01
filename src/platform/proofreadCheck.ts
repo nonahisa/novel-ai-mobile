@@ -104,7 +104,7 @@ export async function checkEpisodeProofread(input: ProofreadInput, call: ModelCa
     }
     const parsed = parseProofreadResult(text);
     if (!parsed) {
-      result.failures.push({ chunk: index + 1, reason: "AI の答えが読めませんでした" });
+      result.failures.push({ chunk: index + 1, reason: "AI の回答を読み込めませんでした" });
       continue;
     }
     const checked = validateProofreadIssues(parsed, chunk, keepWords, null, archaic);

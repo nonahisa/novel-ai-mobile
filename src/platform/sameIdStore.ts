@@ -98,7 +98,7 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
  */
 function decode(bytes: Uint8Array): string {
   const loose = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
-  return hashBytes(encode(loose)) === hashBytes(bytes) ? loose : `読めない文字があります\n${loose}`;
+  return hashBytes(encode(loose)) === hashBytes(bytes) ? loose : `読み込めない文字があります\n${loose}`;
 }
 
 /** 設定資料と、番号が書いてある記録を全部読む。**何も書かない。** 読めない物が1つでもあれば投げる（見落としたまま直さない） */
@@ -209,12 +209,12 @@ export async function applySameIdPlan(store: FileStore, snapshot: SameIdSnapshot
   const assertContent = async (path: string, expected: Uint8Array, what: string): Promise<void> => {
     const current = await readIfExists(store, path);
     if (current && hashBytes(current) === hashBytes(expected)) return;
-    throw new Error(`${what}（${baseName(path)}）の中身が、思っていたものと違います。`);
+    throw new Error(`${what}（${baseName(path)}）の内容が、想定と違います。`);
   };
   const keepCopy = async (path: string, bytes: Uint8Array): Promise<string> => {
     const copy = await createRecoveryPath(store, path);
     await store.writeFile(copy, bytes, { mode: "create" });
-    await assertContent(copy, bytes, "回復先の写し");
+    await assertContent(copy, bytes, "回復先のコピー");
     return copy;
   };
 
@@ -314,7 +314,7 @@ export async function applySameIdPlan(store: FileStore, snapshot: SameIdSnapshot
     for (const change of retiring) {
       const source = at(change.from);
       // 前の直しで置いた写しが、いまも在ることを確かめてから。写しの中の番号も、すぐ上で付け替えていることがある
-      if (change.kind === "retire") await assertContent(at(change.copy), expected(change.copy), "新しい番号の写し");
+      if (change.kind === "retire") await assertContent(at(change.copy), expected(change.copy), "新しい番号のコピー");
       if (!(await readIfExists(store, source))) {
         // 同期が先に消した。新しいほうが在るなら、片づけ終えたのと同じ
         if (change.kind === "move") await assertContent(at(change.to), expected(change.to), "新しいファイル");

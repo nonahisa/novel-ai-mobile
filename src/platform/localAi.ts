@@ -22,7 +22,7 @@ export const LOCAL_MACHINES_KEY = "novelai.localAi.machines";
 
 export const LOCAL_AI_KIND_LABELS: Record<LocalAiKind, string> = { ollama: "Ollama", lmstudio: "LM Studio" };
 
-export const LOCAL_AI_ONLY_TAILSCALE = "Tailscale の住所（https://〜.ts.net）だけ登録できます";
+export const LOCAL_AI_ONLY_TAILSCALE = "Tailscale のアドレス（https://〜.ts.net）だけ登録できます";
 
 /** Tailscale の住所の名前（`<機械>.<tailnet>.ts.net`。字は英数字とハイフン） */
 const TS_HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\.ts\.net$/;
@@ -106,6 +106,6 @@ export async function checkLocalAi(machine: LocalMachine, fetcher: CheckFetch = 
 
 export function localAiCheckText(check: LocalAiCheck): string {
   return check.kind === "ok"
-    ? `つながりました（モデル ${check.models.length}個）`
-    : "つながりませんでした。パソコンと Tailscale がついているか、住所を確かめてください";
+    ? `接続しました（モデル ${check.models.length}個）`
+    : "接続できませんでした。パソコンと Tailscale が起動しているか、アドレスが正しいかを確認してください";
 }

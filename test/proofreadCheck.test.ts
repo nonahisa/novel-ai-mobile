@@ -44,12 +44,12 @@ describe("推敲", () => {
     expect(result.findings).toHaveLength(0);
   });
   test("読めない答え・失敗は区切りごとの失敗にする（0件にしない）", async () => {
-    const broken: ModelCall = async () => "読めない";
+    const broken: ModelCall = async () => "読み込めない";
     expect((await checkEpisodeProofread({ path: "p", text: TEXT, keepWords: [], ...NO_MARKERS }, broken)).failures).toHaveLength(1);
     const failing: ModelCall = async () => {
-      throw new Error("AI の答えが途中で切れました");
+      throw new Error("AI の回答が途中で終了しました");
     };
-    expect((await checkEpisodeProofread({ path: "p", text: TEXT, keepWords: [], ...NO_MARKERS }, failing)).failures[0]!.reason).toContain("途中で切れました");
+    expect((await checkEpisodeProofread({ path: "p", text: TEXT, keepWords: [], ...NO_MARKERS }, failing)).failures[0]!.reason).toContain("途中で終了しました");
   });
 });
 

@@ -51,7 +51,7 @@ describe("照らす", () => {
     const check = await checkLocations(store, "作品", ["作品/本文/第3話.txt"]);
     expect([check.unreadable, check.skippedEpisodes]).toEqual([1, 1]);
     expect(check.findings[0]!.path).toBe("作品/本文/第1話.txt");
-    expect(locationCheckText(check)).toBe("位置関係の食い違い 1件。読めない場所の資料 1件は照らしていません。読めない・競合の残る話 1話は、根拠を探していません");
+    expect(locationCheckText(check)).toBe("位置関係の食い違い 1件。読み込めない場所の資料 1件は照合していません。読み込めない・競合の残る話 1話は、根拠を確認していません");
   });
 });
 

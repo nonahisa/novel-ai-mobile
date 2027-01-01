@@ -20,7 +20,7 @@ import type { WorkSyncView } from "../platform/workSync";
 export const DELETED_STORY_LABEL = "消した";
 
 /** GitHub の置き場が分からない作品で、灰色の［取ってくる］［送る］を押したとき */
-export const NO_REMOTE_MESSAGE = "この作品の GitHub の置き場が分かりません";
+export const NO_REMOTE_MESSAGE = "この作品の GitHub のリポジトリが見つかりません";
 
 /**
  * ［取ってくる］［送る］が押せるか。`checking` は調べ終えるまで（灰色・押しても何も言わない）、
@@ -48,7 +48,7 @@ function actionButtons(access: SyncAccess): string {
 export function renderLocalOnlyScreen(lastExport: string): string {
   return (
     `<div class="gh-panel"><p class="gh-state"><span class="flag warn">この端末だけ</span></p>` +
-    `<button class="primary" data-link-cloud>クラウドに置く</button><button class="ghost" data-export-zip>書き出す（ZIP）</button>` +
+    `<button class="primary" data-link-cloud>クラウドに保存</button><button class="ghost" data-export-zip>書き出す（ZIP）</button>` +
     `<p class="local-export">${escapeHtml(`最後に書き出した日：${lastExport}`)}</p><p class="sync-result" id="syncResult" role="status"></p></div>`
   );
 }
@@ -66,7 +66,7 @@ function mergeLabel(path: string): string {
   return path.endsWith(".json") && !path.endsWith(`/${POSTING_FILE}`) ? "項目を合わせる" : DECISION_LABELS.merge;
 }
 
-const DECISION_LABELS = { ours: "こちら", both: "両方", theirs: "あちら", merge: "印を合わせる" } as const;
+const DECISION_LABELS = { ours: "この端末", both: "両方", theirs: "GitHub", merge: "印を合わせる" } as const;
 
 /** 競合の一覧（取り込むまで出す）。押すと選ぶ画面。選んだ話には選んだものの印 */
 function conflictList(root: string, conflicts: readonly SyncConflictRow[]): string {
@@ -108,18 +108,18 @@ export function renderSyncScreen(
   if (state === "half") {
     return (
       `<div class="gh-panel"><p class="gh-state"><span class="flag shu">追加の途中で停止</span></p>` +
-      `<p class="half-import">GitHub から追加している途中で止まった作品です。もう一度追加すると、続きから使えます。この端末で書き足した分は残します。</p>` +
+      `<p class="half-import">GitHub から追加している途中で止まった作品です。もう一度追加すると、続きから使えます。この端末で書き足した内容は残します。</p>` +
       `<a class="primary" href="#/import">GitHub から追加</a><p class="sync-result" id="syncResult" role="status"></p></div>`
     );
   }
   const actions = actionButtons(state ? access : "noRemote");
   if (!state) return `${actions}<div class="ep-list"><div class="work-empty" aria-hidden="true"></div></div>`;
   // git で持っているのに数えられない：［受信］［送信］は押せる（作者が選ぶ）。送っていない話の一覧は出せない（引継ぎ書 250章）
-  if (state === "unreadable") return `${actions}${conflictList(root, conflicts)}<p class="sync-state"><span class="flag shu">状態を読めません</span></p>`;
+  if (state === "unreadable") return `${actions}${conflictList(root, conflicts)}<p class="sync-state"><span class="flag shu">状態を読み込めません</span></p>`;
   const others = state.otherCount > 0 ? `<span class="flag warn">${escapeHtml(`ほかの変更：${state.otherCount}`)}</span>` : "";
   const conflictHtml = conflictList(root, conflicts);
   if (state.unsent.length === 0) {
-    const flag = others || (conflictHtml ? "" : `<span class="flag ok">送り済み</span>`);
+    const flag = others || (conflictHtml ? "" : `<span class="flag ok">送信済み</span>`);
     return `${actions}${conflictHtml}${flag ? `<p class="sync-state">${flag}</p>` : ""}`;
   }
   const rows = state.unsent
@@ -136,6 +136,6 @@ export function renderSyncScreen(
     })
     .join("");
   // 無くなった話があるときだけ（自分で消したのなら、押さずに送ればよい）
-  const restore = state.unsent.some((file) => file.deleted) ? `<div class="sync-restore"><button type="button" class="ghost" data-restore-deleted>無くなった話を戻す</button></div>` : "";
-  return `${actions}${conflictHtml}<div class="ep-list sync-list"><h2 class="chap">${escapeHtml(`送っていない話：${state.unsent.length}`)}${others}</h2>${rows}</div>${restore}`;
+  const restore = state.unsent.some((file) => file.deleted) ? `<div class="sync-restore"><button type="button" class="ghost" data-restore-deleted>削除された話の復元</button></div>` : "";
+  return `${actions}${conflictHtml}<div class="ep-list sync-list"><h2 class="chap">${escapeHtml(`未送信の話：${state.unsent.length}`)}${others}</h2>${rows}</div>${restore}`;
 }

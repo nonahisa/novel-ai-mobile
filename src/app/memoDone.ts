@@ -35,12 +35,12 @@ export async function finishMemo(deps: MemoDoneDeps, root: string, path: string,
   try {
     // 編集部の作品の本文には書かない（見分けられないときも書かない）
     if ((await isEditorWork(deps.store, root)) !== false) {
-      deps.toast("編集部として受け取った作品なので、本文の付箋は消せません");
+      deps.toast("編集部として受信した作品のため、本文の付箋は消せません");
       return false;
     }
     const undecided = new Set(await deps.undecidedConflicts(root));
     if (deps.busyRepos().includes(root.split("/")[0]!)) {
-      deps.toast("この作品はいま同期しています。済んでから押してください");
+      deps.toast("この作品は同期中です。完了後に、もう一度お試しください");
       return false;
     }
     const outcome = await removeMemoFromEpisode(deps.store, root, path, memo, { undecidedConflicts: undecided, ...(deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {}) });
@@ -55,7 +55,7 @@ export async function finishMemo(deps: MemoDoneDeps, root: string, path: string,
     return outcome.kind === "removed";
   } catch (error) {
     noteFailure("付箋の［済み］", error);
-    deps.toast("付箋を消せませんでした。もう一度押してください");
+    deps.toast("付箋を消せませんでした。もう一度お試しください");
     return false;
   }
 }

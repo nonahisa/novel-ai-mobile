@@ -122,39 +122,39 @@ export type SyncOutcome =
 export function outcomeText(outcome: SyncOutcome, onSyncScreen = false): string {
   switch (outcome.kind) {
     case "pushed":
-      return outcome.adopted ? "送りました" : "送りました（手元の印は次の［GitHub から受信］でそろいます）";
+      return outcome.adopted ? "送信しました" : "送信しました（この端末の表示は、次の［GitHub から受信］で更新されます）";
     case "nothing_to_push":
       return "送る変更はありません";
     case "behind":
-      return "GitHub の内容が変わっているので送っていません。先に［GitHub から受信］を押してください";
+      return "GitHub の内容が変わっているため、送信していません。先に［GitHub から受信］を押してください";
     case "fetched":
-      return outcome.taken > 0 ? `受け取りました（${outcome.taken}件）` : "受け取りました";
+      return outcome.taken > 0 ? `${outcome.taken}件を受信しました` : "受信しました";
     case "up_to_date":
       return "新しい変更はありません";
     case "held":
       return "GitHub に新しい変更があります。［GitHub から受信］で取り込みます";
     case "conflicts":
-      return `両方で書き換えた話があります（${outcome.paths.length}話）。選ぶと取り込みます`;
+      return `この端末と GitHub の両方で変更された話があります（${outcome.paths.length}話）。選ぶと受信します`;
     case "changed_meanwhile":
-      return "取り込む途中で書き換わったので止めました。もう一度押してください";
+      return "受信中にファイルが変更されたため、中止しました。もう一度お試しください";
     case "no_remote":
-      return "この作品の GitHub の置き場が分かりません";
+      return "この作品の GitHub のリポジトリが見つかりません";
     case "editor_work":
-      return "編集部として受け取った作品は、ここからは送りません（編集者メニューの「6. 校閲終了・作者へ返却」で送ります）";
+      return "編集部として受信した作品は、ここからは送信しません（編集者メニューの「6. 校閲終了・作者へ返却」で送信します）";
     case "mass_delete":
-      return `${massDeletionCount(outcome.found)}、この端末から無くなっているので、送信を止めました。GitHub からは消していません。自分で消したのなら、${onSyncScreen ? "もう一度［GitHub へ送信］を押すと送れます" : "同期の画面の［GitHub へ送信］から同期できます"}`;
+      return `${massDeletionCount(outcome.found)}、この端末で見つからないため、送信を中止しました。GitHub からは削除していません。自分で削除した場合は、${onSyncScreen ? "もう一度［GitHub へ送信］を押すと送信できます" : "同期の画面の［GitHub へ送信］から同期できます"}`;
     case "conflict_markers":
-      return `競合の印（<<<<<<<）が残っているので送っていません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
+      return `競合の印（<<<<<<<）が残っているため送信していません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
     case "rewound":
-      return "GitHub の内容が、この端末で前回同期した内容より古くなっているので、同期していません。端末の話はそのままです。パソコンなどで GitHub の内容を元に戻してから、もう一度同期してください";
+      return "GitHub の内容が、この端末で前回同期した内容より古くなっているため、同期していません。端末の話はそのままです。パソコンなどで GitHub の内容を元に戻してから、もう一度同期してください";
     case "rewritten":
-      return `GitHub の内容が、この端末で前回同期した内容の続きになっていないので、同期していません。端末の話はそのままです。GitHub の内容に合わせてよいなら、${onSyncScreen ? "もう一度" : "同期の画面で"}［GitHub から受信］を押してください`;
+      return `GitHub の内容が、この端末で前回同期した内容の続きになっていないため、同期していません。端末の話はそのままです。GitHub の内容に合わせてよいなら、${onSyncScreen ? "もう一度" : "同期の画面で"}［GitHub から受信］を押してください`;
     case "unchecked":
-      return "GitHub の内容が前回の続きかどうかを確認できなかったので、受け取っていません。端末の話はそのままです。少し待ってから、もう一度押してください";
+      return "GitHub の内容が前回の続きかどうかを確認できなかったため、受信していません。端末の話はそのままです。少し待ってから、もう一度お試しください";
     case "half_import":
-      return "GitHub から追加している途中で止まった作品なので、同期していません。［作品］の［＋］→［GitHub から追加］で、もう一度追加してください";
+      return "GitHub から追加している途中で止まった作品のため、同期していません。［作品］の［＋］→［GitHub から追加］で、もう一度追加してください";
     case "unchecked_loss":
-      return "この端末から無くなったファイルが無いかを調べられなかったので、同期していません。もう一度押してください";
+      return "この端末で見つからないファイルがないかを確認できなかったため、同期していません。もう一度お試しください";
     case "failed":
       return outcome.receiving ? receiveNextAction(outcome.reason) : nextAction(outcome.reason);
   }
@@ -162,8 +162,8 @@ export function outcomeText(outcome: SyncOutcome, onSyncScreen = false): string 
 
 /** 受け取るときの失敗の、次の操作。送るときと違う文だけを替える */
 export function receiveNextAction(reason: ApiFailureKind): string {
-  if (reason === "no_access") return "この作品のリポジトリを開けません。リポジトリの名前と、サインインした GitHub のアカウントを確かめてください。";
-  if (reason === "unknown") return "受け取れませんでした。端末の話はそのままです。もう一度押しても同じなら、作者のパソコンで確かめてください。";
+  if (reason === "no_access") return "この作品のリポジトリを開けません。リポジトリの名前と、サインインした GitHub のアカウントを確認してください。";
+  if (reason === "unknown") return "受信できませんでした。端末の話はそのままです。もう一度試しても同じなら、作者のパソコンで確認してください。";
   return nextAction(reason);
 }
 
@@ -506,7 +506,7 @@ export async function ledgerOutsideChanges(fs: GitFs, root: string, base = ""): 
 /** 台帳の外が変わっていて送らなかったときの1行 */
 export function outsideLedgerText(files: readonly string[]): string {
   const shown = files.slice(0, 3).join("、") + (files.length > 3 ? ` ほか${files.length - 3}件` : "");
-  return `本文など台帳（${LEDGER_DIRECTORY}）の外が変わっているので、何も送りませんでした（${shown}）。編集部は本文を書き換えません`;
+  return `本文など、記録（${LEDGER_DIRECTORY}）以外のファイルが変わっているため、何も送信しませんでした（${shown}）。編集部は本文を書き換えません`;
 }
 
 /** 版の見出し（送る話の名前。3話より多ければ「ほかN話」） */

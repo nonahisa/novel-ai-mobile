@@ -327,7 +327,7 @@ describe("競合の印の、送る直前の見張り", () => {
   test("GitHub から受け取った印入りの文を、［両方残す］で別ファイルに置いた物では止めない（モバイル版では直せず、抜け出せなくなる）", async () => {
     const { fs, dir, input } = await setup();
     await git.writeBlob({ fs, dir, blob: new TextEncoder().encode(MARKED) });
-    await fs.promises.writeFile(`${dir}/原稿/第1話_あちら.txt`, MARKED);
+    await fs.promises.writeFile(`${dir}/原稿/第1話_GitHub.txt`, MARKED);
     expect(await pushWork(input())).toMatchObject({ kind: "pushed" });
   });
   test("前の版からある印と、区切りの線だけ（=======）では止めない", async () => {

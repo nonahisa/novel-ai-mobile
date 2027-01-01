@@ -154,20 +154,20 @@ export async function createNewWork(input: {
 export function newWorkResultText(result: Exclude<NewWorkResult, { kind: "created" }>): string {
   switch (result.kind) {
     case "local_exists":
-      return "同じ名前の作品が、もう端末にあります。別の名前にしてください。";
+      return "同じ名前の作品が、すでに端末にあります。別の名前にしてください。";
     case "repo_exists":
-      return "同じ名前のリポジトリが、もう GitHub にあります。別の名前にするか、［作品］の［＋］→［GitHub から追加］で取り寄せてください。";
+      return "同じ名前のリポジトリが、すでに GitHub にあります。別の名前にするか、［作品］の［＋］→［GitHub から追加］で追加してください。";
     case "bad_name":
       return result.problem;
     case "half":
-      return `GitHub に非公開のリポジトリ「${result.repo}」はできましたが、端末に置けませんでした。［作品］の［＋］→［GitHub から追加］で取り寄せ直せます。`;
+      return `GitHub に非公開のリポジトリ「${result.repo}」はできましたが、端末に保存できませんでした。［作品］の［＋］→［GitHub から追加］で、もう一度追加できます。`;
     case "failed":
       return result.reason === "sign_in_again"
         ? "GitHub にサインインし直してください。"
         : result.reason === "offline"
-          ? "ネットにつながってから、もう一度押してください。"
+          ? "インターネットに接続してから、もう一度お試しください。"
           : result.reason === "no_access"
-            ? "リポジトリを作る権限がありません。サインインした GitHub のアカウントを確かめてください。"
+            ? "リポジトリを作る権限がありません。サインインした GitHub のアカウントを確認してください。"
             : "GitHub にリポジトリを作れませんでした。";
   }
 }

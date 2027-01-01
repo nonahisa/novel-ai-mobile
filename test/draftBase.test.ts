@@ -28,7 +28,7 @@ async function setup() {
 
 test("受信で替わった話は、前の版の中身を端末の git から取り出す", async () => {
   const { backend, fs, store, oid, hash, text } = await setup();
-  await backend.writeFile(`/${STORY}`, utf8("あちら\n"));
+  await backend.writeFile(`/${STORY}`, utf8("GitHub\n"));
   expect(await findDraftBase({ store, fs, path: STORY, hash, blob: oid })).toBe(text);
 });
 test("アプリの中で書き換えた話は、退避から取り出す", async () => {
@@ -66,11 +66,11 @@ test("末尾に改行の無い話（保存で改行を全部外す）・BOM 付�
   const original = await readTextFile(store, STORY);
   await writeTextFilePreservingFormat(store, STORY, "四\n", original, original.hash);
   const readFile = store.readFile.bind(store);
-  store.readFile = async (path) => (path.endsWith(".bak") ? Promise.reject(new Error("読めない（作り物）")) : readFile(path));
+  store.readFile = async (path) => (path.endsWith(".bak") ? Promise.reject(new Error("読み込めない（作り物）")) : readFile(path));
   expect(await wasSavedBefore({ store, fs, path: STORY }, "別の字\n")).toBe(true);
 });
 test("git を待ちきれない・読めないときは「保存していない」と言わない（合わせずに訊く）。待ちは全体で1つ", async () => {
-  for (const broken of [async () => new Promise<never>(() => undefined), async () => Promise.reject(new Error("読めない（作り物）"))]) {
+  for (const broken of [async () => new Promise<never>(() => undefined), async () => Promise.reject(new Error("読み込めない（作り物）"))]) {
     const { backend, fs, store } = await setup();
     backend.readFile = broken;
     const started = Date.now();
@@ -80,7 +80,7 @@ test("git を待ちきれない・読めないときは「保存していない�
 });
 test("git の読みが遅ければ、待ちすぎずに undefined（今までどおり訊く）", async () => {
   const { fs, store, oid, hash, backend } = await setup();
-  await backend.writeFile(`/${STORY}`, utf8("あちら\n"));
+  await backend.writeFile(`/${STORY}`, utf8("GitHub\n"));
   backend.readFile = async () => new Promise(() => undefined);
   expect(await findDraftBase({ store, fs, path: STORY, hash, blob: oid, until: Date.now() + 20 })).toBeUndefined();
 });

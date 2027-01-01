@@ -85,8 +85,8 @@ describe.each(Object.entries(CASES) as [CloudProviderId, (typeof CASES)[CloudPro
   });
   test("通信の失敗・鍵の誤り・込み合いは、出し直さずに投げる", async () => {
     for (const kind of ["not_running", "authentication_failed", "rate_limited", "timeout"] as const) {
-      const { fetcher, seen } = fakeFetch([new AIError("つながりません", kind), ok]);
-      await expect(cloudReplyCallerFor(id, KEY, "m", fetcher)(REQUEST)).rejects.toThrow("つながりません");
+      const { fetcher, seen } = fakeFetch([new AIError("接続できません", kind), ok]);
+      await expect(cloudReplyCallerFor(id, KEY, "m", fetcher)(REQUEST)).rejects.toThrow("接続できません");
       expect(seen).toHaveLength(1);
     }
   });
@@ -171,9 +171,9 @@ describe("手元の AI", () => {
       if (url.endsWith("/api/show")) return json({ model_info: { "gemma3.context_length": 32768 } });
       throw new TypeError("fetch failed");
     };
-    await expect(localReplyCallerFor(OLLAMA, "m", down)(REQUEST)).rejects.toThrow("パソコンにつながりませんでした");
+    await expect(localReplyCallerFor(OLLAMA, "m", down)(REQUEST)).rejects.toThrow("パソコンに接続できませんでした");
     const small = pc(ollama("x"), 4096);
-    await expect(localReplyCallerFor(OLLAMA, "m", small.fetcher)({ ...REQUEST, user: "字".repeat(20000) })).rejects.toThrow(/^この相談は.*入りきりません/);
+    await expect(localReplyCallerFor(OLLAMA, "m", small.fetcher)({ ...REQUEST, user: "字".repeat(20000) })).rejects.toThrow(/^この相談は.*の上限を超えています/);
     expect(small.sent).toHaveLength(0);
   });
 });

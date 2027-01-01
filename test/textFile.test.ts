@@ -103,7 +103,7 @@ describe("本文形式を保持した保存（モバイル版）", () => {
   });
 
   test("競合の印のある本文は書かない（書く側も、今の中身も）", async () => {
-    const conflicted = "<<<<<<< HEAD\nこちら\n=======\nあちら\n>>>>>>> origin/main\n";
+    const conflicted = "<<<<<<< HEAD\nこの端末\n=======\nGitHub\n>>>>>>> origin/main\n";
     const store = storeWith(utf8("本文\n"));
     const read = await readTextFile(store, FILE);
     expect(await writeTextFilePreservingFormat(store, FILE, conflicted, read, read.hash)).toMatchObject({
@@ -238,7 +238,7 @@ describe("退避を作らない保存（自動保存の2回目から。skipRecov
     const original = shiftJis("本文\r\n");
     const store = storeWith(original);
     const read = await readTextFile(store, FILE);
-    const conflicted = "<<<<<<< HEAD\nこちら\n=======\nあちら\n>>>>>>> origin/main\n";
+    const conflicted = "<<<<<<< HEAD\nこの端末\n=======\nGitHub\n>>>>>>> origin/main\n";
     expect(
       await writeTextFilePreservingFormat(store, FILE, conflicted, read, read.hash, { skipRecovery: true })
     ).toMatchObject({ ok: false, reason: "conflict_markers" });

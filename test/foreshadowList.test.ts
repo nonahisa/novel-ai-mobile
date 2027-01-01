@@ -31,34 +31,34 @@ describe("並べ方", () => {
   it("引用・回収予定（未回収だけ）・回収した所・作者メモを出す。書いていない欄は出さない。印は字のまま", async () => {
     const all = { plantedChapter: 2, plantedQuote: "時計を隠した", plannedResolveChapter: 8, authorNotes: "第8話で\n明かす <b>" };
     const open = text(await listOf({ "foreshadow_001.json": record("001", "時計", { ...all, note: "人に言えない事情" }) }));
-    expect(open).toContain("|時計|人に言えない事情|張った所（第2話）|時計を隠した|回収予定|第8話|作者メモ|第8話で\n明かす &lt;b&gt;|");
+    expect(open).toContain("|時計|人に言えない事情|伏線の箇所（第2話）|時計を隠した|回収予定|第8話|作者メモ|第8話で\n明かす &lt;b&gt;|");
     const done = text(await listOf({ "foreshadow_001.json": record("001", "時計", { ...all, status: "resolved", resolvedChapter: 5, resolvedQuote: "船長の時計だ" }) }));
-    expect(done).toContain("|回収した所（第5話）|船長の時計だ|");
+    expect(done).toContain("|回収の箇所（第5話）|船長の時計だ|");
     expect(done).not.toContain("回収予定");
-    expect(text(await listOf({ "foreshadow_001.json": record("001", "扉") }))).toBe("|未回収・1件|扉|張った所|話数不明|");
+    expect(text(await listOf({ "foreshadow_001.json": record("001", "扉") }))).toBe("|未回収・1件|扉|伏線の箇所|話数不明|");
   });
 });
 
 describe("「無い」と「在るのに読めない」", () => {
   it("無い・どれも読めない・何件かだけ読めない、を分け、読めない件は名前と訳を出す", async () => {
-    expect(await listOf({})).toBe('<p class="menu-empty">登録してある伏線はまだありません</p>');
+    expect(await listOf({})).toBe('<p class="menu-empty">登録済みの伏線はありません</p>');
     const none = await listOf({ "foreshadow_001_時計.json": "{ 壊れ", "foreshadow_002_扉.json": "[]" });
-    expect(none).toContain("登録してある伏線 2件が、どれも読めません");
+    expect(none).toContain("登録済みの伏線 2件が、どれも読み込めません");
     expect(none).not.toContain("まだありません");
     const some = await listOf({ "foreshadow_001_時計.json": "{ 壊れ", "foreshadow_002_扉.json": record("002", "扉") });
-    expect(some).toContain("ほかに、読めない伏線が 1件あります");
+    expect(some).toContain("ほかに、読み込めない伏線が 1件あります");
     expect(some).toContain("<code>foreshadow_001_時計.json</code>");
     expect(some).toContain("未回収・1件");
   });
   it("番号の重なった2つめも、読めない件として出す", async () => {
     const html = await listOf({ "foreshadow_005_扉.json": record("005", "扉"), "foreshadow_005_時計.json": record("005", "時計") });
-    expect(html).toContain("ほかに、読めない伏線が 1件あります");
+    expect(html).toContain("ほかに、読み込めない伏線が 1件あります");
     expect(html).toContain("「扉」と番号（foreshadow_005）が同じです。消えてはいません");
   });
   it("台帳のフォルダーごと読めないときは「無い」にせず投げる（画面は「読めませんでした」と出す）", async () => {
     const store = new MemoryFileStore();
-    store.listFiles = async () => Promise.reject(new Error("端末の置き場を読めない"));
-    await expect(readForeshadowLedger(store, SETTINGS)).rejects.toThrow("端末の置き場を読めない");
+    store.listFiles = async () => Promise.reject(new Error("端末の置き場を読み込めない"));
+    await expect(readForeshadowLedger(store, SETTINGS)).rejects.toThrow("端末の置き場を読み込めない");
   });
 });
 

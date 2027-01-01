@@ -25,10 +25,10 @@ type Fetcher = <T>(request: JsonRequest) => Promise<T>;
 const MAX_OUTPUT_TOKENS = 16000;
 const TIMEOUT_MS = 180_000;
 
-const REFUSED = "AI がこの相談に答えるのを断りました";
-const CUT = "AI の答えが途中で切れました";
-const EMPTY = "AI の答えが空でした";
-const UNFINISHED = "AI が答えを書き終えませんでした。もう一度送ると、できることがあります";
+const REFUSED = "AI がこの相談への回答を拒否しました";
+const CUT = "AI の回答が途中で終了しました";
+const EMPTY = "AI から回答がありませんでした";
+const UNFINISHED = "AI の回答が終わりませんでした。もう一度お試しください";
 
 /** 鍵が混ざった失敗の文を伏せる（AI の側の答えに鍵の一部が返ってくることがある） */
 function hidingKey(key: string, call: ReplyCall): ReplyCall {

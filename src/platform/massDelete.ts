@@ -84,7 +84,7 @@ export function massDeletionQuestion(found: MassDeletion): string {
   const names = [...found.stories.map(episodeNameOf), ...found.others.map((path) => path.slice(path.lastIndexOf("/") + 1))];
   const rest = names.length - SHOWN;
   return [
-    `${massDeletionCount(found)}、この端末から無くなっています。`,
+    `${massDeletionCount(found)}、この端末で見つかりません。`,
     "このまま同期すると、GitHub からも消えます。ほかの端末でも、次の同期で消えます。",
     "自分で消しましたか？",
     "",

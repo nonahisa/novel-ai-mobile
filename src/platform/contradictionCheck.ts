@@ -118,7 +118,7 @@ export async function readContradictionGround(store: FileStore, root: string): P
   ]);
   const people = characters.filter((item) => !item.isMob);
   if (people.length + places.length + abilities.length + organizations.length + worldItems.length === 0) {
-    if (errors.length > 0) throw new Error(`設定資料が読めないので、照らせません（${errors.length}件。${errors[0]!.file}：${errors[0]!.message}）`);
+    if (errors.length > 0) throw new Error(`設定資料を読み込めないため、照合できません（${errors.length}件。${errors[0]!.file}：${errors[0]!.message}）`);
     return undefined;
   }
 
@@ -300,7 +300,7 @@ export async function checkEpisodeContradictions(
     }
     const parsed = parseContradictionResult(text);
     if (!parsed) {
-      result.failures.push({ chunk: index + 1, reason: "AI の答えが読めませんでした" });
+      result.failures.push({ chunk: index + 1, reason: "AI の回答を読み込めませんでした" });
       return false;
     }
     const checked = validateContradictions(parsed, chunk, { source: origin.source });

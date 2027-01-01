@@ -67,7 +67,7 @@ export function renderAloudSettings(prefs: AloudPrefs, voices: readonly AloudVoi
   const rate = (value: number) => `<button data-aloud-rate="${value}" aria-pressed="${prefs.rate === value}">${value}</button>`;
   const rates = `<div class="seg aloud-rates">${ALOUD_RATES.slice(0, 4).map(rate).join("")}</div><div class="seg aloud-rates">${ALOUD_RATES.slice(4).map(rate).join("")}</div>`;
   let voicePart: string;
-  if (voices === undefined) voicePart = `<p class="aloud-voices-busy" aria-busy="true">声を調べています…</p>`;
+  if (voices === undefined) voicePart = `<p class="aloud-voices-busy" aria-busy="true">音声を確認しています…</p>`;
   else if (typeof voices === "string") voicePart = `<p class="flag warn long">${escapeHtml(voices)}</p>`;
   else {
     // 0.2.4 は iOS の声を名前（「Kyoko」）で覚えていた。今は voiceURI で覚えるので、名前なら同じ名前の最初の声とみなす
@@ -80,8 +80,8 @@ export function renderAloudSettings(prefs: AloudPrefs, voices: readonly AloudVoi
     const button = (id: string, label: string) =>
       `<button type="button" data-aloud-voice="${escapeHtml(id)}" aria-pressed="${chosen === id}">${escapeHtml(label)}</button>`;
     voicePart =
-      (known ? "" : `<p class="flag warn long">前に選んだ声がこの端末に見つかりません。端末の決まりの声で読みます</p>`) +
-      `<div class="seg aloud-voices">${button("", "端末の決まりの声")}${voices.map((voice) => button(voice.id, voice.label)).join("")}</div>`;
+      (known ? "" : `<p class="flag warn long">前に選んだ音声がこの端末に見つかりません。端末の既定の音声で読み上げます</p>`) +
+      `<div class="seg aloud-voices">${button("", "端末の既定の音声")}${voices.map((voice) => button(voice.id, voice.label)).join("")}</div>`;
     // 高品質の声が無ければ、端末の設定で入れられることを1行で（2026-11-29 作者の頼み「ユーザーに案内できるようにしてください」）
     const hint = betterVoiceHint(voices);
     if (hint) voicePart += `<p class="aloud-voice-hint">${escapeHtml(hint)}</p>`;

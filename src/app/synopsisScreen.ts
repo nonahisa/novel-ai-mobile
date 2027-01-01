@@ -19,8 +19,8 @@ import { episodeName, mountEpisodePicker, pickedEpisodesText, renderTypoEstimate
 import { findSynopsis } from "../shared";
 import { chooseAiForRun } from "./aiChoose";
 import { noteFailure } from "../platform/failureLog";
-import { askChoice, tell } from "./dialog";
-import { renameEpisodeWithLedgers, renamedEpisodeFileName } from "../platform/episodeRename";
+import { askChoice, coverScreen, tell } from "./dialog";
+import { RENAMING_TEXT, renameEpisodeWithLedgers, renamedEpisodeFileName } from "../platform/episodeRename";
 import { Capacitor } from "@capacitor/core";
 
 /**
@@ -183,24 +183,31 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
         );
         if (!ok || !deps.stillHere()) return;
         const row = button.closest<HTMLElement>(".synopsis-row");
-        let undecidedNow: readonly string[];
+        // 変え終わるまでにこの話を開かせない（前の名前のまま開くと、打った字が保存できない）
+        const uncover = coverScreen(RENAMING_TEXT);
+        let outcome: Awaited<ReturnType<typeof renameEpisodeWithLedgers>>;
         try {
-          undecidedNow = (await deps.undecidedConflicts?.()) ?? [];
-        } catch {
-          // 競合の残った話の名前と台帳を書き換えない
-          return tell("競合が残っていないかを確認できなかったため、名前を変えませんでした。もう一度お試しください");
+          let undecidedNow: readonly string[];
+          try {
+            undecidedNow = (await deps.undecidedConflicts?.()) ?? [];
+          } catch {
+            // 競合の残った話の名前と台帳を書き換えない
+            return void tell("競合が残っていないかを確認できなかったため、名前を変えませんでした。もう一度お試しください");
+          }
+          outcome = await renameEpisodeWithLedgers({
+            store: deps.store,
+            root: deps.root,
+            path: from,
+            rename: { subtitle },
+            undecidedConflicts: undecidedNow,
+            ...(deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {}),
+          });
+          // 断った訳は次の手を添えて長いので、閉じるまで残す窓で（控え・形の版・校閲中など）
+          if (!outcome.ok) return void tell(outcome.message);
+          await deps.afterRename?.(from, outcome.newPath).catch(() => undefined);
+        } finally {
+          uncover();
         }
-        const outcome = await renameEpisodeWithLedgers({
-          store: deps.store,
-          root: deps.root,
-          path: from,
-          rename: { subtitle },
-          undecidedConflicts: undecidedNow,
-          ...(deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {}),
-        });
-        // 断った訳は次の手を添えて長いので、閉じるまで残す窓で（控え・形の版・校閲中など）
-        if (!outcome.ok) return tell(outcome.message);
-        await deps.afterRename?.(from, outcome.newPath).catch(() => undefined);
         if (!deps.stillHere()) return;
         // この話のほかの案は、もう押せない（名前は1つ）
         row?.querySelectorAll<HTMLButtonElement>("[data-rename-path]").forEach((other) => (other.disabled = true));

@@ -83,3 +83,27 @@ test("広い画面の左の一覧：開いている話は断り、ほかの話�
   expect(await readFakeFile(page, first)).toBe(FAKE_WORKS[first]);
   expect(await readFakeFile(page, TO)).toBe(FAKE_WORKS[FROM]);
 });
+
+test("名前を変え終わるまでは、一覧から同じ話を開けない（前の名前のまま開くと、打った字が保存できない）", async ({ page }) => {
+  await openWithWorks(page, "#/works", FAKE_WORKS);
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  const list = page.url();
+  await rename(page, FROM);
+  await page.locator("#dialogInput").fill("第3話 夜の霧笛");
+  // ［名前の変更］を押した直後に、指の下に在る物を押す
+  const under = await page.evaluate(async (path) => {
+    const box = document.querySelector(`.ep-list [data-episode="${path}"]`)!.getBoundingClientRect();
+    document.querySelector<HTMLElement>('[data-answer="yes"]')!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const hit = document.elementFromPoint(box.x + 40, box.y + box.height / 2) as HTMLElement;
+    hit.click();
+    return hit.closest(".dialog-backdrop")?.textContent;
+  }, FROM);
+  expect(under).toBe("名前を変更しています…");
+  await expect(page.locator(`.ep-list [data-episode="${TO}"]`)).toBeVisible();
+  expect(page.url()).toBe(list);
+  // 終わったら覆いは無く、新しい名前で開ける
+  await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
+  await page.locator(`.ep-list [data-episode="${TO}"]`).click();
+  await expect(page.locator("#msEditor")).toBeVisible();
+});

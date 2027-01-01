@@ -464,3 +464,49 @@ test("原稿の札 →［資料を開く］→［直す］で紹介を書き換�
   await expect(page.locator("#termSheet")).toContainText("岬で灯を守る姉");
   await expect(page.locator("#termSheet")).not.toContainText("灯台に住む姉");
 });
+
+test("資料を直す：［保存］を押してから書き終わるまでに打った字は、消えずに画面に残り、もう一度［保存］で入る", async ({ page }) => {
+  await openWithWorks(page, `#/materials/${encodeURIComponent("灯台守_確認用")}/character/char_001/edit`, MATERIALS);
+  const field = (key: string) => page.locator(`.edit-field[data-key="${key}"] .edit-input`);
+  await field("summary").fill("岬で灯を守る姉");
+  // 押したすぐあと（書いているさいちゅう）に、同じ欄とほかの欄へ打つ
+  await page.evaluate(() => {
+    const input = (key: string) => document.querySelector<HTMLInputElement>(`.edit-field[data-key="${key}"] .edit-input`)!;
+    const type = (key: string, text: string) => {
+      input(key).value += text;
+      input(key).dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    document.querySelector<HTMLButtonElement>("#editSave")!.click();
+    type("summary", "。手紙を待つ");
+    type("personality", "辛抱強い");
+  });
+  await expect(page.locator("#editProgress")).toContainText("保存しているあいだに打った字は、まだ保存していません");
+  await expect(page).toHaveURL(/char_001\/edit$/);
+  await expect(field("summary")).toHaveValue("岬で灯を守る姉。手紙を待つ");
+  await page.locator("#editSave").click();
+  await expect(page).toHaveURL(/char_001$/);
+  await expect(page.locator(".materials-detail")).toContainText("岬で灯を守る姉。手紙を待つ");
+  await expect(page.locator(".materials-detail")).toContainText("辛抱強い");
+});
+
+test("本文から読み直し：AI を替えて描き直しても、打った留意点が残る。反映を書いているあいだは、案の欄を直せない（T0084）", async ({ page }) => {
+  await setUpAi(page, SISTER_ANSWER);
+  await openSisterEnrich(page);
+  await page.locator("#enrichNotes").fill("灯の情報が混ざっています");
+  await page.locator("#enrichAi").click();
+  // AI を選び、つぎにモデルを選ぶ
+  await page.locator(".dialog [data-choice]").first().click();
+  await page.locator(".dialog [data-choice]", { hasText: "claude" }).first().click();
+  await expect(page.locator(".dialog")).toHaveCount(0);
+  await expect(page.locator("#enrichNotes")).toHaveValue("灯の情報が混ざっています");
+  await page.locator("#enrichRun").click();
+  await page.locator('[data-answer="yes"]').click();
+  await expect(page.locator(".enrich-row")).toHaveCount(2);
+  const locked = await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>("#enrichApply")!.click();
+    return Array.from(document.querySelectorAll<HTMLTextAreaElement>(".enrich-after"), (field) => field.disabled);
+  });
+  expect(locked.length).toBeGreaterThan(0);
+  expect(locked).not.toContain(false);
+  await expect(page).toHaveURL(/char_001$/);
+});

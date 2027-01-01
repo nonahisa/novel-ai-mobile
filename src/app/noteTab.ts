@@ -9,6 +9,7 @@ import { findWorkRoots } from "../platform/workScan";
 import { ICON_BACK, escapeHtml } from "./menuScreen";
 import { mergeNoteRows, noteIconOf, renderNoteBoard, type NoteRow } from "./noteBoard";
 import { foreshadowButton, keepWordButton, renderCompared, type TypoProposal } from "./typoProposals";
+import { withoutFixed } from "./fixedByHand";
 
 /**
  * **下のタブ［校正・メモ］**（2026-12-08 作者の答え「下のタブも［校正・メモ］に揃える」。母艦経由。引継ぎ書 279章）。
@@ -61,15 +62,17 @@ export async function collectNoteGroups(
     if (!root) continue;
     if (!markersOf.has(root)) markersOf.set(root, await readWorkMemoMarkers(store, root).catch(() => undefined));
     const markers = markersOf.get(root);
+    const text = await readTextFile(store, path).then((file) => file.text.replace(/\r\n?/g, "\n"), () => undefined);
     let memos: ReturnType<typeof parseMemos> = [];
-    if (markers) {
+    if (markers && text !== undefined) {
       try {
-        memos = parseMemos((await readTextFile(store, path)).text.replace(/\r\n?/g, "\n"), path, markers).filter((memo) => !memo.unclosed);
+        memos = parseMemos(text, path, markers).filter((memo) => !memo.unclosed);
       } catch {
         memos = [];
       }
     }
-    const rows = mergeNoteRows(memos, editorByPath.get(path) ?? [], aiByPath.get(path) ?? []);
+    const findings = aiByPath.get(path) ?? [];
+    const rows = mergeNoteRows(memos, editorByPath.get(path) ?? [], text === undefined ? findings : withoutFixed(findings, text));
     if (rows.length === 0 && path !== last?.path) continue;
     groups.push({ root, path, name: nameOf(path), rows, editorWork: editorRoots.has(root) });
   }

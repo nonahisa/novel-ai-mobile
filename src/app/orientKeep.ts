@@ -205,16 +205,21 @@ export function caretSide(el: HTMLElement, measure: KeepMeasure, half = false): 
   }
 }
 
+/** 自分の測り方を渡した欄（note の記事の面。`notePane.ts`） */
+const paneMeasures = new WeakMap<HTMLElement, KeepMeasure>();
+export const setPaneMeasure = (el: HTMLElement, measure: KeepMeasure): void => void paneMeasures.set(el, measure);
+export const hasPaneMeasure = (el: HTMLElement): boolean => paneMeasures.has(el);
+
 /** 欄の種類に合う測り方（左傍線は textarea の写し、右傍線は字の span）。どちらでもなければ undefined */
 export function keepMeasureOf(el: HTMLElement): KeepMeasure | undefined {
   if (el instanceof HTMLTextAreaElement) return textareaMeasure(el);
-  return el.querySelector("[data-i]") ? paneMeasure(el) : undefined;
+  return paneMeasures.get(el) ?? (el.querySelector("[data-i]") ? paneMeasure(el) : undefined);
 }
 
 /** 読んでいる所の測り方。左傍線は字そのものの四角で測る（印を挟まないので、並べるのは1回で済み、列の頭の字が前の列の終わりと取り違わない） */
 export function readingMeasureOf(el: HTMLElement): KeepMeasure | undefined {
   if (el instanceof HTMLTextAreaElement) return textareaGlyphMeasure(el);
-  return el.querySelector("[data-i]") ? paneMeasure(el) : undefined;
+  return paneMeasures.get(el) ?? (el.querySelector("[data-i]") ? paneMeasure(el) : undefined);
 }
 
 /**

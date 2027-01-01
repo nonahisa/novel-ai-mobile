@@ -55,6 +55,7 @@ import { AMBIGUOUS_AI_REASON, CONFIG_UNREADABLE_REASON, SAME_LINE_OVERLAP_REASON
 import { reviewLockNoticeFor } from "../platform/reviewLockGate";
 import { DEVICE_KEYBOARD_KEY, usesOwnKeyboard, wantsOwnKeyboard } from "./kanaKeys";
 import { keyboardConversion, workUidOf } from "./keyboardConversion";
+import { mountNotePane } from "./notePane";
 import { isNoteArticle } from "../platform/noteArticle";
 import { mountOwnKeyboard } from "./ownKeyboard";
 import { mountOwnKeyboardPane } from "./ownKeyboardPane";
@@ -72,7 +73,7 @@ import type { TermFinder } from "./editContextPane";
 import { traceTouch, wantsIosTextareaFixes, watchTextareaLongPress } from "./textareaLongPress";
 import { watchOwnCaret } from "./textareaCaret";
 import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from "./verticalInputCheck";
-import { caretSide, holdView, keepMeasureOf, paneMeasure, readingMeasureOf, readReadingAnchor, showKeepAnchor, switchKeeping, textareaMeasure, type KeepAnchor } from "./orientKeep";
+import { hasPaneMeasure, caretSide, holdView, keepMeasureOf, paneMeasure, readingMeasureOf, readReadingAnchor, showKeepAnchor, switchKeeping, textareaMeasure, type KeepAnchor } from "./orientKeep";
 import { watchCaretTrace } from "./caretTrace";
 import { createCaretFollow } from "./caretFollow";
 import { createBackdropPainter } from "./leftTcy";
@@ -935,6 +936,7 @@ export function mountEpisodeScreen(
   let autoHorizontal = false;
   /** note の記事（`noteArticle.ts`）。いつも横書きで、向きの押し口を出さない。作者の選びは書き換えない */
   let noteArticle = false;
+  let noteMarkers: Awaited<ReturnType<typeof readWorkMemoMarkers>> | undefined;
   const shownOrientation = (): WritingOrientation => (autoHorizontal || noteArticle ? "horizontal" : orientation);
   // 幅が 600dp 以上（中・広い段）なら、左に話の一覧（`#msSide`。中身は呼ぶ側が入れる）。段は CSS だけで切り替え、
   // 原稿の欄は作り直さない（回転や分割画面で、書きかけ・カーソル・変換中の字を保つ。設計書 4.3・4.5）
@@ -1653,7 +1655,7 @@ export function mountEpisodeScreen(
       if (!el) return trace?.skipped("欄なし");
       // 焦点が無くても見せる：板を開け閉めするボタンを押すと焦点が外れ、そのあと欄の幅と高さが変わって、カーソルの所を
       // 見失った（2026-12-20 Mac の 0.9.43。［提案］を押すと表示が終わりまで飛んだ）。右の欄は、カーソルの印があるときだけ測れる
-      if (!(el instanceof HTMLTextAreaElement) && !el.querySelector(".caret")) return trace?.skipped("カーソルの印なし");
+      if (!(el instanceof HTMLTextAreaElement) && !hasPaneMeasure(el) && !el.querySelector(".caret")) return trace?.skipped("カーソルの印なし");
       const measure = keepMeasureOf(el);
       if (!measure) return trace?.skipped("測れない");
       trace?.keeping();
@@ -2457,6 +2459,7 @@ export function mountEpisodeScreen(
     lockBanner.hidden = reviewLock === undefined;
     const [result, note] = await Promise.all([openEpisode(store, path, sessionOptions()), options.workRoot ? isNoteArticle(store, options.workRoot, path) : false]);
     noteArticle = note;
+    if (note && options.workRoot) noteMarkers = await readWorkMemoMarkers(store, options.workRoot).catch(() => undefined);
     toggle.hidden = note;
     if (destroyed || !options.stillHere()) {
       if (result.ok) result.session.dispose();
@@ -2511,6 +2514,16 @@ export function mountEpisodeScreen(
       : undefined;
   /** 打つ欄を作る（見たまま・自前のキーボード・右の線・ふつうの欄） */
   const mountPane = (): WritingPane =>
+    // note の記事は、見出しや太字の見た目のまま書く（T0104。［左］［右］の傍線の設定は使わない）。試しの自前のキーボードだけは、いままでの欄で受ける
+    noteArticle && !usesOwnKeyboard(globalThis.localStorage)
+      ? mountNotePane(host, {
+          onChange: onEdit,
+          onHistoryKey: (which) => void runTool(which, pane!),
+          onNotice: (message) => options.toast(message),
+          mode: notationModeFor(path),
+          ...(noteMarkers ? { markers: noteMarkers } : {}),
+        })
+      :
     wantsSeeingPane(globalThis.localStorage)
       ? mountSeeingPane(host, shownOrientation(), {
           onChange: onEdit,

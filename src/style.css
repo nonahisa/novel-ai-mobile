@@ -2971,6 +2971,97 @@ html:has(.pull-zone) body {
   cursor: default;
 }
 
+/*
+  note の記事の面（`notePane.ts`。記録 425章）。記号は消さずに、幅0・絵なしの字だけを持つフォントで描いて隠す
+  （作り方は `docs/試作/noteの隠す記号の試し/`）。文の中の記号は * と ~ だけ：変換中の数字などが記号の隣に入っても見えるように
+*/
+@font-face {
+  font-family: "NoteHideHead";
+  font-display: block;
+  src: url("data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMlPrgOwAAACsAAAAYGNtYXAC3zMxAAABDAAAAMxnbHlmAAAAAAAAAdgAAAAEaGVhZF8TQOUAAAHcAAAANmhoZWEDIf9PAAACFAAAACRobXR4AAAAAAAAAjgAAABYbG9jYQAAAAAAAAKQAAAALm1heHAAFwACAAACwAAAACBuYW1lAekR4gAAAuAAAABGcG9zdAADAAAAAAMoAAAAIAADAAABkAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABOT05FAEAACTAAAyD/OAAAAyAAyAAAAAEAAAAAAAAAAAAAACAAAAAAAAEAAwABAAAADAAEAMAAAAAsACAABAAMAAkAIAAjACkAKgArAC0ALgAwADEAMgAzADQANQA2ADcAOAA5AD4AfjAA//8AAAAJACAAIwApACoAKwAtAC4AMAAxADIAMwA0ADUANgA3ADgAOQA+AH4wAP////j/4v/g/9v/2//b/9r/2v/Z/9n/2f/Z/9n/2f/Z/9n/2f/Z/9X/ltAVAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAAAAABfDzz1AAAD6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAgAAAAAAAAABAAADIP84AAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAFgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAABYAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAQANgADAAEECQABABAAAAADAAEECQACABAAAAADAAEECQAEABAAAAADAAEECQAGABAAAABOAG8AdABlAEgAaQBkAGUAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") format("truetype");
+}
+@font-face {
+  font-family: "NoteHideMark";
+  font-display: block;
+  unicode-range: U+2A, U+7E;
+  src: url("data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMlPrgOwAAACsAAAAYGNtYXAC3zMxAAABDAAAAMxnbHlmAAAAAAAAAdgAAAAEaGVhZF8TQOUAAAHcAAAANmhoZWEDIf9PAAACFAAAACRobXR4AAAAAAAAAjgAAABYbG9jYQAAAAAAAAKQAAAALm1heHAAFwACAAACwAAAACBuYW1lAekR4gAAAuAAAABGcG9zdAADAAAAAAMoAAAAIAADAAABkAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABOT05FAEAACTAAAyD/OAAAAyAAyAAAAAEAAAAAAAAAAAAAACAAAAAAAAEAAwABAAAADAAEAMAAAAAsACAABAAMAAkAIAAjACkAKgArAC0ALgAwADEAMgAzADQANQA2ADcAOAA5AD4AfjAA//8AAAAJACAAIwApACoAKwAtAC4AMAAxADIAMwA0ADUANgA3ADgAOQA+AH4wAP////j/4v/g/9v/2//b/9r/2v/Z/9n/2f/Z/9n/2f/Z/9n/2f/Z/9X/ltAVAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAAAAABfDzz1AAAD6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAgAAAAAAAAABAAADIP84AAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAFgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAABYAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAQANgADAAEECQABABAAAAADAAEECQACABAAAAADAAEECQAEABAAAAADAAEECQAGABAAAABOAG8AdABlAEgAaQBkAGUAAAADAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA") format("truetype");
+}
+.ms-note {
+  padding: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ms-note .nmk {
+  font-family: "NoteHideMark", var(--font-body);
+  font-weight: 400;
+}
+.ms-note .nl > .nmk:first-child {
+  font-family: "NoteHideHead", var(--font-body);
+  tab-size: 0;
+}
+.ms-note .nl-text > .nmk:first-child {
+  font-family: "NoteHideMark", var(--font-body);
+}
+.ms-note .nb {
+  font-weight: 700;
+}
+.ms-note .ns {
+  text-decoration: line-through;
+}
+.ms-note .nl-gap {
+  line-height: 0.8;
+}
+.ms-note .nl-h2 {
+  font-size: 1.35em;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.ms-note .nl-h3 {
+  font-size: 1.15em;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.ms-note .nl-quote {
+  padding-left: 0.8em;
+  border-left: 3px solid var(--line);
+  color: color-mix(in srgb, var(--ink) 80%, transparent);
+}
+.ms-note .nl-bullet,
+.ms-note .nl-num,
+.ms-note .nl-cont {
+  position: relative;
+  padding-left: calc(1.3em * (var(--depth, 0) + 1));
+}
+.ms-note .nl-innum {
+  padding-left: calc(1.3em * var(--depth, 0) + 1.9em);
+}
+.ms-note .nl-bullet::before {
+  content: "・";
+  position: absolute;
+  left: calc(1.3em * var(--depth, 0));
+}
+.ms-note .nl-num::before {
+  content: attr(data-num);
+  position: absolute;
+  left: calc(1.3em * var(--depth, 0));
+}
+.ms-note .nl-raw,
+.ms-note .nl-fence,
+.ms-note .nl-code,
+.ms-note .nl-memo,
+.ms-note .nl-rule,
+.ms-note .nl-toc {
+  font-size: 0.86em;
+  color: color-mix(in srgb, var(--ink) 62%, transparent);
+}
+.ms-note .nl-code {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+}
+.ms-note .nl-rule {
+  background: linear-gradient(var(--line), var(--line)) right center / calc(100% - 3em) 1px no-repeat;
+}
+
 /* 編集者メニュー（設計書 13.3。［作品］の一覧の上。本体の5.6.6の並び） */
 .editor-menu {
   margin: 0 0 16px;

@@ -34,6 +34,9 @@ export interface NotePaneDeps {
 
 type Sel = { start: number; end: number };
 
+/** 変換を終わらせたあと、同じ字がもう1度届いたら捨てる時間 */
+const LATE_MS = 1500;
+
 /** `next` が、`text` のどこかに `data` がもう1度だけ入った形か（変換の字が2重に届いた） */
 export function isDoubled(text: string, next: string, data: string): boolean {
   if (data === "" || next.length !== text.length + data.length) return false;
@@ -91,6 +94,8 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
   let pressed: { text: string; data: string; caret: number } | undefined;
   /** 道具のために変換を終わらせ、欄を外しているあいだ：終わらせた字（遅れてもう1度届いたら入れない） */
   let sealed = "";
+  /** その守りの終わり（1度捨てたら・この時刻を過ぎたら、同じ字でも打った字として受ける） */
+  let sealedUntil = 0;
   let lastSel: Sel = { start: 0, end: 0 };
   /** 打つ前の本文と選び */
   let base: { text: string; sel: Sel } | undefined;
@@ -284,6 +289,8 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
     const edit = plain ? null : noteRules.noteRangeEdit(current, sel.start, sel.end, insert === "" ? null : insert, noteMemo, deps.mode);
     put(edit ?? { text: current.slice(0, sel.start) + insert + current.slice(sel.end), start: sel.start + insert.length, end: sel.start + insert.length });
   };
+  /** いま在る、ボタンで入れた中身の無い対の真ん中 */
+  const pending = (): number | undefined => (emptyPair !== undefined && emptyPairAt(current, emptyPair) ? emptyPair : undefined);
   /** 中身の無い対を片づけた本文（カーソルは、対のあった所） */
   const dropEmptyPair = (): boolean => {
     const at = emptyPair;
@@ -297,7 +304,8 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
   const readBack = (data?: string) => {
     let next = readNoteDom(element);
     // 道具のために変換を終わらせたあと、同じ字が遅れてもう1度届いた：入れない。違う字なら、消さずに受ける
-    if (parted() && isDoubled(current, next, sealed)) {
+    if (parted() && performance.now() < sealedUntil && isDoubled(current, next, sealed)) {
+      sealedUntil = 0;
       const keep = lastSel;
       composing = false;
       committing = false;
@@ -524,7 +532,9 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       committing = false;
       base = undefined;
       plain = false;
-      emptyPair = edit.selStart === edit.selEnd && emptyPairAt(edit.text, edit.selStart) ? edit.selStart : undefined;
+      // ボタンが入れた所だけ（在ったまま行の書式などを足したときは続ける）。字の形だけで見ると、作者の書いた `****` を消してしまう
+      const ours = edit.emptyPair === true || (pending() !== undefined && pending() === pane.selection().start);
+      emptyPair = ours && edit.selStart === edit.selEnd && emptyPairAt(edit.text, edit.selStart) ? edit.selStart : undefined;
       render(edit.text);
       left = edit.leftFrom === undefined ? undefined : { text: edit.text, from: edit.leftFrom, to: edit.selStart };
       const back = had && !(was && deps.keepBlurred);
@@ -576,7 +586,11 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
         lastSel = { start: Math.min(caret, current.length), end: Math.min(caret, current.length) };
       }
       sealed = press.data;
+      sealedUntil = performance.now() + LATE_MS;
     },
+    emptyPair: pending,
+    /** ファイルと控えへ渡す本文：中身の無い対（`****`）は、打ち始めるまで書かない（閉じられても原稿に残さない） */
+    stored: (text: string): string => (emptyPair !== undefined && emptyPairAt(text, emptyPair) ? text.slice(0, emptyPair - 2) + text.slice(emptyPair + 2) : text),
     refocus() {
       const { start, end } = lastSel;
       if (focused()) element.blur();

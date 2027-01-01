@@ -62,7 +62,8 @@ test("ふつうの道具（Python の zipfile）でも、壊れておらず、�
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+  // 混んだ CI の機械では、Python が立ち上がるまでに5秒を越えることがある
+}, 60_000);
 test("1つでも読めなければ投げる。名前は題と日時", async () => {
   const store = work();
   const readFile = store.readFile.bind(store);

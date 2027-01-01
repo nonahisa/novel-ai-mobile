@@ -67,6 +67,23 @@ export async function readRepoTarget(fs: GitFs, dir: string): Promise<RepoTarget
   }
 }
 
+/** いま受信・送信しているリポジトリ（どの画面から始めた物も。離れたあとも済むまで数える） */
+const syncing = new Map<string, number>();
+export const isSyncing = (root: string): boolean => syncing.has(root.split("/")[0]!);
+async function counted<T>(root: string, work: () => Promise<T>): Promise<T> {
+  const repo = root.split("/")[0]!;
+  syncing.set(repo, (syncing.get(repo) ?? 0) + 1);
+  try {
+    return await work();
+  } finally {
+    const left = syncing.get(repo)! - 1;
+    if (left > 0) syncing.set(repo, left);
+    else syncing.delete(repo);
+  }
+}
+export const fetchWork: typeof fetchWorkNow = (deps) => counted(deps.root, () => fetchWorkNow(deps));
+export const sendWork: typeof sendWorkNow = (deps) => counted(deps.root, () => sendWorkNow(deps));
+
 export type SyncOutcome =
   | { kind: "pushed"; adopted: boolean }
   | { kind: "nothing_to_push" }
@@ -173,7 +190,7 @@ export interface SyncDeps {
 }
 
 /** 取ってくる。競合が無ければ取り込む */
-export async function fetchWork(
+async function fetchWorkNow(
   deps: SyncDeps & {
     store: FileStore;
     /** 置き場（`FileStore`）の側のリポジトリの道。省けばリポジトリの名前 */
@@ -342,7 +359,7 @@ export function githubIdentity(login: string, id?: number): CommitIdentity {
 }
 
 /** 送る。書庫の中の作品は、その作品のフォルダーの中だけ */
-export async function sendWork(
+async function sendWorkNow(
   deps: SyncDeps & {
     author: CommitIdentity;
     message: string;

@@ -94,7 +94,7 @@ import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from ".
 import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
-import type { ConflictChoice, ConflictMaterial } from "../platform/syncConflict";
+import { hasIncoming, type ConflictChoice, type ConflictMaterial } from "../platform/syncConflict";
 import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser, writeGithubUser, type GithubUser } from "./githubScreen";
 import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
@@ -146,6 +146,7 @@ import {
   readRepoTarget,
   sendWork,
   type SyncOutcome,
+  isSyncing,
 } from "../platform/workSyncRun";
 import { REMOTE_QUESTIONS, REMOTE_QUESTION_BUTTONS, type RewoundKind } from "../platform/rewoundRemote";
 import { listDeleted, planRestore, restoreDeleted, restoredText } from "../platform/restoreDeleted";
@@ -1298,6 +1299,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
                 roots: { settings: (await readWorkLayout(store, repairRoot)).settings, aiwriter: `${repairRoot}/${AIWRITER_DIR}` },
                 device: await readDeviceId((await DeviceSettings.load(capacitorPreferencesBackend)).settings),
                 undecidedConflicts: () => undecidedConflictPaths(store, repairRoot),
+                incoming: async () => store instanceof CapacitorFileStore && (await hasIncoming(createGitFs(new CapacitorGitFsBackend()), workRepo(repairRoot).dir)),
+                syncing: () => isSyncing(repairRoot),
                 ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
               };
             },

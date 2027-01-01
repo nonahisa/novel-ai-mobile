@@ -102,6 +102,28 @@ test("作った日が無ければ、先に作ったほうを訊く。選んだ�
   await expect(page.locator(".same-id-ids span").nth(1)).toHaveText("char_013 → char_021");
 });
 
+test("番号で開いた資料のほうに新しい番号が付いても、直したあとはその資料へ移る。書いているあいだに［←］を押しても、済んでからそこへ移る", async ({ page }) => {
+  // 一覧で使われている渡し守（道は char_013）のほうが、あとから作ってある
+  await openWithWorks(page, `#/materials/${encodeURIComponent(WORK)}/character/char_013`, {
+    ...FAKE_WORKS,
+    [FERRY]: person("char_013", "渡し守", { createdAt: "2026-12-25T03:00:00.000Z" }),
+    [BELL]: person("char_013", "鐘つき", { createdAt: "2026-12-22T03:00:00.000Z" }),
+  });
+  await expect(page.locator(".materials-detail h2")).toHaveText("渡し守");
+  await page.locator("#materialSameId").click();
+  await page.locator("#sameIdDifferent").click();
+  await expect(page.locator(".same-id-ask")).toHaveText("この番号を指す記録はありません");
+  await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>("#sameIdRun")!.click();
+    document.querySelector<HTMLButtonElement>(".appbar-back")!.click();
+  });
+  await expect(page).toHaveURL(/char_014$/);
+  await expect(page.locator(".materials-detail h2")).toHaveText("渡し守");
+  await expect(page.locator(".same-id-notice")).toBeVisible();
+  await pressBack(page);
+  await expect(page.locator(".materials-row").first()).toBeVisible();
+});
+
 test("読めないファイルに同じ番号が在れば、訳を出して止まる", async ({ page }) => {
   await open(page, { ...FILES, [VOICES]: "{ char_013 こわれている" });
   await expect(page.locator(".same-id-ask")).toContainText("読めないファイルに同じ番号が書いてあります（voices.json）");
@@ -125,6 +147,7 @@ for (const own of [true, false]) {
     if (!own) return;
     await expect(page.locator(".enrich-note").first()).toHaveText("番号の重なりの修正が、途中で止まっています。");
     await page.locator("#materialSameId").click();
+    await expect(page.locator(".same-id-lead")).toHaveText("前に途中で止まった分の続きです。");
     // 前に「別」と答えてあるので、記録を選ぶ所から
     await page.locator(".same-id-ref", { hasText: "呼称の相手" }).getByRole("button", { name: "鐘つき" }).click();
     await page.locator(".same-id-ref", { hasText: "能力の使い手" }).getByRole("button", { name: "渡し守" }).click();

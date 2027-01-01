@@ -7,7 +7,7 @@ import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
 import { rescueLostFiles } from "../src/platform/rescueLost";
 import { planOf, runSameIdRepair, startSameIdRepair } from "../src/platform/sameIdRepair";
 import { readSameIdSnapshot } from "../src/platform/sameIdStore";
-import { planIncoming } from "../src/platform/syncConflict";
+import { hasIncoming, planIncoming } from "../src/platform/syncConflict";
 import { createTouchedRecorder, readTouched } from "../src/platform/touchedPaths";
 import { collectChanges, pushWork } from "../src/platform/workPush";
 import { FakeGitHub, author } from "./support/fakeGitHub";
@@ -57,7 +57,7 @@ async function setup() {
     await recorder.deleted(path);
   };
   const roots = { settings: `${REPO}/設定`, aiwriter: `${REPO}/.aiwriter` };
-  const deps = { store, roots, device: "スマホ", undecidedConflicts: async () => [], beforeWrite: createTouchedRecorder(fs) };
+  const deps = { store, roots, device: "スマホ", undecidedConflicts: async () => [], incoming: () => hasIncoming(fs, DIR), syncing: () => false, beforeWrite: createTouchedRecorder(fs) };
   const repair = async () => {
     const start = await startSameIdRepair(deps, "character", "char_013");
     if (start.kind !== "ready") throw new Error(start.kind);
@@ -107,7 +107,23 @@ test("送る前に、あちらが古い番号の鐘つきを書き足してい�
   await repair();
   const commit = await gh.commitFiles({ [BELL]: START[BELL]!.replace("寺の若い僧", "寺の若い僧。足が速い") });
   expect((await push()).kind).toBe("behind");
-  // 取ってきたことにする（あちらの物を手元へ写す）
+  await bring(gh, fs, commit);
+  const plan = await planIncoming({ fs, dir: DIR });
+  expect(plan.undecided.map((entry) => entry.path)).toEqual([BELL]);
+  // 直した分は、選ぶまで端末にそのまま在る
+  expect(findDuplicateIds((await readSameIdSnapshot(store, roots)).files)).toEqual([]);
+});
+
+test("ほかで先に直した版を取ってきてあるのに、まだ取り込んでいなければ、直さない（同じ資料が違う番号で2件にならない）", async () => {
+  const { gh, fs, store, repair } = await setup();
+  const commit = await gh.commitFiles({ [BELL]: null, "設定/characters/char_022_鐘つき.json": START[BELL]!.replace("char_013", "char_022") });
+  await bring(gh, fs, commit);
+  await expect(repair()).rejects.toThrow("stopped");
+  expect((await store.listFiles(`${REPO}/設定/characters`)).sort()).toEqual([FERRY, BELL, TOJI].map((path) => path.split("/").pop()!).sort());
+});
+
+/** 取ってきたことにする（あちらの物を手元へ写し、`refs/remotes` を進める。取り込みはしない） */
+async function bring(gh: FakeGitHub, fs: ReturnType<typeof createGitFs>, commit: string): Promise<void> {
   const copyTree = async (oid: string): Promise<void> => {
     const { tree } = await git.readTree({ fs: gh.fs, dir: gh.dir, oid });
     for (const entry of tree) {
@@ -120,8 +136,4 @@ test("送る前に、あちらが古い番号の鐘つきを書き足してい�
   await copyTree(body.tree);
   await git.writeCommit({ fs, dir: DIR, commit: body });
   await git.writeRef({ fs, dir: DIR, ref: "refs/remotes/origin/main", value: commit, force: true });
-  const plan = await planIncoming({ fs, dir: DIR });
-  expect(plan.undecided.map((entry) => entry.path)).toEqual([BELL]);
-  // 直した分は、選ぶまで端末にそのまま在る
-  expect(findDuplicateIds((await readSameIdSnapshot(store, roots)).files)).toEqual([]);
-});
+}

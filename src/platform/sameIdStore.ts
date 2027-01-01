@@ -322,8 +322,16 @@ export async function applySameIdPlan(store: FileStore, snapshot: SameIdSnapshot
       }
       await assertContent(source, original(change.from), "古いファイル");
       recoveryPaths.push(await keepCopy(source, original(change.from)));
-      undo.push({ kind: "retired", target: source, original: original(change.from) });
-      await store.deleteFile(source, { expectedHash: hashBytes(original(change.from)) });
+      const step: Undo = { kind: "retired", target: source, original: original(change.from) };
+      undo.push(step);
+      try {
+        await store.deleteFile(source, { expectedHash: hashBytes(original(change.from)) });
+      } catch (error) {
+        if (await readIfExists(store, source)) throw error;
+        // もう無い：同期が先に消したか、消せたのに返事が来なかった。片づいたのと同じなので、戻して作り直さない
+        undo.splice(undo.indexOf(step), 1);
+        if (change.kind === "move") await assertContent(at(change.to), expected(change.to), "新しいファイル");
+      }
     }
   } catch (error) {
     if (await sourceVanished(store, placed, undo)) {

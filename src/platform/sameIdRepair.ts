@@ -2,6 +2,7 @@ import {
   filesBlockingRepair,
   findDuplicateIds,
   findIdReferences,
+  groupKey,
   memberByRecordedName,
   parseRepairNote,
   planDuplicateIdRepair,
@@ -41,6 +42,10 @@ export interface SameIdDeps {
   device: string;
   /** 競合したまま選んでいないファイル（置き場の根から）。調べられなければ投げる */
   undecidedConflicts: () => Promise<readonly string[]>;
+  /** 取ってきたのに、まだ取り込んでいない版が在るか（`hasIncoming`）。調べられなければ投げる */
+  incoming: () => Promise<boolean>;
+  /** この作品をいま受信・送信しているか */
+  syncing: () => boolean;
   beforeWrite?: (path: string) => Promise<void>;
 }
 
@@ -69,12 +74,12 @@ export async function startSameIdRepair(deps: SameIdDeps, kind: string, id: stri
   const text = repairNoteText(snapshot);
   const note = text === undefined ? undefined : parseRepairNote(text);
   if (text !== undefined) {
-    const stopped = (reason: string): SameIdStart => ({
+    const halted = (reason: string): SameIdStart => ({
       kind: "stopped",
       message: `前の「${SAME_ID_REPAIR_LABEL}」が途中で止まっていて、続きができません。${reason}設定資料は変えていません。`,
       restart: snapshot,
     });
-    if (!note) return stopped("控えが読めないためです。");
+    if (!note) return halted("控えが読めないためです。");
     const resumed = resumeNotedRepair(snapshot.files, found, note);
     if (note.device !== deps.device) {
       // 重なりも、直しの残りも無ければ、片づけるのはそちらの端末に任せる
@@ -85,17 +90,17 @@ export async function startSameIdRepair(deps: SameIdDeps, kind: string, id: stri
         restart: snapshot,
       };
     }
-    if (resumed.mismatched.length > 0) return stopped(`止まったあとにファイルが変わったためです（${resumed.mismatched.join("、")}）。`);
+    if (resumed.mismatched.length > 0) return halted(`止まったあとにファイルが変わったためです（${resumed.mismatched.join("、")}）。`);
     groups = resumed.groups;
     pending = resumed.pending;
   }
 
   const is = (group: DuplicateIdGroup, noted: NotedGroup): boolean => group.kind.directory === noted.directory && group.id === noted.id;
-  const unfinished = groups.find((group) => pending.some((noted) => is(group, noted)));
-  const group =
-    unfinished ??
-    groups.find((one) => KIND_OF_DIRECTORY[one.kind.directory] === kind && (one.id === id || one.members.some((member) => member.fileName === id)));
-  if (!group || (pending.length > 0 && !unfinished)) {
+  const stopped = groups.filter((group) => pending.some((noted) => is(group, noted)));
+  const asked = groups.find((one) => KIND_OF_DIRECTORY[one.kind.directory] === kind && (one.id === id || one.members.some((member) => member.fileName === id)));
+  const unfinished = stopped.find((one) => one === asked) ?? stopped.find((one) => !setAside.has(asideKey(deps, one)));
+  const group = unfinished ?? asked;
+  if (!group || pending.some((noted) => !groups.some((one) => is(one, noted)))) {
     const unreadable = unreadableDuplicates(snapshot.files, note);
     if (unreadable.length > 0) return { kind: "stopped", message: `番号の重なりを確かめられません。読めないファイルがあります（${unreadable.join("、")}）。先にパソコンでそのファイルを直してください。` };
     if (note && pending.length === 0) await clearRepairNote(deps.store, snapshot);
@@ -105,21 +110,32 @@ export async function startSameIdRepair(deps: SameIdDeps, kind: string, id: stri
   if (blocked.length > 0) {
     return { kind: "stopped", message: `番号の重なりを直せません。読めないファイルに同じ番号が書いてあります（${blocked.map(baseName).join("、")}）。先にパソコンでそのファイルを直してください。` };
   }
-  const conflict = await conflictMessage(deps);
-  if (conflict) return { kind: "stopped", message: conflict };
+  const busy = await syncMessage(deps);
+  if (busy) return { kind: "stopped", message: busy };
   return { kind: "ready", snapshot, group, resumed: unfinished !== undefined, carried: pending.filter((noted) => !is(group, noted)) };
 }
 
-/** 選んでいない競合が設定資料に残っていれば、その訳。選ぶと中身が替わるので、先に済ませてもらう */
-async function conflictMessage(deps: SameIdDeps): Promise<string | undefined> {
+/** 途中で止まった直しのうち、続きの問いに「同じ」と答えた組。ほかの番号を直せるよう、起こしているあいだは先に出さない（控えは残す） */
+const setAside = new Set<string>();
+const asideKey = (deps: SameIdDeps, group: DuplicateIdGroup): string => `${deps.roots.settings}#${groupKey(group)}`;
+export const setStoppedAside = (deps: SameIdDeps, one: SameIdCase): void => void (one.resumed && setAside.add(asideKey(deps, one.group)));
+
+/**
+ * 同期が片づいていなければ、その訳。**取ってきて、まだ取り込んでいない版が在るあいだは直さない**：ほかの端末の直しが入っていると、
+ * 同じ資料が違う番号で2件になり、番号は重ならないので、あとから見つけられない
+ */
+async function syncMessage(deps: SameIdDeps): Promise<string | undefined> {
+  if (deps.syncing()) return "この作品はいま同期しています。済んでから、もう一度押してください。";
   let paths: readonly string[];
+  let incoming: boolean;
   try {
     paths = await deps.undecidedConflicts();
+    incoming = await deps.incoming();
   } catch {
-    return "同期の競合が残っていないかを調べられなかったので、直していません。もう一度押してください。";
+    return "受け取っていない内容や競合が残っていないかを調べられなかったので、直していません。もう一度押してください。";
   }
   const inside = paths.map((path) => path.normalize("NFC")).filter((path) => [deps.roots.settings, deps.roots.aiwriter].some((root) => path.startsWith(`${root.normalize("NFC")}/`)));
-  if (inside.length === 0) return undefined;
+  if (inside.length === 0) return incoming ? "GitHub に、まだこの端末に取り込んでいない内容があります。同期の画面の［GitHub から受信］を先に済ませてください。" : undefined;
   return `設定資料に、同期の競合が残っています（${inside.map(baseName).join("、")}）。同期の画面で先に選んでください。`;
 }
 
@@ -164,14 +180,16 @@ export function referenceCards(one: SameIdCase): { cards: ReferenceCard[]; each:
 }
 
 /** 番号がどう替わるか（答えがそろう前に見せる） */
-export function renumberingOf(one: SameIdCase, keep: string): { name: string; id: string; newId: string | undefined }[] {
+export function renumberingOf(one: SameIdCase, keep: string): { path: string; id: string; newId: string | undefined }[] {
   const plan = planOf(one, keep, new Map(findIdReferences(one.snapshot.files, one.group).map((reference) => [reference.key, keep])));
-  return one.group.members.map((member) => ({ name: member.name, id: one.group.id, newId: plan.renumbered.find((record) => record.from === member.path)?.newId }));
+  return one.group.members.map((member) => ({ path: member.path, id: one.group.id, newId: plan.renumbered.find((record) => record.from === member.path)?.newId }));
 }
 
 /** 書き換えの計画。答えの足りない記録が1つでもあれば投げる */
 export function planOf(one: SameIdCase, keep: string, answers: ReadonlyMap<string, string>): DuplicateIdPlan {
-  return planDuplicateIdRepair(one.snapshot.files, [{ group: one.group, keep, references: answers }]);
+  // 手を付けない控えの組が取ってある番号を、こちらで使わない（空いた番号は、ファイルの名前にある番号も「在る」に数える）
+  const reserved = one.carried.flatMap((noted) => noted.moves.map((move) => ({ path: `settings/${noted.directory}/${move.newId}_取り置き.json`, text: "" })));
+  return planDuplicateIdRepair([...one.snapshot.files, ...reserved], [{ group: one.group, keep, references: answers }]);
 }
 
 /** 直しているさいちゅうの作品（設定フォルダー）。二重に走らせない */
@@ -183,8 +201,8 @@ export async function runSameIdRepair(deps: SameIdDeps, one: SameIdCase, plan: D
   if (writing.has(key)) throw new SameIdRepairError("いま直しています。", true);
   writing.add(key);
   try {
-    const conflict = await conflictMessage(deps);
-    if (conflict) throw new SameIdRepairError(conflict, true);
+    const busy = await syncMessage(deps);
+    if (busy) throw new SameIdRepairError(busy, true);
     await applySameIdPlan(deps.store, one.snapshot, { plan, device: deps.device, carried: one.carried, ...(deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {}) });
   } finally {
     writing.delete(key);

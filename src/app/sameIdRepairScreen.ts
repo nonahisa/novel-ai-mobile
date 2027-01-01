@@ -1,5 +1,5 @@
 import { firstMadeMember, likelySameRecord, sameNameElsewhere, type DuplicateIdMember } from "../shared";
-import { KIND_OF_DIRECTORY, SAME_ID_REPAIR_LABEL, planOf, referenceCards, renumberingOf, repairFailureText, restartSameIdRepair, runSameIdRepair, startSameIdRepair, type ReferenceCard, type SameIdCase, type SameIdDeps, type SameIdStart } from "../platform/sameIdRepair";
+import { KIND_OF_DIRECTORY, SAME_ID_REPAIR_LABEL, planOf, referenceCards, renumberingOf, repairFailureText, restartSameIdRepair, runSameIdRepair, setStoppedAside, startSameIdRepair, type ReferenceCard, type SameIdCase, type SameIdDeps, type SameIdStart } from "../platform/sameIdRepair";
 import { baseName } from "../platform/sameIdStore";
 import { chooseFrom } from "./dialog";
 import { escapeHtml, renderAppBar } from "./menuScreen";
@@ -29,6 +29,10 @@ export interface SameIdScreenDeps {
   onError?: (error: unknown) => void;
 }
 
+const RESUMED = "前に途中で止まった分の続きです。";
+
+const byFileName = (members: readonly DuplicateIdMember[]): DuplicateIdMember[] => [...members].sort((left, right) => (baseName(left.path) < baseName(right.path) ? -1 : 1));
+
 const dateOf = (time: number): string => {
   const date = new Date(time);
   return `${date.getFullYear() === new Date().getFullYear() ? "" : `${date.getFullYear()}年`}${date.getMonth() + 1}月${date.getDate()}日`;
@@ -56,6 +60,10 @@ function memberCard(one: SameIdCase, member: DuplicateIdMember): string {
   );
 }
 
+/** 名前が同じ2件は、ファイルの名前も添える（名前だけでは選べない） */
+const nameOf = (one: SameIdCase, member: DuplicateIdMember): string =>
+  one.group.members.some((other) => other !== member && other.name === member.name) ? `${member.name}（${member.fileName}）` : member.name;
+
 /** 先に作ったほうを選ぶ窓の1行 */
 const memberLine = (member: DuplicateIdMember): string => `${member.name}（${[member.firstChapter === null ? "" : `第${member.firstChapter}話から`, member.fileName].filter(Boolean).join("・")}）`;
 
@@ -66,7 +74,7 @@ export function renderReferenceCard(one: SameIdCase, card: ReferenceCard, index:
   return (
     `<section class="same-id-ref" data-card="${index}"><h2>${owners ? `「${escapeHtml(owners)}」の` : ""}${escapeHtml(card.label)}${count > 1 ? `（${count}件）` : ""}</h2><p>${escapeHtml(where)}</p>` +
     `<div class="same-id-pair" role="group" aria-label="どちらのことか">${one.group.members
-      .map((member) => `<button type="button" data-member="${escapeHtml(member.path)}" aria-pressed="${member.path === chosen}">${escapeHtml(member.name)}</button>`)
+      .map((member) => `<button type="button" data-member="${escapeHtml(member.path)}" aria-pressed="${member.path === chosen}">${escapeHtml(nameOf(one, member))}</button>`)
       .join("")}</div>` +
     `${count > 1 ? `<button type="button" class="same-id-each" data-each>1件ずつ選ぶ</button>` : ""}</section>`
   );
@@ -135,7 +143,7 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
     if (
       !show(
         `<p class="same-id-ask">${many ? `この${members.length}件は、どれも別の${kind.label}ですか` : `この2件は、同じ${kind.label}ですか`}</p>${members.map((member) => memberCard(one, member)).join("")}` +
-          `<div class="same-id-foot"><p>「${many ? `どれも別の${kind.label}` : `別の${kind.label}`}」を選ぶ前に、ほかの端末とパソコンで同期を済ませてください</p><div class="same-id-pair">${same}${different}</div></div>`
+          `<div class="same-id-foot"><p>「${many ? `どれも別の${kind.label}` : `別の${kind.label}`}」を選ぶ前に、この端末とほかの端末、パソコンで同期を済ませてください</p><div class="same-id-pair">${same}${different}</div></div>`
       )
     )
       return;
@@ -150,10 +158,20 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
     for (const member of group.members) {
       if (member.path === group.keep || member.copiedAs || member.reservedId) continue;
       const others = group.members.filter((other) => other !== member);
-      const answer = await askSameOrNot(`「${member.name}」は、あとから増えました。ほかのどれか（${others.map((other) => other.name).join("・")}）と同じ${group.kind.label}ですか`, one, others.some((other) => likelySameRecord(one.snapshot.files, { ...group, members: [member, other] })));
+      const answer = await askSameOrNot(`${RESUMED}「${member.name}」は、あとから増えました。ほかのどれか（${others.map((other) => other.name).join("・")}）と同じ${group.kind.label}ですか`, one, others.some((other) => likelySameRecord(one.snapshot.files, { ...group, members: [member, other] })));
       if (!deps.stillHere()) return;
       if (answer === undefined) return close();
-      if (answer === "same") return kept(one, group.members);
+      if (answer === "same") {
+        setStoppedAside(io, one);
+        return kept(one, group.members);
+      }
+    }
+    const elsewhere = await askElsewhere(one);
+    if (!deps.stillHere()) return;
+    if (elsewhere === undefined) return close();
+    if (elsewhere !== "different") {
+      setStoppedAside(io, one);
+      return kept(one, elsewhere);
     }
     askReferences(io, one, group.keep!);
   }
@@ -173,14 +191,25 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
       firstMadeMember(group)?.path ??
       (await chooseFrom(group.members.map((member) => ({ id: member.path, label: memberLine(member) })), "やめる", `先に作った${group.kind.label}はどれですか。番号 ${group.id} は、選んだほうに残ります`));
     if (keep === undefined || !deps.stillHere()) return;
+    const elsewhere = await askElsewhere(one);
+    if (elsewhere === undefined || !deps.stillHere()) return;
+    if (elsewhere !== "different") return kept(one, elsewhere);
+    askReferences(io, one, keep);
+  }
+
+  /** 別の番号に同じ名前の資料が在れば、同じ資料かを訊く（ほかで先に直した分が届いていると、もう1件できる）。同じなら見比べる資料、やめたら undefined */
+  async function askElsewhere(one: SameIdCase): Promise<"different" | readonly DuplicateIdMember[] | undefined> {
+    const { group } = one;
     for (const member of group.members) {
+      // 控えで番号が決まっている物は、その番号のファイルが自分の写し
+      if (member.copiedAs || member.reservedId) continue;
       const others = sameNameElsewhere(one.snapshot.files, group, member);
       if (others.length === 0) continue;
       const answer = await askSameOrNot(`「${member.name}」は、別の番号のファイルにもあります（${others.map((other) => other.fileName).join("・")}）。同じ${group.kind.label}ですか`, one, true);
-      if (answer === undefined || !deps.stillHere()) return;
-      if (answer === "same") return kept(one, [member, ...others]);
+      if (answer === undefined || !deps.stillHere()) return undefined;
+      if (answer === "same") return [member, ...others];
     }
-    askReferences(io, one, keep);
+    return "different";
   }
 
   /** 2：その番号を指す記録を選ぶ */
@@ -190,11 +219,11 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
     const answers = new Map<string, string>();
     for (const card of cards) if (card.hinted !== undefined) for (const key of card.keys) answers.set(key, card.hinted);
     const ids = renumberingOf(one, keep)
-      .map(({ name, id, newId }) => `<span>${escapeHtml(name)}</span><span>${escapeHtml(newId === undefined ? `${id} のまま` : `${id} → ${newId}`)}</span>`)
+      .map(({ path, id, newId }) => `<span>${escapeHtml(nameOf(one, one.group.members.find((member) => member.path === path)!))}</span><span>${escapeHtml(newId === undefined ? `${id} のまま` : `${id} → ${newId}`)}</span>`)
       .join("");
     if (
       !show(
-        `<p class="same-id-ask">${cards.length === 0 ? "この番号を指す記録はありません" : `次の記録は、どちらの${escapeHtml(one.group.kind.label)}のことですか`}</p><div id="sameIdCards"></div>` +
+        `${one.resumed ? `<p class="same-id-lead">${RESUMED}</p>` : ""}<p class="same-id-ask">${cards.length === 0 ? "この番号を指す記録はありません" : `次の記録は、どちらの${escapeHtml(one.group.kind.label)}のことですか`}</p><div id="sameIdCards"></div>` +
           `<div class="same-id-foot same-id-sticky"><div class="same-id-ids">${ids}</div><p id="sameIdLeft" role="status"></p><button type="button" class="primary" id="sameIdRun">修正</button></div>`
       )
     )
@@ -237,7 +266,8 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
         const plan = planOf(one, keep, answers);
         await runSameIdRepair(io, one, plan);
         deps.repaired();
-        const opened = one.group.members.find((member) => member.fileName === deps.id)?.path ?? keep;
+        // 番号で開いたのは、名前の順で先の1件（`workMaterials.ts`）。続きで別の番号を直したときは、番号を保ったほうへ
+        const opened = one.group.members.find((member) => member.fileName === deps.id)?.path ?? (deps.id === one.group.id ? byFileName(one.group.members)[0]!.path : keep);
         const id = plan.renumbered.find((record) => record.from === opened)?.newId ?? one.group.id;
         running = undefined;
         if (deps.stillHere()) deps.done(KIND_OF_DIRECTORY[one.group.kind.directory]!, id);
@@ -253,7 +283,7 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
     const { label } = one.group.kind;
     const inside = (member: DuplicateIdMember) => one.group.members.some((other) => other.path === member.path);
     // 同じ番号どうしなら、使われるのは名前の順で先の1件だけ（`workMaterials.ts`）
-    const used = members.every(inside) ? [...members].sort((left, right) => (baseName(left.path) < baseName(right.path) ? -1 : 1))[0] : undefined;
+    const used = members.every(inside) ? byFileName(members)[0] : undefined;
     if (
       !show(
         `<p class="same-id-ask">${members.length}件とも、変えていません</p><p class="same-id-lead">同じ${label}の資料は、残したい中身を片方へ写し、もう片方はパソコンで片づけてください。${used ? `本文の色付けと AI に使うのは「${escapeHtml(used.name)}」です。` : ""}</p>` +
@@ -267,9 +297,11 @@ export function mountSameIdRepair(screen: HTMLElement, deps: SameIdScreenDeps): 
   void begin().catch(failed);
   return {
     isDirty: () => false,
+    // 書いているあいだに離れようとしたら、済むのを待ってとどまる（済めば直した資料へ移り、失敗なら訳を読んでもらう）
     beforeLeave: async () => {
+      if (!running) return true;
       await running;
-      return true;
+      return false;
     },
     destroy: () => undefined,
   };

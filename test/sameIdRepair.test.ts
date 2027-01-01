@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { findDuplicateIds, findIdReferences } from "../src/shared";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import type { FileStore, WriteOptions } from "../src/platform/fileStore";
-import { planOf, referenceCards, renumberingOf, repairFailureText, restartSameIdRepair, runSameIdRepair, startSameIdRepair, type SameIdCase, type SameIdDeps } from "../src/platform/sameIdRepair";
+import { planOf, referenceCards, renumberingOf, repairFailureText, restartSameIdRepair, runSameIdRepair, setStoppedAside, startSameIdRepair, type SameIdCase, type SameIdDeps } from "../src/platform/sameIdRepair";
 import { readSameIdSnapshot, readStoppedRepair } from "../src/platform/sameIdStore";
 import { readWorkMaterials } from "../src/platform/workMaterials";
 
@@ -49,7 +49,7 @@ async function allFiles(store: MemoryFileStore, folder = W): Promise<Record<stri
 /** 退避と一時ファイルを除いた、作品の中身 */
 const visible = async (store: MemoryFileStore) => Object.fromEntries(Object.entries(await allFiles(store)).filter(([path]) => !path.includes("/.novelai-recovery/")));
 
-const depsOf = (store: FileStore, extra: Partial<SameIdDeps> = {}): SameIdDeps => ({ store, roots, device: "スマホ", undecidedConflicts: async () => [], ...extra });
+const depsOf = (store: FileStore, extra: Partial<SameIdDeps> = {}): SameIdDeps => ({ store, roots, device: "スマホ", undecidedConflicts: async () => [], incoming: async () => false, syncing: () => false, ...extra });
 
 /** 作者の答え：能力は渡し守、ほか（呼称・声・承認待ち）は鐘つき */
 function answersOf(one: SameIdCase): Map<string, string> {
@@ -141,8 +141,8 @@ describe("直す", () => {
     );
     expect(() => planOf(start, KEEP, new Map())).toThrow();
     expect(renumberingOf(start, KEEP)).toEqual([
-      { name: "渡し守", id: "char_013", newId: undefined },
-      { name: "鐘つき", id: "char_013", newId: "char_021" },
+      { path: KEEP, id: "char_013", newId: undefined },
+      { path: "settings/characters/char_013_鐘つき.json", id: "char_013", newId: "char_021" },
     ]);
   });
 
@@ -162,6 +162,36 @@ describe("直す", () => {
     expect(await repair(store)).toBe("repaired");
     expect(Object.keys(await visible(store)).map((path) => path.split("/").pop()).sort()).toEqual(["char_013_渡し守.json", "char_014_弟.json", "char_015_鐘つき.json"].sort());
   });
+});
+
+test("書く順番：控え → 写し → 新しい資料 → 新しい案 → 付け替え → 古い案 → 古い資料 → 控えを消す", async () => {
+  const store = makeStore();
+  const log: string[] = [];
+  const logged = Object.assign(Object.create(store) as MemoryFileStore, {
+    writeFile: async (path: string, bytes: Uint8Array, options: WriteOptions) => {
+      log.push(path.includes("/.novelai-recovery/") ? "写し" : `${options.mode === "create" ? "作る" : "替える"} ${path.slice(W.length + 1)}`);
+      return store.writeFile(path, bytes, options);
+    },
+    deleteFile: async (path: string, options?: { expectedHash?: string }) => {
+      log.push(`消す ${path.slice(W.length + 1)}`);
+      return store.deleteFile(path, options);
+    },
+  });
+  await repair(logged);
+  expect(log).toEqual([
+    "作る .aiwriter/cache/duplicate-id-repair.json",
+    "写し",
+    "写し",
+    "作る 設定/characters/char_021_鐘つき.json",
+    "作る .aiwriter/pending-characters/char_021_鐘つき.json",
+    "替える 設定/characters/char_020_トウジ.json",
+    "替える .aiwriter/voices.json",
+    "写し",
+    "消す .aiwriter/pending-characters/char_013_鐘つき.json",
+    "写し",
+    "消す 設定/characters/char_013_鐘つき.json",
+    "消す .aiwriter/cache/duplicate-id-repair.json",
+  ]);
 });
 
 describe("途中で止まった回", () => {
@@ -228,17 +258,20 @@ describe("途中で止まった回", () => {
   });
 });
 
-/** 直しの `at` 回目の書き込みの直前に、同期が割り込む置き場 */
+/** 直しの `when` 回目の書き込みの直前に、同期が割り込む置き場。`failAt` を渡せば、そのあとの失敗・強制終了も重ねる */
 class SyncingStore extends FailingStore {
-  constructor(inner: MemoryFileStore, readonly when: number, readonly arrive: (store: MemoryFileStore) => void | Promise<void>) {
-    super(inner, 0, false, false);
+  constructor(inner: MemoryFileStore, readonly when: number, readonly arrive: (store: MemoryFileStore) => void | Promise<void>, failAt = 0, dead = false, after = false) {
+    super(inner, failAt, dead && failAt > 0, after);
+  }
+  private async interrupt(): Promise<void> {
+    if (this.count + 1 === this.when && !(this.dead && this.count >= this.at)) await this.arrive(this.inner);
   }
   override async writeFile(path: string, bytes: Uint8Array, options: WriteOptions) {
-    if (this.count + 1 === this.when) await this.arrive(this.inner);
+    await this.interrupt();
     return super.writeFile(path, bytes, options);
   }
   override async deleteFile(path: string, options?: { expectedHash?: string }) {
-    if (this.count + 1 === this.when) await this.arrive(this.inner);
+    await this.interrupt();
     return super.deleteFile(path, options);
   }
 }
@@ -259,32 +292,91 @@ describe("同期とぶつかった回", () => {
 
   test("直している間に、あちらで書き足した鐘つきが届く：届いた字は、どの段でも消えない", async () => {
     const incoming = FILES[BELL]!.replace("寺の若い僧", "寺の若い僧。あちらで書き足した");
+    let times = 0;
     for (let when = 1; when <= steps; when += 1) {
       const store = makeStore();
+      let arrived = false;
       await repair(new SyncingStore(store, when, (inner) => {
-        if (inner.peek(BELL)) inner.putExternally(BELL, enc(incoming));
+        if (!inner.peek(BELL)) return;
+        inner.putExternally(BELL, enc(incoming));
+        arrived = true;
       })).catch(() => undefined);
-      const arrived = Object.values(await allFiles(store)).some((text) => text.includes("あちらで書き足した"));
-      const done = store.peek(BELL) === undefined && store.peek(BELL_NEW) !== undefined;
-      expect(arrived || done, `${when}回目`).toBe(true);
-      // 元のファイルに届いた字が在るのに、黙って片づけていない
-      if (arrived) expect(dec(store.peek(BELL)), `${when}回目`).toBe(incoming);
+      if (!arrived) continue;
+      times += 1;
+      // 届いた字は、元のファイルにそのまま在る（片づけていない・戻しで上書きしていない）
+      expect(dec(store.peek(BELL)), `${when}回目`).toBe(incoming);
     }
+    expect(times).toBeGreaterThan(8);
   });
 
-  test("直している間に、元の鐘つきだけが消える：新しい番号のほうを消さず、もう一度押せば終わる", async () => {
-    for (let when = 1; when <= steps; when += 1) {
-      const store = makeStore();
-      await repair(new SyncingStore(store, when, (inner) => inner.deleteFile(BELL).catch(() => undefined))).catch(() => undefined);
-      const bells = Object.values(await allFiles(store)).filter((text) => text.includes("寺の若い僧") && text.includes("スマホの知らない欄"));
-      const placedBefore = when > 5;
-      if (placedBefore) expect(bells.length, `${when}回目`).toBeGreaterThan(0);
-      if (store.peek(BELL_NEW)) {
-        await repair(store);
-        const after = await visible(store);
-        expect(after[BELL_NEW], `${when}回目`).toBeDefined();
-        expect(after[`${C}/char_020_トウジ.json`], `${when}回目：呼称の相手`).toContain("char_021");
+  test("直している間に元の鐘つきだけが消え、さらに失敗・強制終了が重なる：新しい番号のほうを消さず、古い番号も作り直さず、もう一度押せば終わる", async () => {
+    const bellAnywhere = async (store: MemoryFileStore) => Object.values(await allFiles(store)).some((text) => text.includes("スマホの知らない欄"));
+    let vanished = 0;
+    for (let when = 1; when <= steps; when += 1)
+      for (const failAt of [0, ...Array.from({ length: 6 }, (_, index) => when + index)])
+        for (const [dead, after] of [[false, false], [false, true], [true, false], [true, true]] as const) {
+          const label = `${when}回目に消え、${failAt}回目に${dead ? "落ちる" : "失敗"}${after ? "（書けたあと）" : ""}`;
+          const store = makeStore();
+          let placed = false;
+          await repair(new SyncingStore(store, when, async (inner) => {
+            placed = inner.peek(BELL_NEW) !== undefined && inner.peek(BELL) !== undefined;
+            await inner.deleteFile(BELL).catch(() => undefined);
+          }, failAt, dead, after)).catch(() => undefined);
+          if (!placed) continue;
+          vanished += 1;
+          expect(await bellAnywhere(store), label).toBe(true);
+          expect(store.peek(BELL), `${label}：同期が消した古い番号を作り直さない`).toBeUndefined();
+          expect(store.peek(BELL_NEW), label).toBeDefined();
+          await repair(store);
+          const after2 = await visible(store);
+          expect(after2[`${C}/char_020_トウジ.json`], `${label}：呼称の相手`).toContain("char_021");
+          expect(after2[`${roots.aiwriter}/voices.json`], label).toContain("char_021");
+          expect(after2[NOTE], label).toBeUndefined();
+        }
+    expect(vanished).toBeGreaterThan(50);
+  });
+
+  test("元だけが消えて止まったときは、済んだ分を戻さずに残す（番号を保った別の人物を指したままにしない）", async () => {
+    const store = makeStore();
+    const error = await repair(new SyncingStore(store, 7, (inner) => inner.deleteFile(BELL), 7)).catch((caught: unknown) => caught);
+    expect(repairFailureText(error)).toBe("途中で止まりました。もう一度［番号の重なりの修正］を押すと、続きができます。");
+    expect(dec(store.peek(`${C}/char_020_トウジ.json`))).toContain("char_021");
+  });
+
+  test("元へ戻している途中で、あちらの字が届いた記録が戻せない：その記録が指す新しい番号の資料を消さない", async () => {
+    const path = `${C}/char_020_トウジ.json`;
+    const store = makeStore();
+    const failing = new (class extends FailingStore {
+      override async deleteFile(target: string) {
+        // 付け替えたあとで、あちらの字（新しい番号を指したまま）が届き、片づけにも失敗する
+        if (target.includes("pending-characters")) {
+          this.inner.putExternally(path, enc(dec(this.inner.peek(path))!.replace("あの人", "あちらの人")));
+          throw new Error("消せません");
+        }
+        return super.deleteFile(target);
       }
+    })(store, 0, false, false);
+    const error = await repair(failing).catch((caught: unknown) => caught);
+    expect(repairFailureText(error)).toContain("一部を元に戻せませんでした");
+    expect(dec(store.peek(path))).toContain("char_021");
+    expect(store.peek(BELL_NEW)).toBeDefined();
+    expect(store.peek(NOTE)).toBeDefined();
+    await repair(store);
+    expect(dec(store.peek(path))).toContain("あちらの人");
+    expect(findDuplicateIds((await readSameIdSnapshot(store, roots)).files)).toEqual([]);
+  });
+
+  test("同じ直しが、元のファイルを残したまま先に届いた：控えを残して止まり、続きができる。届いた物は消さない", async () => {
+    const same = FILES[BELL]!.replace("char_013", "char_021");
+    // 新しいファイルを置く前（3）と、置くその時（4）
+    for (const when of [3, 4]) {
+      const store = makeStore();
+      const error = await repair(new SyncingStore(store, when, (inner) => inner.putExternally(BELL_NEW, enc(same)))).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      expect(dec(store.peek(BELL_NEW))).toBe(same);
+      expect(store.peek(NOTE), `${when}`).toBeDefined();
+      await repair(store);
+      expect(Object.keys(await visible(store)).filter((path) => path.includes("鐘つき") && path.startsWith(C))).toEqual([BELL_NEW]);
     }
   });
 
@@ -355,6 +447,50 @@ describe("同期とぶつかった回", () => {
 });
 
 describe("始めない回", () => {
+  test("受信・送信のさいちゅう、取り込んでいない版が在るとき・調べられないときは、始めない。選んでいるあいだにそうなったら書かない", async () => {
+    const store = makeStore();
+    const before = await allFiles(store);
+    for (const extra of [{ syncing: () => true }, { incoming: async () => true }, { incoming: async () => Promise.reject(new Error("読めない")) }] satisfies Partial<SameIdDeps>[]) {
+      expect((await startSameIdRepair(depsOf(store, extra), "character", "char_013")).kind).toBe("stopped");
+      const start = await startSameIdRepair(depsOf(store), "character", "char_013");
+      if (start.kind !== "ready") throw new Error("始まらない");
+      await expect(runSameIdRepair(depsOf(store, extra), start, planOf(start, KEEP, answersOf(start)))).rejects.toThrow();
+    }
+    expect(await allFiles(store)).toEqual(before);
+  });
+
+  test("同じ作品を二重に直さない", async () => {
+    const store = makeStore();
+    const deps = depsOf(store);
+    const start = await startSameIdRepair(deps, "character", "char_013");
+    if (start.kind !== "ready") throw new Error("始まらない");
+    const plan = planOf(start, KEEP, answersOf(start));
+    const first = runSameIdRepair(deps, start, plan);
+    await expect(runSameIdRepair(deps, start, plan)).rejects.toThrow("いま直しています");
+    await first;
+    expect(store.peek(BELL_NEW)).toBeDefined();
+  });
+
+  test("止まった直しを「同じ」と答えて脇に置けば、ほかの番号を直せる。取ってある番号は使わず、控えは残る", async () => {
+    const A = `${C}/char_030_甲.json`;
+    const B = `${C}/char_030_乙.json`;
+    const store = makeStore({ [FERRY]: FILES[FERRY]!, [BELL]: FILES[BELL]!, [A]: person("char_030", "甲", { createdAt: "2026-12-01T00:00:00.000Z" }), [B]: person("char_030", "乙", { createdAt: "2026-12-02T00:00:00.000Z" }) });
+    await repair(new FailingStore(store, 2, true, false)).catch(() => undefined);
+    expect(store.peek(NOTE)).toBeDefined();
+    const deps = depsOf(store);
+    const start = await startSameIdRepair(deps, "character", "char_030");
+    if (start.kind !== "ready") throw new Error("始まらない");
+    setStoppedAside(deps, start);
+    const other = await startSameIdRepair(deps, "character", "char_030");
+    if (other.kind !== "ready") throw new Error("始まらない");
+    expect(other.group.id).toBe("char_030");
+    const carried = { ...other, carried: [{ directory: "characters", id: "char_013", keep: KEEP, moves: [{ from: "settings/characters/char_013_鐘つき.json", hash: "x", newId: "char_031", to: "settings/characters/char_031_鐘つき.json" }] }] };
+    const plan = planOf(carried, "settings/characters/char_030_甲.json", new Map());
+    expect(plan.renumbered.map((record) => record.newId)).toEqual(["char_032"]);
+    await runSameIdRepair(deps, carried, plan);
+    expect(JSON.parse(dec(store.peek(NOTE))!)).toMatchObject({ groups: [{ id: "char_013" }] });
+  });
+
   test("読めないファイルに同じ番号が書いてあれば止まる", async () => {
     const start = await startSameIdRepair(depsOf(makeStore({ ...FILES, [`${roots.aiwriter}/voices.json`]: '{ こわれている char_013' })), "character", "char_013");
     expect(start).toMatchObject({ kind: "stopped", message: expect.stringContaining("voices.json") });

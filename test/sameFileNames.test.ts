@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { MemoryGitFsBackend, createGitFs, type GitFsStat } from "../src/platform/gitFs";
 import { applyConflictChoice, integrateIncoming, planIncoming, readConflict } from "../src/platform/syncConflict";
 import { collectChanges, pushWork } from "../src/platform/workPush";
+import { renameEpisodeWithLedgers } from "../src/platform/episodeRename";
 import { importWork } from "../src/platform/workImport";
 import { outcomeText } from "../src/platform/workSyncRun";
 import { importResultText } from "../src/app/importScreen";
@@ -271,6 +272,24 @@ describe.each(both)("送信：%s", (_name, kind, inHead, onDisk) => {
     expect((result as { paths: string[] }).paths.slice().sort()).toEqual([inHead, onDisk].sort());
   });
 });
+test.each(both)("消す直前の見張り：分け方を誤った計画を渡されても、残る話のファイルは消さない（%s）", async (_name, kind, gone, left) => {
+  const { io, theirs, stories } = await setup(kind, { [gone]: "一話。\n", [left]: "一話。\n" });
+  await theirs({ [left]: "一話。\n" });
+  const plan = await planIncoming(io);
+  const oid = plan.entries.find((entry) => entry.path === left)!.ours;
+  const wrong = { ...plan, entries: [{ path: gone, kind: "theirs_only" as const, base: oid, ours: oid, theirs: null }] };
+  expect(await integrateIncoming({ ...io, plan: wrong })).toEqual({ kind: "changed_meanwhile", path: gone });
+  expect(await stories()).toEqual(["一話。\n"]);
+});
+
+test.each(both.filter(([name]) => !name.startsWith("フォルダー")))("話の名前の変更：書き方だけの変更は、断られるか話が残る（%s）", async (_name, kind, from, to) => {
+  const { io, stories } = await setup(kind, { [from]: "一話。\n" });
+  const name = to.slice(to.lastIndexOf("/") + 1).replace(/\.txt$/, "");
+  const result = await renameEpisodeWithLedgers({ store: io.store, root: WORK, path: `${WORK}/${from}`, rename: { name } });
+  expect(result).toMatchObject({ ok: false });
+  expect(await stories()).toEqual(["一話。\n"]);
+});
+
 test.each(both)("GitHub から追加：%s。中身の違う2つが並んでいれば、何も置かずに止める。同じ中身なら追加できる", async (_name, kind, a, b) => {
   for (const [second, want] of [["二つめ。\n", "same_names"], ["一つめ。\n", "imported"]] as const) {
     const { backend } = await setup(kind, {});

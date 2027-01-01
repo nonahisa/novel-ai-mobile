@@ -319,6 +319,15 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
   return { base, theirs, entries, conflicts, undecided: conflicts.filter((entry) => !entry.decision), ...(clashing.length > 0 ? { sameNames: clashing } : {}) };
 }
 
+/**
+ * 消す直前の見張り：消す名前と、この端末では同じファイルになる名前が、あちらの版に残っているか。残っていれば、消すと残る話も消える。
+ * ふつうは `planIncoming` が先に分けるので、ここまで来ない
+ */
+async function remainsAs(fs: GitFs, dir: string, theirs: string, path: string): Promise<boolean> {
+  const key = await nameKeyOf(fs, dir);
+  return key !== undefined && [...(await flattenCommit(fs, dir, theirs)).keys()].some((name) => key(name) === key(path));
+}
+
 /** 置き場（`FileStore`）の側で、作品フォルダーがどこにあるか */
 /**
  * 開いている話（自動保存の係が持っている話）。`AutoSave` がそのまま当てはまる形
@@ -437,6 +446,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   if (!(await readTaking(fs, dir, plan.base))) await noteTaking(fs, dir, plan.base, ledgers);
   const taken: string[] = [];
   const key = await nameKeyOf(fs, dir);
+  const paired = new Set(key ? [...sameFileGroups(plan.entries.map((entry) => entry.path), key).values()].flat() : []);
   const received = receivedRecorder(fs, dir, plan.base, await readReceived(fs, dir, plan.base));
   try {
     // 前の回に書けて、控える前に止まった物（もうあちらと同じ）
@@ -451,7 +461,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
       let expectedHash: string | undefined;
       // 同じファイルになる2つの名前（`sameFileNames.ts`）の片方で、もうあちらの中身になっている
       const alreadyTheirs = async (now: string | null | undefined): Promise<boolean> => {
-        if (!key || entry.theirs === null || now !== entry.theirs) return false;
+        if (!paired.has(entry.path) || entry.theirs === null || now !== entry.theirs) return false;
         taken.push(entry.path);
         if (isReceivable(entry.path)) await received.add(entry.path, entry.theirs);
         return true;
@@ -483,6 +493,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
       if (isReceivable(entry.path)) await received.forget(entry.path);
       try {
         if (entry.theirs === null) {
+          if (await remainsAs(fs, dir, plan.theirs, entry.path)) return { kind: "changed_meanwhile", path: entry.path };
           await store.deleteFile(storePath, { expectedHash });
         } else {
           // あちらの中身をそのまま書く（取り込んだ版の木と作業の木を同じにするため。形を変えると「変わった話」になる）
@@ -771,6 +782,7 @@ export async function applyConflictChoice(
         await noteTheirs();
         return { ok: true, choice, exact: true };
       }
+      if (await remainsAs(fs, dir, plan.theirs, material.path)) return { ok: false, reason: "stale" };
       const deleted = await deleteTextFileWithRecovery(store, storePath, original.hash);
       if (!deleted.ok) return { ok: false, reason: deleted.reason, ...(deleted.detail ? { detail: deleted.detail } : {}) };
       await noteTheirs();

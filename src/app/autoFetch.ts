@@ -69,7 +69,7 @@ export function createAutoFetch(deps: AutoFetchDeps, minIntervalMs = AUTO_FETCH_
         try {
           const outcome = await deps.fetchOne(root, token);
           if (outcome.kind === "fetched") fetched.push(root);
-          if (outcome.kind === "rewound" || outcome.kind === "rewritten" || outcome.kind === "unchecked") {
+          if (outcome.kind === "rewound" || outcome.kind === "rewritten" || outcome.kind === "unchecked" || outcome.kind === "same_names") {
             const once = `${outcome.kind}:${root}`;
             if (!told.has(once)) deps.onHeld?.(root, outcome);
             told.add(once);

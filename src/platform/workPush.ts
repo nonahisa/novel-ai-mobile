@@ -76,7 +76,13 @@ async function headFiles(fs: GitFs, dir: string, ref: string): Promise<Map<strin
 export async function clashingInHead(fs: GitFs, dir: string, touches?: (path: string, key: (path: string) => string) => boolean): Promise<string[]> {
   const key = await nameKeyOf(fs, dir);
   if (!key) return [];
-  return clashingNames(await headFiles(fs, dir, "HEAD"), key, touches && ((path) => touches(path, key)));
+  // 版が1つも無ければ、比べる物も無い
+  const head = await git.resolveRef({ fs, dir, ref: "HEAD" }).catch((error: unknown) => {
+    if ((error as { code?: string }).code === "NotFoundError") return undefined;
+    throw error;
+  });
+  if (!head) return [];
+  return clashingNames(await headFiles(fs, dir, head), key, touches && ((path) => touches(path, key)));
 }
 
 /** 消した話と決める前に待つ長さ（保存の名前の変更が済むまで） */

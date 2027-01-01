@@ -162,6 +162,38 @@ export function showKeepAnchor(el: HTMLElement, measure: KeepMeasure, anchor: Ke
   return delta;
 }
 
+/**
+ * **本文を入れ替えても、見ている所を動かさない**（受付の台帳 T0098。外の変更と合わせたときに、画面がカーソルの所へ飛んだ）。
+ * 入れ替える前に呼び、返る関数を、入れ替えてカーソルを置いたあとに呼ぶ。`across` は、前の本文の位置を新しい本文の位置へ移す。
+ * カーソルが見えていればカーソルの字、見えていなければ見えている頭の字を、画面の同じ所に見せる。送りのほかには触らない
+ */
+export function holdView(el: HTMLElement): ((across: (offset: number) => number) => void) | undefined {
+  const caretMeasure = keepMeasureOf(el);
+  if (!caretMeasure) return undefined;
+  const atCaret = caretSide(el, caretMeasure) === 0;
+  const pick = atCaret ? keepMeasureOf : readingMeasureOf;
+  const rectOf = (offset?: number): Rect | undefined => {
+    const measure = pick(el);
+    if (!measure) return undefined;
+    const probe = measure.open();
+    try {
+      return probe.rectAt(Math.min(offset ?? measure.caret(), measure.length()));
+    } finally {
+      probe.done();
+    }
+  };
+  const anchor = atCaret ? undefined : readReadingAnchor(el, readingMeasureOf(el)!);
+  if (!atCaret && !anchor) return undefined;
+  const before = rectOf(anchor?.offset);
+  const vertical = orientationOf(el) === "vertical";
+  return (across) => {
+    const after = rectOf(anchor && across(anchor.offset));
+    if (!before || !after) return;
+    if (vertical) el.scrollLeft += after.right - before.right;
+    else el.scrollTop += after.top - before.top;
+  };
+}
+
 /** カーソルの字が欄の見える所より前（-1）・中（0）・後ろ（1）のどこか（送らない）。`half` なら、半分より切れていれば外とみなす */
 export function caretSide(el: HTMLElement, measure: KeepMeasure, half = false): -1 | 0 | 1 {
   const probe = measure.open();

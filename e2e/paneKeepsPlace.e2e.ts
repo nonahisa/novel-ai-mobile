@@ -33,6 +33,63 @@ async function open(page: Page, kind: (typeof KINDS)[number], vertical: boolean,
   await expect(editor).toHaveClass(vertical ? /vertical/ : /horizontal/);
 }
 
+/** ほかのアプリが原稿を入れ替えた形（アプリの口を通さずに、置き場の中身を替える） */
+const replaceOutside = (page: Page, text: string) =>
+  page.evaluate(
+    async ({ path, text }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open("Disc", 1);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const store = db.transaction(["FileStorage"], "readwrite").objectStore("FileStorage");
+      const record = await new Promise<Record<string, unknown>>((resolve) => {
+        const get = store.get(`/DATA/works/${path}`);
+        get.onsuccess = () => resolve(get.result as Record<string, unknown>);
+      });
+      let binary = "";
+      for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+      record.content = btoa(binary);
+      await new Promise((resolve) => (store.put(record).onsuccess = resolve));
+      db.close();
+    },
+    { path: EPISODE, text }
+  );
+
+/** 欄の頭に見えている行の、はじめの字（左の線は写しを置いて測る）。端ぎりぎりの列は、送りの端数で見え方が変わるので数えない */
+const shownRow = (page: Page, kind: (typeof KINDS)[number], vertical: boolean) =>
+  page.locator("#msEditor").evaluate(
+    (el, { area, tate }) => {
+      const box = el.getBoundingClientRect();
+      let root: HTMLElement = el as HTMLElement;
+      if (area) {
+        root = document.createElement("div");
+        const style = getComputedStyle(el);
+        for (const name of Array.from(style)) root.style.setProperty(name, style.getPropertyValue(name));
+        Object.assign(root.style, { position: "fixed", left: `${box.left}px`, top: `${box.top}px`, margin: "0", whiteSpace: "pre-wrap" });
+        root.textContent = `${(el as HTMLTextAreaElement).value}\u200b`;
+        document.body.appendChild(root);
+        root.scrollLeft = el.scrollLeft;
+        root.scrollTop = el.scrollTop;
+      }
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      let text = "";
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        for (let i = 0; i < node.nodeValue!.length; i += 1) {
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const r = range.getBoundingClientRect();
+          const middle = tate ? (r.left + r.right) / 2 : (r.top + r.bottom) / 2;
+          if (r.width && r.height && (tate ? middle < box.right - 6 : middle > box.top + 6)) text += node.nodeValue![i];
+          if (text.length >= 12) break;
+        }
+      if (area) root.remove();
+      return text.slice(0, 12);
+    },
+    { area: kind === "左", tate: vertical }
+  );
+
 const place = (page: Page) => page.locator("#msEditor").evaluate((el) => [Math.round(el.scrollLeft), Math.round(el.scrollTop), Math.round(scrollY)]);
 
 for (const kind of KINDS) {
@@ -81,6 +138,41 @@ for (const kind of KINDS) {
           })
         )
         .toEqual({ at: BODY.indexOf("// 確認"), inside: true });
+    });
+
+    test(`${name}：カーソルを離れて読んでいる間に外の変更と合わせても、読んでいる所が動かない（T0098）`, async ({ page }) => {
+      await open(page, kind, vertical, PLAIN);
+      const editor = page.locator("#msEditor");
+      // 頭の行に書いてから、離れた所へ送って読む
+      const box = (await editor.boundingBox())!;
+      await page.mouse.click(vertical ? box.x + box.width - 26 : box.x + 60, vertical ? box.y + 60 : box.y + 28);
+      // 見ている所より前に3行足され、後ろの字も変わる
+      await replaceOutside(page, PLAIN.replace(ROWS[5]!, `${ROWS[5]!}\n外で足した行。\n外で足した行。\n外で足した行。`).replace(ROWS[79]!, `${ROWS[79]!}外で足した字。`));
+      await page.keyboard.insertText("Ａ");
+      await editor.evaluate((el, tate) => (tate ? (el.scrollLeft = -el.scrollWidth / 2) : (el.scrollTop = el.scrollHeight / 2)), vertical);
+      const at = await place(page);
+      expect(Math.abs(at[vertical ? 0 : 1]!)).toBeGreaterThan(300);
+      const before = await shownRow(page, kind, vertical);
+      await expect(page.locator("#toast")).toHaveText("外の変更と合わせて保存しました", { timeout: 15_000 });
+      await page.waitForTimeout(300);
+      // 欄の頭に見えている字が同じ（足された3行の分は、送りが増える）
+      expect(await shownRow(page, kind, vertical)).toBe(before);
+    });
+
+    test(`${name}：書いている所が見えているときに外の変更と合わせても、画面が動かない（T0098）`, async ({ page }) => {
+      await open(page, kind, vertical, PLAIN);
+      const editor = page.locator("#msEditor");
+      await editor.evaluate((el, tate) => (tate ? (el.scrollLeft = -el.scrollWidth / 2) : (el.scrollTop = el.scrollHeight / 2)), vertical);
+      const box = (await editor.boundingBox())!;
+      // 欄の端に近い列（行）に書く（真ん中へ送り直すと動いたと分かる）
+      await page.mouse.click(vertical ? box.x + 70 : box.x + 60, vertical ? box.y + 60 : box.y + box.height - 70);
+      await replaceOutside(page, PLAIN.replace(ROWS[5]!, `${ROWS[5]!}\n外で足した行。\n外で足した行。\n外で足した行。`));
+      await page.keyboard.insertText("Ａ");
+      await page.waitForTimeout(100);
+      const before = await shownRow(page, kind, vertical);
+      await expect(page.locator("#toast")).toHaveText("外の変更と合わせて保存しました", { timeout: 15_000 });
+      await page.waitForTimeout(300);
+      expect(await shownRow(page, kind, vertical)).toBe(before);
     });
   }
 }

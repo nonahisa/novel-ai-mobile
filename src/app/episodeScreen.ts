@@ -69,7 +69,7 @@ import type { TermFinder } from "./editContextPane";
 import { traceTouch, wantsIosTextareaFixes, watchTextareaLongPress } from "./textareaLongPress";
 import { watchOwnCaret } from "./textareaCaret";
 import { rememberedBroken, VERTICAL_INPUT_REMINDER, watchVerticalInput } from "./verticalInputCheck";
-import { caretSide, keepMeasureOf, paneMeasure, readingMeasureOf, readReadingAnchor, showKeepAnchor, switchKeeping, textareaMeasure, type KeepAnchor } from "./orientKeep";
+import { caretSide, holdView, keepMeasureOf, paneMeasure, readingMeasureOf, readReadingAnchor, showKeepAnchor, switchKeeping, textareaMeasure, type KeepAnchor } from "./orientKeep";
 import { watchCaretTrace } from "./caretTrace";
 import { createCaretFollow } from "./caretFollow";
 import { createBackdropPainter } from "./leftTcy";
@@ -2510,6 +2510,10 @@ export function mountEpisodeScreen(
     else if (from !== undefined && session.status() === "保存済み") void session.discardDraft();
     // 合わせた本文の中の、いま書いていた所。字の番号のまま戻すと、上に行が足された分だけ別の行へずれ、続けて打った字がそこへ入る
     const writingAt = from !== undefined && caretTouched ? caretAcross(pane.value(), shown, pane.selection().start) : undefined;
+    // 合わせて開き直すだけなら、見ている所は動かさない（カーソルを離れて読んでいると、カーソルの所へ飛んだ。T0098）
+    const before = pane.value();
+    const held = from === undefined ? undefined : host.querySelector<HTMLElement>("#msEditor");
+    const showAgain = held ? holdView(held) : undefined;
     pane.setText(shown);
     // 板を開いたまま話を開くと、本文より先に板を描いて付箋が0件のまま残る（2026-12-09 iPad 0.9.1）。本文を入れたあとに描き直す
     paintBoard();
@@ -2517,6 +2521,10 @@ export function mountEpisodeScreen(
       // 次の1字が入る前に置く（待つと、そのあいだに打った字が本文の終わりへ入る）
       if (pane.restoreCaret) pane.restoreCaret(writingAt);
       else if (host.contains(document.activeElement)) pane.placeCaret(writingAt);
+      if (held && showAgain) {
+        showAgain((offset) => caretAcross(before, shown, offset));
+        keptScroll = scrollOf(held);
+      }
       noteCaret();
     } else if (options.initialCaret !== undefined && options.initialCaret <= shown.length) {
       pane.placeCaret(options.initialCaret);

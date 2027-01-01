@@ -3,6 +3,7 @@ import { editStaysNearSelection } from "./composedText";
 import type { TermFinder } from "./editContextPane";
 import type { TextEdit } from "./manuscriptTools";
 import { type NoteLineShape, noteRules, noteShapes, settleCaret } from "./noteShape";
+import { emptyPairAt } from "./noteTools";
 import { setPaneMeasure } from "./orientKeep";
 import { createPaneHighlights } from "./paneHighlights";
 import { memoLineMask, type MemoMarkers } from "../shared";
@@ -27,6 +28,8 @@ export interface NotePaneDeps {
   mode: string;
   /** 作品のメモの印（メモの行は飾らない）。読めなければ既定の組 */
   markers?: MemoMarkers;
+  /** 変換中に道具を押したあと、欄へ焦点を戻さない（iOS は戻すと、次に打った字が入らなかった。記録 387章） */
+  keepBlurred?: boolean;
 }
 
 type Sel = { start: number; end: number };
@@ -76,9 +79,14 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
   let lastSel: Sel = { start: 0, end: 0 };
   /** 打つ前の本文と選び */
   let base: { text: string; sel: Sel } | undefined;
+  /** 中身の無い太字・取り消し線の真ん中（何も選ばずにボタンを押したあと）。打てば消え、よそへ動けば記号ごと片づける */
+  let emptyPair: number | undefined;
+  /** ボタンで太字・取り消し線から抜けた所。Chromium は次の字を記号の手前（太字の中）へ入れるので、読み戻すときに外へ移す */
+  let left: { text: string; from: number; to: number } | undefined;
 
   /* ── 本文 → DOM ── */
   const shapeOf = (text: string) => {
+    if (emptyPair !== undefined && !emptyPairAt(text, emptyPair)) emptyPair = undefined;
     lines = text.split("\n");
     let at = 0;
     starts = lines.map((line) => {
@@ -86,7 +94,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       at += line.length + 1;
       return start;
     });
-    shapes = plain ? lines.map((line) => ({ cls: "nl", num: "", depth: 0, runs: line ? [{ cls: "", text: line }] : [] })) : noteShapes(lines, deps.mode, deps.markers);
+    shapes = plain ? lines.map((line) => ({ cls: "nl", num: "", depth: 0, runs: line ? [{ cls: "", text: line }] : [] })) : noteShapes(lines, deps.mode, deps.markers, emptyPair === undefined ? undefined : { line: lineAt(emptyPair), at: emptyPair - starts[lineAt(emptyPair)]! });
   };
   /** いまの DOM の行が、組みたい形と同じか（同じなら触らない。打っている行の字の節を作り直さない） */
   const sameRuns = (el: Element, shape: NoteLineShape): boolean => {
@@ -247,6 +255,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
   /** こちらで本文を変える（改行・消す・貼る） */
   const put = (edit: { text: string; start: number; end: number }) => {
     base = undefined;
+    left = undefined;
     const changed = edit.text !== current;
     render(edit.text);
     select(edit.start, edit.end);
@@ -257,6 +266,15 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
   const cut = (sel: Sel, insert: string) => {
     const edit = plain ? null : noteRules.noteRangeEdit(current, sel.start, sel.end, insert === "" ? null : insert, noteMemo, deps.mode);
     put(edit ?? { text: current.slice(0, sel.start) + insert + current.slice(sel.end), start: sel.start + insert.length, end: sel.start + insert.length });
+  };
+  /** 中身の無い対を片づけた本文（カーソルは、対のあった所） */
+  const dropEmptyPair = (): boolean => {
+    const at = emptyPair;
+    if (at === undefined) return false;
+    emptyPair = undefined;
+    if (!emptyPairAt(current, at)) return false;
+    put({ text: current.slice(0, at - 2) + current.slice(at + 2), start: at - 2, end: at - 2 });
+    return true;
   };
   /** 打ったあと：DOM から本文を読み、形が違っていれば組み直す */
   const readBack = (data?: string) => {
@@ -285,7 +303,10 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       const fix = start && noteRules.noteComposedFix(start.text, start.start, data, next, noteMemo, deps.mode);
       if (fix) [next, caret] = [fix.text, fix.start];
     }
-    const touched = render(next);
+    const out = left && !plain ? noteRules.noteLeftFix(left.text, left.from, left.to, next) : null;
+    left = undefined;
+    if (out) [next, caret] = [out.text, out.start];
+    const touched = render(next) || out !== null;
     if (touched && focused()) select(Math.min(caret, next.length), Math.min(caret, next.length));
     else lastSel = sel ?? lastSel;
     deps.onChange(current, "type");
@@ -302,6 +323,8 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       deps.onHistoryKey(e.inputType === "historyUndo" ? "undo" : "redo");
       return;
     }
+    // 中身の無い太字の中で、打つほかのこと（⌫・改行・貼る）をしたら、先に記号を片づける。⌫ なら、それで終わり
+    if (e.inputType !== "insertText" && e.cancelable && emptyPair !== undefined && domSel()?.start === emptyPair && dropEmptyPair() && e.inputType.startsWith("delete")) return e.preventDefault();
     // 欄の中の書式の打鍵（⌘B など）は、ブラウザに飾りを入れさせない
     if (e.inputType.startsWith("format")) return e.preventDefault();
     const sel = domSel();
@@ -375,6 +398,14 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
     if (!sel) return;
     const was = lastSel;
     lastSel = sel;
+    if (left && (sel.start !== left.to || sel.end !== left.to) && sel.start !== left.from) left = undefined;
+    if (emptyPair !== undefined) {
+      if (sel.start === emptyPair && sel.end === emptyPair) return;
+      // よそへ動いた：中身の無い記号を片づけ、動いた先にカーソルを置く
+      const at = emptyPair;
+      const moved = (offset: number) => (offset >= at + 2 ? offset - 4 : Math.min(offset, at - 2));
+      if (dropEmptyPair()) return select(moved(sel.start), moved(sel.end));
+    }
     if (sel.start !== sel.end) return;
     const n = lineAt(sel.start);
     const shape = shapes[n];
@@ -436,6 +467,8 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       const sel = lastSel;
       plain = false;
       base = undefined;
+      emptyPair = undefined;
+      left = undefined;
       render(text);
       lastSel = { start: Math.min(sel.start, text.length), end: Math.min(sel.end, text.length) };
       colors.paintTerms();
@@ -448,15 +481,19 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
     composing: () => composing,
     apply(edit: TextEdit) {
       // 変換中なら、先に確定させる（変換の途中の字を組み直すと、端末の変換が前の字を持ったまま続く）
+      const was = composing;
       const had = focused();
       if (composing) element.blur();
       composing = false;
       committing = false;
       base = undefined;
       plain = false;
+      emptyPair = edit.selStart === edit.selEnd && emptyPairAt(edit.text, edit.selStart) ? edit.selStart : undefined;
       render(edit.text);
-      if (had) element.focus({ preventScroll: true });
-      if (had) select(edit.selStart, edit.selEnd);
+      left = edit.leftFrom === undefined ? undefined : { text: edit.text, from: edit.leftFrom, to: edit.selStart };
+      const back = had && !(was && deps.keepBlurred);
+      if (back) element.focus({ preventScroll: true });
+      if (back) select(edit.selStart, edit.selEnd);
       else lastSel = { start: edit.selStart, end: edit.selEnd };
       deps.onChange(current, "other");
       colors.paintTerms();
@@ -473,6 +510,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       committing = false;
       readBack();
     },
+    tidyBeforeLeave: () => void dropEmptyPair(),
     refocus() {
       const { start, end } = lastSel;
       if (focused()) element.blur();

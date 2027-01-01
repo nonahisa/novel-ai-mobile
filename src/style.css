@@ -1583,6 +1583,51 @@ a.menu-item {
   font-size: 14px;
   white-space: nowrap;
 }
+.ms-tools button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+}
+/* note の記事の［見出し］の一覧（`noteTools.ts`。見本は docs/試作/noteの道具帯の案/見本.png の案1） */
+.note-heading-menu {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 152px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgba(20, 30, 60, 0.25);
+}
+.note-heading-menu button {
+  min-height: 48px;
+  padding: 10px 20px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.note-heading-menu button:last-child {
+  border-bottom: 0;
+}
+.note-heading-menu [data-heading="heading2"] {
+  font-size: 20px;
+  font-weight: 700;
+}
+.note-heading-menu [data-heading="heading3"] {
+  font-size: 17px;
+  font-weight: 700;
+}
+.note-heading-menu [aria-checked="true"]::after {
+  content: "✓";
+  margin-left: 14px;
+  color: var(--accent);
+}
 .ms-tools button:disabled {
   opacity: 0.45;
 }

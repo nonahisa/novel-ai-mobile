@@ -13,6 +13,8 @@ export interface TextEdit {
   text: string;
   selStart: number;
   selEnd: number;
+  /** note の記事：ボタンで太字・取り消し線から抜けたときの、抜ける前の位置（`notePane.ts`） */
+  leftFrom?: number;
 }
 
 export type ToolResult = { ok: true; edit: TextEdit } | { ok: false; reason: string };

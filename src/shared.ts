@@ -630,3 +630,4 @@ export {
   type NotedGroup,
   type PlannedChange,
 } from "novel-ai-assistant/src/core/duplicateIds";
+export { applyNoteFormat, noteFormatRefusal, type NoteFormatRequest } from "novel-ai-assistant/src/core/noteSurface";

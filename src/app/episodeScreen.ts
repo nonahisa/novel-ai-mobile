@@ -56,6 +56,9 @@ import { reviewLockNoticeFor } from "../platform/reviewLockGate";
 import { DEVICE_KEYBOARD_KEY, usesOwnKeyboard, wantsOwnKeyboard } from "./kanaKeys";
 import { keyboardConversion, workUidOf } from "./keyboardConversion";
 import { mountNotePane } from "./notePane";
+import { addNoteTools, markNoteTools, noteFormatsAt, openHeadingMenu, type NoteToolId } from "./noteTools";
+import { noteRules } from "./noteShape";
+import { applyNoteFormat, memoLineMask, noteFormatRefusal, type NoteFormatRequest } from "../shared";
 import { isNoteArticle } from "../platform/noteArticle";
 import { mountOwnKeyboard } from "./ownKeyboard";
 import { mountOwnKeyboardPane } from "./ownKeyboardPane";
@@ -221,6 +224,8 @@ interface WritingPane {
    * （保存が済んだあとに入ると、閉じた話へ渡って消える。引継ぎ書 308章）
    */
   settleHeld?(): void;
+  /** 話を離れる前に、打たないまま残した中身の無い記号（note の［太字］の `****`）を片づける */
+  tidyBeforeLeave?(): void;
   /** 変換中の字を、確定の合図を待たずに本文へ移す（話を離れるとき、合図が来ない端末で使う） */
   takeComposition?(): void;
   /** 変換中の字も挟んだ本文（`value()` に変換中の字が無い面だけ） */
@@ -1426,10 +1431,23 @@ export function mountEpisodeScreen(
   let shown = "";
   const strip = screen.querySelector<HTMLElement>("#msTools")!;
   const button = (id: ToolId) => strip.querySelector<HTMLButtonElement>(`[data-tool="${id}"]`)!;
+  /** note の記事：付いている書式のボタンを青くする（打つたび・カーソルが動くたびに呼ばれるので、次の描画で1回だけ） */
+  let noteFrame = 0;
+  const formatsNow = () => (pane ? noteFormatsAt(pane.value(), pane.selection(), notationModeFor(path), noteMarkers) : new Set<NoteFormatRequest>());
+  const markNoteSoon = () => {
+    if (!noteArticle || strip.hidden) return;
+    cancelAnimationFrame(noteFrame);
+    noteFrame = requestAnimationFrame(() => {
+      if (pane && !pane.composing?.()) markNoteTools(strip, formatsNow());
+    });
+  };
+  document.addEventListener("selectionchange", markNoteSoon);
+  let closeHeadingMenu: (() => void) | undefined;
   const refreshTools = () => {
     button("undo").disabled = !history.canUndo();
     button("redo").disabled = !history.canRedo();
     strip.querySelector<HTMLElement>("[data-own-keyboard]")!.hidden = !wantsOwnKeyboard(globalThis.localStorage) || usesOwnKeyboard(globalThis.localStorage) || wantsSeeingPane(globalThis.localStorage);
+    markNoteSoon();
   };
   const onEdit = (text: string, kind: "type" | "other") => {
     hideTag();
@@ -1898,9 +1916,18 @@ export function mountEpisodeScreen(
     const id = (event.target as HTMLElement).closest<HTMLElement>("[data-tool]")?.dataset.tool as ToolId | undefined;
     const writing = writingAtToolPress;
     writingAtToolPress = false;
+    const note = (event.target as HTMLElement).closest<HTMLElement>("[data-note]")?.dataset.note as NoteToolId | undefined;
+    closeHeadingMenu?.();
     if (id === "consult") startConsult(consultButton()?.classList.contains("off") ?? false);
-    else if (id && pane) {
-      void runTool(id, pane);
+    else if (note === "heading" && pane) {
+      const target = pane;
+      closeHeadingMenu = openHeadingMenu(strip.querySelector<HTMLElement>('[data-note="heading"]')!, formatsNow(), (action) => {
+        void runNoteFormat(action, target);
+        if (writing && !host.contains(document.activeElement)) target.refocus?.();
+      });
+    } else if ((id || note) && pane) {
+      if (id) void runTool(id, pane);
+      else if (note && note !== "heading") void runNoteFormat(note, pane);
       // 戻すのは、押した操作のうちに（あとからではキーボードが出ない）。右傍線の面の変換中は、確定を待ってから `settleTyping` が戻す。ルビの読みを訊く窓が焦点を持っているなら触らない
       const active = document.activeElement;
       if (writing && (active === null || active === document.body || strip.contains(active))) pane.refocus?.();
@@ -2328,6 +2355,21 @@ export function mountEpisodeScreen(
       options.toast(id === "copy" ? "コピーできませんでした" : "貼り付けられませんでした（クリップボードを読み込めません）");
     }
   };
+  /** note の記事の書式のボタン（統合の `applyNoteFormat`） */
+  const runNoteFormat = async (action: NoteFormatRequest, target: WritingPane): Promise<void> => {
+    if (typingOutsideText(target)) await settleTyping(target);
+    if (destroyed || pane !== target) return;
+    target.settleHeld?.();
+    const text = target.value();
+    const { start, end } = target.selection();
+    const reason = noteFormatRefusal(text, start, end, action);
+    if (reason) return options.toast(reason);
+    const mode = notationModeFor(path);
+    const pairs = start === end ? noteRules.notePairsAt(text, start, memoLineMask(text.split("\n"), noteMarkers), mode) : [];
+    const edit = applyNoteFormat(text, start, end, action, pairs);
+    target.apply({ text: edit.text, selStart: edit.start, selEnd: edit.end, ...(edit.leftFrom === undefined ? {} : { leftFrom: edit.leftFrom }) });
+    markNoteSoon();
+  };
   const runTool = async (id: Exclude<ToolId, "consult">, target: WritingPane): Promise<void> => {
     if (typingOutsideText(target)) await settleTyping(target);
     if (destroyed || pane !== target) return;
@@ -2522,6 +2564,7 @@ export function mountEpisodeScreen(
           onNotice: (message) => options.toast(message),
           mode: notationModeFor(path),
           ...(noteMarkers ? { markers: noteMarkers } : {}),
+          keepBlurred: iosOrientSwitch(),
         })
       :
     wantsSeeingPane(globalThis.localStorage)
@@ -2623,6 +2666,7 @@ export function mountEpisodeScreen(
     void loadPlot();
     history.clear();
     strip.hidden = readOnly || reviewLock !== undefined;
+    if (noteArticle) addNoteTools(strip);
     if (readOnly) aloudFlag.hidden = true;
     refreshTools();
     showState(session.status());
@@ -2750,6 +2794,7 @@ export function mountEpisodeScreen(
       if (composingNow()) pane?.finishComposition?.();
       if (!(await waitCommitted(composingNow, committing))) pane?.takeComposition?.();
       pane?.settleHeld?.();
+      pane?.tidyBeforeLeave?.();
       const status = await session.flush();
       if (status === "保存済み") return true;
       return askChoice(
@@ -2778,6 +2823,9 @@ export function mountEpisodeScreen(
       trace?.stop();
       cancelAnimationFrame(resizeFrame);
       document.removeEventListener("selectionchange", noteCaret);
+      document.removeEventListener("selectionchange", markNoteSoon);
+      cancelAnimationFrame(noteFrame);
+      closeHeadingMenu?.();
       document.removeEventListener("visibilitychange", onCaretHidden);
       for (const type of ["pointerup", "keyup", "input"] as const) host.removeEventListener(type, touchCaret, true);
       stopCaretBackground();

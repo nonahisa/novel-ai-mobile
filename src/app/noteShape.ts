@@ -24,7 +24,7 @@ export interface NoteLineShape {
 /** 記号のまま、薄く小さく見せる行（画像・表・URL） */
 const RAW = [NOTE_LINE_PATTERNS.tableRow, NOTE_LINE_PATTERNS.imageLine, NOTE_LINE_PATTERNS.urlLine].map((source) => new RegExp(source));
 
-export function noteShapes(lines: readonly string[], mode: string, markers?: MemoMarkers): NoteLineShape[] {
+export function noteShapes(lines: readonly string[], mode: string, markers?: MemoMarkers, empty?: { line: number; at: number }): NoteLineShape[] {
   const infos = noteRules.noteLineInfos(lines, memoLineMask(lines, markers));
   const blank = (n: number) => lines[n]?.trim() === "";
   /** 続きの行の持ち主が番号つきか（字の頭をそろえるため） */
@@ -40,6 +40,8 @@ export function noteShapes(lines: readonly string[], mode: string, markers?: Mem
         else if (marks[i] !== "nmk") marks[i] = marks[i] ? `${marks[i]} ${range.kind}` : range.kind;
       }
     }
+    // 何も選ばずに［太字］を押したあとの、中身の無い対。打つ前から隠す
+    if (empty?.line === n) marks.fill("nmk", empty.at - 2, empty.at + 2);
     const runs: NoteRun[] = [];
     for (let i = 0; i < line.length; i++) {
       const last = runs[runs.length - 1];

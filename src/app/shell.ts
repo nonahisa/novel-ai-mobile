@@ -94,7 +94,7 @@ import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from ".
 import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
-import type { ConflictChoice, ConflictMaterial } from "../platform/syncConflict";
+import { hasIncoming, type ConflictChoice, type ConflictMaterial } from "../platform/syncConflict";
 import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser, writeGithubUser, type GithubUser } from "./githubScreen";
 import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
@@ -106,6 +106,10 @@ import { MASS_DELETE_KEEP, MASS_DELETE_RESTORE, MASS_DELETE_SEND, massDeletionCo
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
+import { mountSameIdRepair, noteRepaired, showRepairNotice } from "./sameIdRepairScreen";
+import { AIWRITER_DIR } from "../shared";
+import { KIND_OF_DIRECTORY } from "../platform/sameIdRepair";
+import { readStoppedRepair } from "../platform/sameIdStore";
 import { createNewWork, newWorkResultText, repoNameProblem } from "../platform/newWork";
 import { createLocalWork, linkResultText, linkWorkToGithub } from "../platform/localWork";
 import { choosePlace } from "./placeDialog";
@@ -142,6 +146,7 @@ import {
   readRepoTarget,
   sendWork,
   type SyncOutcome,
+  isSyncing,
 } from "../platform/workSyncRun";
 import { REMOTE_QUESTIONS, REMOTE_QUESTION_BUTTONS, type RewoundKind } from "../platform/rewoundRemote";
 import { listDeleted, planRestore, restoreDeleted, restoredText } from "../platform/restoreDeleted";
@@ -184,7 +189,7 @@ import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./epis
  * | `#/aloud` | 設定 → 読み上げ（速さと声。`aloudSettings.ts`） |
  * | `#/licenses` | ライセンス |
  * | `#/stats` | 執筆統計（I。今日・今週の字数。読むだけ） |
- * | `#/materials[/<作品>[/<種類>/<id>[/enrich|/relations|/edit]]]` | 設定資料（E。作品を選ぶ・種類ごとの一覧・1件・本文から読み直す・関係を見る・直す） |
+ * | `#/materials[/<作品>[/<種類>/<id>[/enrich|/relations|/edit|/sameId]]]` | 設定資料（E。作品を選ぶ・種類ごとの一覧・1件・本文から読み直す・関係を見る・直す・番号の重なりの修正） |
  * | `#/ai` | 設定 → AI（クラウドの AI の鍵） |
  * | `#/drafts` | 設定 → 書きかけの控え（どの話にも合わない控えを見て消す） |
  * | `#/update` | 設定 → 更新（新しい版の確かめ。引継ぎ書 154章） |
@@ -224,7 +229,7 @@ type Route =
   | { kind: "drafts" }
   | { kind: "editorMode" }
   | { kind: "stats" }
-  | { kind: "materials"; root?: string; materialKind?: string; id?: string; enrich?: true; relations?: true; edit?: true }
+  | { kind: "materials"; root?: string; materialKind?: string; id?: string; enrich?: true; relations?: true; edit?: true; sameId?: true }
   | { kind: "update" };
 
 /** 書庫の中の作品は「書庫/作品」。置き場の外や隠したフォルダーは指させない */
@@ -317,6 +322,7 @@ export function parseRoute(hash: string): Route {
       if (pieces.length === 3 && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id };
       if (pieces.length === 4 && pieces[3] === "enrich" && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id, enrich: true };
       if (pieces.length === 4 && pieces[3] === "edit" && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id, edit: true };
+      if (pieces.length === 4 && pieces[3] === "sameId" && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id, sameId: true };
       if (pieces.length === 4 && pieces[3] === "relations" && kind === "character" && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id, relations: true };
     } catch {
       /* 読めない名前は作品を選ぶ所へ */
@@ -1240,7 +1246,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         return;
       case "materials":
         // ［←］：1件 → 一覧 → 作品を選ぶ → ［ほか］。原稿の名前の札から来た1件は、原稿へ戻る
-        if (route.id !== undefined && !route.enrich && !route.relations && !route.edit && parseRoute(previousHash).kind === "episode") materialsReturn = previousHash;
+        if (route.id !== undefined && !route.enrich && !route.relations && !route.edit && !route.sameId && parseRoute(previousHash).kind === "episode") materialsReturn = previousHash;
         else if (route.id === undefined) materialsReturn = undefined;
         lastTabHash = route.root === undefined ? "#/other" : route.id === undefined ? materialsHash() : (materialsReturn ?? materialsHash(route.root));
         if (route.enrich && route.root !== undefined && route.materialKind !== undefined && route.id !== undefined) {
@@ -1279,9 +1285,47 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           });
           return;
         }
+        if (route.sameId && route.root !== undefined && route.materialKind !== undefined && route.id !== undefined) {
+          const repairRoot = route.root;
+          lastTabHash = materialsHash(repairRoot, route.materialKind, route.id);
+          leaveGuard = mountSameIdRepair(screen, {
+            root: repairRoot,
+            kind: route.materialKind,
+            id: route.id,
+            repair: async () => {
+              if (!(await canRepairSameId(store, repairRoot))) throw new Error("編集者モードと、編集部として受け取った作品では、設定資料の番号を直せません。");
+              return {
+                store,
+                roots: { settings: (await readWorkLayout(store, repairRoot)).settings, aiwriter: `${repairRoot}/${AIWRITER_DIR}` },
+                device: await readDeviceId((await DeviceSettings.load(capacitorPreferencesBackend)).settings),
+                undecidedConflicts: () => undecidedConflictPaths(store, repairRoot),
+                incoming: async () => store instanceof CapacitorFileStore && (await hasIncoming(createGitFs(new CapacitorGitFsBackend()), workRepo(repairRoot).dir)),
+                syncing: () => isSyncing(repairRoot),
+                ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
+              };
+            },
+            stillHere,
+            done: (kind, id) => location.replace(materialsHash(repairRoot, kind, id)),
+            repaired: () => noteRepaired(repairRoot),
+            onError: (error) => noteFailure("番号の重なりの修正", error),
+          });
+          return;
+        }
         // 関係の［←］は、その1件へ
         if (route.relations && route.root !== undefined && route.materialKind !== undefined && route.id !== undefined) lastTabHash = materialsHash(route.root, route.materialKind, route.id);
-        mountMaterialsScreen(screen, store, { root: route.root, kind: route.materialKind, id: route.id, ...(route.relations ? { relations: true as const } : {}) }, stillHere, aiBlocksNow);
+        mountMaterialsScreen(screen, store, { root: route.root, kind: route.materialKind, id: route.id, ...(route.relations ? { relations: true as const } : {}) }, stillHere, aiBlocksNow, {
+          allowed: async () => route.root !== undefined && (await canRepairSameId(store, route.root)),
+          stopped: async () => {
+            const note = await readStoppedRepair(store, `${route.root}/${AIWRITER_DIR}`);
+            const group = note?.groups[0];
+            if (!note || !group || note.device !== (await readDeviceId((await DeviceSettings.load(capacitorPreferencesBackend)).settings))) return undefined;
+            return { kind: KIND_OF_DIRECTORY[group.directory]!, id: group.id };
+          },
+        });
+        if (route.root !== undefined) {
+          const syncRoot = route.root;
+          showRepairNotice(screen, syncRoot, () => (location.hash = syncHash(syncRoot)));
+        }
         return;
       case "update":
         lastTabHash = "#/other";
@@ -2227,6 +2271,11 @@ async function undecidedConflictPaths(store: FileStore, root: string): Promise<s
   const repo = root.split("/")[0];
   // 書く前の守りに使うので、調べに失敗したら投げる
   return (await conflictsOf(store, root, true)).filter((row) => !row.decision).map((row) => `${repo}/${row.path}`);
+}
+
+/** 番号の重なりを直せる作品か（本体と同じく、設定資料を書き換えない編集者モードと、編集部として受け取った作品では直さない） */
+async function canRepairSameId(store: FileStore, root: string): Promise<boolean> {
+  return !readEditorMode(globalThis.localStorage) && (await isEditorWork(store, root)) === false;
 }
 
 /** 選ぶ画面から同期の画面へ持ち帰る1行（作品ごと。読んだら消す） */

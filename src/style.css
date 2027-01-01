@@ -4223,3 +4223,142 @@ html:has(.pull-zone) body {
     border-radius: 16px;
   }
 }
+
+/* 番号の重なりの修正（`src/app/sameIdRepairScreen.ts`。引継ぎ書 407章） */
+.same-id {
+  display: grid;
+  gap: 12px;
+  padding: 12px 16px 24px;
+}
+.same-id p {
+  margin: 0;
+}
+.same-id-ask {
+  font-weight: 700;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.same-id-lead {
+  font-size: 0.9rem;
+  line-height: 1.7;
+}
+.same-id-who,
+.same-id-ref {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.same-id h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.same-id-who dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+.same-id-who dt,
+.same-id-ref p,
+.same-id-foot p,
+.same-id-ids span:nth-child(even) {
+  color: var(--muted);
+}
+.same-id-who dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.same-id-ref p,
+.same-id-foot p,
+.same-id-ids {
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+#sameIdCards {
+  display: grid;
+  gap: 12px;
+}
+.same-id-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+.same-id button {
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: inherit;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.same-id button[aria-pressed="true"] {
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.same-id button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 700;
+}
+.same-id button:disabled {
+  opacity: 0.4;
+}
+.same-id-foot {
+  display: grid;
+  gap: 8px;
+}
+/* 記録が多いときも、選びながら［修正］までの残りが見えるように、下のタブのすぐ上に留める */
+.same-id-sticky {
+  position: sticky;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  margin: 0 -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.same-id-ids {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  max-height: 20vh;
+  overflow: auto;
+}
+.same-id-notice {
+  position: fixed;
+  left: calc(16px + var(--safe-left));
+  right: calc(16px + var(--safe-right));
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  z-index: 3;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 0.9rem;
+  line-height: 1.7;
+}
+.screen:has(.same-id-notice) {
+  padding-bottom: calc(220px + env(safe-area-inset-bottom));
+}
+.same-id-notice p {
+  margin: 0;
+}
+.same-id-notice div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.same-id-notice button {
+  min-height: 44px;
+  background: transparent;
+  color: inherit;
+}

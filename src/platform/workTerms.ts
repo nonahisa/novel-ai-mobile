@@ -62,9 +62,9 @@ const nameOf = (record: object): string => {
   return typeof name === "string" ? name : typeof label === "string" ? label : "";
 };
 
-/** 番号が同じ資料が在るときの訳。直すのはパソコンの統合（どちらのことかを作者が決めるので、端末では直さない。引継ぎ書 396章） */
+/** 番号が同じ資料が在るときの訳。直すのは、設定資料の［番号の重なりの修正］（引継ぎ書 396章・407章） */
 export function sameIdMessage(id: string, holder: string): string {
-  return `「${holder}」と番号（${id}）が同じです。消えてはいません。パソコンの設定資料の［番号の重なりの修正］で直せます`;
+  return `「${holder}」と番号（${id}）が同じです。消えてはいません。設定資料の［番号の重なりの修正］で直せます`;
 }
 
 /**

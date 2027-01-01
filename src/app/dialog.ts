@@ -33,6 +33,26 @@ export function askChoice(message: string, yesLabel: string, noLabel: string, op
 }
 
 /**
+ * 済むまで画面を覆い、下の物を押せなくする（名前を変えているあいだに、前の名前の話を開かせないなど）。終わったら返した関数を呼ぶ。
+ * ボタンが無いので、端末の［戻る］でも閉じない（`hardwareBack.ts`）
+ */
+export function coverScreen(message: string): () => void {
+  const backdrop = document.createElement("div");
+  backdrop.className = "dialog-backdrop";
+  backdrop.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true" tabindex="-1"><p class="dialog-message"></p></div>`;
+  backdrop.querySelector<HTMLElement>(".dialog-message")!.textContent = message;
+  // つないだキーボードの Tab・Enter でも、下の行を押せないように
+  const under = [...document.body.children].filter((element): element is HTMLElement => element instanceof HTMLElement && !element.inert);
+  for (const element of under) element.inert = true;
+  document.body.appendChild(backdrop);
+  backdrop.querySelector<HTMLElement>(".dialog")!.focus({ preventScroll: true });
+  return () => {
+    for (const element of under) element.inert = false;
+    backdrop.remove();
+  };
+}
+
+/**
  * 2択に［あとで］を添えた窓（ボタンは積む）。**背景・端末の［戻る］は［あとで］**（undefined）：うっかり閉じただけで「いいえ」と決めない
  */
 export function askOrLater(message: string, yesLabel: string, noLabel: string, laterLabel = "あとで"): Promise<boolean | undefined> {

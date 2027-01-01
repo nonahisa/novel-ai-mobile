@@ -46,7 +46,7 @@ import {
   saveFailureMessage,
   type TrialPrefs,
 } from "./tategakiDraft";
-import { askChoice, askOrLater, askText, chooseFrom, chooseMany, tell } from "./dialog";
+import { askChoice, askOrLater, askText, chooseFrom, chooseMany, coverScreen, tell } from "./dialog";
 import { checkEpisodeName, createEpisode, manuscriptFileNames, suggestEpisodeName } from "./newEpisode";
 import { planChapter, saveChapter } from "./newChapter";
 import { applyBodyFont, applyBodySize, DEFAULT_BODY_SIZE, parseBodyFont, readBodyFont, readBodySize, renderBodyFontSection, renderBodySizeSection, steppedBodySize, updateBodySizeSection, writeBodyFont, writeBodySize } from "./bodyFont";
@@ -56,7 +56,7 @@ import { mountForeshadowList } from "./foreshadowListScreen";
 import { mountNotation } from "./notationScreen";
 import { acceptBulk, bulkGroupsOf, followBulkRecords, readBulkRecords, renderBulkRows, undoBulk, type BulkGroup } from "./bulkAccept";
 import { followRenameOnDevice } from "./episodeRenameFollow";
-import { editableEpisodeName, renameEpisodeWithLedgers, typedEpisodeFileName, typedNameProblem } from "../platform/episodeRename";
+import { RENAMING_TEXT, editableEpisodeName, renameEpisodeWithLedgers, typedEpisodeFileName, typedNameProblem } from "../platform/episodeRename";
 import { createWritingRecorder, type WritingRecorder } from "../platform/writingStatsRecord";
 import { deviceId as readDeviceId } from "../platform/deviceSettings";
 import { readWorkSeries, seriesNeighbors, writeWorkSeries } from "../platform/workSeries";
@@ -909,16 +909,23 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (name === undefined || typedEpisodeFileName(fileName, name) === fileName) return;
     if (location.hash !== here) return;
     if (busy()) return toast(busyText);
-    let undecided: string[];
+    // 変え終わるまでに同じ話を一覧から開くと、前の名前のまま開いた画面が残り、打った字が保存できない
+    const uncover = coverScreen(RENAMING_TEXT);
+    let outcome: Awaited<ReturnType<typeof renameEpisodeWithLedgers>>;
     try {
-      undecided = await undecidedConflictPaths(store, root);
-    } catch {
-      return tell("競合が残っていないかを確認できなかったため、名前を変えませんでした。もう一度お試しください");
+      let undecided: string[];
+      try {
+        undecided = await undecidedConflictPaths(store, root);
+      } catch {
+        return void tell("競合が残っていないかを確認できなかったため、名前を変えませんでした。もう一度お試しください");
+      }
+      const beforeWrite = touchedRecorder(store);
+      outcome = await renameEpisodeWithLedgers({ store, root, path, rename: { name }, undecidedConflicts: undecided, ...(beforeWrite ? { beforeWrite } : {}) });
+      if (!outcome.ok) return void tell(outcome.message);
+      await episodeRenamed(root, path, outcome.newPath).catch((error: unknown) => noteFailure("名前を変えたあとの記録", error));
+    } finally {
+      uncover();
     }
-    const beforeWrite = touchedRecorder(store);
-    const outcome = await renameEpisodeWithLedgers({ store, root, path, rename: { name }, undecidedConflicts: undecided, ...(beforeWrite ? { beforeWrite } : {}) });
-    if (!outcome.ok) return tell(outcome.message);
-    await episodeRenamed(root, path, outcome.newPath).catch((error: unknown) => noteFailure("名前を変えたあとの記録", error));
     const done = `「${editableEpisodeName(outcome.newFileName)}」に変えました`;
     if (outcome.notes.length > 0) void tell([done, ...outcome.notes].join("。\n"));
     else toast(done);

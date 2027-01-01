@@ -201,6 +201,9 @@ async function exists(store: FileStore, path: string): Promise<boolean> {
   }
 }
 
+/** 名前を変え終わるまで、画面を覆って出す字（`dialog.ts` の `coverScreen`） */
+export const RENAMING_TEXT = "名前を変更しています…";
+
 export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promise<EpisodeRenameOutcome> {
   const { store, root, path } = input;
   if (!path.startsWith(`${root}/`)) return { ok: false, message: "この話は作品の中にありません" };

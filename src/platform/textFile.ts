@@ -297,7 +297,7 @@ let recoverySequence = 0;
  * 寄せる）。モバイル版の置き場は大文字小文字を区別するので、`/` にそろえたパスから取る。
  * 退避のフォルダーは端末の中だけのもので、パソコンの退避と混ざらない。
  */
-async function createRecoveryPath(store: FileStore, filePath: string): Promise<string> {
+export async function createRecoveryPath(store: FileStore, filePath: string): Promise<string> {
   const directory = recoveryDirectoryFor(filePath);
   await store.createDirectory(directory);
   recoverySequence += 1;

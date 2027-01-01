@@ -1,5 +1,6 @@
 import type { FileStore } from "../platform/fileStore";
 import { readMaterialRelations, type MaterialRelations } from "../platform/materialRelations";
+import { SAME_ID_REPAIR_LABEL } from "../platform/sameIdRepair";
 import { classifyWorks, readEditorMode } from "../platform/editorWorkspace";
 import { findMaterial, readWorkMaterials, type MaterialItem, type WorkMaterials } from "../platform/workMaterials";
 import { findWorkRoots, readWorkLayout } from "../platform/workScan";
@@ -76,17 +77,23 @@ export function renderMaterialsList(root: string, materials: WorkMaterials): str
   return `${empty}${groups}${errors}`;
 }
 
-/** 番号が同じ資料が在ることと、直し方。使われていないほうは、見るだけ */
+/** 番号の重なりの修正の画面への道（引継ぎ書 407章） */
+export function sameIdRepairHash(root: string, kind: string, id: string): string {
+  return `${materialsHash(root, kind, id)}/sameId`;
+}
+
+/** 番号が同じ資料が在ること。使われていないほうは、見るだけ */
 function sameIdNote(item: MaterialItem): string {
   if (!item.sameIdAs) return "";
   const others = item.sameIdAs.map((name) => `「${escapeHtml(name)}」`).join("");
-  const used = item.unused
-    ? "本文の色付けと AI に渡す資料には、いまは使われていません。直すまで、ここでは見るだけです。"
-    : `本文の色付けと AI に渡す資料に使われているのは、この資料です。${others}は使われていません。`;
-  return `<p class="enrich-note">この資料は、${others}と番号（${escapeHtml(item.id)}）が同じです。2台で別々に資料を足したり、同じ資料の名前を変えたりすると起こります。${used}パソコンの設定資料の［番号の重なりの修正］で直せます。</p>`;
+  return `<p class="enrich-note">${others}と番号が同じ${item.unused ? "なので、いまは見るだけです。" : `です。本文の色付けと AI に渡す資料には、この資料が使われています。`}</p>`;
 }
 
-export function renderMaterialDetail(item: MaterialItem, root?: string): string {
+export function renderMaterialDetail(item: MaterialItem, root?: string, canRepair = false): string {
+  const repair =
+    item.sameIdAs && canRepair && root !== undefined
+      ? `<div class="menu-items"><a class="menu-item built" id="materialSameId" href="${escapeHtml(sameIdRepairHash(root, item.kind, item.key ?? item.id))}">${SAME_ID_REPAIR_LABEL}</a></div>`
+      : "";
   // 使われていないほうは、番号で引く画面（直す・読み直し・関係）へ行くと別の資料に当たる
   if (item.unused) root = undefined;
   const lines = item.lines
@@ -107,7 +114,7 @@ export function renderMaterialDetail(item: MaterialItem, root?: string): string 
       ? `<a class="menu-item built" id="materialEdit" href="${escapeHtml(materialEditHash(root, item.kind, item.id))}">直す</a>`
       : "";
   const actions = edit || enrich || relations ? `<div class="menu-items">${edit}${enrich}${relations}</div>` : "";
-  return `<article class="materials-detail"><h2>${escapeHtml(item.name)}</h2>${flags(item) ? `<p class="materials-flags">${flags(item)}</p>` : ""}${sameIdNote(item)}<dl>${lines}</dl>${actions}</article>`;
+  return `<article class="materials-detail"><h2>${escapeHtml(item.name)}</h2>${flags(item) ? `<p class="materials-flags">${flags(item)}</p>` : ""}${sameIdNote(item)}${repair}<dl>${lines}</dl>${actions}</article>`;
 }
 
 export const RELATIONS_EMPTY = "つながっている人は、まだ資料にありません";
@@ -141,7 +148,9 @@ export function mountMaterialsScreen(
   route: MaterialsRoute,
   stillHere: () => boolean,
   /** AI が使えない訳。［本文から読み直し］を灰色にし、押すと訳を出す（`aiReach.ts`） */
-  aiBlocks?: (actions: readonly AiAction[]) => Promise<Map<AiAction, AiBlock>>
+  aiBlocks?: (actions: readonly AiAction[]) => Promise<Map<AiAction, AiBlock>>,
+  /** 番号の重なりの修正を出せるか（編集者モード・編集部の作品では出さない）と、途中で止まった直し（あれば、その種類と番号） */
+  sameId?: { allowed: () => Promise<boolean>; stopped: () => Promise<{ kind: string; id: string } | undefined> }
 ): void {
   screen.innerHTML = `${renderAppBar("設定資料", { back: true })}<div class="materials" id="materialsSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#materialsSlot")!;
@@ -180,14 +189,21 @@ export function mountMaterialsScreen(
       done(`<p class="materials-empty">${escapeHtml(error instanceof Error ? error.message : String(error))}</p>`);
       return;
     }
-    if (route.kind === undefined || route.id === undefined) return done(renderMaterialsList(route.root, materials));
+    const canRepair = (await sameId?.allowed().catch(() => false)) ?? false;
+    if (route.kind === undefined || route.id === undefined) {
+      const stopped = canRepair ? await sameId?.stopped().catch(() => undefined) : undefined;
+      const resume = stopped
+        ? `<p class="enrich-note">番号の重なりの修正が、途中で止まっています。</p><div class="menu-items"><a class="menu-item built" id="materialSameId" href="${escapeHtml(sameIdRepairHash(route.root, stopped.kind, stopped.id))}">${SAME_ID_REPAIR_LABEL}</a></div>`
+        : "";
+      return done(resume + renderMaterialsList(route.root, materials));
+    }
     if (route.relations && route.kind === "character") {
       const relations = await readMaterialRelations(store, (await readWorkLayout(store, route.root)).settings, route.id).catch(() => undefined);
       if (relations && stillHere()) setTitle(`関係：${relations.name}`);
       return done(relations ? renderMaterialRelations(route.root, relations) : `<p class="materials-missing">${MATERIAL_MISSING}</p>`);
     }
     const item = findMaterial(materials, route.kind, route.id);
-    done(item ? renderMaterialDetail(item, route.root) : `<p class="materials-missing">${MATERIAL_MISSING}</p>`);
+    done(item ? renderMaterialDetail(item, route.root, canRepair) : `<p class="materials-missing">${MATERIAL_MISSING}</p>`);
     const enrich = slot.querySelector<HTMLAnchorElement>("#materialEnrich");
     if (!enrich || !aiBlocks) return;
     const block = (await aiBlocks(["enrich"]).catch(() => new Map<AiAction, AiBlock>())).get("enrich");

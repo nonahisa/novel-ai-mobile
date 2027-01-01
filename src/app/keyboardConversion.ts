@@ -10,8 +10,7 @@ import type { KanaConverter } from "./kanaCandidates";
  * **自前のキーボードと、変換のエンジンのつなぎ**（設計書 5.8）。
  *
  * - モデルが無いあいだは変換しない（かなと設定資料の語だけで打てる）。取り寄せは、作者が大きさを見て押したときだけ
- * - 覚えるのは、エンジンの1番目でない候補を選んだときだけ（パソコンの Rittoku IME と同じ）。覚えた物は端末の中だけに置く
- *   （ほかの機械との共有は、まだ作っていない）
+ * - 覚えるのは、エンジンの1番目でない候補を選んだときだけ（パソコンの Rittoku IME と同じ）。ほかの端末との同期は `learningFlow.ts`
  */
 export type ConversionState = "none" | "needsModels" | "ready";
 
@@ -39,7 +38,8 @@ export class KeyboardConversion {
   private readonly recent = new Map<string, { words: string[]; learnKey: string }>();
   private rest: ReturnType<typeof setTimeout> | undefined;
   private failed = false;
-  private readonly engine: RittokuEngine;
+  /** 学習した文字変換の同期（`learningFlow.ts`）も、同じエンジンに頼む */
+  readonly engine: RittokuEngine;
 
   constructor(private readonly bridge: RittokuBridge = Rittoku) {
     this.engine = new RittokuEngine(bridge);

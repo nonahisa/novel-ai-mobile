@@ -1,5 +1,6 @@
 import { registerPlugin } from "@capacitor/core";
 import type { DictionaryEntry } from "../shared";
+import type { LearningEngine } from "./learningSync";
 
 /**
  * **端末の中の変換のエンジン（Rittoku IME）を呼ぶ**（設計書 5.8）。Android は `RittokuPlugin.java`、中身は `native/rittoku`。
@@ -35,10 +36,11 @@ export interface Conversion {
   learnKey: string;
 }
 
-export class RittokuEngine {
+export class RittokuEngine implements LearningEngine {
   private started: Promise<void> | undefined;
   private work: RittokuWork | undefined;
   private id = 0;
+  private syncs: Promise<boolean> | undefined;
 
   constructor(private readonly bridge: RittokuBridge = Rittoku) {}
 
@@ -70,6 +72,24 @@ export class RittokuEngine {
   async learn(reading: string, text: string, learnKey: string): Promise<void> {
     await this.start();
     await this.ask({ op: "learn", reading, text, key: learnKey });
+  }
+
+  /**
+   * 学習を書き出せるエンジンか。**いま組み込んでいるエンジン（0.12.4）は、この頼みを知らずにエラーを返すので false**。
+   * 学習の3つの頼みは、起きていなくても答える（送信のためだけに、大きいモデルを読み込ませない）
+   */
+  canSync(): Promise<boolean> {
+    return (this.syncs ??= this.ask({ op: "learning" }).then((answer) => answer.sync === true, () => false));
+  }
+
+  async exportWork(workUid: string): Promise<{ device: string; text: string; lines: number }> {
+    const { device, text, lines } = await this.ask({ op: "export", id: workUid });
+    if (typeof device !== "string" || typeof text !== "string" || typeof lines !== "number") throw new Error("学習の書き出しの結果を解釈できない");
+    return { device, text, lines };
+  }
+
+  async importWork(workUid: string, text: string): Promise<void> {
+    await this.ask({ op: "import", id: workUid, text });
   }
 
   /** 止めて、メモリーを返す。次に頼めば、また起きる */

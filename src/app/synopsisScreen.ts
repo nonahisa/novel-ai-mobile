@@ -194,7 +194,7 @@ export function mountSynopsisRun(screen: HTMLElement, deps: SynopsisRunDeps): ()
           store: deps.store,
           root: deps.root,
           path: from,
-          subtitle,
+          rename: { subtitle },
           undecidedConflicts: undecidedNow,
           ...(deps.beforeWrite ? { beforeWrite: deps.beforeWrite } : {}),
         });

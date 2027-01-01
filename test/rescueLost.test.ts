@@ -235,7 +235,7 @@ describe("取りこぼさない（2回目のレビュー）", () => {
       await put("作品/.aiwriter/config.json", "{}");
       await put("作品/本文/.novelai-recovery/.tmp-x", rest);
       const beforeWrite = async (path: string) => noteTouched(fs, DIR, path.slice(REPO.length + 1));
-      expect((await renameEpisodeWithLedgers({ store, root: REPO, path: "作品/本文/第2話.txt", subtitle: "灯台", beforeWrite })).ok).toBe(true);
+      expect((await renameEpisodeWithLedgers({ store, root: REPO, path: "作品/本文/第2話.txt", rename: { subtitle: "灯台" }, beforeWrite })).ok).toBe(true);
       const ask = vi.fn(yes);
       expect(await full({ ask })).toEqual({ restored: [], unsure: [], untold: [] });
       expect(ask).not.toHaveBeenCalled();

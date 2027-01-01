@@ -100,7 +100,7 @@ describe("話の名前の変更", () => {
       { schemaVersion: "2", sites: [K], posts: [], addedSites: { sites: [NEO], posts: [{ site: "neopage", postedAt: row.postedAt }] } },
     ]) {
       const store = work(JSON.stringify(broken));
-      expect(await renameEpisodeWithLedgers({ store, root: ROOT, path: at(2), subtitle: "朝" })).toMatchObject({ ok: false });
+      expect(await renameEpisodeWithLedgers({ store, root: ROOT, path: at(2), rename: { subtitle: "朝" } })).toMatchObject({ ok: false });
       expect(store.peek(at(2))).toBeDefined();
       expect(read(store)).toEqual(broken);
     }
@@ -109,14 +109,14 @@ describe("話の名前の変更", () => {
   test("台帳の道の濁点が分かれた形（NFD。Mac）でも、印が付いてくる", async () => {
     const store = work(file([post("kakuyomu", 2, { episodePath: "本文/第2話 がいとう.txt".normalize("NFD") })]));
     store.putExternally(`${ROOT}/本文/第2話 がいとう.txt`, utf8("街灯。\n"));
-    const result = await renameEpisodeWithLedgers({ store, root: ROOT, path: `${ROOT}/本文/第2話 がいとう.txt`, subtitle: "朝" });
+    const result = await renameEpisodeWithLedgers({ store, root: ROOT, path: `${ROOT}/本文/第2話 がいとう.txt`, rename: { subtitle: "朝" } });
     expect(result).toMatchObject({ ok: true });
     expect(store.peek(`${ROOT}/${String(read(store).posts[0]!.episodePath)}`)).toBeDefined();
   });
 
   test("ネオページの印と出し直しの印も、新しい名前へ付け替える", async () => {
     const store = work(file([post("kakuyomu", 1), post("neopage", 2)], { revisions: [{ episodePath: "本文/第2話.txt", site: "neopage", revisedAt: "2026-12-09T00:00:00.000Z" }] }));
-    expect(await renameEpisodeWithLedgers({ store, root: ROOT, path: at(2), subtitle: "朝" })).toMatchObject({ ok: true, notes: [] });
+    expect(await renameEpisodeWithLedgers({ store, root: ROOT, path: at(2), rename: { subtitle: "朝" } })).toMatchObject({ ok: true, notes: [] });
     const name = [...["本文/第2話_朝.txt", "本文/第2話 朝.txt"]].find((one) => store.peek(`${ROOT}/${one}`));
     expect(name).toBeDefined();
     expect(read(store)).toMatchObject({ schemaVersion: "2", posts: [post("kakuyomu", 1)], addedSites: { sites: [NEO], posts: [{ episodePath: name }], revisions: [{ episodePath: name }] } });
@@ -126,7 +126,7 @@ describe("話の名前の変更", () => {
     const value = JSON.parse(file([post("kakuyomu", 1)])) as Json;
     const text = JSON.stringify({ ...value, addedSites: { ...(value.addedSites as Json), posts: [post("mirai", 2)] } });
     const store = work(text);
-    const result = await renameEpisodeWithLedgers({ store, root: ROOT, path: at(2), subtitle: "朝" });
+    const result = await renameEpisodeWithLedgers({ store, root: ROOT, path: at(2), rename: { subtitle: "朝" } });
     expect(result).toMatchObject({ ok: false, message: expect.stringContaining("知らない投稿先") });
     expect(store.peek(at(2))).toBeDefined();
     expect(new TextDecoder().decode(store.peek(LEDGER)!)).toBe(text);

@@ -112,3 +112,41 @@ for (const line of ["left", "right"] as const) {
     await expect(rows).toHaveCount(0);
   });
 }
+
+test("本文を手で直すと、その指摘は板からもタブからも消え、タブの数も減る。取り消せばまた出る（受付の台帳 T0003）", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript((list) => {
+    if (sessionStorage.getItem("seeded")) return;
+    localStorage.setItem("novelai.proposals.typo", JSON.stringify(list));
+    localStorage.setItem("novelai.episodeBoard", "open");
+    sessionStorage.setItem("seeded", "1");
+  }, [ai({}), ai({ id: "a4", line: 4, original: "波が高い高い。", target: "高い高い", suggestion: "高い" })]);
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [PATH]: BODY });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  const editor = page.locator("textarea#msEditor");
+  await expect(editor).toHaveValue(BODY);
+  const found = page.locator('#msBoardBody [data-note-kind="ai"]');
+  await expect(found).toHaveCount(2);
+  const at = BODY.indexOf("がが") + 2;
+  await editor.evaluate((el: HTMLTextAreaElement, n) => {
+    el.focus();
+    el.setSelectionRange(n, n);
+  }, at);
+  await page.keyboard.press("Backspace");
+  await expect(found).toHaveCount(1);
+  await expect(found).toContainText("高い高い");
+  await page.locator('[data-tool="undo"]').click();
+  await expect(found).toHaveCount(2);
+  await editor.evaluate((el: HTMLTextAreaElement, n) => {
+    el.focus();
+    el.setSelectionRange(n, n);
+  }, at);
+  await page.keyboard.press("Backspace");
+  await expect(found).toHaveCount(1);
+  await expect.poll(() => readFakeFile(page, PATH), { timeout: 8000 }).toBe(BODY.replace("がが", "が"));
+  await page.evaluate(() => (location.hash = "#/works"));
+  await page.locator('#tabbar [data-tab="proposals"]').click();
+  await expect(page.locator('.note-group [data-note-kind="ai"]')).toHaveCount(1);
+  await expect(page.locator('#tabbar [data-tab="proposals"] .tab-badge')).toHaveText("1");
+});

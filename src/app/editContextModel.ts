@@ -22,6 +22,7 @@
  */
 
 import type { TermSpan } from "./termHighlight";
+import { tcyRuns } from "../shared";
 
 /** 変換中の区切り1つ（本文の頭からの位置）と線の形 */
 export interface CompositionFormat {
@@ -155,11 +156,27 @@ export function snapOutOfRuns(runs: readonly { start: number; end: number }[], a
   return at;
 }
 
+/** まとめて1つの箱に描く字の並び。`plain` は立てずにそのまま並べる（ダッシュ） */
+export interface DrawnRun {
+  start: number;
+  end: number;
+  plain?: true;
+}
+
 /**
- * `tcy` は縦中横にする字の並び（縦書きのときだけ渡す。本体の `tcyRuns`）。1つの字として `span.tcy` で描く
+ * **縦書きで、まとめて1つの箱に描く並び**：縦中横と、続くダッシュ（「――」「——」）。1字ずつ別の箱に描くと、Noto の書体
+ * （Android の書体・取り寄せる明朝）では、縦書きのダッシュの間が数画素切れた（受付の台帳 T0002）。カーソルは今までどおり間にも止まる
+ */
+export function verticalRuns(text: string): DrawnRun[] {
+  const dashes = Array.from(text.matchAll(/―{2,}|—{2,}|─{2,}/gu), (m): DrawnRun => ({ start: m.index, end: m.index + m[0].length, plain: true }));
+  return [...tcyRuns(text), ...dashes].sort((a, b) => a.start - b.start);
+}
+
+/**
+ * `tcy` は縦中横にする字の並び（縦書きのときだけ渡す。本体の `tcyRuns`。{@link verticalRuns}）。1つの字として `span.tcy` で描く
  * （`data-n` はその字数。押した所・つまみもまるごと1字として扱う）。カーソルが中にある並びは立てない（変換中の字の端など）
  */
-export function renderPaneHtml(state: PaneState, terms: readonly TermSpan[] = [], tcy: readonly { start: number; end: number }[] = []): string {
+export function renderPaneHtml(state: PaneState, terms: readonly TermSpan[] = [], tcy: readonly DrawnRun[] = []): string {
   let html = "";
   let i = 0;
   // 用語は前から順に並んでいて重ならない（`findTermSpans`）。字を進めながら、いま当たっている用語を追う
@@ -167,11 +184,19 @@ export function renderPaneHtml(state: PaneState, terms: readonly TermSpan[] = []
   // 選んだ範囲の字に印（変換中は範囲を持たない）
   const range = state.composing ? { start: 0, end: 0 } : rangeOf(state);
   let r = 0;
+  const inside = (at: number, run: DrawnRun) => at > run.start && at < run.end;
+  /** そのまま並べる並びは、中で見た目（変換中の線・用語の色・選んだ範囲）が変わるなら、1字ずつに戻す */
+  const sameLook = (run: DrawnRun): boolean => {
+    if (inside(range.start, run) || inside(range.end, run)) return false;
+    for (let k = t; k < terms.length && terms[k].start < run.end; k++) if (inside(terms[k].start, run) || inside(terms[k].end, run)) return false;
+    for (let at = run.start + 1; at < run.end; at++) if (lineClassAt(state, at) !== lineClassAt(state, run.start)) return false;
+    return true;
+  };
   while (i <= state.text.length) {
     if (i === state.selection) html += '<span class="caret" aria-hidden="true">&#8203;</span>';
     if (i === state.text.length) break;
     while (r < tcy.length && tcy[r].end <= i) r++;
-    const run = r < tcy.length && tcy[r].start === i && !(state.selection > tcy[r].start && state.selection < tcy[r].end) ? tcy[r] : undefined;
+    const run = r < tcy.length && tcy[r].start === i && !inside(state.selection, tcy[r]) && (!tcy[r].plain || sameLook(tcy[r])) ? tcy[r] : undefined;
     const n = run ? run.end - run.start : nextLength(state.text, i);
     const ch = state.text.slice(i, i + n);
     if (ch === "\n") {
@@ -180,7 +205,7 @@ export function renderPaneHtml(state: PaneState, terms: readonly TermSpan[] = []
       while (t < terms.length && terms[t].end <= i) t++;
       const term = t < terms.length && terms[t].start <= i ? `term-${terms[t].kind}` : "";
       const sel = i >= range.start && i < range.end ? "sel" : "";
-      const cls = [lineClassAt(state, i), term, sel, run ? "tcy" : ""].filter(Boolean).join(" ");
+      const cls = [lineClassAt(state, i), term, sel, run && !run.plain ? "tcy" : ""].filter(Boolean).join(" ");
       html += `<span data-i="${i}" data-n="${n}"${cls ? ` class="${cls}"` : ""}>${escapeChar(ch)}</span>`;
     }
     i += n;

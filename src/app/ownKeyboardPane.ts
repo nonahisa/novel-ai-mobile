@@ -1,7 +1,7 @@
 import { tcyRuns } from "../shared";
 import { revealCaret } from "./caretVisible";
 import { termsKeeper } from "./composingTerms";
-import { collapseTo, editAtCaret, initialPaneState, rangeOf, renderPaneHtml, selectRange, snapOutOfRuns, type Orientation, type PaneState } from "./editContextModel";
+import { collapseTo, editAtCaret, initialPaneState, rangeOf, renderPaneHtml, selectRange, snapOutOfRuns, verticalRuns, type Orientation, type PaneState } from "./editContextModel";
 import type { EditContextPane, TermFinder } from "./editContextPane";
 import { finishRomaji } from "./kanaKeys";
 import { isLineKey, lineKeyMove } from "./caretKeys";
@@ -60,7 +60,7 @@ export function mountOwnKeyboardPane(element: HTMLElement, text: string, orienta
   const render = () => {
     const composing = start !== undefined;
     state = { ...state, composing, formats: composing ? [{ start: start!, end: state.selection, style: "solid", thickness: "thin" }] : [] };
-    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, composing), tcyOf(state.text));
+    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, composing), element.classList.contains("vertical") ? verticalRuns(state.text) : []);
     if (document.activeElement === element) revealCaret(element.querySelector(".caret"), element);
   };
   /** [from, to) を替えてカーソルをそのうしろへ */

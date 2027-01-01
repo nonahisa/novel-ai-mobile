@@ -10,8 +10,10 @@ import {
   initialPaneState,
   lineClassAt,
   renderPaneHtml,
+  verticalRuns,
   type PaneState,
 } from "../src/app/editContextModel";
+import type { TermSpan } from "../src/app/termHighlight";
 
 /**
  * B（右傍線）の中身（作者の頼み 2026-11-07）。IME の知らせを本文へ当てる・変換中の字に線のクラスを付ける・
@@ -134,5 +136,30 @@ describe("選んだ範囲（2026-11-18 作者の答え D）", () => {
   test("カーソルを置くと範囲は外れ、範囲を選ぶと本文の外を指さない", () => {
     expect(collapseTo(ranged("あい", 0, 2), 1)).toMatchObject({ selection: 1, anchor: 1 });
     expect(selectRange(initialPaneState("あい"), -3, 9)).toMatchObject({ anchor: 0, selection: 2 });
+  });
+});
+
+describe("続くダッシュは、縦書きで1つの箱に描く（1字ずつだと、Noto の書体で間が切れる。受付の台帳 T0002）", () => {
+  const draw = (state: PaneState, terms: TermSpan[] = []) => renderPaneHtml(state, terms, verticalRuns(state.text));
+  const at = (text: string, anchor: number, selection = anchor): PaneState => ({ ...initialPaneState(text), anchor, selection });
+  const joined = '<span data-i="1" data-n="2">――</span>';
+
+  test("2字をまとめる。1字だけなら何もしない。縦中横と並んでいても、どちらも描く", () => {
+    expect(draw(at("姉――妹", 0))).toContain(joined);
+    expect(draw(at("姉―妹", 0))).toContain('<span data-i="1" data-n="1">―</span>');
+    expect(draw(at("――12――", 0))).toContain('<span data-i="2" data-n="2" class="tcy">12</span><span data-i="4" data-n="2">――</span>');
+  });
+
+  test("カーソルは間にも止まれる（そのときだけ1字ずつ）", () => {
+    expect(draw(at("姉――妹", 2))).toContain('<span data-i="1" data-n="1">―</span><span class="caret"');
+    for (const caret of [1, 3]) expect(draw(at("姉――妹", caret))).toContain(joined);
+  });
+
+  test("中で見た目が変わるなら、1字ずつ：選んだ範囲・用語・変換中の線の端が間に在る", () => {
+    expect(draw(at("姉――妹", 0, 2))).not.toContain(joined);
+    expect(draw(at("姉――妹", 0, 4))).toContain('<span data-i="1" data-n="2" class="sel">――</span>');
+    expect(draw(at("姉――妹", 0), [{ start: 0, end: 2, kind: "character" } as TermSpan])).not.toContain(joined);
+    const typing: PaneState = { ...at("姉――妹", 4), composing: true, formats: [{ start: 2, end: 4, style: "solid", thickness: "thin" }] };
+    expect(draw(typing)).not.toContain(joined);
   });
 });

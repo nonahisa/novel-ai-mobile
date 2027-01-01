@@ -11,6 +11,7 @@ import {
   rangeOf,
   selectRange,
   snapOutOfRuns,
+  verticalRuns,
   initialPaneState,
   renderPaneHtml,
   type CompositionFormat,
@@ -120,7 +121,7 @@ export function mountEditContextPane(
   const render = () => {
     // 変換中の字も含めた今の本文で探す（確定する前から色が付く。位置がずれない）
     // 変換中は用語を探し直さず、前に探した位置をずらすだけ（`composingTerms.ts`）
-    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, state.composing), tcyOf(state.text));
+    element.innerHTML = renderPaneHtml(state, keeper.terms(state.text, state.composing), element.classList.contains("vertical") ? verticalRuns(state.text) : []);
     reportBounds();
     // 変換中はページを送らない（見えない受け口と同じ。確定の描き直しで送る）
     if (document.activeElement === element && !state.composing) revealCaret(element.querySelector(".caret"), element);
@@ -168,7 +169,8 @@ export function mountEditContextPane(
     const rects: DOMRect[] = [];
     for (let i = e.rangeStart; i < e.rangeEnd; i++) {
       const span = element.querySelector(`[data-i="${i}"]`);
-      rects.push(span ? span.getBoundingClientRect() : new DOMRect());
+      // まとめて描いた字（縦中横・続くダッシュ）の2字目からは、その箱の位置を返す
+      rects.push(span?.getBoundingClientRect() ?? rects.at(-1) ?? new DOMRect());
     }
     ec.updateCharacterBounds(e.rangeStart, rects);
   });

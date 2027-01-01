@@ -403,6 +403,15 @@ test("行の終わりの改行まで選んで［太字］［取り消し線］�
   await press(page, "link");
   expect(await text(page)).toBe(body);
   await expect(page.getByText("リンクは、1行の中の文字を選んでください").first()).toBeVisible();
+  // 改行だけ・次の行の隠した記号だけを選んだら、変えずに知らせる（2度押しの場所で起きる）
+  for (const to of [[1, 0], [1, 2]] as const) {
+    for (const [id, say] of [["bold", "太字を付けられる文字が選ばれていません"], ["strike", "取り消し線を付けられる文字が選ばれていません"], ["link", "リンクにできる文字が選ばれていません"]] as const) {
+      await selectAcross(page, [0, 5], [...to]);
+      await press(page, id);
+      await expect(page.getByText(say).first()).toBeVisible();
+      expect(await text(page), id).toBe(body);
+    }
+  }
 });
 
 test("［見出し］をもう一度押すと一覧が閉じる。横向きで低い画面では、上のバーに重ならない", async ({ page }) => {

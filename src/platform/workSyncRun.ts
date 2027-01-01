@@ -282,6 +282,8 @@ async function fetchWorkNow(
     const plan = await planIncoming({ fs: deps.fs, dir, theirs, touched });
     lap("下調べ");
     if (plan.theirs === plan.base) return { kind: "up_to_date" };
+    // 区別できない名前が並んだ回は、競合にも数えられる。「競合」と出しても選べないので、先に訳を返す
+    if (plan.sameNames) return { kind: "same_names", paths: plan.sameNames };
     if (!(await autoFetchAllows(deps.fs, dir, plan))) return { kind: "held" };
     return integrateOutcome(await integrateIncoming({ fs: deps.fs, dir, theirs, store: deps.store, storeDir, touched, plan, timing: deps.timing }));
   }

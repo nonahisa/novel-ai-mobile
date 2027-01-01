@@ -6,9 +6,11 @@ import { applyConflictChoice, integrateIncoming, planIncoming, readConflict } fr
 import { collectChanges, pushWork } from "../src/platform/workPush";
 import { renameEpisodeWithLedgers } from "../src/platform/episodeRename";
 import { importWork } from "../src/platform/workImport";
-import { outcomeText } from "../src/platform/workSyncRun";
+import { noteDeleted } from "../src/platform/deletedPaths";
+import { refreshWorks } from "../src/app/pullRefresh";
+import { fetchWork, outcomeText } from "../src/platform/workSyncRun";
 import { importResultText } from "../src/app/importScreen";
-import { author } from "./support/fakeGitHub";
+import { FakeGitHub, author } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
 
 /**
@@ -358,6 +360,84 @@ test("でたらめな組み合わせ400通り：取り込めたら、GitHub に�
     if (!edited && !(a in next && b in next && next[a] !== next[b])) for (const [path, want] of Object.entries(next)) expect(await text(path), label).toBe(want);
   }
 }, 60_000);
+
+/** 偽の GitHub と同じ版から始め、送信を最後まで通せる形 */
+async function withGitHub(kind: Kind, head: Files, disk: Files) {
+  const env = await setup(kind, head, disk);
+  const gh = new FakeGitHub();
+  await gh.init(head);
+  const { fs } = env;
+  const fetch = () => gh.serveFetch(fs, DIR, undefined);
+  await fetch();
+  await git.writeRef({ fs, dir: DIR, ref: "refs/heads/main", value: gh.head, force: true });
+  let asked = 0;
+  const send = (touched: string[] = [], filter?: (path: string) => boolean) =>
+    pushWork({ fs, dir: DIR, owner: "o", repo: "r", branch: "main", token: "tkn", message: "送る", author, touched, ...(filter ? { filter } : {}), fetcher: gh.fetch, apiBase: "https://api.test", adopt: fetch, confirmMassDelete: async () => (asked++, true) });
+  return { ...env, gh, fetch, send, asked: () => asked };
+}
+
+/**
+ * **送信が止まったあと、知らせのとおりに GitHub で片方の名前を変更した（消した）とき**。書きかけが2つのどちらから書かれたかは、
+ * 端末では分からない。もう片方の話を、訊かずに上書きしない・消さない
+ */
+describe.each(both)("止まったあと GitHub で直して、受信して送信：%s", (_name, kind, a, b) => {
+  const cases = [a, b].flatMap((onDisk) =>
+    (["そのまま", "書き足す", "消す"] as const).flatMap((here) => [a, b].flatMap((moved) => (["別名", "削除"] as const).map((there) => ({ onDisk, here, moved, there }))))
+  );
+  test.each(cases)("端末は $onDisk を「$here」、GitHub は $moved を「$there」", async ({ onDisk, here, moved, there }) => {
+    const text: Files = { [a]: "あ\n", [b]: "び\n" };
+    const { fs, io, gh, fetch, send, write, asked } = await withGitHub(kind, text, { [onDisk]: text[onDisk]! });
+    const draft = `${text[onDisk]}書き足し\n`;
+    if (here === "書き足す") await write(onDisk, draft);
+    if (here === "消す") {
+      await fs.promises.unlink(`${DIR}/${onDisk}`);
+      await noteDeleted(fs, DIR, onDisk);
+    }
+    expect((await send([onDisk])).kind).toBe("same_names");
+    await gh.commitFiles({ [moved]: null, ...(there === "別名" ? { "本文/別名.txt": text[moved]! } : {}) });
+    await fetch();
+
+    let result = await integrateIncoming(io);
+    // どちらから書いた・どちらを消したのかは決められないので、必ず訊く
+    expect(result.kind).toBe(here === "そのまま" ? "integrated" : "conflicts");
+    if (result.kind === "conflicts") {
+      for (const { path } of result.plan.undecided) {
+        const material = (await readConflict({ ...io, path }))!;
+        expect(await applyConflictChoice({ ...io, material, choice: here === "消す" ? "theirs" : "both" })).toMatchObject({ ok: true });
+      }
+      result = await integrateIncoming(io);
+      expect(result.kind).toBe("integrated");
+    }
+    expect(["pushed", "nothing_to_push"]).toContain((await send([onDisk])).kind);
+    expect(asked()).toBe(0);
+    const left = Object.values(await gh.files());
+    const other = moved === a ? b : a;
+    expect(left).toContain(text[other]);
+    if (there === "別名") expect(left).toContain(text[moved]);
+    if (here === "書き足す") expect(left).toContain(draft);
+    expect((await send()).kind).toBe("nothing_to_push");
+  });
+});
+
+test.each(both)("同じ中身の2つの片方だけを名指しして送っても、もう片方を古いまま残さない（%s）", async (_name, kind, a, b) => {
+  const { gh, send, write } = await withGitHub(kind, { [a]: "一話。\n", [b]: "一話。\n" }, { [a]: "一話。\n" });
+  await write(a, "一話の続き。\n");
+  expect((await send([a], (path) => path === a)).kind).toBe("pushed");
+  expect(await gh.files()).toEqual({ [a]: "一話の続き。\n", [b]: "一話の続き。\n" });
+  expect((await send([a])).kind).toBe("nothing_to_push");
+});
+
+test.each(both)("自動の受信も引き下げの更新も、区別できない名前で止まったことを言う（%s）", async (_name, kind, a, b) => {
+  const { fs, gh, io } = await withGitHub(kind, { [a]: "一話。\n" }, { [a]: "一話。\n" });
+  await git.addRemote({ fs, dir: DIR, remote: "origin", url: "https://github.com/o/r.git" });
+  await gh.commitFiles({ [b]: "別の話。\n" });
+  const fetchOne = (fastForwardOnly: boolean) =>
+    fetchWork({ fs, root: "灯台_確認用", base: "/works", token: "t", store: io.store, storeDir: WORK, fastForwardOnly, rewoundRecheckMs: 0, fetchHead: async (_target, onRelation) => (await gh.serveFetch(fs, DIR, undefined), onRelation("ahead"), gh.head) });
+  expect((await fetchOne(true)).kind).toBe("same_names");
+  const result = await refreshWorks({ listRepos: async () => ["灯台_確認用"], token: async () => "t", fetchOne: () => fetchOne(false), canRun: () => true });
+  expect(result.message).toContain("区別できない名前のファイルが2つあり");
+  expect(result.failures).toMatchObject([{ kind: "same_names" }]);
+});
 
 test("知らせは、どの話かと次の操作を言う", () => {
   const paths = [NFC, NFD];

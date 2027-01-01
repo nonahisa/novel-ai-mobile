@@ -135,10 +135,14 @@ export async function collectChanges(
   const key = candidates.size > 0 ? await nameKeyOf(fs, dir) : undefined;
   if (key) {
     const known = await headFiles(fs, dir, head);
-    const byKey = new Map([...known.keys()].map((path) => [key(path), path]));
+    const byKey = new Map<string, string[]>();
+    for (const path of known.keys()) byKey.set(key(path), [...(byKey.get(key(path)) ?? []), path]);
     for (const path of [...candidates]) {
-      const name = known.has(path) ? undefined : byKey.get(key(path));
-      if (name !== undefined) candidates.delete(path), candidates.add(name);
+      const names = byKey.get(key(path));
+      if (!names) continue;
+      candidates.delete(path);
+      // 同じ中身の2つが並んでいれば、両方とも送る。1つだけ送る絞り方（`filter`）で片方を古いまま残すと、中身の違う2つになって次から送れない
+      for (const name of names) candidates.add(name);
     }
   }
 

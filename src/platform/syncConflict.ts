@@ -286,15 +286,18 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
     const old = before.get(path);
     // 古い名前のときの中身のままなら、こちらでは直していない
     const untouched = old !== undefined && o !== null && old.includes(o) ? o : undefined;
-    const b = taken === undefined ? (untouched ?? baseFiles.get(path) ?? old?.find((one) => one !== null) ?? null) : taken;
+    // 前に同期した版に、中身の違う2つが並んでいた：端末の1つだけのファイルを、どちらから書いた・どちらを消したのかは決められない。
+    // 残る名前の中身から書いたとみなすと、訊かずにもう片方の話を上書きする・消すので、必ず訊く
+    const unsure = old !== undefined && taken === undefined && untouched === undefined && new Set([baseFiles.get(path) ?? null, ...old].filter((one) => one !== null)).size > 1;
+    const b = unsure ? null : taken === undefined ? (untouched ?? baseFiles.get(path) ?? old?.find((one) => one !== null) ?? null) : taken;
     // 「こちらだけ」は、受け取ったあとにこちらで直した物だけ（ここに来るのは、あちらが HEAD から変えた道か、受け取り終えた道）
     // 新しく増えた資料を受け取ったあとに消したなら、黙って作り直さない
     const removed = o === null && t !== null && typeof received.get(path) === "string";
-    const kind: IncomingKind = removed ? "conflict" : o === t ? "same" : o === b ? "theirs_only" : t === b ? "ours_only" : "conflict";
+    const kind: IncomingKind = removed || (unsure && o !== t) ? "conflict" : o === t ? "same" : o === b ? "theirs_only" : t === b ? "ours_only" : "conflict";
     const entry: IncomingEntry = { path, kind, base: b, ours: o, theirs: t };
     const chosen = record?.theirs === theirs ? record.entries[path] : undefined;
     if (kind === "conflict" && chosen && chosen.ours === o) entry.decision = chosen.choice;
-    if (kind === "conflict" && !entry.decision) {
+    if (kind === "conflict" && !entry.decision && !unsure) {
       const merged = await mergeableLedger(fs, dir, entry, base, theirs);
       if (merged !== undefined) {
         entry.decision = "merge";
@@ -323,9 +326,11 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
  * 消す直前の見張り：消す名前と、この端末では同じファイルになる名前が、あちらの版に残っているか。残っていれば、消すと残る話も消える。
  * ふつうは `planIncoming` が先に分けるので、ここまで来ない
  */
-async function remainsAs(fs: GitFs, dir: string, theirs: string, path: string): Promise<boolean> {
+async function remainingNames(fs: GitFs, dir: string, theirs: string): Promise<(path: string) => boolean> {
   const key = await nameKeyOf(fs, dir);
-  return key !== undefined && [...(await flattenCommit(fs, dir, theirs)).keys()].some((name) => key(name) === key(path));
+  if (!key) return () => false;
+  const names = new Set([...(await flattenCommit(fs, dir, theirs)).keys()].map(key));
+  return (path) => names.has(key(path));
 }
 
 /** 置き場（`FileStore`）の側で、作品フォルダーがどこにあるか */
@@ -445,6 +450,8 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   for (const { path, ours } of plan.entries) if (isPosting(path) && ours !== null) ledgers[path] = { before: await store.readFile(joinStorePath(storeDir, path)).then((bytes) => decodeBytes(bytes).text, () => "") };
   if (!(await readTaking(fs, dir, plan.base))) await noteTaking(fs, dir, plan.base, ledgers);
   const taken: string[] = [];
+  // 消す話が在るときだけ、1回だけ読む（1話ごとに GitHub の木を全部読み直さない）
+  let remains: ((path: string) => boolean) | undefined;
   const key = await nameKeyOf(fs, dir);
   const paired = new Set(key ? [...sameFileGroups(plan.entries.map((entry) => entry.path), key).values()].flat() : []);
   const received = receivedRecorder(fs, dir, plan.base, await readReceived(fs, dir, plan.base));
@@ -493,7 +500,8 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
       if (isReceivable(entry.path)) await received.forget(entry.path);
       try {
         if (entry.theirs === null) {
-          if (await remainsAs(fs, dir, plan.theirs, entry.path)) return { kind: "changed_meanwhile", path: entry.path };
+          remains ??= await remainingNames(fs, dir, plan.theirs);
+          if (remains(entry.path)) return { kind: "changed_meanwhile", path: entry.path };
           await store.deleteFile(storePath, { expectedHash });
         } else {
           // あちらの中身をそのまま書く（取り込んだ版の木と作業の木を同じにするため。形を変えると「変わった話」になる）
@@ -782,7 +790,7 @@ export async function applyConflictChoice(
         await noteTheirs();
         return { ok: true, choice, exact: true };
       }
-      if (await remainsAs(fs, dir, plan.theirs, material.path)) return { ok: false, reason: "stale" };
+      if ((await remainingNames(fs, dir, plan.theirs))(material.path)) return { ok: false, reason: "stale" };
       const deleted = await deleteTextFileWithRecovery(store, storePath, original.hash);
       if (!deleted.ok) return { ok: false, reason: deleted.reason, ...(deleted.detail ? { detail: deleted.detail } : {}) };
       await noteTheirs();

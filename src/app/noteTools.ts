@@ -28,8 +28,8 @@ export const NOTE_HEADINGS = [
 
 const KIND_ACTIONS: Readonly<Record<string, NoteFormatRequest>> = { h2: "heading2", h3: "heading3", quote: "quote", bullet: "bullet", num: "numbered", code: "code", fence: "code" };
 
-/** カーソルのある所（選んでいれば、その頭の行）に付いている書式 */
-export function noteFormatsAt(text: string, sel: { start: number; end: number }, mode: string, markers?: MemoMarkers): Set<NoteFormatRequest> {
+/** カーソルのある所（選んでいれば、その頭の行）に付いている書式。`pair` は、ボタンで入れた中身の無い記号の真ん中（作者の書いた `****` は太字と見ない） */
+export function noteFormatsAt(text: string, sel: { start: number; end: number }, mode: string, markers?: MemoMarkers, pair?: number): Set<NoteFormatRequest> {
   const on = new Set<NoteFormatRequest>();
   const lines = text.split("\n");
   const memo = memoLineMask(lines, markers);
@@ -39,7 +39,7 @@ export function noteFormatsAt(text: string, sel: { start: number; end: number },
   for (const pair of noteRules.notePairsAt(text, sel.start, memo, mode)) {
     if (sel.start >= pair.start + pair.open && sel.end <= pair.end - pair.close) on.add(pair.kind === "nb" ? "bold" : "strike");
   }
-  const empty = emptyPairAt(text, sel.start);
+  const empty = pair === sel.start ? emptyPairAt(text, sel.start) : undefined;
   if (empty && sel.start === sel.end) on.add(empty);
   return on;
 }

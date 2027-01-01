@@ -18,7 +18,9 @@ describe("note の記事の道具帯（noteTools）", () => {
     expect(at("- **太**字", 8)).toEqual(["bullet"]);
     expect(at("**太~~消~~**", 6)).toEqual(["bold", "strike"]);
     expect(at("// **メモ**", 6)).toEqual([]);
-    expect(at("冬****", 3)).toEqual(["bold"]);
+    // 中身の無い太字は、ボタンが入れた物だけ（作者の書いた **** は太字と見ない）
+    expect(at("冬****", 3)).toEqual([]);
+    expect([...noteFormatsAt("冬****", { start: 3, end: 3 }, "curly", undefined, 3)]).toEqual(["bold"]);
   });
 
   test("中身の無い対は、ちょうど記号4つの真ん中だけ", () => {

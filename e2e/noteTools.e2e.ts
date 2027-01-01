@@ -296,6 +296,60 @@ test("作者が手で打った・貼った **** は残り、［太字］が入�
   expect(await reopened(page)).toBe("彼は****\n次****\n- 末\n");
 });
 
+test("作者の書いた **** の間や隣で［太字］を押しても、消えも増えもしない。ふつうの太字の付け外しは変わらない", async ({ page }) => {
+  const own = "彼は****と言った。\n伏せた~~~~名\n冬**灯**夏\n";
+  await open(page, own);
+  for (const at of [2, 3, 4, 5, 6]) {
+    await select(page, 0, at);
+    await expect(note(page, "bold"), `${at}`).toHaveAttribute("aria-pressed", "false");
+    await press(page, "bold");
+    expect(await text(page), `太字 ${at}`).toBe(own);
+  }
+  await expect(page.getByText("「*」の隣には太字を付けられません").first()).toBeVisible();
+  for (const at of [3, 4, 5, 6, 7]) {
+    await select(page, 1, at);
+    await press(page, "strike");
+    expect(await text(page), `取り消し線 ${at}`).toBe(own);
+  }
+  // 中身の無い太字のまま取り消し線を押すと、付け替わる。動けば何も残らない
+  await select(page, 2, 0);
+  await press(page, "bold");
+  await press(page, "strike");
+  expect(await text(page)).toBe(own.replace("冬", "~~~~冬"));
+  await select(page, 0, 0);
+  expect(await text(page)).toBe(own);
+  // 別の記号なら付く。動けば、付けた分だけが片づく
+  await select(page, 0, 4);
+  await press(page, "strike");
+  expect(await text(page)).toBe(own.replace("****", "**~~~~**"));
+  await select(page, 2, 0);
+  expect(await text(page)).toBe(own);
+  // 太字の終わりで押すと抜ける。離れた所では、押すと入り、もう一度押すと外れる
+  await select(page, 2, 4);
+  await press(page, "bold");
+  await page.keyboard.type("x");
+  expect(await text(page)).toBe(own.replace("夏", "x夏"));
+  await select(page, 2, 8);
+  await press(page, "bold");
+  await expect(note(page, "bold")).toHaveAttribute("aria-pressed", "true");
+  await press(page, "bold");
+  expect(await text(page)).toBe(own.replace("夏", "x夏"));
+});
+
+test("焦点が外れる端末（iOS）で、灰色の［取り消し］やボタンの隙間を押しても、キーボードを閉じない", async ({ page }) => {
+  await open(page, "冬に\n");
+  await page.evaluate(() => document.addEventListener("pointerup", () => (document.activeElement as HTMLElement | null)?.blur(), true));
+  await select(page, 0, 1);
+  await expect(page.locator('[data-tool="undo"]')).toBeDisabled();
+  const box = (await page.locator('[data-tool="undo"]').boundingBox())!;
+  for (const x of [box.x + box.width / 2, box.x + box.width + 2]) {
+    await page.mouse.click(x, box.y + box.height / 2);
+    await expect(page.locator("#msEditor")).toBeFocused();
+  }
+  await page.keyboard.type("x");
+  expect(await text(page)).toBe("冬xに\n");
+});
+
 test("［見出し］をもう一度押すと一覧が閉じる。横向きで低い画面では、上のバーに重ならない", async ({ page }) => {
   await open(page, "用意した物\n");
   await select(page, 0, 2);

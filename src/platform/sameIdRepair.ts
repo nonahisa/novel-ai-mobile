@@ -79,7 +79,7 @@ export async function startSameIdRepair(deps: SameIdDeps, kind: string, id: stri
       message: `前の「${SAME_ID_REPAIR_LABEL}」が途中で止まっていて、続きができません。${reason}設定資料は変えていません。`,
       restart: snapshot,
     });
-    if (!note) return halted("控えが読めないためです。");
+    if (!note) return halted("どこまで直したかの記録を読めないためです。");
     const resumed = resumeNotedRepair(snapshot.files, found, note);
     if (note.device !== deps.device) {
       // 重なりも、直しの残りも無ければ、片づけるのはそちらの端末に任せる

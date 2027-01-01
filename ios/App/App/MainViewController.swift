@@ -22,6 +22,8 @@ class MainViewController: CAPBridgeViewController {
     private var keyboardFixer: KeyboardFrameFixer?
     /** 裏へ回したときの、保存の猶予（引継ぎ書 405章） */
     private let saveGrace = SaveGrace()
+    /** 画面が頭より下へずれたまま止まったときの直し（記録 431章） */
+    private var topKeeper: PageTopKeeper?
 
     override open func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
@@ -31,7 +33,10 @@ class MainViewController: CAPBridgeViewController {
 
     override open func capacitorDidLoad() {
         saveGrace.watch()
-        if let webView = bridge?.webView { keyboardFixer = KeyboardFrameFixer(webView: webView) }
+        if let webView = bridge?.webView {
+            keyboardFixer = KeyboardFrameFixer(webView: webView)
+            topKeeper = PageTopKeeper(scrollView: webView.scrollView)
+        }
         bridge?.registerPluginInstance(AiWorkPlugin())
         // 読み上げ（AVSpeechSynthesizer。端末で入れた拡張の声も使える。2026-11-29 作者の答え「声を Swift で読む」）
         bridge?.registerPluginInstance(ReadAloudPlugin())
@@ -89,6 +94,78 @@ final class SaveGrace {
     }
 
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
+}
+
+/**
+ **ページが頭より下へずれたまま止まったら、頭へ戻す**（受付 T0111。記録 431章）。
+
+ iPhone で、キーボードを出したまま［‹］で話の一覧へ戻ると、キーボードの高さほど上が白く空いたまま、起こし直すまで戻らないことが
+ あった（1回だけ。どの順で起きたかは分かっていない）。頭より上の位置は、指で引いているあいだと、離して戻るあいだにしか無いはず
+ なので、起きたわけは問わず、そこで止まっていたら頭へ戻す。ふつうの送りの位置（頭より下）には触らない
+
+ 試し：起動の引数に `-novelaiPageSkew` があるときだけ、キーボードが隠れたあとにわざと 300 ずらす（直るかを見るため）。
+ `-novelaiPageSkewOnly` なら、ずらすだけで直さない（直しが無いとどう見えるか）
+ */
+final class PageTopKeeper {
+    /** 位置が変わらなくなってから見るまで */
+    private static let settle: TimeInterval = 0.4
+    /** 指を離したあとの戻りを待つ長さ。戻る動きが途中で切れると、戻っている印だけが立ったまま残りうるので、ここまでで打ち切る */
+    private static let patience: TimeInterval = 1.5
+    private static let tolerance: CGFloat = 1
+
+    private weak var scrollView: UIScrollView?
+    private var watching: NSKeyValueObservation?
+    private var pending: DispatchWorkItem?
+    /** 頭より上にいるのを見つけた時（指が触れているあいだは数えない） */
+    private var since: Date?
+    private var skew: NSObjectProtocol?
+
+    init(scrollView: UIScrollView) {
+        self.scrollView = scrollView
+        let arguments = ProcessInfo.processInfo.arguments
+        let skewOnly = arguments.contains("-novelaiPageSkewOnly")
+        if !skewOnly {
+            watching = scrollView.observe(\.contentOffset) { [weak self] view, _ in
+                guard let self = self else { return }
+                if Self.aboveTop(view) { self.checkSoon() } else { self.since = nil }
+            }
+        }
+        if skewOnly || arguments.contains("-novelaiPageSkew") {
+            skew = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak scrollView] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { scrollView?.contentOffset.y = -300 }
+            }
+        }
+    }
+
+    private static func aboveTop(_ view: UIScrollView) -> Bool {
+        view.contentOffset.y < -view.adjustedContentInset.top - tolerance
+    }
+
+    private func checkSoon() {
+        if since == nil { since = Date() }
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.check() }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settle, execute: work)
+    }
+
+    private func check() {
+        guard let view = scrollView, Self.aboveTop(view) else { return }
+        // 指が触れているあいだは、いくらでも待つ
+        if view.isTracking {
+            since = nil
+            return checkSoon()
+        }
+        let moving = view.isDragging || view.isDecelerating || view.isZooming || view.isZoomBouncing
+        if moving, let since = since, Date().timeIntervalSince(since) < Self.patience { return checkSoon() }
+        since = nil
+        view.setContentOffset(CGPoint(x: view.contentOffset.x, y: -view.adjustedContentInset.top), animated: false)
+    }
+
+    deinit {
+        pending?.cancel()
+        if let skew = skew { NotificationCenter.default.removeObserver(skew) }
+    }
 }
 
 /** 押しの道筋の1行を、端末の記録へ */

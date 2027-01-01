@@ -50,6 +50,16 @@ describe("モデルの取り寄せ", () => {
     expect(seen[0]).toBeGreaterThan(0);
     expect(sizes.size).toBe(RITTOKU_MODELS.length);
   });
+  it("データがそろっていれば、打つ前に起こせる。そのあとの変換では起こし直さない", async () => {
+    const { conversion, asked } = device();
+    await conversion.open();
+    await conversion.wake();
+    expect(asked).toEqual([]);
+    await conversion.fetch(() => {});
+    await conversion.wake();
+    await conversion.convert("かぜ", "");
+    expect(asked.map((one) => one.op)).toEqual(["start", "ask"]);
+  });
   it("エンジンの無い端末では何もしない", async () => {
     expect(await device({ engine: false }).conversion.open()).toBe("none");
   });

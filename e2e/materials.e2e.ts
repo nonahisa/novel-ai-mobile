@@ -465,6 +465,20 @@ test("原稿の札 →［資料を開く］→［直す］で紹介を書き換�
   await expect(page.locator("#termSheet")).not.toContainText("灯台に住む姉");
 });
 
+test("［直す］の書きかけは、アプリが落ちても次に開いたとき欄へ戻る。訊いて捨てたら戻らない", async ({ page }) => {
+  await openWithWorks(page, "#/materials/" + encodeURIComponent("灯台守_確認用") + "/character/char_001/edit", MATERIALS);
+  const summary = page.locator('.edit-field[data-key="summary"] .edit-input');
+  await expect(summary).toHaveValue("灯台に住む姉");
+  await summary.fill("書きかけの紹介");
+  await page.reload();
+  await expect(summary).toHaveValue("書きかけの紹介");
+  await pressBack(page);
+  await page.getByRole("button", { name: "保存しないで戻る" }).click();
+  await expect(page).toHaveURL(/char_001$/);
+  await page.locator("#materialEdit").click();
+  await expect(summary).toHaveValue("灯台に住む姉");
+});
+
 test("資料を直す：［保存］を押してから書き終わるまでに打った字は、消えずに画面に残り、もう一度［保存］で入る", async ({ page }) => {
   await openWithWorks(page, `#/materials/${encodeURIComponent("灯台守_確認用")}/character/char_001/edit`, MATERIALS);
   const field = (key: string) => page.locator(`.edit-field[data-key="${key}"] .edit-input`);
@@ -483,6 +497,11 @@ test("資料を直す：［保存］を押してから書き終わるまでに�
   await expect(page.locator("#editProgress")).toContainText("保存しているあいだに打った字は、まだ保存していません");
   await expect(page).toHaveURL(/char_001\/edit$/);
   await expect(field("summary")).toHaveValue("岬で灯を守る姉。手紙を待つ");
+  // ここでアプリが落ちても、まだ保存していない分は欄へ戻る
+  await page.reload();
+  await expect(field("summary")).toHaveValue("岬で灯を守る姉。手紙を待つ");
+  await expect(field("personality")).toHaveValue("静か辛抱強い");
+  await expect(page.locator("#editStale")).toHaveCount(0);
   await page.locator("#editSave").click();
   await expect(page).toHaveURL(/char_001$/);
   await expect(page.locator(".materials-detail")).toContainText("岬で灯を守る姉。手紙を待つ");

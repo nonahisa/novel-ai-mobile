@@ -4,7 +4,7 @@ import type { ForeshadowDraft } from "../platform/foreshadowCheck";
 import type { ResolutionDraft } from "../platform/foreshadowResolve";
 import type { TypoFinding } from "../platform/typoCheck";
 import { targetOffsetIn } from "../shared";
-import { shownOriginal } from "../platform/sameLine";
+import { lineNow, shownOriginal } from "../platform/sameLine";
 import { noteMark } from "./noteIcons";
 
 /**
@@ -29,7 +29,7 @@ export type ProposalKind = "typo" | "proofread" | "ijidokun" | "notation" | "dev
  * 同じ語が並ぶ行の指摘は、原文が行ぜんたいで語の位置 `targetOffset` を持つか、見つけたときの行 `lineAtDetection` を持つ
  * （本体 1.17.2・1.17.3。`platform/sameLine.ts`）
  */
-export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; compare?: ComparedLine[]; foreshadow?: ForeshadowDraft; resolution?: ResolutionDraft; /** 位置関係の照合の指摘（AI の矛盾検知と同じ種類で並べるが、走らせ直しは互いに消さない） */ byLocation?: true };
+export type ProposalFinding = TypoFinding & { explanation?: string; group?: string; lineText?: string; /** 見つけたときの行（その話に1つだけだった行だけ。行がずれても探せる。`sameLine.ts` の `lineNow`） */ onlyLine?: string; compare?: ComparedLine[]; foreshadow?: ForeshadowDraft; resolution?: ResolutionDraft; /** 位置関係の照合の指摘（AI の矛盾検知と同じ種類で並べるが、走らせ直しは互いに消さない） */ byLocation?: true };
 
 export interface TypoProposal extends ProposalFinding {
   /** 作品（置き場の根から） */
@@ -124,7 +124,7 @@ export function parseProposals(raw: string | null | undefined): TypoProposal[] {
         // 語の位置・見つけたときの行の壊れた指摘は読まない（それだけ捨てると、最初に出る同じ語や、次の同じ語へ当たる）
         ((item as Record<string, unknown>).targetOffset === undefined || Number.isInteger((item as Record<string, unknown>).targetOffset)) &&
         ["undefined", "string"].includes(typeof (item as Record<string, unknown>).explanation) &&
-        ["at", "group", "lineText", "lineAtDetection"].every((key) => ["undefined", "string"].includes(typeof (item as Record<string, unknown>)[key])) &&
+        ["at", "group", "lineText", "onlyLine", "lineAtDetection"].every((key) => ["undefined", "string"].includes(typeof (item as Record<string, unknown>)[key])) &&
         [undefined, "proofread", "ijidokun", "notation", "deviation", "contradiction", "foreshadow", "resolution"].includes((item as Record<string, unknown>).kind as string | undefined)
     );
   } catch {
@@ -198,9 +198,14 @@ export function addProposals(list: readonly TypoProposal[], root: string, findin
  * アプリの中で1行を替えたら、同じ行に残った指摘の `lineText` も替えたあとの文にする（`sameLine.ts` の `setLineChangeFollower`）。
  * 直さないと、まとめて採るときに「行が変わっている」として残る。作者が手で直した行は追わない（残すのが正しい）
  */
-export function followLineText(list: readonly TypoProposal[], path: string, line: number, before: string, after: string): TypoProposal[] {
+export function followLineText(list: readonly TypoProposal[], path: string, line: number, before: string, after: string, alone = false): TypoProposal[] {
   const key = path.normalize("NFC");
-  return list.map((item) => (item.lineText === before && item.line === line && item.path.normalize("NFC") === key ? { ...item, lineText: after } : item));
+  return list.map((item) => {
+    if (item.path.normalize("NFC") !== key) return item;
+    // 1つに決まる行を持つ指摘は、行の番号がずれていても同じ行と分かる。番号も今の行へ直す
+    if (item.onlyLine === before && (alone || item.line === line)) return { ...item, onlyLine: after, line };
+    return item.lineText === before && item.line === line ? { ...item, lineText: after } : item;
+  });
 }
 
 /** 本文から消した行：消す前の本文（LF）・消した頭の行（1始まり）・行の数 */
@@ -217,8 +222,12 @@ export interface RemovedLines {
  */
 export function followRemovedLines(list: readonly TypoProposal[], path: string, gone: RemovedLines, now: Date = new Date()): TypoProposal[] {
   const key = path.normalize("NFC");
-  return list.flatMap((item) => {
-    if (item.path.normalize("NFC") !== key || item.line < gone.line) return [item];
+  const lines = gone.text.split("\n");
+  return list.flatMap((stored) => {
+    if (stored.path.normalize("NFC") !== key) return [stored];
+    // 上に行を足したあとなら、番号は前のままなので、いまの行に直してから詰める
+    const item = { ...stored, line: lineNow(stored, lines) };
+    if (item.line < gone.line) return [stored];
     if (item.line < gone.line + gone.count) return [];
     const aim = shownOriginal(path, item, item.at, gone.text);
     const carried = aim.original !== item.original || aim.lineAtDetection !== item.lineAtDetection;

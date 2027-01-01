@@ -95,6 +95,12 @@ export class KeyboardConversion {
     return this.state;
   }
 
+  /** エンジンを先に起こす。はじめの1字を待たせない（起きるまでに確定した字は、かなのまま入る） */
+  async wake(): Promise<void> {
+    if (this.state !== "ready") return;
+    await this.engine.start().catch((error: unknown) => noteFailure("変換のエンジンを起こす", error));
+  }
+
   /** モデルを取り寄せる。`progress` は 0〜100 */
   async fetch(progress: (percent: number) => void): Promise<void> {
     await fetchModels(this.bridge, (done) => progress(Math.floor((done / MODELS_BYTES) * 100)));

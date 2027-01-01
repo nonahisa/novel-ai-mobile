@@ -124,6 +124,8 @@ import { checkLocalAi, LOCAL_AI_KIND_LABELS, LOCAL_MACHINES_KEY, localAiCheckTex
 import { PAID_ASSIGN_NOTICE, describeChoice, featureRows, readAiChoices, saveDefaultChoice, saveFeatureChoice } from "../platform/aiAssignment";
 import { DeviceSettings, capacitorPreferencesBackend } from "../platform/deviceSettings";
 import { forgetConsult } from "./consultSession";
+import { dropFormDrafts } from "./formDraft";
+import { addKept, keptShown } from "./keptNotice";
 import { markAiOff, pressAiOff, readAiBlocks, type AiAction, type AiBlock } from "./aiReach";
 import type { AssignableFeature } from "../shared";
 import { MINCHO_FONT, downloadFont, readVerifiedFont, useFont } from "../platform/fontDownload";
@@ -701,6 +703,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     forgetLineChecked(globalThis.localStorage, workRoot);
     // 相談のやり取りも消す（消せなくても、作品はもう外れている）
     await forgetConsult(store, workRoot).catch((error: unknown) => noteFailure("相談のやり取りの消去", error));
+    dropFormDrafts(globalThis.localStorage, workRoot);
     // 編集部として受け取った作品なら、その覚えも外す（「この作品の編集終了」。設計書 13.4）
     if (editor) rememberEditorWork(globalThis.localStorage, workRoot, false);
   };
@@ -1390,7 +1393,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   // アプリの中で1行を替えたら、同じ行に残った表記ゆれの「見つけたときの行の文」も追って直す（まとめて採るとき、行が同じかを見る）
   setLineChangeFollower((path, change) => {
     const list = readProposals(globalThis.localStorage);
-    if (list.some((item) => item.lineText === change.lineBefore)) writeProposals(globalThis.localStorage, followLineText(list, path, change.line, change.lineBefore, lineAfter(change)));
+    if (list.some((item) => item.lineText === change.lineBefore || item.onlyLine === change.lineBefore)) writeProposals(globalThis.localStorage, followLineText(list, path, change.line, change.lineBefore, lineAfter(change), change.alone === true));
   });
   setBodyWriteGuard(reviewLockGuard(store, () => readEditorMode(globalThis.localStorage)));
   // 話の画面にいるあいだに作り直されたら、その話へ戻す（`episodeCaret.ts`。引継ぎ書 331章）。最初の render の前に画面を替える：
@@ -1404,6 +1407,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   // アプリの操作で消した物を控える（控えに無い物が無くなっていたら、送る前に訊く。引継ぎ書 377章）
   if (store instanceof CapacitorFileStore) setDeletionRecorder(createDeletedRecorder(() => createGitFs(new CapacitorGitFsBackend())));
   window.addEventListener("hashchange", render);
+  startAsides(store);
   render();
   // GitHub のサインインを待っている途中でアプリが作り直されたら（端末のメモリーが足りず、ほかのアプリにいるあいだに止められる）、
   // コードの画面へ戻して続きから待つ（2026-12-13 AQUOS。引継ぎ書 326章）
@@ -1589,7 +1593,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     editorBusy = true;
     pullHint("作品を受け取っています…");
     try {
-      const result = await joinAsEditor({ link: link.trim(), token, backend: new CapacitorGitFsBackend() });
+      const result = await joinAsEditor({ link: link.trim(), token, backend: new CapacitorGitFsBackend(), onKept: tellKept });
       toast(joinResultText(result));
       if (result.kind === "joined") {
         workListCache?.cache.clear();
@@ -3034,25 +3038,35 @@ function keptText(head: string, kept: readonly string[]): string {
     ...(saved.length > 0 ? [`話のほかのファイル ${saved.length}件は、退避に残しました`] : []),
   ].join("\n");
 }
+/** ほかの作品を取り寄せる前の片づけで残した物の知らせ */
+function tellKept(paths: readonly string[]): void {
+  void tell(keptText("前に途中で止まった取り直しを片づけました", paths));
+}
 /** 取り直しの途中で止まって残った物を、一覧を待たせずに片づけ、残した物を知らせる（打てるあいだは窓を出さず、話を離れるまで待つ） */
 async function settleLeftAsides(): Promise<void> {
-  const kept = await settleAsides(new CapacitorGitFsBackend());
+  const settled = await settleAsides(new CapacitorGitFsBackend());
+  for (const root of new Set(settled.map((one) => one.root))) touchWorkList(root);
+  // 見せるまで端末に覚える（窓を待っているあいだに止められても、次に起こしたときに出す。`keptNotice.ts`）
+  const kept = addKept(globalThis.localStorage, settled);
   void (async () => {
     if (kept.length === 0) return;
-    for (const root of new Set(kept.map((one) => one.root))) touchWorkList(root);
     while (document.querySelector('#msHost:not([aria-busy="true"])')) await new Promise((resolve) => window.addEventListener("hashchange", () => setTimeout(resolve, 500), { once: true }));
     await tell(keptText(`「${[...new Set(kept.map((one) => one.root))].join("」「")}」の取り直しが、前に途中で止まっていました`, kept.map((one) => one.path)));
+    keptShown(globalThis.localStorage, kept);
   })();
+}
+/** 退けたままの作品を元の名前へ戻し、残りを裏で片づける。起こすごとに1度（話や話の一覧へ直に戻ったときも走る。引継ぎ書 377章） */
+function startAsides(store: FileStore): void {
+  if (asidesRestored || !(store instanceof CapacitorFileStore)) return;
+  asidesRestored = restoreAsides(new CapacitorGitFsBackend());
+  asidesSettled = asidesRestored.then(settleLeftAsides).then(() => true, () => true);
 }
 function workListOf(store: FileStore, options: ScanOptions): WorkListCache {
   if (workListCache?.store !== store) {
     const cache = createWorkListCache({
       // 取り直しの途中で止まって退けたままの作品が在れば、先に元の名前へ戻す（起こすごとに1度。引継ぎ書 377章）
       findRoots: async () => {
-        if (!asidesRestored && store instanceof CapacitorFileStore) {
-          asidesRestored = restoreAsides(new CapacitorGitFsBackend());
-          asidesSettled = asidesRestored.then(settleLeftAsides).then(() => true, () => true);
-        }
+        startAsides(store);
         await Promise.race([asidesRestored?.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 5_000))]);
         return findWorkRoots(store);
       },
@@ -3280,7 +3294,7 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
   toast("作っています…");
   let result: Awaited<ReturnType<typeof createNewWork>>;
   try {
-    result = await createNewWork({ backend: new CapacitorGitFsBackend(), store, token, title, repoName });
+    result = await createNewWork({ backend: new CapacitorGitFsBackend(), store, token, title, repoName, onKept: tellKept });
   } catch (error) {
     noteFailure("新しい作品を作る", error);
     await tell("作り終えられませんでした。GitHub にリポジトリができていれば、［作品］の［＋］→［GitHub から追加］で取り寄せられます");

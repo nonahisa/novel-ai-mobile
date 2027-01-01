@@ -42,6 +42,48 @@ for (const vertical of [true, false]) {
       expect(lineKeyMove(key(next!), view(10))!.to).toBe(TEXT.length);
       expect(lineKeyMove(key(back!), view(TEXT.length))!.to).toBe(8);
     });
+    test("改行で終わる本文の末（字の無い列）から前へ動いても、列を飛ばさない", () => {
+      const text = "あいう\nかきく\n";
+      const end = view(text.length, { boxes: layout(text, vertical), length: text.length });
+      expect(lineKeyMove(key(back!), end)!.to).toBe(4);
+      expect(lineKeyMove(key("Home"), end)!.to).toBe(8);
+      expect(lineKeyMove(key("End"), end)!.to).toBe(8);
+      expect(lineKeyMove(key(next!), end)!.to).toBe(8);
+    });
+    test("改行の字が大きさ0で返る端末でも、改行で終わる本文の末から列を飛ばさない", () => {
+      const text = "あいう\nかきく\n";
+      const boxes = layout(text, vertical).map((c) => {
+        if (!c.newline) return c;
+        const [x, y] = [(c.left + c.right) / 2, (c.top + c.bottom) / 2];
+        return { ...c, left: x, right: x, top: y, bottom: y };
+      });
+      expect(lineKeyMove(key(back!), view(text.length, { boxes, length: text.length }))!.to).toBe(4);
+    });
+    test("折り返す長い段落で続けて押しても、列を1つおきに飛ばさない（列の頭・列の末の高さ）", () => {
+      const text = "あ".repeat(25);
+      for (const [start, along] of [[0, 0], [4, 49]] as const) {
+        const seen: number[] = [];
+        let at: number = start;
+        let goal: number = along;
+        for (let i = 0; i < 4; i++) {
+          const move = lineKeyMove(key(next!), view(at, { boxes: layout(text, vertical), length: text.length, goal }))!;
+          [at, goal] = [move.to, move.goal!];
+          seen.push(Math.floor(Math.min(at, 24) / 5));
+        }
+        expect(seen).toEqual([1, 2, 3, 4]);
+      }
+      for (const [start, along] of [[20, 0], [25, 49]] as const) {
+        const seen: number[] = [];
+        let at: number = start;
+        let goal: number = along;
+        for (let i = 0; i < 4; i++) {
+          const move = lineKeyMove(key(back!), view(at, { boxes: layout(text, vertical), length: text.length, goal }))!;
+          [at, goal] = [move.to, move.goal!];
+          seen.push(Math.floor(at / 5));
+        }
+        expect(seen).toEqual([3, 2, 1, 0]);
+      }
+    });
     test("Home・End は列の頭・末。Ctrl・⌘ と一緒なら本文の頭・末", () => {
       expect(lineKeyMove(key("Home"), view(6))!.to).toBe(5);
       expect(lineKeyMove(key("End"), view(5))!.to).toBe(7);

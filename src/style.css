@@ -3407,13 +3407,14 @@ html:has(.pull-zone) body {
 }
 /* 帯では、候補が出ているあいだ［形］［閉じる］の代わりに［▽］。縦に並べる所（両脇・左右2つの間）は、候補を送って見る */
 .kb-strip [data-act="more"],
-[data-kb-cands="on"] .own-kb-band > .kb-strip :is([data-act="settings"], [data-act="hide"], [data-act="device"], .kb-fetching) {
+[data-kb-cands="on"] .own-kb-band > .kb-strip :is([data-act="settings"], [data-act="hide"], [data-act="device"]) {
   display: none;
 }
 [data-kb-cands="on"] .own-kb-band > .kb-strip [data-act="more"] {
   display: block;
 }
 .kb-fetching {
+  flex: none;
   font-size: 13px;
 }
 [data-kb-more="on"] .own-kb-band > .kb-strip {

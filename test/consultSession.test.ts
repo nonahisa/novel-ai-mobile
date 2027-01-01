@@ -98,6 +98,29 @@ describe("控え", () => {
     expect((await createConsultHistory(store, "作品").load()).map((item) => item.reply)).toEqual(["答え"]);
   });
 
+  it("打ちかけの問いを控える：起こし直しても欄へ戻る。頼んでいる途中で落ちたら頼んだ問いも戻り、答えが届いたら消える", async () => {
+    let kept = "";
+    const keep = { read: () => kept, write: (text: string) => void (kept = text) };
+    const session = new ConsultSession(memory(), keep);
+    await session.load();
+    session.draft = "伝わる？";
+    expect(new ConsultSession(memory(), keep).draft).toBe("伝わる？");
+    const ai = held();
+    const sent = session.send(request(ai.call));
+    expect([session.draft, kept]).toEqual(["", "伝わる？"]);
+    session.draft = "次の問い";
+    expect(kept).toBe("伝わる？\n次の問い");
+    ai.answer("伝わります");
+    await sent;
+    expect([session.draft, kept]).toEqual(["次の問い", "次の問い"]);
+    const failing = held();
+    const again = session.send(request(failing.call, "次の問い"));
+    session.forgetDraft();
+    failing.fail(new Error("届かない（作り物）"));
+    await again;
+    expect(kept).toBe("");
+  });
+
   it("やり取りを消すと、料金の確かめも初めからになる", async () => {
     const session = new ConsultSession(memory([{ at: 1, place: "a", question: "b", reply: "c" }]));
     await session.load();

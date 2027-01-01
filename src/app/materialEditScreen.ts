@@ -4,12 +4,42 @@ import { narratorFieldShownFor } from "../platform/narratorField";
 import { isEnrichKind, readRecordFile, type RecordFile } from "../platform/materialEnrich";
 import { readWorkLayout } from "../platform/workScan";
 import { escapeHtml, renderAppBar } from "./menuScreen";
+import { readFormDraft, writeFormDraft } from "./formDraft";
 
 /**
  * **設定資料の1件を手で直す画面**（`#/materials/<作品>/<種類>/<id>/edit`。2026-11-27 作者の答え「全部の欄」）。
  * 欄と反映の決まりは `platform/materialEdit.ts`（本体の設定資料パネルと同じ）。［保存］で変えた欄だけを書き、1件へ戻る。
- * 保存していない書き換えがあるまま離れようとしたら、ほかの画面と同じく訊く（`isDirty`）
+ * 保存していない書き換えがあるまま離れようとしたら、ほかの画面と同じく訊く（`isDirty`）。打った字は端末に控え、アプリが
+ * 落ちても次に開いたとき欄へ戻す（保存した・訊いて捨てたら消す）
  */
+
+/** 欄ごとの書きかけ。`from` は打ち始めたときの値（ほかで直された欄に、黙って重ねない） */
+export type MaterialDraft = Record<string, { from: string; to: string }>;
+
+export function materialDraftOf(fields: readonly EditField[], changed: Record<string, string>, stale: MaterialDraft = {}): MaterialDraft {
+  const draft: MaterialDraft = { ...stale };
+  for (const field of fields) {
+    const to = changed[field.key];
+    if (to !== undefined) draft[field.key] = { from: field.value, to };
+  }
+  return draft;
+}
+
+/** 控えから、欄へ戻す値（`values`）と、控えのあとでほかから変わったので戻さない物（`stale`） */
+export function takeMaterialDraft(fields: readonly EditField[], kept: unknown): { values: Record<string, string>; stale: MaterialDraft } {
+  const values: Record<string, string> = {};
+  const stale: MaterialDraft = {};
+  if (typeof kept !== "object" || kept === null) return { values, stale };
+  for (const [key, one] of Object.entries(kept as Record<string, { from?: unknown; to?: unknown } | null>)) {
+    if (typeof one?.from !== "string" || typeof one.to !== "string") continue;
+    const field = fields.find((candidate) => candidate.key === key);
+    // もう同じ値になっている（保存の直後に止まった）
+    if (field && field.value.trim() === one.to.trim()) continue;
+    if (field && field.value === one.from) values[key] = one.to;
+    else stale[key] = { from: one.from, to: one.to };
+  }
+  return { values, stale };
+}
 
 export interface MaterialEditDeps {
   store: FileStore;
@@ -75,6 +105,14 @@ export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): 
   const now = deps.now ?? (() => new Date().toISOString());
   let fields: EditField[] = [];
   let saved = false;
+  let stale: MaterialDraft = {};
+  const storage = globalThis.localStorage;
+  const draftKey = `${deps.kind}/${deps.id}`;
+  const keepDraft = () => {
+    if (saved || fields.length === 0) return;
+    const draft = materialDraftOf(fields, changedValues(fields, currentValues(slot)), stale);
+    writeFormDraft(storage, "material", deps.root, Object.keys(draft).length > 0 ? draft : undefined, draftKey);
+  };
   const fail = (message: string) => {
     if (!deps.stillHere()) return;
     slot.removeAttribute("aria-busy");
@@ -101,6 +139,25 @@ export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): 
     if (title) title.textContent = `直す：${file.record.name}`;
     slot.removeAttribute("aria-busy");
     slot.innerHTML = renderEditForm(fields);
+    const kept = takeMaterialDraft(fields, readFormDraft(storage, "material", deps.root, draftKey));
+    stale = kept.stale;
+    slot.querySelectorAll<HTMLElement>(".edit-field").forEach((row) => {
+      const value = kept.values[row.dataset.key ?? ""];
+      const input = row.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(".edit-input");
+      if (value === undefined || !input) return;
+      if (input instanceof HTMLInputElement && input.type === "checkbox") input.checked = value === "1";
+      else input.value = value;
+    });
+    if (Object.keys(kept.values).length > 0) deps.toast("保存していない書きかけを戻しました");
+    if (Object.keys(stale).length > 0) {
+      const note = document.createElement("p");
+      note.className = "flag shu long";
+      note.id = "editStale";
+      note.textContent = ["書きかけのあとで資料が変わったので、次の欄は戻していません", ...Object.entries(stale).map(([key, one]) => `${fields.find((field) => field.key === key)?.label ?? key}：${one.to || "（空）"}`)].join("\n");
+      slot.prepend(note);
+    }
+    slot.addEventListener("input", keepDraft);
+    slot.addEventListener("change", keepDraft);
     let target = file;
     const save = slot.querySelector<HTMLButtonElement>("#editSave")!;
     const progress = slot.querySelector<HTMLElement>("#editProgress")!;
@@ -138,18 +195,24 @@ export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): 
             /* 読み直せなければ元のまま。次の［保存］が、ファイルが変わっていると言って止まる（字は画面に残る） */
           }
           if (!deps.stillHere()) return;
+          // 覚えてある書きかけも、保存したあとの資料を元にした形へ替える（前の形のままだと、落ちたあとに「資料が変わった」とされて戻らない）
+          keepDraft();
           save.disabled = false;
           progress.textContent = LATE_TYPING_NOTICE;
           return;
         }
         saved = true;
+        writeFormDraft(storage, "material", deps.root, undefined, draftKey);
         deps.toast(result.notice);
         deps.done();
       })();
     });
   })();
   return {
-    isDirty: () => !saved && fields.length > 0 && Object.keys(changedValues(fields, currentValues(slot))).length > 0,
-    destroy: () => undefined,
+    isDirty: () => !saved && fields.length > 0 && (Object.keys(stale).length > 0 || Object.keys(changedValues(fields, currentValues(slot))).length > 0),
+    // 離れるのは、保存したか、書き換えを捨ててよいかを訊いたあとだけ。読み終える前に離れたら、控えには触らない
+    destroy: () => {
+      if (!saved && fields.length > 0) writeFormDraft(storage, "material", deps.root, undefined, draftKey);
+    },
   };
 }

@@ -2,7 +2,7 @@ import { originalStartIn, parseMemos, targetOffsetIn, type ProposalView } from "
 import { readEditorProposals } from "../platform/editorProposals";
 import { classifyWorks } from "../platform/editorWorkspace";
 import type { FileStore } from "../platform/fileStore";
-import { proposalPlaceShown, shownOriginal, type AcceptMarkers } from "../platform/sameLine";
+import { lineNow, proposalPlaceShown, shownOriginal, type AcceptMarkers } from "../platform/sameLine";
 import { readWorkMemoMarkers } from "../platform/memoMarkers";
 import { readTextFile } from "../platform/textFile";
 import { findWorkRoots } from "../platform/workScan";
@@ -116,14 +116,15 @@ export function renderNoteGroups(groups: readonly NoteGroup[]): string {
 export function noteFocusRange(text: string, row: NoteRow, path: string, markers: AcceptMarkers): { line: number; start: number; end: number } | undefined {
   if (row.kind === "editor") return proposalPlaceShown(path, row.proposal, row.proposal.time, text, markers);
   const lines = text.split("\n");
-  const lineText = lines[row.line - 1] ?? "";
-  if (row.kind === "memo") return { line: row.line, start: 0, end: lineText.length };
+  if (row.kind === "memo") return { line: row.line, start: 0, end: (lines[row.line - 1] ?? "").length };
   const { target } = row.proposal;
-  const shown = shownOriginal(path, { ...row.proposal, line: row.line }, row.proposal.at, text);
+  const line = lineNow(row.proposal, lines);
+  const lineText = lines[line - 1] ?? "";
+  const shown = shownOriginal(path, { ...row.proposal, line }, row.proposal.at, text);
   const from = originalStartIn(lineText, shown);
   const inside = targetOffsetIn({ ...shown, target });
-  if (from < 0 || inside < 0) return { line: row.line, start: 0, end: lineText.length };
-  return { line: row.line, start: from + inside, end: from + inside + target.length };
+  if (from < 0 || inside < 0) return { line, start: 0, end: lineText.length };
+  return { line, start: from + inside, end: from + inside + target.length };
 }
 
 const chevron = (path: string) =>

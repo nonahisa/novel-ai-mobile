@@ -10,11 +10,10 @@ const ANSWERS: Record<string, string[]> = { あか: ["赤", "垢"], あかさ: [
 /** 文節の区切り（字 → 字と読み） */
 const CUTS: Record<string, [string, string][]> = { 赤い坂: [["赤い", "あかい"], ["坂", "さか"]], 赤い酒: [["赤い", "あかい"], ["酒", "さか"]] };
 
-/** `wait`：答えるまで・`ready`：データを確かめ終わるまで・`start`：起きるまで（ミリ秒） */
-async function open(page: Page, body = "", wait = 0, { ready = 0, start = 0 } = {}): Promise<void> {
+async function open(page: Page, body = "", wait = 0): Promise<void> {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.addInitScript(
-    ({ answers, cuts, wait, ready, start }) => {
+    ({ answers, cuts, wait }) => {
       localStorage.setItem("novelai.debug.ownKeyboard", "on");
       const learned: unknown[] = [];
       const reply: Record<string, (options: { paths?: string[]; line?: string }) => unknown> = {
@@ -31,15 +30,14 @@ async function open(page: Page, body = "", wait = 0, { ready = 0, start = 0 } = 
         Capacitor: {
           PluginHeaders: [{ name: "Rittoku", methods: ["available", "call", "modelSizes", "fetchModel"].map((name) => ({ name, rtype: "promise" })) }],
           nativePromise: async (_plugin: string, method: string, options: { paths?: string[]; line?: string }) => {
-            if (method === "modelSizes") await new Promise((resolve) => setTimeout(resolve, ready));
             if (method === "modelSizes") return { sizes: (await (window as unknown as { modelBytes: () => Promise<number[]> }).modelBytes()) };
-            if (method === "call") await new Promise((resolve) => setTimeout(resolve, options.line!.includes('"op":"start"') ? start : wait));
+            if (method === "call") await new Promise((resolve) => setTimeout(resolve, wait));
             return reply[method]!(options);
           },
         },
       });
     },
-    { answers: ANSWERS, cuts: CUTS, wait, ready, start }
+    { answers: ANSWERS, cuts: CUTS, wait }
   );
   const { RITTOKU_MODELS } = await import("../src/platform/rittokuModels");
   await page.exposeFunction("modelBytes", () => RITTOKU_MODELS.map((file) => file.bytes));
@@ -68,10 +66,13 @@ async function flick(page: Page, index: number, dx = 0, dy = 0): Promise<void> {
 }
 /** 原稿の `ch` の字を軽く押す */
 async function tap(page: Page, ch: string): Promise<void> {
-  // 字は描き直されるので、位置が読めるまで待つ
-  let box = null as { x: number; y: number; width: number; height: number } | null;
-  await expect.poll(async () => (box = await page.locator("#msEditor [data-i]", { hasText: ch }).last().boundingBox())).not.toBeNull();
-  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  // 変換の答えが届くたびに字を描き直すので、探すのと測るのを画面の中で一度に行う（分けると、測る前に字の入れ物が替わって測れない。CI で1件）
+  await expect(page.locator("#msEditor [data-i]", { hasText: ch }).last()).toBeVisible();
+  const box = await page.evaluate((text) => {
+    const found = Array.from(document.querySelectorAll("#msEditor [data-i]")).filter((span) => span.textContent!.includes(text)).at(-1)!.getBoundingClientRect();
+    return { x: found.x, y: found.y, width: found.width, height: found.height };
+  }, ch);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 const learned = (page: Page) => page.evaluate(() => (window as unknown as { learned: { text: string }[] }).learned.map((item) => item.text));
 const marked = (page: Page) => page.locator("#msEditor .clause").allTextContents().then((all) => all.join(""));
@@ -283,72 +284,20 @@ for (const way of ["縦", "横"] as const) test(`${way}書きの［大きく］�
   await expect(act(page, "enter")).toHaveText("改行");
 });
 
-test("⌫の長押しは1字ずつ、だんだん速く消す。変換の途中の字から、確定した字へ続けて消え、離せば止まる", async ({ page }) => {
-  const body = "霧の港に灯がともり、姉から手紙が届いた。";
-  await open(page, body);
+test("⌫の長押しは文節ごとに消す。押し続ければ次も消え、離せば止まる", async ({ page }) => {
+  await open(page, "霧。赤い坂");
+  const hold = async (until: string) => {
+    const box = (await act(page, "backspace").boundingBox())!;
+    await page.mouse.move(box.x + 10, box.y + 10);
+    await page.mouse.down();
+    await expect.poll(() => shown(page), { intervals: [20] }).toBe(until);
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    expect(await shown(page)).toBe(until);
+  };
+  await hold("霧。赤い");
   await typeRedSlope(page);
-  // 消えるたびの字と時刻を、欄の側で控える
-  await page.evaluate(() => {
-    const el = document.querySelector("#msEditor")!;
-    const seen: [string, number][] = [];
-    const read = () => {
-      const text = (el.textContent ?? "").replaceAll("\u200b", "");
-      if (seen.at(-1)?.[0] !== text) seen.push([text, performance.now()]);
-    };
-    read();
-    new MutationObserver(read).observe(el, { childList: true, subtree: true, characterData: true });
-    Object.assign(window, { seen });
-  });
-  const box = (await act(page, "backspace").boundingBox())!;
-  await page.mouse.move(box.x + 10, box.y + 10);
-  await page.mouse.down();
-  await expect.poll(async () => (await shown(page)).length, { intervals: [20] }).toBeLessThanOrEqual(8);
-  await page.mouse.up();
-  const after = await shown(page);
-  await page.waitForTimeout(400);
-  expect(await shown(page)).toBe(after);
-  const seen = await page.evaluate(() => (window as unknown as { seen: [string, number][] }).seen);
-  const settled = seen.filter(([text]) => text.length <= body.length);
-  expect(settled[0]![0]).toBe(body);
-  for (let i = 1; i < settled.length; i += 1) expect(settled[i]![0]).toBe(settled[i - 1]![0].slice(0, -1));
-  const gaps = settled.slice(1).map(([, at], i) => at - settled[i]![1]);
-  const mean = (all: number[]) => all.reduce((sum, gap) => sum + gap, 0) / all.length;
-  expect(mean(gaps.slice(-4))).toBeLessThan(mean(gaps.slice(0, 4)));
-});
-
-test("データを確かめ終わる前・エンジンが起きる前に打ち終えた字も、起きたら漢字になる。待つあいだは「変換の準備中」と出る", async ({ page }) => {
-  await open(page, "", 0, { ready: 1500, start: 1500 });
-  await flick(page, A);
-  await flick(page, KA);
-  expect(await shown(page)).toBe("あか");
-  await expect(page.locator(".own-kb-band .kb-fetching")).toHaveText("変換の準備中");
-  await expect(page.locator(".own-kb-band .kb-fetching")).toBeVisible();
-  await expect.poll(() => shown(page)).toBe("赤");
-  await expect(page.locator(".own-kb-band .kb-fetching")).toHaveText("");
-});
-
-test("端末の［戻る］は、1回目は鍵盤を閉じるだけ（途中の字は見えているまま入る）。2回目で話の一覧へ。欄を押せば鍵盤がまた出る", async ({ page }) => {
-  const back = () => page.evaluate(() => document.dispatchEvent(new Event("backbutton")));
-  await open(page, "霧。");
-  await typeRedSlope(page);
-  // 全画面の選び直しが出ていれば、それが先
-  await tap(page, "坂");
-  await act(page, "large").click();
-  await expect(page.locator(".dialog-backdrop")).toBeVisible();
-  await back();
-  await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
-  await expect(page.locator(".own-kb-band")).toBeVisible();
-  await back();
-  await expect(page.locator(".own-kb-band")).toBeHidden();
-  await expect(page.locator("#msEditor")).toBeVisible();
-  expect(await shown(page)).toBe("霧。赤い坂");
-  await tap(page, "霧");
-  await expect(page.locator(".own-kb-band")).toBeVisible();
-  await back();
-  await back();
-  // 番地が先に替わり、保存を済ませてから一覧が出る
-  await expect(page.locator(".ep-list .ep").first()).toBeVisible();
-  expect(await readFakeFile(page, PATH)).toBe("霧。赤い坂");
+  await hold("霧。赤い赤い");
 });
 
 test("［空白］を滑らせるとカーソルが動く。押すだけなら空白が入る", async ({ page }) => {

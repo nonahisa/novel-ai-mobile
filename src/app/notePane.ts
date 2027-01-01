@@ -259,7 +259,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
     put(edit ?? { text: current.slice(0, sel.start) + insert + current.slice(sel.end), start: sel.start + insert.length, end: sel.start + insert.length });
   };
   /** 打ったあと：DOM から本文を読み、形が違っていれば組み直す */
-  const readBack = (committed?: string) => {
+  const readBack = (data?: string) => {
     let next = readNoteDom(element);
     const before = base;
     if (composing) {
@@ -274,15 +274,15 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       plain = true;
       render(before.text);
       select(before.sel.start, before.sel.start);
-      deps.onNotice("入力した文字が思わぬ箇所まで変えたため、打つ前に戻し、記号のまま表示しました");
+      deps.onNotice("意図しない箇所まで変わったため、入力前の状態に戻し、記号のまま表示しました");
       deps.onChange(current, "other");
       return;
     }
     // 変換のあいだに、ブラウザが隣の隠した記号まで消していたら、記号を戻す
-    if (!plain && before && committed !== undefined) {
+    if (!plain && before && data !== undefined) {
       const { text, sel: from } = before;
       const start = from.start === from.end ? { text, start: from.start } : noteRules.noteRangeEdit(text, from.start, from.end, "", noteMemo, deps.mode, undefined, true);
-      const fix = start && noteRules.noteComposedFix(start.text, start.start, committed, next, noteMemo, deps.mode);
+      const fix = start && noteRules.noteComposedFix(start.text, start.start, data, next, noteMemo, deps.mode);
       if (fix) [next, caret] = [fix.text, fix.start];
     }
     const touched = render(next);
@@ -295,6 +295,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
 
   const onBeforeInput = (e: InputEvent) => {
     if (e.isComposing || composing) return;
+    flushCommit();
     settle();
     if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
       e.preventDefault();
@@ -336,7 +337,18 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
     // 選んだ所に打つ・改行を含む字（キーボードの貼り付け）は、こちらで入れる。1か所に打つ字はブラウザに任せる
     if (e.inputType === "insertText" && e.data && (sel.start !== sel.end || e.data.includes("\n"))) take(() => cut(sel, e.data!.replace(/\r\n?/g, "\n")));
   };
-  const onInput = () => readBack();
+  /** 確定の合図のあと、本文を読むのを待っている。端末によっては、この間に最後の input が来る（読むのは待ったあとの1回だけ） */
+  let committing = false;
+  let committed = "";
+  /** 待っている読み直しを、いま済ませる（確定のすぐあとに次の打鍵が来たとき） */
+  const flushCommit = () => {
+    if (!committing) return;
+    committing = false;
+    if (!composing) readBack(committed);
+  };
+  const onInput = () => {
+    if (!committing) readBack();
+  };
   const onCompStart = () => {
     settle();
     base = { text: current, sel: domSel() ?? lastSel };
@@ -344,9 +356,10 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
   };
   const onCompEnd = (e: CompositionEvent) => {
     composing = false;
-    const data = e.data;
+    committing = true;
+    committed = e.data;
     // 確定の字が入りきってから形を見る（端末によって compositionend と input の順が違う）
-    window.setTimeout(() => composing || readBack(data), 0);
+    window.setTimeout(flushCommit, 0);
   };
 
   /* ── カーソル ── */
@@ -356,7 +369,8 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
   const settle = () => {
     window.clearTimeout(settleTimer);
     settleTimer = undefined;
-    if (composing || plain) return;
+    // 読み直すまでは、行の並びが打つ前のまま（古い並びで見ると、字の上のカーソルを記号の中と取り違える）
+    if (composing || committing || plain) return;
     const sel = domSel();
     if (!sel) return;
     const was = lastSel;
@@ -374,7 +388,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
     select(to, to);
   };
   const onSelectionChange = () => {
-    if (composing) return;
+    if (composing || committing) return;
     const sel = domSel();
     if (!sel) return;
     if (!touching && settleTimer === undefined) return settle();
@@ -437,6 +451,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       const had = focused();
       if (composing) element.blur();
       composing = false;
+      committing = false;
       base = undefined;
       plain = false;
       render(edit.text);
@@ -453,8 +468,9 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
       if (focused()) element.blur();
     },
     takeComposition() {
-      if (!composing) return;
+      if (!composing && !committing) return;
       composing = false;
+      committing = false;
       readBack();
     },
     refocus() {

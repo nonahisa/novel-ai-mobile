@@ -1,6 +1,7 @@
-// 幅0・絵なしの字だけを持つ、最小の TrueType。字は引数
+// 幅0・絵なしの字だけを持つ、最小の TrueType。字は引数（同じ字の重なりは除く。Git Bash では \u の書き方が効かないので、全角の空白は printf で渡す）
+// note の面（src/style.css の NoteHideHead・NoteHideMark）の分：node 幅0のフォントを作る.mjs "$(printf "#*~>+-.) \xe3\x80\x80\t0123456789")" 出力.ttf
 import { writeFileSync } from "node:fs";
-const codes=[...process.argv[2]].map(c=>c.codePointAt(0)).sort((a,b)=>a-b),n=codes.length+1;
+const codes=[...new Set(process.argv[2])].map(c=>c.codePointAt(0)).sort((a,b)=>a-b),n=codes.length+1;
 const B=(...a)=>Buffer.concat(a);const u16=(...v)=>{const b=Buffer.alloc(v.length*2);v.forEach((x,i)=>b.writeUInt16BE(x&0xffff,i*2));return b};const u32=(...v)=>{const b=Buffer.alloc(v.length*4);v.forEach((x,i)=>b.writeUInt32BE(x>>>0,i*4));return b};
 const segs=[...codes.map((c,i)=>[c,c,(i+1-c)&0xffff]),[0xffff,0xffff,1]],sc=segs.length,es=Math.floor(Math.log2(sc)),sr=2*2**es;
 const sub=B(u16(...segs.map(s=>s[1])),u16(0),u16(...segs.map(s=>s[0])),u16(...segs.map(s=>s[2])),u16(...segs.map(()=>0)));

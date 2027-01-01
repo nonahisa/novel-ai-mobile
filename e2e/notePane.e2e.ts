@@ -108,7 +108,32 @@ test("変換（日本語入力）で太字の中と見出しに字を入れて�
   }
   expect(await text(page)).toBe(BODY.replace("紙の灯台", "紙の神灯神台").replace("## 用意", "## 神用意"));
   await expect(page.locator("#msEditor .nb")).toHaveText("紙の神灯神台");
+  // 閉じの記号の手前で確定しても、カーソルは確定した字のすぐ後ろ（続けて打つと、そこに入る）
+  await caret(page, 2, 10);
+  await cdp.send("Input.imeSetComposition", { text: "かい", selectionStart: 2, selectionEnd: 2 });
+  await cdp.send("Input.insertText", { text: "かい" });
+  await page.waitForTimeout(80);
+  await page.keyboard.type("x");
+  await expect(page.locator("#msEditor .nb")).toHaveText("紙の神灯神かいx台");
 });
+
+/** 確定の合図（compositionend）と最後の input の順は、端末で違う。どちらでも、変換のあいだに消えた隠し記号を戻す */
+for (const order of ["input が先", "確定が先"] as const)
+  test(`変換のあいだに隣の隠した記号が消えても、確定で戻す（${order}）`, async ({ page }) => {
+    await open(page, "冬**紙**を\n");
+    await caret(page, 0, 4);
+    await page.locator("#msEditor").evaluate((el, order) => {
+      el.dispatchEvent(new CompositionEvent("compositionstart", { data: "" }));
+      // ブラウザが閉じの ** ごと書き換えた形
+      el.children[0]!.replaceChildren("冬**紙神を");
+      const input = () => el.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText", data: "神" }));
+      const end = () => el.dispatchEvent(new CompositionEvent("compositionend", { data: "神" }));
+      if (order === "input が先") (input(), end());
+      else (end(), input());
+    }, order);
+    await page.waitForTimeout(80);
+    expect(await text(page)).toBe("冬**紙神**を\n");
+  });
 
 /** でたらめな操作を続けても、見えている字が勝手に減らず、片方だけの記号が残らず、見た目が本文と合っている */
 test("でたらめに打つ・消す・改行・変換・貼るを続けても、本文と見た目が食い違わない", async ({ page }) => {
@@ -146,6 +171,8 @@ test("でたらめに打つ・消す・改行・変換・貼るを続けても�
     }
     const after = await visible();
     const where = steps.slice(-3).join(" ");
+    // 種の本文に、見えている * と ~ は無い
+    expect(after, where).not.toMatch(/[*~]/);
     const bare = (s: string) => s.replace(/[\n*~#>\-\s\d.]/g, "");
     const grew = bare(after).length - bare(before).length;
     if (what === "type" || what === "ime") expect(grew, where).toBe(1);
@@ -162,4 +189,50 @@ test("でたらめに打つ・消す・改行・変換・貼るを続けても�
   await expect(page.locator("#msEditor.ms-note")).toBeVisible();
   // 保存は、ファイルの終わりの改行をそろえる
   expect((await text(page)).trimEnd()).toBe(now.trimEnd());
+});
+
+/** カーソルの行が、欄の見える所（画面の高さで切った所）に入っているか */
+const caretShown = (page: Page) =>
+  page.locator("#msEditor").evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const node = getSelection()!.anchorNode!;
+    const row = (node instanceof Element ? node : node.parentElement!).closest(".nl")!.getBoundingClientRect();
+    return row.bottom > box.top + 4 && row.top < Math.min(box.bottom, innerHeight) - 4;
+  });
+const LONG = `${Array.from({ length: 90 }, (_, n) => `${n}行目。**霧**が出て、灯が船を待っていた。`).join("\n")}\n`;
+
+test("打ち続けても・画面が低くなっても、カーソルの所が見えている", async ({ page }) => {
+  await open(page, LONG);
+  await caret(page, 89, 5);
+  await page.keyboard.press("End");
+  for (let n = 0; n < 12; n++) {
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("x");
+    await expect.poll(() => caretShown(page)).toBe(true);
+  }
+  const size = page.viewportSize()!;
+  // 見えている下の端の行に置いてから、キーボードの分だけ低くする
+  const row = await page.locator("#msEditor").evaluate((el) => {
+    el.scrollTop = 900;
+    const bottom = el.getBoundingClientRect().bottom;
+    return [...el.children].findLastIndex((line) => line.getBoundingClientRect().bottom < bottom - 6);
+  });
+  await caret(page, row, 2);
+  await page.waitForTimeout(300);
+  await page.setViewportSize({ width: size.width, height: Math.round(size.height * 0.55) });
+  await expect.poll(() => caretShown(page)).toBe(true);
+});
+
+test("離れた所からの［取り消し］［やり直し］で、変わった所が見える", async ({ page }) => {
+  await open(page, LONG);
+  await caret(page, 0, 2);
+  await page.locator('[data-tool="dash"]').click();
+  const top = () => page.locator("#msEditor").evaluate((el) => el.scrollTop);
+  for (const tool of ["undo", "redo"]) {
+    await page.waitForTimeout(300);
+    await page.locator("#msEditor").evaluate((el) => (el.scrollTop = 1500));
+    await page.waitForTimeout(300);
+    await page.locator(`[data-tool="${tool}"]`).click();
+    await expect.poll(top).toBeLessThan(200);
+  }
 });

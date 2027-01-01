@@ -80,11 +80,16 @@ for (const orientation of ["vertical", "horizontal"] as const) {
       await pressBefore(page, 2);
       await moveSink(page, 43);
       await expect.poll(() => caretIndex(page)).toBe(8);
-      await moveSink(page, 52);
-      await expect.poll(() => sinkState(page)).toMatchObject({ start: 51, end: 51 });
-      await page.waitForTimeout(200);
-      expect(await caretIndex(page)).toBe(8);
-      await moveSink(page, 50);
+      // 0.5秒止まると受け口は真ん中へ戻る。遅い機械では外から待つあいだに戻ってしまうので、次の動きまでを画面の中で続けて行う
+      const seen = await page.locator(".ime-sink").evaluate(async (sink: HTMLTextAreaElement) => {
+        sink.setSelectionRange(52, 52);
+        await new Promise((done) => setTimeout(done, 200));
+        const next = document.querySelector("#msEditor .caret")?.nextElementSibling as HTMLElement | null;
+        const at = { start: sink.selectionStart, end: sink.selectionEnd, caret: Number(next?.dataset.i ?? -1) };
+        sink.setSelectionRange(50, 50);
+        return at;
+      });
+      expect(seen).toEqual({ start: 51, end: 51, caret: 8 });
       await expect.poll(() => caretIndex(page)).toBe(7);
       await expect.poll(() => sinkState(page), { timeout: 3000 }).toEqual({ length: 52, start: 26, end: 26 });
       await moveSink(page, 43);

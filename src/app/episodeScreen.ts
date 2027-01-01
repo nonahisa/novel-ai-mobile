@@ -58,6 +58,7 @@ import { keyboardConversion, workUidOf } from "./keyboardConversion";
 import { mountNotePane } from "./notePane";
 import { addNoteTools, emptyPairAt, markNoteTools, noteFormatsAt, openHeadingMenu, type NoteToolId } from "./noteTools";
 import { noteRules } from "./noteShape";
+import { linkTarget, visibleSelection, wrapVisible } from "./noteWrap";
 import { applyNoteFormat, memoLineMask, noteFormatRefusal, type NoteFormatRequest } from "../shared";
 import { isNoteArticle } from "../platform/noteArticle";
 import { mountOwnKeyboard } from "./ownKeyboard";
@@ -2388,10 +2389,34 @@ export function mountEpisodeScreen(
     const waiting = target.emptyPair?.();
     if (waiting !== undefined && (action === "bold" || action === "strike") && emptyPairAt(target.value(), waiting) !== action) target.tidyBeforeLeave?.();
     const text = target.value();
-    const { start, end } = target.selection();
+    let { start, end } = target.selection();
+    const mode = notationModeFor(path);
+    if (start !== end) {
+      // 2度押しは行の終わりの改行や、次の行の頭の記号まで選ぶ：見えている字だけを相手にする（`noteWrap.ts`）
+      if (action === "bold" || action === "strike" || action === "link") {
+        const seen = visibleSelection(text, { start, end }, mode, noteMarkers);
+        if (!seen) return;
+        const refusal = noteFormatRefusal(text, seen.start, seen.end, action);
+        if (refusal) return options.toast(refusal);
+        if (action !== "link") {
+          const wrapped = wrapVisible(text, { start, end }, action, mode, noteMarkers);
+          if (!wrapped) return;
+          if ("refused" in wrapped) return options.toast(`この範囲には${action === "bold" ? "太字" : "取り消し線"}を付けられません`);
+          target.apply(wrapped.edit);
+          return markNoteSoon();
+        }
+        const at = linkTarget(text, { start, end }, mode, noteMarkers);
+        if (!at) return;
+        if ("refused" in at) return options.toast(at.refused === "lines" ? "リンクは、1行の中の文字を選んでください" : "太字や取り消し線の途中からは、リンクにできません");
+        ({ start, end } = at);
+      } else {
+        // 行の書式：次の行の頭の、隠した記号だけが選びに入っていたら、その行は相手にしない
+        const head = text.lastIndexOf("\n", end - 1) + 1;
+        if (head > start && head < end && text.slice(head, end).trim() !== "" && !visibleSelection(text, { start: head, end }, mode, noteMarkers)) end = head;
+      }
+    }
     const reason = noteFormatRefusal(text, start, end, action);
     if (reason) return options.toast(reason);
-    const mode = notationModeFor(path);
     const pairs = start === end ? noteRules.notePairsAt(text, start, memoLineMask(text.split("\n"), noteMarkers), mode) : [];
     const edit = applyNoteFormat(text, start, end, action, pairs);
     // 何も選ばずに押して、カーソルの所に記号だけが入ったか

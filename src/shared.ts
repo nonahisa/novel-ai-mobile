@@ -476,7 +476,7 @@ export { formatNarratorChaptersForEdit, hasNarratorMark } from "novel-ai-assista
 export { showsNarratorField } from "novel-ai-assistant/src/core/narratorFieldShown";
 export { SUMMARY_MAX_CHARS } from "novel-ai-assistant/src/core/summaryLimit";
 export { WORLD_CATEGORIES } from "novel-ai-assistant/src/models/world";
-export { blankMemoLines } from "novel-ai-assistant/src/core/sceneMemo";
+export { blankMemoLines, memoLineMask } from "novel-ai-assistant/src/core/sceneMemo";
 export { parseAbilitySystem, emptyAbilitySystem, ABILITY_SCHEMA_VERSION, type AbilitySystem } from "novel-ai-assistant/src/models/ability";
 export { CHARACTER_SCHEMA_VERSION, characterFileName } from "novel-ai-assistant/src/models/character";
 export { NEW_JSON_FILE_FORMAT } from "novel-ai-assistant/src/core/jsonFileFormat";

@@ -2,7 +2,7 @@ import { mountComposedPane } from "./composedPane";
 import type { NotationMode } from "../shared";
 import type { TextEdit } from "./manuscriptTools";
 import type { TermFinder } from "./editContextPane";
-import { TERM_KINDS } from "./termHighlight";
+import { createPaneHighlights } from "./paneHighlights";
 
 /**
  * **見たままの欄を原稿エディターに載せる包み**（見たままの段2の後半。引継ぎ書 212章。2026-11-29 作者「見たましかじっそうするつもりがありません」）。
@@ -51,15 +51,6 @@ export interface SeeingPane {
   destroy(): void;
 }
 
-/** 読み上げの塗りの名前（CSS の `::highlight(novelai-aloud)`。いままでの欄の塗りと同じ色） */
-const ALOUD_HIGHLIGHT = "novelai-aloud";
-
-/** 範囲に色を付ける仕組み（CSS Custom Highlight）。無い端末では塗らない（読み上げは止めない） */
-function highlights(): { set(name: string, value: unknown): void; delete(name: string): void } | undefined {
-  const css = globalThis.CSS as unknown as { highlights?: { set(name: string, value: unknown): void; delete(name: string): void } } | undefined;
-  return typeof (globalThis as { Highlight?: unknown }).Highlight === "function" ? css?.highlights : undefined;
-}
-
 export function mountSeeingPane(host: HTMLElement, orientation: "vertical" | "horizontal", deps: SeeingPaneDeps): SeeingPane {
   const element = document.createElement("div");
   element.className = `ms-editor ms-seeing composed ${orientation}`;
@@ -67,81 +58,38 @@ export function mountSeeingPane(host: HTMLElement, orientation: "vertical" | "ho
   element.lang = "ja";
   element.setAttribute("aria-label", "原稿");
   host.appendChild(element);
-  let find: TermFinder | undefined;
-  let termFrame = 0;
-  /** 用語の色を塗り直す（打つたびに呼ばれるので、次の描画で1回だけ） */
-  const paintTerms = () => {
-    cancelAnimationFrame(termFrame);
-    termFrame = requestAnimationFrame(() => {
-      const registry = highlights();
-      if (!registry || !find) return;
-      const HighlightCtor = (globalThis as unknown as { Highlight: new (...ranges: Range[]) => unknown }).Highlight;
-      const text = pane.getText();
-      const byKind = new Map<string, Range[]>();
-      for (const span of find(text)) {
-        if (span.end <= span.start || span.end > text.length) continue;
-        byKind.set(span.kind, [...(byKind.get(span.kind) ?? []), pane.rangeOf(span.start, span.end)]);
-      }
-      for (const kind of TERM_KINDS) {
-        const ranges = byKind.get(kind);
-        if (ranges && ranges.length > 0) registry.set(`term-${kind}`, new HighlightCtor(...ranges));
-        else registry.delete(`term-${kind}`);
-      }
-    });
-  };
   const pane = mountComposedPane(element, "", (text, kind) => {
     deps.onChange(text, kind);
-    paintTerms();
+    colors.paintTerms();
   }, () => undefined, () => undefined, {
     mode: deps.mode,
     onHistoryKey: deps.onHistoryKey,
     onGuard: deps.onGuard,
     ownCaret: deps.ownCaret === true,
   });
+  const colors = createPaneHighlights(element, () => pane.getText(), (start, end) => pane.rangeOf(start, end));
   return {
     // 開いたとき・外で変わったときに本文を入れる（手は積まない。onChange へも渡さない）
     setText(text) {
       pane.setText(text);
-      paintTerms();
+      colors.paintTerms();
     },
     composing: () => pane.isComposing(),
     value: () => pane.getText(),
     selection: () => pane.selection(),
     apply(edit) {
       pane.applyEdit(edit);
-      paintTerms();
+      colors.paintTerms();
     },
     setOrientation(next) {
       element.classList.toggle("vertical", next === "vertical");
       element.classList.toggle("horizontal", next === "horizontal");
     },
     placeCaret: (offset) => pane.placeCaretAt(offset),
-    // 読み上げで読んでいる文を塗る（本体の設計書 6.42「追従」）。選びとカーソルには触らない。読んでいる文が見えなければ寄せる
-    markReading(range) {
-      const registry = highlights();
-      if (!range) {
-        registry?.delete(ALOUD_HIGHLIGHT);
-        return;
-      }
-      const dom = pane.rangeOf(range.start, range.end);
-      if (registry) {
-        const HighlightCtor = (globalThis as unknown as { Highlight: new (...ranges: Range[]) => unknown }).Highlight;
-        registry.set(ALOUD_HIGHLIGHT, new HighlightCtor(dom));
-      }
-      const box = dom.getBoundingClientRect();
-      const frame = element.getBoundingClientRect();
-      if (box.width + box.height > 0 && (box.right < frame.left || box.left > frame.right || box.bottom < frame.top || box.top > frame.bottom)) {
-        element.scrollBy({ left: box.left - frame.left - frame.width / 2, top: box.top - frame.top - frame.height / 2 });
-      }
-    },
-    setTerms(next) {
-      find = next;
-      paintTerms();
-    },
+    markReading: (range) => colors.markReading(range),
+    setTerms: (find) => colors.setTerms(find),
     destroy() {
-      cancelAnimationFrame(termFrame);
-      highlights()?.delete(ALOUD_HIGHLIGHT);
-      for (const kind of TERM_KINDS) highlights()?.delete(`term-${kind}`);
+      colors.destroy();
       pane.destroy();
       element.remove();
     },

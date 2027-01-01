@@ -96,7 +96,7 @@ test("［…］から：選んだ所だけを送り、料金の確認は始め�
   await select(page, PICK);
   await openFromMore(page);
   await expect(page.locator("#consultAi")).toHaveText("Claude（有料）");
-  await expect(page.locator("#consultParts")).toContainText(/送る物約[\d,]+字/);
+  await expect(page.locator("#consultParts")).toContainText(/送信する内容約[\d,]+字/);
   await expect(send(page)).toBeDisabled();
 
   await ask(page, "動かない理由、伝わりますか？");

@@ -128,7 +128,7 @@ test.describe("原稿エディター（C）の土台", () => {
     expect(await readFakeFile(page, drafts[0]!)).toMatch(/^#novelai-draft base=[0-9a-f]{64} blob=[0-9a-f]{40}\nこの端末の書きかけ。\n$/);
     // 戻ろうとすると訊く（書きかけは控えにある）
     await page.locator(".appbar-back").click();
-    await expect(page.locator(".dialog-message")).toContainText("書きかけは端末に残っています");
+    await expect(page.locator(".dialog-message")).toContainText("未保存の内容は端末に残っています");
     await page.locator('.dialog [data-answer="no"]').click();
     await expect(page).toHaveURL(/#\/episode\//);
   });

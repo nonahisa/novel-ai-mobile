@@ -70,7 +70,7 @@ test.describe("端末の［戻る］キー", () => {
     await expect(page).toHaveURL(/#\/episode\//);
     // 戻ろうとすると訊く。［戻る］キーは［とどまる］
     await pressBack(page);
-    await expect(page.locator(".dialog-message")).toContainText("書きかけは端末に残っています");
+    await expect(page.locator(".dialog-message")).toContainText("未保存の内容は端末に残っています");
     await pressBack(page);
     await expect(page.locator(".dialog-backdrop")).toHaveCount(0);
     await expect(page).toHaveURL(/#\/episode\//);

@@ -86,7 +86,7 @@ export function sameIdRepairHash(root: string, kind: string, id: string): string
 function sameIdNote(item: MaterialItem): string {
   if (!item.sameIdAs) return "";
   const others = item.sameIdAs.map((name) => `「${escapeHtml(name)}」`).join("");
-  return `<p class="enrich-note">${others}と番号が同じ${item.unused ? "のため、現在は閲覧のみ可能です。" : `です。本文の色付けと AI に渡す資料には、この資料が使われています。`}</p>`;
+  return `<p class="enrich-note">${others}と番号が同じ${item.unused ? "ため、現在は閲覧のみ可能です。" : `です。本文の色付けと AI に渡す資料には、この資料が使われています。`}</p>`;
 }
 
 export function renderMaterialDetail(item: MaterialItem, root?: string, canRepair = false): string {

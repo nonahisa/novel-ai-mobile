@@ -18,7 +18,7 @@ test("校閲中の話を長押しすると［校閲の鍵を外す］があり�
   await first.click({ button: "right" });
   await page.locator(".dialog-choices button", { hasText: "校閲中の解除" }).click();
   const ask = page.locator(".dialog[role=alertdialog]");
-  await expect(ask.locator(".dialog-message")).toContainText("校閲中を外します");
+  await expect(ask.locator(".dialog-message")).toContainText("校閲中を解除します");
   await ask.locator('[data-answer="yes"]').click();
   await expect(page.locator("#toast")).toHaveText("校閲中を解除しました");
   const lines = (await readFakeFile(page, LOCKS)).trim().split("\n");
@@ -356,7 +356,7 @@ test("作者：作品の設定が読めないときは［採る］を断り、�
   await openShifted(page, body);
   await breakConfig(page);
   await pressAccept(page);
-  await expect(page.locator(".dialog .dialog-message")).toContainText("作品の設定ファイル（.aiwriter/config.json）が読み込めない");
+  await expect(page.locator(".dialog .dialog-message")).toContainText("作品の設定ファイル（.aiwriter/config.json）を読み込めない");
   await page.locator(".dialog [data-answer]").first().click();
   await expect(page.locator("textarea#msEditor")).toHaveValue(body);
   await expect(page.locator("#msBoardBody .note-editor")).toHaveCount(1);

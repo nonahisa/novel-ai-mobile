@@ -126,7 +126,7 @@ test("何話かまとめて：iOS で裏に回したら、いまの1回で止め
   await page.locator("#pickDone").click();
   await page.locator("#typoRun").click();
   await page.locator('[data-answer="yes"]').click();
-  await expect(page.locator("#typoPaused")).toContainText("アプリがバックグラウンドに移ったため、「第3話 霧笛」の前で止めました");
+  await expect(page.locator("#typoPaused")).toContainText("アプリがバックグラウンドに移ったため、「第3話 霧笛」の前で停止しました");
   expect(ai.calls()).toBe(1);
   // 第1話のあらすじは台帳に残っている
   let ledger = JSON.parse((await readFakeFile(page, LEDGER))!);

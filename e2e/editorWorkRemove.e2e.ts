@@ -114,7 +114,7 @@ test("編集部の作品：書き出したあとでも、やめれば外れな�
 test("作者の作品：同じ形でも書き出しの道は無く、今までどおり外さない", async ({ page }) => {
   await openWithWorks(page, "#/works", await repoWithUnsent());
   await pressRemove(page);
-  await expect(page.locator(".dialog .dialog-message")).toContainText("未送信の変更が 1 つあるので外せません");
+  await expect(page.locator(".dialog .dialog-message")).toContainText("未送信の変更が 1 つあるため外せません");
   await page.locator(".dialog [data-answer]").first().click();
   expect(await listFakeFiles(page, `${WORK}/${PROPOSALS}`)).toHaveLength(1);
   expect(await exported(page)).toEqual([]);

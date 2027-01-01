@@ -58,7 +58,7 @@ test("編集部の作品の話は読むだけで開く：打てない・道具�
   await page.locator("#episodeMore").click();
   // 灰色（aria-disabled）でも押せる（押すと訳。aiGray.e2e.ts と同じ押し方）
   await page.locator(".dialog-choices button", { hasText: "新しい話" }).click({ force: true });
-  await expect(page.locator("#toast")).toContainText("編集部として受信した作品なので");
+  await expect(page.locator("#toast")).toContainText("編集部として受信した作品のため");
   expect(await readFakeFile(page, `${COPY}/本文/第1話 霧笛.txt`)).toBe("霧笛が鳴った。\n");
 });
 

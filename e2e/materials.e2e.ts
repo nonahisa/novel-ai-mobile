@@ -65,7 +65,7 @@ test("番号が同じ資料は、どちらも並んで中身を見られる。�
   await twins.filter({ hasText: "鐘つき" }).click();
   const detail = page.locator(".materials-detail");
   await expect(detail).toContainText("寺の若い僧");
-  await expect(detail).toContainText("いまは見るだけです");
+  await expect(detail).toContainText("現在は閲覧のみ可能です");
   await expect(page.locator("#materialEdit")).toHaveCount(0);
   await expect(page.locator("#materialSameId")).toHaveText("番号の重なりの修正");
   // 長い知らせが、画面の幅からはみ出さない
@@ -266,7 +266,7 @@ test("はじいた記述：［「灯」へ入れる］で既にいる人物の�
   await page.locator('[data-answer="yes"]').click();
   const section = page.locator(".enrich-misattributed");
   await expect(section.locator(".enrich-place")).toHaveCount(2);
-  await expect(section).toContainText("押すと、その人物の資料へ入れます");
+  await expect(section).toContainText("押すと、その人物の資料に追加します");
   expect(await listFakeFiles(page, `${SET}/characters/`)).toEqual(before);
   await section.locator(".enrich-place", { hasText: "「灯」に追加" }).click();
   await expect(section.locator(".enrich-placed")).toHaveText("「灯」の未入力の項目に追加しました");
@@ -494,7 +494,7 @@ test("資料を直す：［保存］を押してから書き終わるまでに�
     type("summary", "。手紙を待つ");
     type("personality", "辛抱強い");
   });
-  await expect(page.locator("#editProgress")).toContainText("保存しているあいだに打った字は、まだ保存していません");
+  await expect(page.locator("#editProgress")).toContainText("保存中に入力した文字は、未保存です");
   await expect(page).toHaveURL(/char_001\/edit$/);
   await expect(field("summary")).toHaveValue("岬で灯を守る姉。手紙を待つ");
   // ここでアプリが落ちても、まだ保存していない分は欄へ戻る

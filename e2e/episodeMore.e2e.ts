@@ -157,7 +157,7 @@ test("［…］→ 書き出し：台帳に登録した投稿先が先に並び�
   await page.locator(".dialog-choices button", { hasText: /^カクヨム$/ }).click();
   // 投稿の記録が1件も無い：公開済みの話を2本出さないよう、新しい話のページを出す前に訊く（引継ぎ書 379章）
   await expect(page.locator(".dialog-choices")).toContainText("カクヨム向けにコピーしました（21字）");
-  await expect(page.locator(".dialog-choices")).toContainText("カクヨムへもう出していますか");
+  await expect(page.locator(".dialog-choices")).toContainText("カクヨムへ投稿済みですか");
   await expect(page.locator("a.dialog-link")).toHaveCount(0);
   await page.locator(".dialog-choices button", { hasText: "未投稿" }).click();
   const dialog = page.locator(".dialog[role=alertdialog]");
@@ -317,7 +317,7 @@ test("［…］→ 投稿の印：書きかけを保存してから、選んだ�
   await page.locator(".dialog-choices button", { hasText: "カクヨム" }).click();
   const sure = page.locator(".dialog[role=alertdialog]");
   await expect(sure.locator(".dialog-message")).toContainText("カクヨムへ投稿した印を付けます");
-  await expect(sure.locator(".dialog-message")).toContainText("出した印があるのは 小説家になろう");
+  await expect(sure.locator(".dialog-message")).toContainText("投稿の印があるのは 小説家になろう");
   await sure.locator('[data-answer="yes"]').click();
   await expect(page.locator("#toast")).toHaveText("投稿の印を付けました");
   expect(await readFakeFile(page, PATH)).toContain("足した");

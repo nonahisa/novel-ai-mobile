@@ -119,7 +119,7 @@ test("走らせたあとで、もう回収済みになっていたら書かず�
 
 for (const [name, files, text] of [
   ["伏線が無い", { [CLOCK]: undefined, [DOOR]: undefined }, "登録済みの伏線がありません"],
-  ["どれも読み込めない", { [CLOCK]: "{ 壊れ", [DOOR]: "{ 壊れ" }, "登録済みの伏線 2件が、どれも読めません"],
+  ["どれも読み込めない", { [CLOCK]: "{ 壊れ", [DOOR]: "{ 壊れ" }, "登録済みの伏線 2件が、どれも読み込めません"],
   ["未回収が無い", { [CLOCK]: JSON.stringify({ ...clock, status: "resolved" }), [DOOR]: JSON.stringify({ ...door, status: "intentional" }) }, "未回収の伏線がありません"],
   ["あとの話で張った", { [CLOCK]: JSON.stringify({ ...clock, plantedChapter: 5 }), [DOOR]: JSON.stringify({ ...door, plantedChapter: 5 }) }, "選んだ話までに張った、未回収の伏線がありません"],
 ] as const) {

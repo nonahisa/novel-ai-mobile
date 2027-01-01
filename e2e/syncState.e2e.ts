@@ -311,7 +311,7 @@ test.describe("同期の画面（G）", () => {
     await expect(page.locator(".cf-text .cf-diff")).toHaveText("GitHubで書いた。");
     // ［GitHub の内容］は確かめる。［やめる］なら何も変えない
     await page.locator("[data-cf-choice=theirs]").click();
-    await expect(page.locator(".dialog-message")).toContainText("この端末の文は消えます");
+    await expect(page.locator(".dialog-message")).toContainText("この端末の内容は消えます");
     await page.locator('[data-answer="no"]').click();
     await expect(page).toHaveURL(/#\/conflict\//);
     await page.locator("[data-cf-choice=theirs]").click();

@@ -41,7 +41,7 @@ test("作品を長押し → 登録から外す：GitHub と結んでいない�
   await openWithWorks(page, "#/works", FAKE_WORKS);
   await longPressWork(page, "灯台守の手紙_確認用");
   await page.locator(".dialog-choices button", { hasText: "登録の解除" }).click();
-  await expect(page.locator(".dialog-message")).toContainText("この端末だけの作品なので外せません");
+  await expect(page.locator(".dialog-message")).toContainText("この端末だけの作品のため外せません");
   await page.locator(".dialog [data-answer]").first().click();
   await expect(page.locator(".work-card", { hasText: "灯台守の手紙_確認用" })).toBeVisible();
   expect(await readFakeFile(page, "灯台守_確認用/本文/第1話 手紙.txt")).toBeDefined();
@@ -89,7 +89,7 @@ test("作品を長押し → シリーズ：隣の作品を選んで呼び名を
   await expect(box).toBeChecked();
   await box.uncheck();
   await page.locator('.dialog-many [data-answer="yes"]').click();
-  await expect(page.locator(".toast")).toContainText("解きました");
+  await expect(page.locator(".toast")).toContainText("シリーズの設定を解除しました");
   const after = JSON.parse((await readFakeFile(page, "灯台守_確認用/.aiwriter/config.json"))!);
   expect(after).toEqual({ workTitle: "灯台守の手紙_確認用" });
 });
@@ -154,12 +154,12 @@ test("作品の設定 → 形式・ジャンル：形式を選び、投稿先ご
   await page.locator(".dialog-choices button", { hasText: "カクヨム" }).click();
   await page.locator(".dialog-check", { hasText: "現代ドラマ" }).locator("input").check();
   await page.locator('.dialog-many [data-answer="yes"]').click();
-  await expect(page.locator(".dialog-choices button", { hasText: "これで決める" })).toContainText("現代ドラマ");
+  await expect(page.locator(".dialog-choices button", { hasText: "決定（" })).toContainText("現代ドラマ");
   await page.locator(".dialog-choices button", { hasText: "小説家になろう" }).click();
   await page.locator(".dialog-check", { hasText: "文芸 > ヒューマンドラマ" }).locator("input").check();
   await page.locator('.dialog-many [data-answer="yes"]').click();
-  await page.locator(".dialog-choices button", { hasText: "これで決める" }).click();
-  await expect(page.locator(".toast").last()).toContainText("形式を「長編」、ジャンルを2件、プロットへ書きました");
+  await page.locator(".dialog-choices button", { hasText: "決定（" }).click();
+  await expect(page.locator(".toast").last()).toContainText("形式を「長編」、ジャンルを2件、プロットへ保存しました");
   const after = (await readFakeFile(page, plot))!;
   expect(after).toContain("## ログライン\n\n姉の手紙を追う。");
   expect(after).toMatch(/## 形式\s+長編/);

@@ -42,11 +42,11 @@ test("別の人物：名前のある記録は先に選んであり、残りを�
   await expect(page.locator(".same-id-ids")).toContainText("char_013 のまま");
   await expect(page.locator(".same-id-ids")).toContainText("char_013 → char_021");
   await expect(run).toBeDisabled();
-  await expect(page.locator("#sameIdLeft")).toHaveText("あと2件を選択してください");
+  await expect(page.locator("#sameIdLeft")).toHaveText("残り2件を選択してください");
   const card = (text: string) => page.locator(".same-id-ref", { hasText: text });
   await expect(card("朗読の声の割り当て").getByRole("button", { name: "鐘つき" })).toHaveAttribute("aria-pressed", "true");
   await card("能力の使い手").getByRole("button", { name: "渡し守" }).click();
-  await expect(page.locator("#sameIdLeft")).toHaveText("あと1件を選択してください");
+  await expect(page.locator("#sameIdLeft")).toHaveText("残り1件を選択してください");
   await page.screenshot({ path: info.outputPath("3.png") });
   await card("呼称の相手").getByRole("button", { name: "鐘つき" }).click();
   await expect(run).toBeEnabled();

@@ -87,6 +87,96 @@ test("ボタンを押すと焦点が外れる端末（iOS）でも、［見出�
   expect(await text(page)).toBe("### 用意xした物\n本文\n");
 });
 
+/**
+ * iOS で変換中に道具を押した形。Mac のシミュレーター（iPhone）で1度だけ、変換の字が2重になり、次に打った字が入らなくなった。
+ * 知らせの順は分からないので、2つ目の字が「押しているあいだ」「一覧が出たあと」「選んだあと」に届く形を、順を入れ替えて全部見る
+ */
+const LATE = {
+  "始まり→字": ["start", "update", "input"],
+  "字→終わり": ["input", "end"],
+  "終わり→字": ["end", "input"],
+  "字だけ": ["input"],
+} as const;
+/** いまのカーソルの節に「か」をもう1度入れ、知らせを順に出す */
+const lateKa = (page: Page, order: readonly string[], ka = "か") =>
+  page.evaluate(
+    ({ order, ka }) => {
+      const el = document.querySelector("#msEditor")!;
+      const walker = document.createTreeWalker(el, 4);
+      let node = walker.nextNode() as Text | null;
+      while (node && !node.data.includes("か")) node = walker.nextNode() as Text | null;
+      for (const kind of order) {
+        if (kind === "input") {
+          node!.insertData(node!.data.indexOf("か") + 1, ka);
+          el.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText", data: ka, bubbles: true }));
+        } else el.dispatchEvent(new CompositionEvent(`composition${kind}`, { data: kind === "start" ? "" : ka, bubbles: true }));
+      }
+    },
+    { order, ka }
+  );
+async function openIos(page: Page, body: string) {
+  await page.addInitScript(() => localStorage.setItem("novelai.debug.iosOrientSwitch", "1"));
+  await open(page, body);
+  await select(page, 0, 7);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "か", selectionStart: 1, selectionEnd: 1 });
+  return cdp;
+}
+for (const [name, order] of Object.entries(LATE))
+  for (const when of ["押しているあいだ", "一覧が出たあと", "選んだあと"] as const)
+    for (const tool of ["heading", "bullet"] as const) {
+      if (tool === "bullet" && when === "一覧が出たあと") continue;
+      test(`iOS：変換中に［${tool === "heading" ? "見出し" : "箇条書き"}］を押して、同じ字が${when}もう1度届いても、2重にならず次の字が入る（${name}）`, async ({ page }) => {
+        const cdp = await openIos(page, "冬に、**紙の灯台**を作った。\n");
+        expect(await text(page)).toBe("冬に、**紙のか灯台**を作った。\n");
+        await note(page, tool).scrollIntoViewIfNeeded();
+        const at = (await note(page, tool).boundingBox())!;
+        await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+        await page.mouse.down();
+        if (when === "押しているあいだ") await lateKa(page, order);
+        await page.mouse.up();
+        if (when === "一覧が出たあと") await lateKa(page, order);
+        await page.waitForTimeout(60);
+        if (tool === "heading") await page.getByRole("menuitemradio", { name: "小見出し" }).click();
+        const head = tool === "heading" ? "### " : "- ";
+        if (when === "選んだあと") await lateKa(page, order);
+        await page.waitForTimeout(80);
+        expect(await text(page)).toBe(`${head}冬に、**紙のか灯台**を作った。\n`);
+        // 本文を押し直すと、続きが1度だけ入る
+        await select(page, 0, head.length + 8);
+        await cdp.send("Input.imeSetComposition", { text: "ぜ", selectionStart: 1, selectionEnd: 1 });
+        await cdp.send("Input.insertText", { text: "ぜ" });
+        await page.waitForTimeout(80);
+        expect(await text(page)).toBe(`${head}冬に、**紙のかぜ灯台**を作った。\n`);
+        await expect(page.locator("#saveState")).toHaveText("保存済み", { timeout: 15000 });
+      });
+    }
+
+test("iOS：変換を終わらせたあとに、違う字が遅れて届いたら消さない", async ({ page }) => {
+  await openIos(page, "冬に、**紙の灯台**を作った。\n");
+  await press(page, "heading");
+  await expect(page.locator("#msEditor")).not.toBeFocused();
+  await lateKa(page, ["input"], "ぜ");
+  await page.getByRole("menuitemradio", { name: "小見出し" }).click();
+  expect(await text(page)).toBe("### 冬に、**紙のかぜ灯台**を作った。\n");
+});
+
+test("［見出し］をもう一度押すと一覧が閉じる。横向きで低い画面では、上のバーに重ならない", async ({ page }) => {
+  await open(page, "用意した物\n");
+  await select(page, 0, 2);
+  await press(page, "heading");
+  await press(page, "heading");
+  await expect(page.locator(".note-heading-menu")).toHaveCount(0);
+  await expect(page.locator("#msEditor")).toBeFocused();
+  await page.setViewportSize({ width: 844, height: 220 });
+  await page.waitForTimeout(200);
+  await note(page, "heading").scrollIntoViewIfNeeded();
+  await press(page, "heading");
+  const menu = (await page.locator(".note-heading-menu").boundingBox())!;
+  const bar = (await page.locator(".appbar").first().boundingBox())!;
+  expect(menu.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+});
+
 test("選んで［太字］［取り消し線］、行に［箇条書き］［番号つき］［引用］。もう一度押すと外れ、［取り消し］で戻る", async ({ page }) => {
   await open(page, "紙の灯台を作る\n");
   await select(page, 0, 0, 4);

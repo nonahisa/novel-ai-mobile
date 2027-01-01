@@ -1601,6 +1601,10 @@ a.menu-item {
   background: var(--surface);
   box-shadow: 0 6px 20px rgba(20, 30, 60, 0.25);
 }
+/* 横向きの電話などで見える所が低いとき：横に並べる（縦に積むと、上のバーに重なる） */
+:root[data-compact] .note-heading-menu {
+  flex-direction: row;
+}
 .note-heading-menu button {
   min-height: 48px;
   padding: 10px 20px;

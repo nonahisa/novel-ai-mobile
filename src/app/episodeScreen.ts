@@ -226,6 +226,9 @@ interface WritingPane {
   settleHeld?(): void;
   /** 話を離れる前に、打たないまま残した中身の無い記号（note の［太字］の `****`）を片づける */
   tidyBeforeLeave?(): void;
+  /** 道具帯を押し始めた・押し終えた（note の面。iOS で変換中に押したら、変換を終わらせてから道具へ進む） */
+  pressStart?(): void;
+  pressEnd?(): void;
   /** 変換中の字を、確定の合図を待たずに本文へ移す（話を離れるとき、合図が来ない端末で使う） */
   takeComposition?(): void;
   /** 変換中の字も挟んだ本文（`value()` に変換中の字が無い面だけ） */
@@ -1468,6 +1471,7 @@ export function mountEpisodeScreen(
   strip.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     writingAtToolPress = host.contains(document.activeElement) && !(pane?.composing?.() ?? false);
+    pane?.pressStart?.();
   });
   /*
     右の板の［提案］（設計書 4.3「横の板は［提案］［資料］［メモ］のタブで切り替える。指摘の場所へ、横の板から飛べる」）。
@@ -1917,7 +1921,9 @@ export function mountEpisodeScreen(
     const writing = writingAtToolPress;
     writingAtToolPress = false;
     const note = (event.target as HTMLElement).closest<HTMLElement>("[data-note]")?.dataset.note as NoteToolId | undefined;
+    const headingOpen = document.querySelector(".note-heading-menu") !== null;
     closeHeadingMenu?.();
+    if ((id && id !== "consult") || note) pane?.pressEnd?.();
     // 戻すのは、押した操作のうちに（あとからではキーボードが出ない）。右傍線の面の変換中は、確定を待ってから `settleTyping` が戻す。ルビの読みを訊く窓が焦点を持っているなら触らない
     const keepWriting = (target: WritingPane) => {
       const active = document.activeElement;
@@ -1926,6 +1932,8 @@ export function mountEpisodeScreen(
     if (id === "consult") startConsult(consultButton()?.classList.contains("off") ?? false);
     else if (note === "heading" && pane) {
       const target = pane;
+      // もう一度押したら閉じるだけ
+      if (headingOpen) return keepWriting(target);
       closeHeadingMenu = openHeadingMenu(strip.querySelector<HTMLElement>('[data-note="heading"]')!, formatsNow(), (action) => {
         void runNoteFormat(action, target);
         if (writing && !host.contains(document.activeElement)) target.refocus?.();

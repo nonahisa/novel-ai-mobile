@@ -72,3 +72,39 @@ test("［作品］タブの時間を記録に書く（作品の数・読み直�
   expect(text).toContain("作品一覧：札まで");
   expect(text).not.toContain("霧が出た");
 });
+
+// 2027-01-01 作者「タブ切り替えで一覧が出るまで3秒ぐらい」：覚えた一覧をすぐ出し、確かめて同じなら描き直さない
+// （一覧が出たその場で離れて、戻る。札を付け終わる前に離れると覚えておらず、戻ったあとで行が下がった。384 の CI で見つかった）
+test("［作品］へ戻ると覚えた一覧がすぐ出て、確かめたあとも描き直さない（押す所が動かない）", async ({ page }) => {
+  await openWithWorks(page, "#/write");
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const watch = new MutationObserver(() => {
+          if (document.querySelectorAll(".work-card").length !== 3) return;
+          watch.disconnect();
+          location.hash = "#/write";
+          done();
+        });
+        watch.observe(document.querySelector("#screen")!, { childList: true, subtree: true });
+        location.hash = "#/works";
+      })
+  );
+  await expect(page.locator(".work-card")).toHaveCount(0);
+  await page.waitForTimeout(500); // 離れたあとも、付けかけの札を調べ終えて覚える
+  await page.evaluate(() => {
+    const seen = { drawn: 0, tops: [] as number[] };
+    (globalThis as unknown as { __drawn: typeof seen }).__drawn = seen;
+    new MutationObserver((records) => {
+      for (const record of records) for (const node of record.addedNodes) if (node instanceof Element && node.matches(".work-list")) seen.drawn++;
+      const last = [...document.querySelectorAll(".work-card")].at(-1);
+      if (last) seen.tops.push(Math.round(last.getBoundingClientRect().top));
+    }).observe(document.querySelector("#screen")!, { childList: true, subtree: true });
+    location.hash = "#/works";
+  });
+  await expect(page.locator(".work-card")).toHaveCount(3);
+  await page.waitForTimeout(1_000);
+  const seen = await page.evaluate(() => (globalThis as unknown as { __drawn: { drawn: number; tops: number[] } }).__drawn);
+  expect(seen.drawn).toBe(1);
+  expect(new Set(seen.tops).size).toBe(1);
+});

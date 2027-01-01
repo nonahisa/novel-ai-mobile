@@ -1,3 +1,4 @@
+import { githubFetch } from "./githubFetch";
 import { GITHUB_API, type ApiFailureKind } from "./githubCommitApi";
 import { importWork, statusFailure, type CloneFn, type Fetcher, type GithubRepo } from "./workImport";
 import type { GitFsBackend } from "./gitFs";
@@ -61,7 +62,7 @@ export async function createPrivateRepo(
   name: string,
   description: string,
   fetcher: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; json(): Promise<unknown> }> = (url, init) =>
-    fetch(url, init),
+    githubFetch(url, init),
   apiBase = GITHUB_API
 ): Promise<CreateRepoResult> {
   let response: { status: number; json(): Promise<unknown> };
@@ -77,7 +78,8 @@ export async function createPrivateRepo(
   // 同じ名前が自分のアカウントに在る
   if (response.status === 422) return { kind: "exists" };
   if (response.status !== 201) return { kind: "failed", reason: statusFailure(response.status) };
-  const data = (await response.json()) as Record<string, unknown>;
+  // 作れたのに答えを読み切れなかったら、作れたとは言わない（もう一度押すと「同じ名前が在る」と分かる）
+  const data = ((await response.json().catch(() => undefined)) ?? {}) as Record<string, unknown>;
   const owner = (data.owner as Record<string, unknown> | undefined)?.login;
   if (typeof owner !== "string" || typeof data.name !== "string" || data.private !== true) return { kind: "failed", reason: "unknown" };
   return {

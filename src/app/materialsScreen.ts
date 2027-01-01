@@ -48,7 +48,7 @@ export const MATERIALS_EMPTY = "この作品には、まだ設定資料があり
 export const MATERIAL_MISSING = "この資料は見つかりませんでした";
 
 function flags(item: MaterialItem): string {
-  return `${item.byAuthor ? `<span class="flag">作者</span>` : ""}${item.isMob ? `<span class="flag">モブ</span>` : ""}`;
+  return `${item.sameIdAs ? `<span class="flag warn">番号の重なり</span>` : ""}${item.byAuthor ? `<span class="flag">作者</span>` : ""}${item.isMob ? `<span class="flag">モブ</span>` : ""}`;
 }
 
 export function renderMaterialsList(root: string, materials: WorkMaterials): string {
@@ -59,7 +59,7 @@ export function renderMaterialsList(root: string, materials: WorkMaterials): str
         group.items
           .map(
             (item) =>
-              `<a class="materials-row" href="${escapeHtml(materialsHash(root, item.kind, item.id))}"><span class="materials-name">${escapeHtml(item.name)}${flags(item)}</span>` +
+              `<a class="materials-row" href="${escapeHtml(materialsHash(root, item.kind, item.key ?? item.id))}"><span class="materials-name">${escapeHtml(item.name)}${flags(item)}</span>` +
               `${item.summary ? `<span class="materials-summary">${escapeHtml(item.summary)}</span>` : ""}</a>`
           )
           .join("") +
@@ -76,7 +76,19 @@ export function renderMaterialsList(root: string, materials: WorkMaterials): str
   return `${empty}${groups}${errors}`;
 }
 
+/** 番号が同じ資料が在ることと、直し方。使われていないほうは、見るだけ */
+function sameIdNote(item: MaterialItem): string {
+  if (!item.sameIdAs) return "";
+  const others = item.sameIdAs.map((name) => `「${escapeHtml(name)}」`).join("");
+  const used = item.unused
+    ? "本文の色付けと AI に渡す資料には、いまは使われていません。直すまで、ここでは見るだけです。"
+    : `本文の色付けと AI に渡す資料に使われているのは、この資料です。${others}は使われていません。`;
+  return `<p class="enrich-note">この資料は、${others}と番号（${escapeHtml(item.id)}）が同じです。2台で別々に資料を足したり、同じ資料の名前を変えたりすると起こります。${used}パソコンの設定資料の［番号の重なりの修正］で直せます。</p>`;
+}
+
 export function renderMaterialDetail(item: MaterialItem, root?: string): string {
+  // 使われていないほうは、番号で引く画面（直す・読み直し・関係）へ行くと別の資料に当たる
+  if (item.unused) root = undefined;
   const lines = item.lines
     .map((line) => `<dt>${escapeHtml(line.label)}${line.byAuthor ? `<span class="flag">作者</span>` : ""}</dt><dd>${escapeHtml(line.value)}</dd>`)
     .join("");
@@ -95,7 +107,7 @@ export function renderMaterialDetail(item: MaterialItem, root?: string): string 
       ? `<a class="menu-item built" id="materialEdit" href="${escapeHtml(materialEditHash(root, item.kind, item.id))}">直す</a>`
       : "";
   const actions = edit || enrich || relations ? `<div class="menu-items">${edit}${enrich}${relations}</div>` : "";
-  return `<article class="materials-detail"><h2>${escapeHtml(item.name)}</h2>${flags(item) ? `<p class="materials-flags">${flags(item)}</p>` : ""}<dl>${lines}</dl>${actions}</article>`;
+  return `<article class="materials-detail"><h2>${escapeHtml(item.name)}</h2>${flags(item) ? `<p class="materials-flags">${flags(item)}</p>` : ""}${sameIdNote(item)}<dl>${lines}</dl>${actions}</article>`;
 }
 
 export const RELATIONS_EMPTY = "つながっている人は、まだ資料にありません";

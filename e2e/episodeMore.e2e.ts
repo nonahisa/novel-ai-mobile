@@ -245,6 +245,35 @@ test("［…］→ 書き出し：「もう出している」と答えると、�
   await expect.poll(async () => JSON.parse((await readFakeFile(page, ledger))!).posts).toEqual([expect.objectContaining({ site: "kakuyomu", importedBaseline: true, answeredAlone: true })]);
 });
 
+test("［…］→ 書き出し：ネオページ（統合 1.38.0）も貼り付け先に並び、投稿ページが開け、印は addedSites に付く（引継ぎ書 406章）", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const ledger = "灯台守_確認用/設定/投稿状態.json";
+  const url = "https://www.neopage.com/author/editor-book?bid=12345678901234567&cid=";
+  const kakuyomu = { site: "kakuyomu", newEpisodeUrl: "https://kakuyomu.jp/my/works/1177354054/episodes/new" };
+  await openWithWorks(page, "#/works", { ...FAKE_WORKS, [ledger]: JSON.stringify({ schemaVersion: "2", sites: [kakuyomu], posts: [], addedSites: { sites: [{ site: "neopage", newEpisodeUrl: url }] } }) });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await page.locator("textarea#msEditor").fill("灯台の手紙が届いた。\n");
+  const copy = async () => {
+    await page.locator("#episodeMore").click();
+    await page.locator(".dialog-choices button", { hasText: "書き出し" }).click();
+    await page.locator(".dialog-choices button", { hasText: /^ネオページ$/ }).click();
+  };
+  await copy();
+  await page.locator(".dialog-choices button", { hasText: "まだ出していない" }).click();
+  await expect(page.locator(".dialog a.dialog-link")).toHaveAttribute("href", url);
+  await page.locator(".dialog button", { hasText: "閉じる" }).click();
+  await page.locator(".dialog button", { hasText: "付ける" }).click();
+  const read = async () => JSON.parse((await readFakeFile(page, ledger))!);
+  await expect.poll(async () => (await read()).addedSites.posts?.length).toBe(1);
+  expect(await read()).toMatchObject({ schemaVersion: "2", sites: [kakuyomu], posts: [], addedSites: { sites: [{ site: "neopage" }], posts: [{ site: "neopage", episodePath: "本文/第1話 手紙.txt" }] } });
+
+  // もう出した話：新しい話の投稿ページを出さない
+  await copy();
+  await expect(page.locator("#toast, .dialog").filter({ hasText: /コピーしました|ネオページ/ }).first()).toBeVisible();
+  await expect(page.locator(`.dialog a.dialog-link[href="${url}"]`)).toHaveCount(0);
+});
+
 test("［…］→ 書き出し：台帳の URL がそのサイトのものでなければ、リンクは出さない（知らせだけ）", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openWithWorks(page, "#/works", {

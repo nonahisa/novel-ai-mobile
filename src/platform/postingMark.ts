@@ -4,7 +4,7 @@ import {
   isCollectedFile,
   parseCollectedFile,
   POSTING_FILE,
-  POSTING_SCHEMA_VERSION,
+  POSTING_ADDED_SITES_VERSION,
   collectedEpisodeStarts,
   containsConflictMarkers,
   detectJsonFileFormat,
@@ -13,14 +13,16 @@ import {
   isPosted,
   normalizeEpisodePath,
   nothingPostedToSave,
+  foldAddedSites,
   parsePostingLedger,
+  unfoldAddedSites,
   postingEpisodeKey,
   postingNotationTextHash,
   postingTextHashes,
   postingTitleHash,
   postedSites,
   revisionPageUrl,
-  siteEpisodeIdFor,
+  checkedSiteEpisodeIdFor,
   siteProfile,
   siteWorkNumberFor,
   sitesNeedingRevision,
@@ -100,7 +102,7 @@ async function loadLedger(store: FileStore, workRoot: string): Promise<LedgerRea
     if (error instanceof FileNotFoundError) return { kind: "none" };
     return { kind: "blocked", message: "投稿の台帳が読めないので、印は付けられません" };
   }
-  const newer = ledgerShapeProblem("投稿状態", content.text, POSTING_SCHEMA_VERSION);
+  const newer = ledgerShapeProblem("投稿状態", content.text, POSTING_ADDED_SITES_VERSION);
   if (newer) return { kind: "blocked", message: newer };
   let raw: unknown;
   let ledger: PostingLedger;
@@ -112,7 +114,13 @@ async function loadLedger(store: FileStore, workRoot: string): Promise<LedgerRea
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { kind: "blocked", message: "投稿の台帳の形が違うので、印は付けられません" };
   if (ledger.sites.length === 0) return { kind: "none" };
-  return { kind: "loaded", loaded: { path, raw: raw as Record<string, unknown>, ledger, content, bytes } };
+  // 生の記録も、あとから足した投稿先の分を元の一覧へ畳んで渡す（書くときに `ledgerFileText` が分ける。引継ぎ書 406章）
+  return { kind: "loaded", loaded: { path, raw: foldAddedSites(raw as Record<string, unknown>), ledger, content, bytes } };
+}
+
+/** ファイルへ書く形（あとから足した投稿先の分を分ける。書き方は元のファイルに合わせる） */
+function ledgerFileText(next: Record<string, unknown>, before: Uint8Array): string {
+  return formatJsonForFile(unfoldAddedSites(next), detectJsonFileFormat(before));
 }
 
 /** 作品フォルダーからの話の道（台帳の鍵。区切りは `/`） */
@@ -276,7 +284,7 @@ export async function markPosted(input: {
   const nothing = nothingPostedToSave(recorded);
   if (nothing) next.nothingPostedYet = { ...(loaded.raw.nothingPostedYet as object), sites: nothing.sites };
   else delete next.nothingPostedYet;
-  const textOut = formatJsonForFile(next, detectJsonFileFormat(loaded.bytes));
+  const textOut = ledgerFileText(next, loaded.bytes);
   await input.beforeWrite?.(loaded.path).catch(() => undefined);
   const written = await writeTextFilePreservingFormat(store, loaded.path, textOut, loaded.content, loaded.content.hash);
   if (!written.ok) {
@@ -355,7 +363,7 @@ export async function readRevisionNeeds(store: FileStore, workRoot: string, epis
       site,
       profile: siteProfile(ledger, site),
       postUrl: ledger.sites.find((entry) => entry.site === site)?.newEpisodeUrl ?? null,
-      siteEpisodeId: siteEpisodeIdFor(ledger, nfcTarget(material.target), site) ?? null,
+      siteEpisodeId: checkedSiteEpisodeIdFor(ledger, nfcTarget(material.target), site) ?? null,
       siteWorkNumber: siteWorkNumberFor(ledger, site) ?? null,
     });
     if (page) pages[site] = page.url;
@@ -397,7 +405,7 @@ export async function markRevised(input: {
   const record = (recorded.revisions ?? [])[(recorded.revisions ?? []).length - 1]!;
   const rawRevisions = Array.isArray(loaded.raw.revisions) ? (loaded.raw.revisions as unknown[]) : [];
   const next = { ...loaded.raw, revisions: [...rawRevisions, record] };
-  const textOut = formatJsonForFile(next, detectJsonFileFormat(loaded.bytes));
+  const textOut = ledgerFileText(next, loaded.bytes);
   await input.beforeWrite?.(loaded.path).catch(() => undefined);
   const written = await writeTextFilePreservingFormat(store, loaded.path, textOut, loaded.content, loaded.content.hash);
   if (!written.ok) {

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { FAKE_WORKS, openWithWorks } from "./support/fakeWorks";
 
@@ -74,4 +75,32 @@ test("切 → 説明を読んで［同期する］→ 入 → ［同期の停止
   await press(page, "同期の停止");
   await shape(page);
   await expect(row(page)).toHaveText("学習した文字変換の同期（切）");
+});
+
+test("記録の削除の窓：低い画面でもボタンが見え、［削除する］だけが消す側。背景を押したら残す", async ({ page }) => {
+  await open(page, true);
+  await page.setViewportSize({ width: 640, height: 320 });
+  // ブラウザーには GitHub の記録が無く、ここまで押して来られないので、窓の部品だけを直に読み込んで開く
+  const { default: ts } = await import("typescript");
+  const code = ts.transpileModule(readFileSync("src/app/learningDialog.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+  await page.route("**/learning-dialog-test.js", (route) => route.fulfill({ contentType: "text/javascript", body: `${code}\nwindow.askRemoval = askLearningRemoval;` }));
+  await page.addScriptTag({ type: "module", url: "/learning-dialog-test.js" });
+  const ask = (reason: string) =>
+    page.evaluate((reason) => {
+      const run = (window as unknown as { askRemoval: (title: string, reason: string) => Promise<boolean> }).askRemoval;
+      void run("灯台守の手紙", reason).then((answer) => (document.body.dataset.removal = String(answer)));
+    }, reason);
+  const dialog = page.locator(".learning-dialog");
+  for (const reason of ["asked", "stopped", "shared", "public"]) {
+    await ask(reason);
+    await expect(dialog).toContainText("「灯台守の手紙」");
+    await expect(dialog.getByRole("button", { name: "削除する", exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: reason === "asked" ? "やめる" : "残す", exact: true })).toBeFocused();
+    await press(page, "削除する");
+    await expect(page.locator("body")).toHaveAttribute("data-removal", "true");
+    await ask(reason);
+    await expect(dialog).toBeVisible();
+    await page.mouse.click(4, 4);
+    await expect(page.locator("body")).toHaveAttribute("data-removal", "false");
+  }
 });

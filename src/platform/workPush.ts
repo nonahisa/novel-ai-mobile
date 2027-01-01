@@ -77,7 +77,7 @@ async function exists(fs: GitFs, path: string): Promise<boolean> {
  * 作品の `.gitignore` で外していない作品でも送らない（作者の古い控えを GitHub へ出さない。2026-11-16 母艦）。
  * 前の版に入っていた退避も、消したことにしない（手を付けない）
  *
- * **学習した文字変換の写し（`.aiwriter/ime/`）も外す**（`learningShare.ts`）。`learningPath` で名指しした1つだけを拾う
+ * **学習した文字変換の写し（`.aiwriter/ime/`）も外す**（`learningShare.ts`）。`learningPaths` で名指しした物だけを拾う
  */
 export async function collectChanges(
   fs: GitFs,
@@ -85,11 +85,12 @@ export async function collectChanges(
   touched: readonly string[] = [],
   /** 数える道を絞る（書庫の中の1つの作品だけなど） */
   filter?: (path: string) => boolean,
-  learningPath?: string
+  learningPaths: readonly string[] = []
 ): Promise<FileChange[]> {
   // `.gitignore` で外してある写しは送らない（`git.add` が黙って飛ばすので、木の名前が合わず、原稿ごと送れなくなる）
-  const learning = learningPath !== undefined && !(await git.isIgnored({ fs, dir, filepath: learningPath })) ? learningPath : undefined;
-  const keep = (path: string) => !isRecoveryPath(path) && (!isLearningPath(path) || path === learning) && (!filter || filter(path));
+  const learning = new Set<string>();
+  for (const path of learningPaths) if (!(await git.isIgnored({ fs, dir, filepath: path }))) learning.add(path);
+  const keep = (path: string) => !isRecoveryPath(path) && (!isLearningPath(path) || learning.has(path)) && (!filter || filter(path));
   const head = await git.resolveRef({ fs, dir, ref: "HEAD" });
   const matrix = await git.statusMatrix({ fs, cache: gitCache(fs), dir, filter: keep });
   const candidates = new Set<string>();
@@ -135,11 +136,13 @@ export interface WorkPushInput extends RepoRef {
   /** 送る道を絞る（書庫の中の1つの作品だけ） */
   filter?: (path: string) => boolean;
   /**
-   * 一緒に送る、この端末の学習の写しを用意して、その道を返す（`learningSync.ts` の `prepareLearning`）。送らないなら undefined。
+   * 一緒に送る、この端末の学習の写しを用意して、その道を返す（作品ごとに1つ。`learningSync.ts` の `prepareLearning`）。送らないなら空。
    * **確かめの窓を閉じたあと、送る直前に呼ぶ**（窓を出しているあいだに、公開した・人を招いたかもしれない）。
    * ほかに送る物が無ければ呼ばない（学習だけの版を作らない。書いていた日時が、いまより細かく残るため）。投げても原稿は送る
    */
-  prepareLearning?: () => Promise<string | undefined>;
+  prepareLearning?: () => Promise<readonly string[]>;
+  /** 前の版に在る学習の写しを消すだけの送信（`filter` の中の全部の端末の分）。**原稿・資料は、変わっていても送らない** */
+  removeLearning?: true;
   /**
    * 消える物が多すぎるとき（`massDelete.ts`）に、作者に確かめる。true なら送る。**省けば送らずに止める**
    * （作者が見ていない全体同期などで、端末の読み違いを GitHub へ広げない）
@@ -277,30 +280,37 @@ async function newlyMarked(input: WorkPushInput, head: string, changes: readonly
   return marked;
 }
 
+/** 前に同期した版に在る、学習の写し（リポジトリの中の道） */
+export async function learningFilesIn(fs: GitFs, dir: string, filter?: (path: string) => boolean): Promise<string[]> {
+  const head = await git.resolveRef({ fs, dir, ref: "HEAD" }).catch(() => undefined);
+  if (!head) return [];
+  return (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => isLearningPath(path) && (!filter || filter(path)));
+}
+
 /** 手元の作品を送る */
 export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   const { fs, dir } = input;
-  let learningPath: string | undefined;
+  let learningPaths: readonly string[] = [];
   const collect = async () => {
-    const found = await collectChanges(fs, dir, input.touched ?? [], input.filter, learningPath);
+    const found = await collectChanges(fs, dir, input.touched ?? [], input.filter, learningPaths);
     return found.every((change) => isLearningPath(change.path)) ? [] : found;
   };
-  let changes = await collect();
+  let changes: FileChange[] = input.removeLearning ? (await learningFilesIn(fs, dir, input.filter)).map((path) => ({ path, deleted: true })) : await collect();
   if (changes.length === 0) return { kind: "nothing_to_push" };
 
   const baseCommit = await git.resolveRef({ fs, dir, ref: "HEAD" });
   // 確かめの窓を出しているあいだに話が戻る・変わることがあるので、［自分で消した］のあとは集め直し、見せた物と違えばもう一度訊く
   let agreed: string | undefined;
   let prepared = !input.prepareLearning;
-  for (;;) {
+  while (!input.removeLearning) {
     const found = await findMassDeletion(input, baseCommit, changes);
     const key = found && JSON.stringify(found);
     if (!found || key === agreed) {
       if (prepared) break;
       prepared = true;
-      learningPath = await input.prepareLearning!().catch((error: unknown) => {
+      learningPaths = await input.prepareLearning!().catch((error: unknown) => {
         noteFailure("学習した文字変換の同期（送信の準備）", error);
-        return undefined;
+        return [];
       });
       // 用意しているあいだに書いた話・消えた話も、いまの中身で見直す
       changes = await collect();
@@ -311,7 +321,7 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
     agreed = key;
     // 窓を出しているあいだに置き場が変わったかもしれないので、用意からやり直す
     prepared = !input.prepareLearning;
-    learningPath = undefined;
+    learningPaths = [];
     changes = await collect();
     if (changes.length === 0) return { kind: "nothing_to_push" };
   }

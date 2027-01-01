@@ -93,7 +93,7 @@ import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { countedState, latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
 import { LearningFlow } from "./learningFlow";
-import { keyboardConversion } from "./keyboardConversion";
+import { keyboardConversion, workUidOf } from "./keyboardConversion";
 import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
@@ -441,7 +441,30 @@ function learningFlow(): LearningFlow {
     fs: () => createGitFs(new CapacitorGitFsBackend(), { snapshot: true }),
     token: () => secretVault().get(GITHUB_TOKEN_SECRET),
     storage: globalThis.localStorage,
+    remove: removeLearningRecords,
   }));
+}
+/** 学習した文字変換の記録を、作品の GitHub から消す。消せたら true（在る物が無いのも済み） */
+async function removeLearningRecords(root: string): Promise<boolean> {
+  const uncover = coverScreen("GitHub の記録を削除しています…");
+  let outcome: SyncOutcome;
+  try {
+    if (await isEditorRepo(root)) throw new Error("編集部の作品");
+    const token = await secretVault().get(GITHUB_TOKEN_SECRET);
+    const user = token ? (readGithubUser(globalThis.localStorage) ?? (await fetchGithubLogin(token))) : undefined;
+    outcome =
+      token && user
+        ? await sendWork({ fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root, token, author: githubIdentity(user.login, user.id), message: "学習した文字変換の記録を削除", removeLearning: true })
+        : { kind: "failed", reason: token ? "offline" : "sign_in_again" };
+  } catch (error) {
+    noteFailure("学習した文字変換の記録の削除", error);
+    outcome = { kind: "failed", reason: "unknown" };
+  } finally {
+    uncover();
+  }
+  const done = outcome.kind === "pushed" || outcome.kind === "nothing_to_push";
+  await tell(done ? "GitHub の記録を削除しました。" : `GitHub の記録を削除できませんでした。${outcomeText(outcome, true)}`);
+  return done;
 }
 function githubClientId(): string {
   return pickGithubClientId(Capacitor.isNativePlatform(), (globalThis as { __novelaiTestGithubClientId?: unknown }).__novelaiTestGithubClientId);
@@ -2724,9 +2747,11 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
         noteFailure(kind === "fetch" ? "同期（受け取る）" : "同期（送る）", error);
         return outcomeText({ kind: "failed", reason: "unknown", ...(kind === "fetch" ? { receiving: true as const } : {}) }, true);
       })
-      .then((result) => {
+      .then(async (result) => {
         running = false;
-        return paint(result);
+        await paint(result);
+        // 学習の記録の在る作品が、公開・共有に変わっていたら知らせる
+        if (stillHere()) await learningFlow().synced(root, (await workUidOf(store, root)).title);
       });
   });
   void paint();

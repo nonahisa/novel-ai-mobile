@@ -7,7 +7,7 @@ import { GITHUB_API, type ApiFetch, type RepoRef } from "./githubCommitApi";
  *
  * Rittoku IME のエンジンが書く写し `<作品>/.aiwriter/ime/<端末の番号>.jsonl` には、未公開の人物名などが入る。だから2つの所で止める：
  * - **ふつうは無いものとして扱う**（{@link isLearningPath}）：送る物・未送信の数・競合・書き出しに入れない（`workPush.ts` の
- *   `collectChanges` ほか）。送れるのは、送る側が名指しした自分の端末の1つだけ（`pushWork` の `learningPath`）
+ *   `collectChanges` ほか）。送れるのは、送る側が名指しした自分の端末の分だけ（作品ごとに1つ。`pushWork` の `prepareLearning`）
  * - **名指しする前に、送るたびに確かめる**（{@link checkLearningRepo}）：自分だけが見られる非公開のリポジトリか。1つでも外れる・
  *   訊けないなら送らない。原稿の送信は止めない
  *

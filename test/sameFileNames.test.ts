@@ -729,6 +729,27 @@ test.each(both)("送信で止まったあと GitHub で直したら、知らせ�
   expect(Object.values(await env.gh.files()).sort()).toEqual([...Object.values(MANY), "あ\n書き足し\n", "び\n"].sort());
 });
 
+test("別に残した内容をアプリで削除して送る：話が1つのフォルダーでも訊かずに GitHub から消え、話は残る。アプリの外で無くなったときは訊く", async () => {
+  const story = "本文/第1話.txt";
+  const side = "本文/第1話.conflict-2027-01-02-0859.txt";
+  for (const recorded of [true, false]) {
+    const files = { [story]: "一話。\n", [side]: "残した。\n" };
+    const env = await withGitHub("android", files, files);
+    if (recorded) recordDeletes(env);
+    await env.io.store.deleteFile(`${WORK}/${side}`, {});
+    expect((await env.send()).kind).toBe("pushed");
+    expect(env.asked()).toBe(recorded ? 0 : 1);
+    expect(await env.gh.files()).toEqual({ [story]: "一話。\n" });
+  }
+  // 話も一緒に消したときは、残した内容のほかを数えて、今までどおり訊く
+  const files = { [story]: "一話。\n", [side]: "残した。\n", "本文/第2話.txt": "二話。\n" };
+  const env = await withGitHub("android", files, files);
+  recordDeletes(env);
+  for (const path of [side, story]) await env.io.store.deleteFile(`${WORK}/${path}`, {});
+  await env.send();
+  expect(env.asked()).toBe(1);
+});
+
 test("知らせは、どの話かと次の操作を言う", () => {
   const paths = [NFC, NFD];
   const head = "GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。GitHub の2つも、この端末の内容も、変えていません。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、";

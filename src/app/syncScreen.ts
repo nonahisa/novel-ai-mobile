@@ -2,6 +2,8 @@ import { episodeNameOf } from "../platform/paths";
 import { KEEP_WORDS_FILE } from "../platform/proofreadCheck";
 import { POSTING_FILE } from "../shared";
 import { escapeHtml } from "./menuScreen";
+import type { KeptFile } from "../platform/keptFiles";
+import { renderKeptList } from "./keptScreen";
 import type { WorkSyncView } from "../platform/workSync";
 
 /**
@@ -99,7 +101,9 @@ export function renderSyncScreen(
    */
   library = false,
   /** 区別できない名前で受信が止まっている訳（`outcomeText`）。あるあいだは、どの競合も選べないので、競合の一覧を出さない */
-  stopped?: string
+  stopped?: string,
+  /** 別に残した内容（`keptFiles.ts`）。競合の一覧の下に出す */
+  kept: readonly KeptFile[] = []
 ): string {
   const episodeRoot = (path: string): string | undefined => {
     if (!library) return root;
@@ -117,13 +121,14 @@ export function renderSyncScreen(
   const actions = actionButtons(state ? access : "noRemote", stopped);
   if (stopped) conflicts = [];
   if (!state) return `${actions}<div class="ep-list"><div class="work-empty" aria-hidden="true"></div></div>`;
-  // git で持っているのに数えられない：［受信］［送信］は押せる（作者が選ぶ）。送っていない話の一覧は出せない（引継ぎ書 250章）
-  if (state === "unreadable") return `${actions}${conflictList(root, conflicts)}<p class="sync-state"><span class="flag shu">状態を読み込めません</span></p>`;
-  const others = state.otherCount > 0 ? `<span class="flag warn">${escapeHtml(`ほかの変更：${state.otherCount}`)}</span>` : "";
   const conflictHtml = conflictList(root, conflicts);
+  const keptHtml = renderKeptList(root, kept);
+  // git で持っているのに数えられない：［受信］［送信］は押せる（作者が選ぶ）。送っていない話の一覧は出せない（引継ぎ書 250章）
+  if (state === "unreadable") return `${actions}${conflictHtml}${keptHtml}<p class="sync-state"><span class="flag shu">状態を読み込めません</span></p>`;
+  const others = state.otherCount > 0 ? `<span class="flag warn">${escapeHtml(`ほかの変更：${state.otherCount}`)}</span>` : "";
   if (state.unsent.length === 0) {
     const flag = others || (conflictHtml || stopped ? "" : `<span class="flag ok">送信済み</span>`);
-    return `${actions}${conflictHtml}${flag ? `<p class="sync-state">${flag}</p>` : ""}`;
+    return `${actions}${conflictHtml}${keptHtml}${flag ? `<p class="sync-state">${flag}</p>` : ""}`;
   }
   const rows = state.unsent
     .map((file) => {
@@ -140,5 +145,5 @@ export function renderSyncScreen(
     .join("");
   // 無くなった話があるときだけ（自分で消したのなら、押さずに送ればよい）
   const restore = state.unsent.some((file) => file.deleted) ? `<div class="sync-restore"><button type="button" class="ghost" data-restore-deleted>削除された話の復元</button></div>` : "";
-  return `${actions}${conflictHtml}<div class="ep-list sync-list"><h2 class="chap">${escapeHtml(`未送信の話：${state.unsent.length}`)}${others}</h2>${rows}</div>${restore}`;
+  return `${actions}${conflictHtml}${keptHtml}<div class="ep-list sync-list"><h2 class="chap">${escapeHtml(`未送信の話：${state.unsent.length}`)}${others}</h2>${rows}</div>${restore}`;
 }

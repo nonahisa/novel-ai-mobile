@@ -13,6 +13,7 @@ import {
 } from "./githubCommitApi";
 import { gitHttp } from "./gitHttp";
 import { noteFailure } from "./failureLog";
+import { isKeptPath } from "./keptFiles";
 import { isLearningPath } from "./learningShare";
 import { clashingNames, nameKeyOf } from "./sameFileNames";
 import { withoutRecord } from "./deletedPaths";
@@ -270,13 +271,17 @@ async function findMassDeletion(input: WorkPushInput, head: string, changes: rea
   // アプリが消した控えの在る物は、送信の途中で止まって索引からだけ外れた形なので、除く
   const unrecorded = await withoutRecord(fs, dir, head, deleted);
   const asked = new Set([...(input.askDeleted ?? []), ...(await neverPlaced(fs, dir, unrecorded))].map((path) => path.normalize("NFC")));
+  // 別に残した内容をアプリで削除した物は、話に数えない（話が1つのフォルダーでは、それだけで「半分が消えた」になる）
+  const unknown = new Set(unrecorded);
+  const keptDeleted = new Set(deleted.filter((path) => isKeptPath(path) && !unknown.has(path)));
   const gone: string[] = [];
   for (const path of deleted) {
+    if (keptDeleted.has(path)) continue;
     const oid = added.size > 0 ? await headBlobOid(fs, dir, head, path) : undefined;
     // 無くなったのかもしれない物は、同じ中身の別ファイル（［両方残す］の写しなど）が在っても、名前替えとみなさない
     if (!oid || !added.has(oid) || asked.has(path.normalize("NFC"))) gone.push(path);
   }
-  const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => !isRecoveryPath(path) && !isLearningPath(path) && (!filter || filter(path)));
+  const before = (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).filter((path) => !isRecoveryPath(path) && !isLearningPath(path) && !keptDeleted.has(path) && (!filter || filter(path)));
   // アプリが消した控えの無い物は、どうして無くなったのか分からない：1つでも訊く
   for (const path of unrecorded) if (gone.includes(path)) asked.add(path.normalize("NFC"));
   return massDeletion(before, gone, asked);

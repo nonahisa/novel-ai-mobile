@@ -247,7 +247,11 @@ test("同じ人物の確認：抽出で資料に追加したあとに出る。�
   // 見せるだけでは書かない
   for (const path of [YONE, MISAKI, KEEPER]) expect(await readFakeFile(page, path)).toBe(WITH_YONE[path]);
 
+  await expect(page.locator("#sameOthers")).toHaveCount(0);
   await page.locator('[data-same="char_005"]').uncheck();
+  await expect(page.locator("#sameOthers")).toHaveText("印を外した「灯台守のヨネ」は、別の人物として登録します。「灯台守のヨネ」の別名「ヨネ」は外れます。");
+  expect(await fits(page)).toBe(true);
+  await shot(page, "5");
   await page.locator("#sameMerge").click();
   await expect(page.locator("#toast")).toContainText("「岬のヨネ」を「ヨネ」にまとめました");
   // 組が無くなったので、設定資料の一覧へ

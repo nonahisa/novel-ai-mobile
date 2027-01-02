@@ -418,7 +418,7 @@ export function applyEnrichRows(target: RecordFile, chosen: Record<string, strin
 }
 
 export type SaveRecordResult =
-  | { ok: true; recoveryPath?: string }
+  | { ok: true; /** 書いたあとのファイルのハッシュ */ hash: string; recoveryPath?: string }
   | { ok: false; reason: WriteTextFailureReason | "newer_shape" | "unknown_fields"; detail?: string };
 
 /**
@@ -428,13 +428,13 @@ export type SaveRecordResult =
  * - モバイル版の知らない新しい形（`schemaVersion` が新しい）なら書かない
  * - ファイルに、モバイル版の読み方では落ちる欄があれば書かない（パソコンの新しい版で足された欄を、同期で消さない）
  */
-export async function saveRecord(store: FileStore, target: RecordFile, record: EnrichRecord, now: string): Promise<SaveRecordResult> {
+export async function saveRecord(store: FileStore, target: RecordFile, record: EnrichRecord, now: string, options: { /** 元の中身は、もう退避に在る */ skipRecovery?: boolean } = {}): Promise<SaveRecordResult> {
   const unwritable = unwritableReason(target, record);
   if (unwritable) return { ok: false, ...unwritable };
   const text = `${JSON.stringify({ ...record, updatedAt: now }, null, 2)}\n`;
-  const written = await writeTextFilePreservingFormat(store, target.path, text, target.content, target.content.hash);
+  const written = await writeTextFilePreservingFormat(store, target.path, text, target.content, target.content.hash, options);
   if (!written.ok) return { ok: false, reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) };
-  return { ok: true, ...(written.recoveryPath ? { recoveryPath: written.recoveryPath } : {}) };
+  return { ok: true, hash: written.hash, ...(written.recoveryPath ? { recoveryPath: written.recoveryPath } : {}) };
 }
 
 /** モバイル版が書いては・外してはいけない資料なら、その訳（`saveRecord` の上の2つの守り） */

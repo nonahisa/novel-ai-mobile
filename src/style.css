@@ -5049,6 +5049,11 @@ html:has(.pull-zone) body {
   background: transparent;
   color: var(--accent);
 }
+.same-others {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
 .same-ask {
   margin: 0;
   color: inherit;

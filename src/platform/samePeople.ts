@@ -4,6 +4,8 @@ import {
   distinctPairRefusal,
   emptyCharacter,
   findDuplicateGroups,
+  planDistinctPair,
+  unifyCharacters,
   type Character,
   type GroupApplied,
   type GroupChoice,
@@ -54,6 +56,33 @@ export async function findSamePeople(store: FileStore, root: string, settingsDir
     });
 }
 
+/**
+ * 印を外した人がどうなるか（押す前に見せる文）。まとめたあとの姿と照らして、外れる別名まで言う。
+ * 書くとき（`applyCharacterGroup`）と同じ部品で組むので、文と働きがずれない
+ */
+export function othersNotice(people: readonly Character[], same: ReadonlySet<string>, keepId: string): string {
+  const others = people.filter((person) => !same.has(person.id));
+  const keep = people.find((person) => person.id === keepId);
+  if (others.length === 0 || !keep) return "";
+  let unified = keep;
+  for (const person of people) if (same.has(person.id) && person.id !== keepId) unified = unifyCharacters(unified, person, [...people]).unified;
+  const quoted = (names: readonly string[]) => names.map((name) => `「${name}」`).join("");
+  const apart: string[] = [];
+  const notes: string[] = [];
+  for (const person of others) {
+    const refusal = distinctPairRefusal(unified, person);
+    if (refusal) {
+      notes.push(refusal);
+      continue;
+    }
+    apart.push(person.name);
+    const plan = planDistinctPair(unified, person);
+    unified = plan.first;
+    notes.push(...plan.strippedAliases.map(({ name, aliases }) => `「${name}」の別名${quoted(aliases)}は外れます。`));
+  }
+  return [apart.length > 0 ? `印を外した${quoted(apart)}は、別の人物として登録します。` : "", ...notes].join("");
+}
+
 export interface DecideSameInput {
   store: FileStore;
   root: string;
@@ -101,8 +130,9 @@ export async function decideSamePeople(input: DecideSameInput): Promise<DecideSa
       ? [{ keepId: input.keepId ?? same[0]!, absorbIds: same.filter((id) => id !== (input.keepId ?? same[0]!)), otherIds: ids.filter((id) => !same.includes(id)) }]
       : ids.slice(0, -1).map((id, index) => ({ keepId: id, absorbIds: [], otherIds: ids.slice(index + 1) }));
   const applied: GroupApplied[] = [];
+  const backedUp = new Map<string, string>();
   for (const choice of choices) {
-    const step = await applyCharacterGroup(deviceStore(input, choice), choice, {
+    const step = await applyCharacterGroup(deviceStore(input, choice, backedUp), choice, {
       // 承認待ちの案がある人の組は、ここまで来ない（`findSamePeople`）
       pending: { loadAll: async () => ({ updates: [], errors: [] }), stage: async () => undefined, discard: async () => false },
       discardPending: async () => [],
@@ -116,7 +146,7 @@ export async function decideSamePeople(input: DecideSameInput): Promise<DecideSa
   const failure = applied.find((step) => step.failure)?.failure;
   const parts = [
     merged.length > 0 ? `${quoted(merged)}を「${applied[0]!.unified?.name ?? ""}」にまとめました` : "",
-    merged.length === 0 && distinct.length > 0 ? "別の人物として登録しました" : "",
+    distinct.length > 0 ? `${merged.length > 0 ? `${quoted(distinct)}は、` : ""}別の人物として登録しました` : "",
     ...applied.flatMap((step) => step.strippedAliases.map((entry) => `「${entry.name}」の別名から${quoted(entry.aliases)}を外しました`)),
     ...applied.flatMap((step) => step.refusals).map((text) => text.replace(/。$/, "")),
     failure ? `途中で停止しました：${failure.error instanceof Error ? failure.error.message : String(failure.error)}` : "",
@@ -131,8 +161,13 @@ export async function decideSamePeople(input: DecideSameInput): Promise<DecideSa
 const OPTIONAL_KEYS = ["aliasReadings", "rejectedValues", "unnamedNarrator", "isProtagonist", "dwellings", "narrates", "introduction", "introductionUse"] as const satisfies readonly (keyof Character)[];
 const MERGED_KEYS: ReadonlySet<string> = new Set([...Object.keys(emptyCharacter("", "")), ...OPTIONAL_KEYS, "personalitySummary", "personalitySummaryUse"]);
 
-/** 本体のまとめる部品に渡す口。1つの組を書くあいだだけ使う */
-function deviceStore(input: DecideSameInput, choice: GroupChoice): Parameters<typeof applyCharacterGroup>[0] {
+/**
+ * 本体のまとめる部品に渡す口。1つの組を書くあいだだけ使う。
+ *
+ * `backedUp` は、元の中身を退避した資料と、こちらが最後に書いた中身のハッシュ。**退避は最初の書き直しの前の1回だけ**：1人ずつ書き直すので、
+ * 毎回作ると途中の姿だけで1ファイル5世代が埋まり、7人以上の組で元の中身が押し出される。外で変わっていれば、もう一度退避する
+ */
+function deviceStore(input: DecideSameInput, choice: GroupChoice, backedUp: Map<string, string>): Parameters<typeof applyCharacterGroup>[0] {
   const { store, settingsDir, now } = input;
   let files = new Map<string, RecordFile>();
   /** まとめられる人（書く順） */
@@ -148,14 +183,17 @@ function deviceStore(input: DecideSameInput, choice: GroupChoice): Parameters<ty
       files = new Map(ledger.files.character.map((file) => [file.record.id, file]));
       return { characters: ledger.baseline.characters, errors: ledger.errors };
     },
-    // 続く書き換え（`saveRecord`）が、書く前の中身をいつも退避に残す。控えを2つ作らない
+    // 続く書き換え（`saveRecord`）が、元の中身を退避に残す。控えを2つ作らない
     keepCopy: async (id) => fileOf(id).path,
     saveOrUpdate: async (character) => {
       const file = fileOf(character.id);
       const from = character.id === choice.keepId ? absorbing.shift() : undefined;
       await input.beforeWrite?.(file.path).catch(() => undefined);
-      const saved = await saveRecord(store, file, from ? fillFromAbsorbed(character, fileOf(from).record as Character) : character, now);
+      const saved = await saveRecord(store, file, from ? fillFromAbsorbed(character, fileOf(from).record as Character) : character, now, {
+        skipRecovery: backedUp.get(file.path) === file.content.hash,
+      });
       if (!saved.ok) throw new Error(saveRecordFailureText(saved));
+      backedUp.set(file.path, saved.hash);
     },
     retire: async (id) => {
       const file = fileOf(id);

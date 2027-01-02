@@ -3,6 +3,7 @@ import { noteFailure } from "./failureLog";
 import { FileExistsError, FileNotFoundError, dirname, joinStorePath, type FileStore } from "./fileStore";
 import { toStorePath } from "./paths";
 import { RECOVERY_DIRECTORY_NAME } from "./textFile";
+import { shownStoryName } from "./storyName";
 import type { ScannedWork } from "./workScan";
 
 /**
@@ -20,6 +21,8 @@ export interface StoryEntry {
   at: number;
   /** そのときの字数（話の一覧と同じ数え方） */
   chars: number;
+  /** 話の一覧に見えていた名前（`storyName.ts`）。名前を変えたあとは、次に一覧を見るまで無い */
+  name?: string;
   /** 前の名前（退避は前の名前のまま残る） */
   was?: string[];
   /** ［削除した話として非表示］ */
@@ -111,8 +114,9 @@ export function checkStories(store: FileStore, work: ScannedWork, git: boolean, 
       if (before && !old && (await surelyGone(store, full))) continue;
       // 読めなかった話は0字で並ぶので、字数は前のまま
       const chars = work.unreadable ? (old?.chars ?? episode.counts.net) : episode.counts.net;
-      if (old && !old.hidden && old.chars === chars && Math.abs(now - old.at) < REWRITE_MS) continue;
-      stories[key] = { at: now, chars, ...(old?.was ? { was: old.was } : {}) };
+      const name = work.unreadable && old?.name ? old.name : shownStoryName(episode, work.format);
+      if (old && !old.hidden && old.chars === chars && old.name === name && Math.abs(now - old.at) < REWRITE_MS) continue;
+      stories[key] = { at: now, chars, name, ...(old?.was ? { was: old.was } : {}) };
       changed = true;
     }
     const roll: Roll = { ...before, version: 1, stories };
@@ -129,12 +133,33 @@ export function listLost(store: FileStore, root: string): Promise<LostStory[]> {
   });
 }
 
+/**
+ * いま見つからない話の数（［作品］の一覧の印）。話の中身は読まず、フォルダーに並ぶ名前で見て、無い物だけを1つずつ確かめる。
+ * 並びを調べられないフォルダーの話は、無いと言わない
+ */
+export function countLost(store: FileStore, root: string): Promise<number> {
+  return inOrder(root, async () => {
+    const roll = await readRoll(store, root);
+    if (!roll) return 0;
+    const paths = Object.keys(roll.stories).filter((path) => !roll.stories[path]!.hidden);
+    const present = new Set<string>();
+    for (const folder of new Set(paths.map((path) => dirname(path)))) {
+      const names = await store.listFiles(folder ? joinStorePath(root, folder) : root).then(
+        (list) => new Set(list.map((name) => name.normalize("NFC"))),
+        (error: unknown) => (error instanceof FileNotFoundError ? new Set<string>() : undefined)
+      );
+      for (const path of paths) if (dirname(path) === folder && (!names || names.has(path.slice(path.lastIndexOf("/") + 1).normalize("NFC")))) present.add(path.normalize("NFC"));
+    }
+    return (await goneIn(store, root, roll, present)).length;
+  });
+}
+
 /** 話の名前を変えた（`from`・`to` は作品のフォルダーからの道）。付け替えないと、前の名前の話が「見つからない」になる */
 export function followStoryRename(store: FileStore, root: string, from: string, to: string): Promise<void> {
   return change(store, root, (stories) => {
     const key = Object.keys(stories).find((path) => path.normalize("NFC") === from.normalize("NFC"));
     if (key === undefined) return false;
-    const { was = [], ...entry } = stories[key]!;
+    const { was = [], name: _name, ...entry } = stories[key]!;
     delete stories[key];
     stories[to] = { ...entry, was: [...new Set([...was, key])].filter((path) => path !== to).slice(-5) };
     return true;

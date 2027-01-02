@@ -10,6 +10,7 @@ import { noteDeleted } from "../src/platform/deletedPaths";
 import { refreshWorks } from "../src/app/pullRefresh";
 import { fetchWork, ledgerOutsideChanges, listConflicts, outcomeText, readIncomingView } from "../src/platform/workSyncRun";
 import { readWorkSync } from "../src/platform/workSync";
+import { buildUnsentExport } from "../src/platform/editorWorkExport";
 import { importResultText } from "../src/app/importScreen";
 import { FakeGitHub, author } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
@@ -778,3 +779,271 @@ test("知らせは、どの話かと次の操作を言う", () => {
   expect(outcomeText({ kind: "same_names", paths: three }, true)).toContain("ファイルが3つあり（甲/本文 の Ep1）、内容が違うため、同期していません。GitHub の3つも、");
   expect(importResultText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、追加できませんでした。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください。");
 });
+
+/**
+ * **同じ中身で2つ並んだ話の片方だけが、2つの名前を区別する所（Windows・Android・GitHub の画面）で直された**（受付 T0113・T0119。`sameStory.ts`）。
+ * 前は受信が毎回止まり、ほかの話も入らなかった
+ */
+describe.each(both)("同じ中身の2つの片方だけが直って届く：%s", (_name, kind, a, b) => {
+  const same: Files = { [a]: "一話。\n", [b]: "一話。\n", [OTHER]: "二話。\n" };
+  const disk: Files = { [a]: "一話。\n", [OTHER]: "二話。\n" };
+
+  test.each([a, b])("止めずに取り込み、ほかの話も入る。次の送信で、古いほうも同じ中身になる（直されたのは %s）", async (edited) => {
+    const { io, gh, fetch, send, stories } = await withGitHub(kind, same, disk);
+    await gh.commitFiles({ [edited]: "一話の直し。\n", [OTHER]: "二話の直し。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual(["一話の直し。\n", "二話の直し。\n"]);
+    expect((await send()).kind).toBe("pushed");
+    expect(await gh.files()).toEqual({ [a]: "一話の直し。\n", [b]: "一話の直し。\n", [OTHER]: "二話の直し。\n" });
+    expect((await send()).kind).toBe("nothing_to_push");
+    expect(await stories()).toEqual(["一話の直し。\n", "二話の直し。\n"]);
+  });
+
+  test("そろえて送る前に、同じほうがもう一度直って届いても、止めない", async () => {
+    const { io, gh, fetch, send, stories } = await withGitHub(kind, same, disk);
+    for (const text of ["一回目。\n", "二回目。\n"]) {
+      await gh.commitFiles({ [b]: text });
+      await fetch();
+      expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+      expect(await stories()).toEqual([text, "二話。\n"].sort());
+    }
+    // 間に、この話に触れない版が届いても忘れない
+    await gh.commitFiles({ [OTHER]: "二話の直し。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect((await send()).kind).toBe("pushed");
+    expect(await gh.files()).toEqual({ [a]: "二回目。\n", [b]: "二回目。\n", [OTHER]: "二話の直し。\n" });
+  });
+
+  test("そろえて送る前に端末で書き足しても、送信は止まらず、両方が書き足した中身になる", async () => {
+    const { io, gh, fetch, send, write } = await withGitHub(kind, same, disk);
+    await gh.commitFiles({ [b]: "一話の直し。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    await write(a, "一話の直し。続き。\n");
+    expect((await send([a])).kind).toBe("pushed");
+    expect(await gh.files()).toEqual({ [a]: "一話の直し。続き。\n", [b]: "一話の直し。続き。\n", [OTHER]: "二話。\n" });
+  });
+
+  test("そろえて送る前に、古いほうが別に直って届いた：先の直しを訊かずに消さないよう、止める", async () => {
+    const { io, gh, fetch, send, write, stories } = await withGitHub(kind, same, disk);
+    await gh.commitFiles({ [b]: "一回目。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    await gh.commitFiles({ [a]: "別の直し。\n" });
+    await fetch();
+    expect((await integrateIncoming(io)).kind).toBe("same_names");
+    expect(await stories()).toEqual(["一回目。\n", "二話。\n"].sort());
+    await write(a, "一回目。続き。\n");
+    expect((await send([a])).kind).toBe("behind");
+    expect(await gh.files()).toEqual({ [a]: "別の直し。\n", [b]: "一回目。\n", [OTHER]: "二話。\n" });
+  });
+
+  test("受信しただけでは「未送信」に数えない。登録の解除も、編集部の送信も、書き出しも止めない。書き足せば数える", async () => {
+    const { fs, io, gh, fetch, write } = await withGitHub(kind, same, disk);
+    await gh.commitFiles({ [b]: "一話の直し。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await readWorkSync(fs, "灯台_確認用", "/works")).toEqual({ unsent: [], otherCount: 0 });
+    expect(await ledgerOutsideChanges(fs, "灯台_確認用", "/works")).toEqual([]);
+    expect(await buildUnsentExport(fs, "灯台_確認用", "灯台", "/works")).toEqual({ kind: "none" });
+    await write(a, "書き足し。\n");
+    // 「本文」でないフォルダーの話は、ほかの変更に数える
+    const counted = (await readWorkSync(fs, "灯台_確認用", "/works"))!;
+    expect(counted.unsent.length + counted.otherCount).toBe(1);
+    expect(await ledgerOutsideChanges(fs, "灯台_確認用", "/works")).not.toEqual([]);
+  });
+
+  test("編集部の送信：本文の名前は、そろえ待ちでも送らない", async () => {
+    const { io, gh, fetch, send, write } = await withGitHub(kind, same, disk);
+    await gh.commitFiles({ [b]: "一話の直し。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    await write(".aiwriter/proposals/proposals.jsonl", "{}\n");
+    expect((await send([], (path) => path.startsWith(".aiwriter/"))).kind).toBe("pushed");
+    expect(await gh.files()).toMatchObject({ [a]: "一話。\n", [b]: "一話の直し。\n" });
+    // 忘れていないので、次の受信も止まらない
+    await gh.commitFiles({ [b]: "二回目。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+  });
+
+  test("開いている話が、GitHub の別の書き方の名前で書き換わっても、読み直す話に入る", async () => {
+    const { io, gh, fetch } = await withGitHub(kind, same, disk);
+    await gh.commitFiles({ [b]: "一話の直し。\n" });
+    await fetch();
+    const open = `${WORK}/${a}`;
+    const result = await integrateIncoming({ ...io, openStories: [{ path: open, flush: async () => "保存済み" }, { path: `${WORK}/${OTHER}`, flush: async () => "保存済み" }] });
+    expect(result).toMatchObject({ kind: "integrated", reopen: [open] });
+  });
+
+  test("そろえて送る前に、ほかの話だけを送っても忘れない", async () => {
+    const { io, gh, fetch, send, write, stories } = await withGitHub(kind, same, disk);
+    await gh.commitFiles({ [b]: "一回目。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    await write(OTHER, "二話の続き。\n");
+    expect((await send([OTHER], (path) => path === OTHER)).kind).toBe("pushed");
+    await gh.commitFiles({ [b]: "二回目。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual(["二回目。\n", "二話の続き。\n"].sort());
+  });
+
+  test("そろえて送る前に、GitHub で新しいほうが削除されても、古い中身へ戻さない。残った名前へ、新しい中身を送る", async () => {
+    const { io, gh, fetch, send, stories } = await withGitHub(kind, same, disk);
+    await gh.commitFiles({ [b]: "一話の直し。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    await gh.commitFiles({ [b]: null });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual(["一話の直し。\n", "二話。\n"].sort());
+    expect((await send()).kind).toBe("pushed");
+    expect(await gh.files()).toEqual({ [a]: "一話の直し。\n", [OTHER]: "二話。\n" });
+  });
+
+  test("端末にも書きかけがある：1回だけ訊き、選んだほうが両方の名前に入る。［両方残す］なら、どちらの文も残る", async () => {
+    for (const choice of ["ours", "theirs", "both"] as const) {
+      const { io, gh, fetch, send, write, stories } = await withGitHub(kind, same, disk);
+      await write(a, "こちらの直し。\n");
+      await gh.commitFiles({ [b]: "あちらの直し。\n" });
+      await fetch();
+      const asked = (await planIncoming(io)).undecided;
+      expect(asked.map((entry) => entry.path)).toEqual([b]);
+      expect((await integrateIncoming(io)).kind).toBe("conflicts");
+      const material = (await readConflict({ ...io, path: b }))!;
+      expect([material.base.text, material.ours.text, material.theirs.text]).toEqual(["一話。\n", "こちらの直し。\n", "あちらの直し。\n"]);
+      expect(await applyConflictChoice({ ...io, material, choice })).toMatchObject({ ok: true });
+      expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+      const want = choice === "theirs" ? "あちらの直し。\n" : "こちらの直し。\n";
+      expect((await send([a])).kind).toBe("pushed");
+      const left = await gh.files();
+      expect([left[a], left[b]]).toEqual([want, want]);
+      expect(await stories()).toContain(want);
+      if (choice === "both") expect(Object.values(left)).toContain("あちらの直し。\n");
+    }
+  });
+
+  test("端末で消した話の片方が直って届く：黙って消さずに訊く", async () => {
+    const { fs, io, gh, fetch } = await withGitHub(kind, same, disk);
+    await fs.promises.unlink(`${DIR}/${a}`);
+    await noteDeleted(fs, DIR, a);
+    await gh.commitFiles({ [b]: "一話の直し。\n" });
+    await fetch();
+    const result = await integrateIncoming(io);
+    expect(result.kind).toBe("conflicts");
+    expect(await gh.files()).toMatchObject({ [b]: "一話の直し。\n" });
+  });
+
+  test("別々に直された・もともと違う・増えた名前だけが違う：今までどおり、何も動かさずに止める", async () => {
+    for (const [head, next] of [
+      [same, { ...same, [a]: "甲の直し。\n", [b]: "乙の直し。\n" }],
+      [{ ...same, [b]: "別の話。\n" }, { ...same, [a]: "一話の直し。\n", [b]: "別の話。\n" }],
+      [disk, { ...disk, [b]: "別の話。\n" }],
+    ] as [Files, Files][]) {
+      const { io, theirs, stories } = await setup(kind, head, disk);
+      await theirs({ ...next, [OTHER]: "二話の直し。\n" });
+      expect((await integrateIncoming(io)).kind).toBe("same_names");
+      expect(await stories()).toEqual(["一話。\n", "二話。\n"]);
+    }
+  });
+
+  test("控えが読めなければ、片方の中身をもう片方へ送らずに止める", async () => {
+    const { fs, io, gh, fetch, send, write } = await withGitHub(kind, same, disk);
+    await gh.commitFiles({ [b]: "一話の直し。\n" });
+    await fetch();
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    await fs.promises.writeFile(`${DIR}/.git/novelai-same-stories.json`, "{");
+    expect((await send()).kind).toBe("nothing_to_push");
+    await write(a, "続き。\n");
+    expect((await send([a])).kind).toBe("same_names");
+  });
+});
+
+test.each(both)("もう在る話の別の書き方が、同じ中身で新しく届く：訊くのは1回だけ。書きかけが無ければ訊かない（%s）", async (_name, kind, mine, added) => {
+  for (const [there, draft, asked] of [["一話。\n", false, 0], ["一話。\n", true, 0], ["直し。\n", false, 0], ["直し。\n", true, 1]] as const) {
+    const { io, gh, fetch, write, stories } = await withGitHub(kind, { [mine]: "一話。\n" }, { [mine]: "一話。\n" });
+    if (draft) await write(mine, "書きかけ。\n");
+    await gh.commitFiles({ [mine]: there, [added]: there });
+    await fetch();
+    expect((await planIncoming(io)).undecided).toHaveLength(asked);
+    if (asked) continue;
+    expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
+    expect(await stories()).toEqual([draft ? "書きかけ。\n" : there]);
+  }
+});
+
+test("自動の受信：そろえて送るのを待つ名前だけなら、止めずに受信し続ける。端末の書きかけがあれば、今までどおり待つ", async () => {
+  const text = { [NFC]: "一話。\n", [NFD]: "一話。\n" };
+  const { fs, io, gh, fetch, write, stories } = await withGitHub("ios", text, { [NFC]: "一話。\n" });
+  const auto = async () => {
+    await fetch();
+    return fetchWork({ fs, root: "灯台_確認用", base: "/works", token: "t", store: io.store, storeDir: WORK, fastForwardOnly: true, rewoundRecheckMs: 0, fetchHead: async (_target, onRelation) => (onRelation("ahead"), gh.head) });
+  };
+  await git.addRemote({ fs, dir: DIR, remote: "origin", url: "https://github.com/o/r.git" });
+  await gh.commitFiles({ [NFD]: "一回目。\n" });
+  expect((await auto()).kind).toBe("fetched");
+  await gh.commitFiles({ [NFD]: "二回目。\n" });
+  expect((await auto()).kind).toBe("fetched");
+  expect(await stories()).toEqual(["二回目。\n"]);
+  await write(NFC, "書きかけ。\n");
+  await gh.commitFiles({ [NFD]: "三回目。\n" });
+  expect((await auto()).kind).toBe("held");
+  expect(await stories()).toEqual(["書きかけ。\n"]);
+});
+
+test("でたらめな順で直す・消す・書く・受信・送信を続けても、端末の書きかけも、まだ見ていない GitHub の文も消えない", async () => {
+  let seed = 11;
+  const pick = <T,>(from: readonly T[]): T => from[(seed = (seed * 48271) % 2147483647) % from.length]!;
+  const seenKinds = new Set<string>();
+  for (let n = 0; n < 250; n++) {
+    const [, kind, a, b] = pick(both);
+    const { io, gh, fetch, write, send, stories } = await withGitHub(kind, { [a]: "初め\n", [b]: "初め\n", [OTHER]: "二話\n" }, { [a]: "初め\n", [OTHER]: "二話\n" });
+    const log: string[] = [];
+    /** 端末に一度でも在った文（GitHub で上書きされてもよい文） */
+    const seen = new Set(await stories());
+    let draft: string | undefined;
+    for (let step = 0; step < 10; step++) {
+      const text = `文${n}-${step}\n`;
+      const act = pick(["直す", "直す", "消す", "書く", "受信", "受信", "送信"] as const);
+      const at = pick([a, b]);
+      log.push(`${act}:${at === a ? "a" : "b"}`);
+      const label = JSON.stringify({ n, kind, a, b, log });
+      if (act === "直す") await gh.commitFiles({ [at]: text });
+      else if (act === "消す") {
+        if (at in (await gh.files())) await gh.commitFiles({ [at]: null });
+      } else if (act === "書く") {
+        await write(a, text);
+        draft = text;
+      } else if (act === "受信") {
+        await fetch();
+        let result = await integrateIncoming(io);
+        if (result.kind === "conflicts") {
+          for (const { path } of result.plan.undecided) {
+            const material = (await readConflict({ ...io, path }))!;
+            expect(await applyConflictChoice({ ...io, material, choice: material.choices.includes("both") ? "both" : "ours", now: new Date(2027, 0, 1, 0, n * 10 + step) }), label).toMatchObject({ ok: true });
+          }
+          result = await integrateIncoming(io);
+        }
+        seenKinds.add(result.kind);
+        expect(["integrated", "up_to_date", "same_names"], label).toContain(result.kind);
+      } else {
+        const before = Object.values(await gh.files());
+        const result = await send([a]);
+        seenKinds.add(result.kind);
+        expect(["pushed", "nothing_to_push", "behind", "same_names"], label).toContain(result.kind);
+        const after = Object.values(await gh.files());
+        for (const gone of before.filter((one) => !after.includes(one))) expect([...seen], label).toContain(gone);
+        if (result.kind === "pushed") {
+          if (draft) expect(after, label).toContain(draft);
+          draft = undefined;
+        }
+      }
+      for (const one of await stories()) seen.add(one);
+      if (draft) expect(await stories(), label).toContain(draft);
+    }
+  }
+  expect([...seenKinds].sort()).toEqual(["behind", "integrated", "nothing_to_push", "pushed", "same_names", "up_to_date"]);
+}, 120_000);

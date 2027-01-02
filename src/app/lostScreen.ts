@@ -1,7 +1,7 @@
 import { noteFailure } from "../platform/failureLog";
 import { joinStorePath, type FileStore } from "../platform/fileStore";
-import { episodeNameOf } from "../platform/paths";
 import { hideLost, listLost, putBack, type LostStory } from "../platform/storyRoll";
+import { storyNameFromPath } from "../platform/storyName";
 import { listSaves, restoreSave, type StorySave } from "../platform/storySaves";
 import { WORK_CONFIG_PATH } from "../platform/memoMarkers";
 import { readWorkLayout } from "../platform/workScan";
@@ -19,6 +19,9 @@ export const LOST_LABEL = "見つからない話";
 export const HIDE_LABEL = "削除した話として非表示";
 export const ZIP_RESTORE_LABEL = "書き出した ZIP から復元";
 
+/** 話の一覧と同じ呼び方 */
+const nameOf = (story: Pick<LostStory, "path" | "name">): string => story.name ?? storyNameFromPath(story.path);
+
 const number = (value: number) => value.toLocaleString("ja-JP");
 const field = (label: string, value: string) => `<p class="extract-field"><b>${label}</b>${escapeHtml(value)}</p>`;
 
@@ -29,13 +32,16 @@ export function savedWhen(at: number | undefined, now = new Date()): string {
   return `${date.getFullYear() === now.getFullYear() ? "" : `${date.getFullYear()}年`}${date.getMonth() + 1}月${date.getDate()}日 ${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
+/** ［作品］の一覧の印。開かないと、話が無くなったことに気づけなかった（2027-01-02 Mac の確かめ） */
+export const lostFlagHtml = (count: number): string => (count > 0 ? `<span class="flag shu" data-lost-flag>${LOST_LABEL}：${count}</span>` : "");
+
 /** 話の一覧の上の知らせ */
 export function renderLostNotice(root: string, count: number): string {
   if (count === 0) return "";
   return `<div class="extract-missed lost-notice"><p>話のファイルが${count}つ見つかりません。</p><div><button type="button" data-lost="${escapeHtml(root)}">確認</button></div></div>`;
 }
 
-const storyCard = (story: LostStory, now: Date) => `<p class="extract-name">${escapeHtml(episodeNameOf(story.path))}</p>${field("最後に確認した日", savedWhen(story.at, now))}${field("そのときの字数", `${number(story.chars)}字`)}`;
+const storyCard = (story: LostStory, now: Date) => `<p class="extract-name">${escapeHtml(nameOf(story))}</p>${field("最後に確認した日", savedWhen(story.at, now))}${field("そのときの字数", `${number(story.chars)}字`)}`;
 
 /** 2つ以上あるとき：どの話かを選ぶ */
 export function renderLostList(stories: readonly LostStory[], now = new Date()): string {
@@ -62,16 +68,16 @@ export function renderZipRestore(zip: Pick<WorkZip, "title" | "when"> & { source
   const cards = plan.found
     .map(
       ({ story, chars }) =>
-        `<li><label class="extract-card"><input type="checkbox" data-zip-story="${escapeHtml(story.path)}"${chosen.has(story.path) ? " checked" : ""} /><div><p class="extract-name">${escapeHtml(episodeNameOf(story.path))}</p>${field("字数", `${number(chars)}字`)}</div></label></li>`
+        `<li><label class="extract-card"><input type="checkbox" data-zip-story="${escapeHtml(story.path)}"${chosen.has(story.path) ? " checked" : ""} /><div><p class="extract-name">${escapeHtml(nameOf(story))}</p>${field("字数", `${number(chars)}字`)}</div></label></li>`
     )
     .join("");
-  const rows = (list: readonly (readonly [string, string])[]) => `<ul class="extract-kinds">${list.map(([path, note]) => `<li class="plain"><span>${escapeHtml(episodeNameOf(path))}</span><small>${note}</small></li>`).join("")}</ul>`;
+  const rows = (list: readonly (readonly [string, string])[]) => `<ul class="extract-kinds">${list.map(([name, note]) => `<li class="plain"><span>${escapeHtml(name)}</span><small>${note}</small></li>`).join("")}</ul>`;
   return (
     `<div class="extract-card lost-one"><div><p class="extract-name">${escapeHtml(zip.source.name)}</p>${field("作品", zip.title)}${field("書き出した日", savedWhen(zip.when, now))}${field("話", `${plan.stories}話`)}</div></div>` +
     `<h2 class="extract-group">${LOST_LABEL}</h2>` +
     (cards ? `<ul class="extract-cards">${cards}</ul>` : "") +
-    (plan.absent.length > 0 ? rows(plan.absent.map(({ path }) => [path, "この ZIP にはありません"] as const)) : "") +
-    (plan.present.length > 0 ? `<h2 class="extract-group">端末にある話（変更しません）</h2>${rows(plan.present.map(({ path, same }) => [path, same ? "同じ内容" : "内容が違います"] as const))}` : "") +
+    (plan.absent.length > 0 ? rows(plan.absent.map((story) => [nameOf(story), "この ZIP にはありません"] as const)) : "") +
+    (plan.present.length > 0 ? `<h2 class="extract-group">端末にある話（変更しません）</h2>${rows(plan.present.map(({ path, same }) => [storyNameFromPath(path), same ? "同じ内容" : "内容が違います"] as const))}` : "") +
     (cards ? `<div class="lost-actions"><button type="button" class="primary" data-restore-zip${chosen.size === 0 ? " disabled" : ""}>${chosen.size}話を復元</button></div>` : "")
   );
 }
@@ -129,7 +135,7 @@ export function mountLost(screen: HTMLElement, deps: LostDeps, path: string | un
       return show(slot, lost.length === 0 ? `<p class="extract-empty">${LOST_LABEL}はありません</p>` : renderLostList(lost));
     }
     story = lost.find((one) => one.path === path);
-    if (!story) return show(slot, `<p class="extract-empty">「${escapeHtml(episodeNameOf(path))}」は、話の一覧にあります</p>`);
+    if (!story) return show(slot, `<p class="extract-empty">「${escapeHtml(storyNameFromPath(path))}」は、話の一覧にあります</p>`);
     const found = await listSaves(store, root, story);
     if (!stillHere()) return;
     ({ saves } = found);
@@ -176,7 +182,7 @@ export function mountLost(screen: HTMLElement, deps: LostDeps, path: string | un
     if (target.dataset.openZip !== undefined) return picker.click();
     const now = story;
     if (!now) return;
-    const name = episodeNameOf(now.path);
+    const name = nameOf(now);
     if (target.dataset.hideLost !== undefined) {
       return act("非表示", async () => {
         if (!(await askChoice(`「${name}」を、削除した話として非表示にしますか？\n端末に残っている保存は削除しません。この画面からは復元できなくなります。`, "非表示", "やめる")) || !stillHere()) return;
@@ -240,9 +246,9 @@ export function mountLostZip(screen: HTMLElement, deps: LostDeps): boolean {
       const restored: string[] = [];
       try {
         // 先に全部を読んで確かめる（途中で壊れた物に当たって、半分だけ戻さない）
-        const ready: { path: string; bytes: Uint8Array }[] = [];
-        for (const { story, entry } of wanted) ready.push({ path: story.path, bytes: await readZipEntry(zip.source, entry) });
-        for (const { path, bytes } of ready) if ((await putBack(store, root, path, bytes)) === "restored") restored.push(episodeNameOf(path));
+        const ready: { name: string; path: string; bytes: Uint8Array }[] = [];
+        for (const { story, entry } of wanted) ready.push({ name: nameOf(story), path: story.path, bytes: await readZipEntry(zip.source, entry) });
+        for (const { name, path, bytes } of ready) if ((await putBack(store, root, path, bytes)) === "restored") restored.push(name);
       } catch (error) {
         const text = failed(error);
         // 一部だけ戻せたときは、そのことも言う

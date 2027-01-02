@@ -44,7 +44,7 @@ export interface AddedBackup extends BackupPlace {
 const same = (name: string) => name.normalize("NFC").toLowerCase();
 
 /** 置く所と題を決める（画面に出す分。何も書かない） */
-export async function planBackupPlace(backend: GitFsBackend, store: FileStore, title: string, base = ""): Promise<BackupPlace> {
+export async function planBackupPlace(backend: Pick<GitFsBackend, "readdir">, store: FileStore, title: string, base = ""): Promise<BackupPlace> {
   const folders = new Set((await backend.readdir(base || "/")).map(same));
   const titles = new Set<string>();
   for (const root of await findWorkRoots(store)) {

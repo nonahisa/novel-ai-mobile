@@ -16,7 +16,8 @@ import { NotOurZip, exactly, isOsExtra, openWorkZip, readZipEntries, readZipEntr
  * 破損した ZIP・外を指す名前は、訳を持った `WorkZipProblem` を投げる（1件も読まない）。統合の部品の訳の文は画面に出さない
  * （読む側は `reason` で言い分ける）
  */
-export type BackupSite = NonNullable<WorkZipInspection["site"]>;
+/** どのサイトの物か分からなければ null（D0411「サイト不明で取り込む」。統合と同じ） */
+export type BackupSite = WorkZipInspection["site"];
 
 export interface OwnBackup {
   kind: "own";
@@ -45,15 +46,17 @@ export interface SiteBackup {
   dropped: readonly string[];
   /** 入れない物（絵など） */
   skipped: readonly string[];
+  /** Shift_JIS の本文に在る半角の「?」の数（書き出したときに置き換わった字かもしれない）。ほかの文字コードなら 0 */
+  replaced: number;
   inspection: WorkZipInspection;
 }
 /**
- * 取り込めない訳。`unknownSite`：話らしい物は在るが、どのサイトの物か分からない／`workFolder`：作品のフォルダーらしいが、書き出しの形でない／
+ * 取り込めない訳。`workFolder`：作品のフォルダーらしいが、書き出しの形でない／
  * `tooLarge`：大きすぎる／`sameNames`：大文字と小文字だけが違う名前が2つある（iPhone・iPad では片方が失われる）／`brokenSettings`：作品の設定が破損している／`other`：バックアップではない
  */
 export interface NotBackup {
   kind: "none";
-  reason: "unknownSite" | "workFolder" | "tooLarge" | "sameNames" | "brokenSettings" | "other";
+  reason: "workFolder" | "tooLarge" | "sameNames" | "brokenSettings" | "other";
 }
 export type Backup = OwnBackup | SiteBackup | NotBackup;
 
@@ -173,7 +176,7 @@ function siteOf(inspect: () => WorkZipInspection): SiteBackup | NotBackup {
     if (error instanceof WorkZipError) return none("other");
     throw error;
   }
-  if (found.site === null) return none("unknownSite");
+  if (found.episodeCount === 0) return none("other");
   return {
     kind: "site",
     site: found.site,
@@ -187,6 +190,7 @@ function siteOf(inspect: () => WorkZipInspection): SiteBackup | NotBackup {
     repeated: found.episodeNumbers.duplicates.filter(({ sameBody }) => !(sameBody && found.dropped.length > 0)).map(({ number }) => number),
     dropped: found.dropped,
     skipped: found.skipped,
+    replaced: found.encodingNotice.shiftJis ? found.encodingNotice.questionMarks : 0,
     inspection: found,
   };
 }

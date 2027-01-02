@@ -158,3 +158,12 @@ test.each<[string, (env: ReturnType<typeof setup>, backup: OwnBackup | SiteBacku
   await expect(addBackup({ ...env, backup })).rejects.toThrow();
   expect(await contents(env.backend, "")).toEqual(before);
 });
+
+test("サイト不明の ZIP：フォルダーの形のまま `本文/` に置く。投稿の記録は作らない（D0411）", async () => {
+  const env = setup();
+  const backup = await read(zip({ "原稿/第1話.txt": "一つめ。\n", "原稿/第2話.txt": "二つめ。\n", "表紙.png": new Uint8Array([1]) }), "山の道.zip");
+  expect(await addBackup({ ...env, backup })).toMatchObject({ root: "山の道", title: "山の道", stories: 2, chapters: 0 });
+  const after = await contents(env.backend, "/山の道");
+  expect(Object.keys(after).filter((path) => path.startsWith("本文/"))).toEqual(["本文/原稿/第1話.txt", "本文/原稿/第2話.txt"]);
+  expect(Object.keys(after).some((path) => path.includes("投稿状態"))).toBe(false);
+});

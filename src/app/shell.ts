@@ -125,6 +125,7 @@ import { createNewWork, newWorkResultText, repoNameProblem } from "../platform/n
 import { createLocalWork, linkResultText, linkWorkToGithub } from "../platform/localWork";
 import { choosePlace } from "./placeDialog";
 import { journalPathsFor } from "./draftJournal";
+import { BACKUP_LABEL, backupPicker, mountBackup } from "./backupScreen";
 import { forgetExport, placeZipFile, readLastExport, rememberExport } from "./placeZipFile";
 import { lostFlagHtml, mountLost, mountLostZip, renderLostNotice, type LostDeps } from "./lostScreen";
 import { isRecoveryPath } from "../platform/workPush";
@@ -207,6 +208,7 @@ import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./epis
  * | `#/tategaki` | 縦書きの試し |
  * | `#/github` | GitHub と同期（サインイン） |
  * | `#/import` | GitHub から取り寄せる |
+ * | `#/backup` | バックアップ取込（［作品］の［＋］で選んだファイルを見せ、作品として足す。`backupScreen.ts`） |
  * | `#/display` | 表示（書体の取り寄せ） |
  * | `#/aloud` | 設定 → 読み上げ（速さと声。`aloudSettings.ts`） |
  * | `#/licenses` | ライセンス |
@@ -251,6 +253,7 @@ type Route =
   /** `start`：取り寄せの画面の［サインイン］から来た（サインイン前ならすぐコードを出し、許されたら取り寄せへ戻る） */
   | { kind: "github"; start?: boolean }
   | { kind: "import" }
+  | { kind: "backup" }
   | { kind: "display" }
   | { kind: "licenses" }
   | { kind: "issueReport" }
@@ -337,6 +340,7 @@ export function parseRoute(hash: string): Route {
   if (name === "github") return { kind: "github" };
   if (name === "github/import") return { kind: "github", start: true };
   if (name === "import") return { kind: "import" };
+  if (name === "backup") return { kind: "backup" };
   if (name === "display") return { kind: "display" };
   if (name === "licenses") return { kind: "licenses" };
   if (name === "issueReport") return { kind: "issueReport" };
@@ -1142,7 +1146,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // 話の画面は窓にぴったり収め、ページを送れないようにする（`style.css` の data-episode。引継ぎ書 336章）
     document.documentElement.toggleAttribute("data-episode", route.kind === "episode");
     const currentTab =
-      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "foreshadows" || route.kind === "keepwords" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "kept" || route.kind === "lost" || route.kind === "lostzip" || route.kind === "episode" || route.kind === "userDictionary" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
+      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "foreshadows" || route.kind === "keepwords" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "kept" || route.kind === "lost" || route.kind === "lostzip" || route.kind === "episode" || route.kind === "userDictionary" || route.kind === "import" || route.kind === "backup" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
     const seq = ++renderSeq;
     const stillHere = () => seq === renderSeq;
     tabbar.innerHTML = renderTabBar(TABS, currentTab, tabBadges());
@@ -1188,12 +1192,15 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             void chooseFrom([
               { id: "import", label: "GitHub から追加" },
               { id: "new", label: "新規作成" },
+              { id: "backup", label: BACKUP_LABEL },
             ]).then((choice) => {
+              if (choice === "backup") return picker.click();
               if (choice === "import") location.hash = "#/import";
               else if (choice === "new") void startNewWork(store, toast);
             });
           });
           screen.appendChild(add);
+          const picker = backupPicker(screen, () => (location.hash = "#/backup"));
           afterWorksRender();
         }
         return;
@@ -1609,6 +1616,26 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           if (stillHere()) screen.querySelector<HTMLElement>("#licenseSlot")!.innerHTML = renderLicenses(...texts);
         })();
         return;
+      case "backup": {
+        lastTabHash = "#/works";
+        const backend = store instanceof CapacitorFileStore ? new CapacitorGitFsBackend() : undefined;
+        const mounted = mountBackup(screen, {
+          store,
+          backend,
+          stillHere,
+          toast,
+          done: (added, notice) => {
+            forgetExport(added.root);
+            // 取り込んだ字を、今日書いた字に数えない
+            void recorderOf(store)
+              .rebaseline(added.root)
+              .catch((error: unknown) => noteFailure("取り込んだあとの記録", error, { 作品: added.root }))
+              .then(() => (stillHere() ? replaceWith(workHash(added.root), notice) : toast(notice)));
+          },
+        });
+        if (!mounted) location.replace("#/works");
+        return;
+      }
       case "import":
         lastTabHash = "#/works";
         mountImportScreen(screen, store, stillHere);
@@ -1705,7 +1732,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       // ユーザー辞書も外す：ファイルを選んで戻ったときに受信が始まると、開いていた話へすぐ戻れない
       if (kind === "userDictionary") return false;
       // 同期の画面（G）も外す（［取ってくる］［送る］と同じ作品の git を重ねて触らない）
-      return !pulling && !leaveGuard && !bulkRunning && kind !== "episode" && kind !== "conflict" && kind !== "kept" && kind !== "lost" && kind !== "lostzip" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
+      return !pulling && !leaveGuard && !bulkRunning && kind !== "episode" && kind !== "conflict" && kind !== "kept" && kind !== "lost" && kind !== "lostzip" && kind !== "tategaki" && kind !== "import" && kind !== "backup" && kind !== "sync";
     },
     onHeld: (root, outcome) => noteFailure("自動の受信", outcomeText(outcome), { 種別: outcome.kind, 作品: root }),
     onCurrent: (root) => {

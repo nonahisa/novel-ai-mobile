@@ -91,13 +91,22 @@ test("アルファポリス：題はファイルの名前から。中身まで�
   expect(await read(utf8(ALPHAPOLIS.replace(/　夜の文。\r\n$/, "　別の夜。\r\n")), "谷.txt")).toMatchObject({ stories: 4, repeated: [4], dropped: [] });
 });
 
+test("どのサイトの物か分からない ZIP：サイト不明として読む（D0411）", async () => {
+  const found = await read(zip({ "原稿/第1話.txt": "一つめ。", "原稿/第2話.txt": "二つめ。", "表紙.png": new Uint8Array([1]) }), "山の道.zip");
+  expect(found).toMatchObject({ kind: "site", site: null, title: "山の道", stories: 2, skipped: ["表紙.png"], replaced: 0 });
+});
+
+test("Shift_JIS の本文の「?」の数を返す。ほかの文字コードなら数えない", async () => {
+  expect(await read(zip({ "第1話.txt": sjis("何か?え?") }), "a.zip")).toMatchObject({ site: null, replaced: 2 });
+  expect(await read(zip({ "第1話.txt": "何か?え?" }), "a.zip")).toMatchObject({ site: null, replaced: 0 });
+});
+
 test.each<[string, Uint8Array, string, string]>([
   ["写真だけ", zip({ "a.jpg": new Uint8Array([1, 2]) }), "写真.zip", "other"],
   ["ただの文章", utf8("買う物\nりんご\n"), "メモ.txt", "other"],
   ["字でない物", new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 2, 3]), "a.jpg", "other"],
   ["空", new Uint8Array(), "a.txt", "other"],
   ["空の ZIP", zip({}), "a.zip", "other"],
-  ["どのサイトか分からない文章の束", zip({ "第1話.txt": "あ", "第2話.txt": "い" }), "原稿.zip", "unknownSite"],
   ["大文字と小文字だけが違う名前が2つ", zip(inFolder({ ...WORK, "設定/Plot.md": "x" })), "a.zip", "sameNames"],
   ["作品の設定が破損", zip(inFolder({ ...WORK, ".aiwriter/config.json": "{" })), "a.zip", "brokenSettings"],
   ["作品の外を指す設定", zip(inFolder({ ...WORK, ".aiwriter/config.json": JSON.stringify({ manuscriptDir: "../外" }) })), "a.zip", "brokenSettings"],

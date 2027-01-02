@@ -53,6 +53,21 @@ const ELEVEN = BODY.indexOf("11");
 
 for (const build of ["sink", "ec"] as const) {
   test.describe(`${build === "sink" ? "受け口" : "EditContext"}の作り`, () => {
+    test("打った字を ⌫ で消したあと、［取り消し］で字が戻る。もう1回で打つ前へ（受付 T0127）", async ({ page }) => {
+      await openRight(page, build);
+      await pressBefore(page, 2);
+      await page.keyboard.insertText("灯");
+      const typed = `${BODY.slice(0, 2)}灯${BODY.slice(2)}`;
+      await expect.poll(() => paneText(page)).toBe(typed);
+      await page.waitForTimeout(1500);
+      await page.keyboard.press("Backspace");
+      await expect.poll(() => paneText(page)).toBe(BODY);
+      await page.locator('[data-tool="undo"]').click();
+      await expect.poll(() => paneText(page)).toBe(typed);
+      await page.locator('[data-tool="undo"]').click();
+      await expect.poll(() => paneText(page)).toBe(BODY);
+    });
+
     test("縦書きでは 1〜2字だけ立てる（11・3）。3字以上（2026）と、半角が続くもの（No.1）は立てない", async ({ page }) => {
       await openRight(page, build);
       expect(await tcyTexts(page)).toEqual(["11", "3"]);

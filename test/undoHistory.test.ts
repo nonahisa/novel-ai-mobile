@@ -72,6 +72,32 @@ describe("取り消し・やり直し", () => {
     expect(history.redo("姉。")?.text).toBe("姉。灯台");
   });
 
+  // 受付 T0127（2027-01-02 作者、AQUOS）：確定した字を30秒以内に ⌫ で消すと、［取り消し］で戻らなかった
+  for (const [name, word] of [["変換した字", 7], ["変換しない字", undefined]] as const) {
+    for (const gap of [200, 1_500, 31_000]) {
+      test(`${name}を打って ${gap} ミリ秒あとに ⌫ で消した手は、打った手に混ぜない（［取り消し］で字が戻り、もう1回で打つ前へ）`, () => {
+        const history = new UndoHistory();
+        history.record("朝。", "朝。の束", "type", 0, undefined, undefined, word);
+        history.record("朝。の束", "朝。の", "type", gap);
+        history.record("朝。の", "朝。", "type", gap + 300);
+        expect(history.undo("朝。")).toEqual({ text: "朝。の束", caret: 4 });
+        expect(history.undo("朝。の束")).toEqual({ text: "朝。", caret: 2 });
+        expect(history.canUndo()).toBe(false);
+        expect(history.redo("朝。")?.text).toBe("朝。の束");
+        expect(history.redo("朝。の束")?.text).toBe("朝。");
+      });
+    }
+  }
+
+  test("打った字の真ん中を消しても戻せる。消したあとに打ち直した字は、消した手と1つになる", () => {
+    const history = new UndoHistory();
+    history.record("", "灯台の守", "type", 0, undefined, undefined, 3);
+    history.record("灯台の守", "灯台守", "type", 1_500);
+    history.record("灯台守", "灯台と守", "type", 1_800);
+    expect(history.undo("灯台と守")?.text).toBe("灯台の守");
+    expect(history.undo("灯台の守")?.text).toBe("");
+  });
+
   test("打った字の外まで替える手は、まとめない", () => {
     const history = new UndoHistory();
     history.record("姉。", "姉。と", "type", 0);
@@ -185,15 +211,22 @@ describe("変換のあいだの手", () => {
     expect(history.undo("霧亜")).toEqual({ text: "霧", caret: 1 });
   });
 
-  test("打った字を消しきった手は残さず、その前の手はそのまま戻せる", () => {
-    for (const word of [undefined, 3]) {
-      const history = new UndoHistory();
-      history.record("", "霧", "other", 0);
-      history.record("霧", "霧あ", "type", 5000, undefined, undefined, word);
-      history.record("霧あ", "霧", "type", 5100, undefined, undefined, word);
-      expect(history.undo("霧")).toEqual({ text: "", caret: 0 });
-      expect(history.canUndo()).toBe(false);
-    }
+  test("変換のあいだに打った読みを消しきった手は残さず、その前の手はそのまま戻せる", () => {
+    const history = new UndoHistory();
+    history.record("", "霧", "other", 0);
+    history.record("霧", "霧あ", "type", 5000, undefined, undefined, 3);
+    history.record("霧あ", "霧", "type", 5100, undefined, undefined, 3);
+    expect(history.undo("霧")).toEqual({ text: "", caret: 0 });
+    expect(history.canUndo()).toBe(false);
+  });
+
+  test("確定の知らせのあとに、消して同じ字を入れ直しても、何も変わらない手を残さない", () => {
+    const history = new UndoHistory();
+    history.record("霧", "霧夏", "type", 0, undefined, undefined, 1);
+    history.record("霧夏", "霧", "type", 10);
+    history.record("霧", "霧夏", "type", 12);
+    expect(history.undo("霧夏")).toEqual({ text: "霧", caret: 1 });
+    expect(history.canUndo()).toBe(false);
   });
 });
 

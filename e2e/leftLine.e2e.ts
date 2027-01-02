@@ -98,6 +98,22 @@ for (const colors of [false, true]) {
       await page.locator('[data-tool="undo"]').click();
       await expect(page.locator("#msEditor")).toHaveValue(ORIGINAL);
     });
+
+    test("確定した字を ⌫ で消したあと、［取り消し］で字が戻る。もう1回で打つ前へ（受付 T0127）", async ({ page }) => {
+      await openEpisode(page, colors);
+      await caretAfterFirstLine(page);
+      await imeType(page, "とうだい", "灯台");
+      const editor = page.locator("#msEditor");
+      const typed = await editor.inputValue();
+      await page.waitForTimeout(1500);
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("Backspace");
+      await expect(editor).toHaveValue(ORIGINAL);
+      await page.locator('[data-tool="undo"]').click();
+      await expect(editor).toHaveValue(typed);
+      await page.locator('[data-tool="undo"]').click();
+      await expect(editor).toHaveValue(ORIGINAL);
+    });
   });
 }
 

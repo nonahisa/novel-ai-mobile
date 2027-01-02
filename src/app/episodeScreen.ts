@@ -32,7 +32,7 @@ import { mountEpisodePlotStrip, renderEpisodePlotBody } from "./episodePlotStrip
 import { manuscriptEpisodePlotChapter, readEpisodePlotView, type EpisodePlotView } from "../platform/episodePlotView";
 import type { EpisodeFile } from "../shared";
 import { TOOL_STRIP, applyRuby, insertText, rubyPlan, toggleEmphasis, wrapBrackets, type TextEdit, type ToolId } from "./manuscriptTools";
-import { UndoHistory } from "./undoHistory";
+import { UndoHistory, keepHistory, takeHistory } from "./undoHistory";
 import { Capacitor } from "@capacitor/core";
 import { editContextSupport } from "./editContextModel";
 import { mountEditContextPane } from "./editContextPane";
@@ -1437,7 +1437,7 @@ export function mountEpisodeScreen(
   };
   window.addEventListener("online", markConsultBand);
   window.addEventListener("offline", markConsultBand);
-  const history = new UndoHistory();
+  let history = new UndoHistory();
   /** 取り消しの手を積むための、ひとつ前の本文 */
   let shown = "";
   /** `shown` に在る、中身の無い記号の真ん中（取り消しの手に添える） */
@@ -2731,7 +2731,8 @@ export function mountEpisodeScreen(
     applyWorkTerms();
     markConsultBand();
     void loadPlot();
-    history.clear();
+    // ほかの画面へ行って戻っただけなら、前の手を引き継ぐ。外の変更と合わせて開き直したとき（`from`）は引き継がない
+    history = (from === undefined && !readOnly && reviewLock === undefined && takeHistory(path, shown)) || new UndoHistory();
     strip.hidden = readOnly || reviewLock !== undefined;
     if (noteArticle) addNoteTools(strip);
     if (readOnly) aloudFlag.hidden = true;
@@ -2910,6 +2911,8 @@ export function mountEpisodeScreen(
       stopSideFit();
       // 待っている字は、保存の係を閉じる前に渡す（閉じるときに、書きかけの控えへ残る）
       pane?.settleHeld?.();
+      // 本文を出す前に離れたときは、覚えるものが無い
+      if (pane && session) keepHistory(path, shown, history);
       session?.dispose();
       pane?.destroy();
     },

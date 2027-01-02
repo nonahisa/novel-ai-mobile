@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MAX_STEPS, MERGE_MS, UndoHistory, diffStep } from "../src/app/undoHistory";
+import { KEPT_EPISODES, MAX_STEPS, MERGE_MS, UndoHistory, diffStep, keepHistory, takeHistory } from "../src/app/undoHistory";
 
 /** 取り消し・やり直しの手の積み方（設計書 5.5。`src/app/undoHistory.ts`） */
 
@@ -144,5 +144,30 @@ describe("取り消し・やり直し", () => {
     }
     expect(count).toBe(MAX_STEPS);
     expect(text).toBe("\n".repeat(10));
+  });
+});
+
+describe("話を離れて戻る", () => {
+  const made = (before: string, after: string) => {
+    const history = new UndoHistory();
+    history.record(before, after, "other", 0);
+    return history;
+  };
+
+  test("本文が同じなら前の手で戻せる。1字でも違えば渡さず、そのあと同じに戻っても出さない", () => {
+    keepHistory("a", "霧が出た", made("霧", "霧が出た"));
+    expect(takeHistory("a", "霧が出た")!.undo("霧が出た")).toEqual({ text: "霧", caret: 1 });
+    expect(takeHistory("a", "霧が出た")).toBeUndefined();
+    keepHistory("a", "霧が出た", made("霧", "霧が出た"));
+    expect(takeHistory("a", "霧が出た。")).toBeUndefined();
+    expect(takeHistory("a", "霧が出た")).toBeUndefined();
+  });
+
+  test("話ごとに持つ。手の無い話で上書きすると忘れ、数を越えたら古い話から忘れる", () => {
+    for (let i = 0; i <= KEPT_EPISODES; i++) keepHistory(`話${i}`, `本文${i}`, made("", `本文${i}`));
+    expect(takeHistory("話0", "本文0")).toBeUndefined();
+    expect(takeHistory("話2", "本文2")?.canUndo()).toBe(true);
+    keepHistory("話3", "本文3", new UndoHistory());
+    expect(takeHistory("話3", "本文3")).toBeUndefined();
   });
 });

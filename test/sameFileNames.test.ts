@@ -541,6 +541,21 @@ test("濁点を分けた名前の話でも、［両方残す］の別ファイ�
   expect(await stories()).toEqual(["こちら2\n", "あちら1\n", "あちら2\n"].sort());
 });
 
+test("濁点を分けた名前の話でも、送信した写しは使い回さない（パソコンで削除されていると、受信で一緒に消える）", async () => {
+  const sent = NFD.replace(/\.txt$/, ".conflict-2027-01-01-0100.txt");
+  const { io, gh, fetch, stories, write } = await withGitHub("ios", { [NFD]: "一話。\n", [sent]: "あちら\n" }, { [NFD]: "一話。\n", [sent]: "あちら\n" });
+  const list = io.store.listFiles.bind(io.store);
+  io.store.listFiles = async (path) => (await list(path)).map((name) => name.normalize("NFC"));
+  await write(NFD, "こちら\n");
+  await gh.commitFiles({ [NFD]: "あちら\n", [sent]: null });
+  await fetch();
+  const material = (await readConflict({ ...io, path: NFD }))!;
+  const applied = await applyConflictChoice({ ...io, material, choice: "both", now: new Date(2027, 0, 2, 8, 59) });
+  expect(applied).toMatchObject({ ok: true, sidePath: expect.stringContaining(".conflict-2027-01-02-0859.txt") });
+  expect((await integrateIncoming(io)).kind).toBe("integrated");
+  expect(await stories()).toEqual(["あちら\n", "こちら\n"].sort());
+});
+
 /** アプリの置き場は、消した物を控える（控えの在る物は、消した数が少なければ訊かずに送る） */
 const recordDeletes = (env: Awaited<ReturnType<typeof withGitHub>>): void => {
   const remove = env.io.store.deleteFile.bind(env.io.store);

@@ -2518,9 +2518,15 @@ function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string
 /** 選んだことは記録したのに、そのあとの受信に失敗したとき */
 const CHOSEN_NOT_RECEIVED = "選んだ内容は記録しましたが、受信が終わっていません。もう一度［GitHub から受信］を押してください";
 
+/** 読めないフォルダーを記録した作品（画面を出すたびに探すので、起こしてから1度だけ記録する） */
+const keptSkipped = new Set<string>();
 /** 別に残した内容を探す。読めないフォルダーがあれば、失敗の記録に残す */
 function findKept(store: FileStore, root: string): Promise<KeptFile[]> {
-  return listKept(store, root, (error) => noteFailure("別に残した内容を探す", error, { 作品: root }));
+  return listKept(store, root, (error) => {
+    if (keptSkipped.has(root)) return;
+    keptSkipped.add(root);
+    noteFailure("別に残した内容を探す", error, { 作品: root });
+  });
 }
 
 /** 書庫の中の道（リポジトリから）が、開いている作品と別の作品の物なら、その作品の名前 */

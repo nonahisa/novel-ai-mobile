@@ -323,6 +323,30 @@ test.describe("同期の画面（G）", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 
+  test("送信した「別に残した内容」：削除の問いが GitHub からの削除も言い、［削除された話の復元］では初めは選ばれていない", async ({ page }) => {
+    const kept = "本文/第1話 手紙.conflict-2026-12-31-2359.txt";
+    const files = await workAsRepo({}, undefined, undefined, { [`${WORK}/${kept}`]: "残した。\n" });
+    const lost = Object.keys(files).find((one) => one.startsWith(`${WORK}/本文/第2話`))!;
+    delete files[lost];
+    await openWithWorks(page, `#/sync/${encodeURIComponent(WORK)}`, files);
+    await page.locator(".kept-list .ep").click();
+    await page.locator("[data-kept-delete]").click();
+    await expect(page.locator(".dialog-message")).toContainText("次の送信で、GitHub からも削除されます。");
+    await page.locator('[data-answer="yes"]').click();
+    await expect(page).toHaveURL(/#\/sync\//);
+    await page.locator("[data-restore-deleted]").click();
+    const rows = page.locator(".dialog-many .dialog-check");
+    await expect(rows).toHaveCount(2);
+    const row = rows.filter({ hasText: /^本文\/第1話 手紙（別に残した内容　(2026\/)?12\/31 23:59）$/ });
+    await expect(row.locator("input")).not.toBeChecked();
+    await expect(rows.filter({ hasText: "第2話" }).locator("input")).toBeChecked();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    // そのまま戻すと、話だけが戻る
+    await page.locator('.dialog-many [data-answer="yes"]').click();
+    await expect.poll(() => readFakeFile(page, lost)).toBeTruthy();
+    expect(await readFakeFile(page, `${WORK}/${kept}`).catch(() => undefined)).toBeFalsy();
+  });
+
   test("［両方残す］で残した内容：どこに在るかを知らせ、同期の画面と話の一覧の下から開いて、読む・写す・削除ができる（受付 T0114）", async ({ page }) => {
     const story = "本文/第1話 手紙.txt";
     await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void ((globalThis as { copied?: string }).copied = text) } }));

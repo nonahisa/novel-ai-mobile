@@ -221,7 +221,7 @@ export async function syncAllWorks<S>(deps: SyncAllDeps<S>): Promise<SyncAllResu
     parts.push("新しい変更はありません");
   if (conflicts > 0)
     parts.push(
-      `この端末と GitHub の両方で変更された話がある作品は、送信していません（${conflicts}作品）。作品の一覧の「競合」を押して選んでください`,
+      `この端末と GitHub の両方で変更された内容がある作品は、送信していません（${conflicts}作品）。作品の一覧の「競合」を押して選んでください`,
     );
   if (withDeleted > 0)
     parts.push(

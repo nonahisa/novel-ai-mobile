@@ -1,4 +1,4 @@
-import { episodeNameOf } from "../platform/paths";
+import { conflictAmount, episodeNameOf } from "../platform/paths";
 import { KEEP_WORDS_FILE } from "../platform/proofreadCheck";
 import { POSTING_FILE } from "../shared";
 import { escapeHtml } from "./menuScreen";
@@ -78,7 +78,7 @@ const DECISION_LABELS = { ours: "この端末", both: "両方", theirs: "GitHub"
 function conflictList(root: string, conflicts: readonly SyncConflictRow[]): string {
   if (conflicts.length === 0) return "";
   // 全部選び終えて受信だけが残った回は、数を出さない（「競合：0話」の下に行が並ぶと、食い違って見える）
-  const undecided = conflicts.filter((row) => !row.decision).length;
+  const undecided = conflicts.filter((row) => !row.decision).map((row) => row.path);
   const rows = conflicts
     .map((row) => {
       const name = episodeNameOf(row.path);
@@ -92,7 +92,7 @@ function conflictList(root: string, conflicts: readonly SyncConflictRow[]): stri
       return `<button class="ep" data-conflict="${escapeHtml(row.path)}" data-root="${escapeHtml(root)}"><span class="no"></span><span class="name">${escapeHtml(name)}</span><span class="chars">${mark}</span></button>`;
     })
     .join("");
-  return `<div class="ep-list sync-list conflict-list"><h2 class="chap">${undecided > 0 ? `競合：${undecided}話` : "競合"}</h2>${rows}</div>`;
+  return `<div class="ep-list sync-list conflict-list"><h2 class="chap">${undecided.length > 0 ? `競合：${conflictAmount(undecided)}` : "競合"}</h2>${rows}</div>`;
 }
 
 export function renderSyncScreen(

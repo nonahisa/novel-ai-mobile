@@ -62,3 +62,8 @@ export function isEpisodeFileName(name: string): boolean {
 export function episodeNameOf(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1).replace(/\.(txt|md)$/i, "");
 }
+
+/** 競合の数の言い方。設定資料（`.json`）は「話」と数えない（引継ぎ書 450章） */
+export function conflictAmount(paths: readonly string[]): string {
+  return `${paths.length}${paths.some((path) => /\.json$/i.test(path)) ? "件" : "話"}`;
+}

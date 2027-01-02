@@ -6,7 +6,7 @@ import { finishRomaji, toHiragana, toKatakana } from "./kanaKeys";
  * **変換の候補の並び**（設計書 5.8）。画面に触れない部品。描くのは `ownKeyboard.ts`。
  *
  * - 先頭はいつも打ったかな。何も選ばずに確定すると、欄に見えている字がそのまま入る。エンジンの答えの早い遅いでは変わらない
- * - そのあとに、読みの合うユーザー辞書の語（D0357「登録した語を先頭に表示」）、読みの合う設定資料の語（作者 2026-12-13「漢字変換の実装と辞書連携」の①）、エンジンの答え、打ちかけの設定資料の語、
+ * - そのあとに、読みの同じユーザー辞書の語（D0357「登録した語を先頭に表示」。続きのある形は、短い語が長い読みの頭に当たるのでエンジンの後ろ）、読みの合う設定資料の語（作者 2026-12-13「漢字変換の実装と辞書連携」の①）、エンジンの答え、打ちかけの設定資料の語、
  *   ひらがな・カタカナ
  * - エンジンの答えはあとから届く。読みが変わったあとに届いた物は捨てる。選び始めたあとに届いた物は末に足し、選んだ所を動かさない
  */
@@ -66,6 +66,8 @@ function unique(items: readonly Candidate[]): Candidate[] {
 export class CandidateBook {
   private entries: readonly DictionaryEntry[] = [];
   private user: readonly Term[] = [];
+  /** いまの読みと同じ読みの、ユーザー辞書の1つ目 */
+  private registered: string | undefined;
   /** 打ったままのかな（末の n は「ん」にした形）。候補はこの読みの物 */
   private typed = "";
   /** その前の本文 */
@@ -143,6 +145,11 @@ export class CandidateBook {
   /** 次の候補へ。`shown` は、まだ選んでいないときに欄に見えている字（ライブ変換）。その次から選ぶ（1回目の［空白］が空振りにならない） */
   next(shown?: string): void {
     if (this.list.length === 0) return;
+    // ライブ変換で別の字が見えていても、登録した語を飛ばさない
+    if (this.at === 0 && shown !== undefined && this.registered !== undefined && this.registered !== shown) {
+      this.at = this.list.findIndex((item) => item.text === this.registered);
+      return;
+    }
     const from = this.at === 0 && shown !== undefined ? Math.max(0, this.list.findIndex((item) => item.text === shown)) : this.at;
     this.at = (from + 1) % this.list.length;
   }
@@ -163,11 +170,15 @@ export class CandidateBook {
   }
 
   private build(converted: readonly string[]): Candidate[] {
+    this.registered = undefined;
     if (this.typed === "") return [];
     const reading = toHiragana(this.typed);
     const { hits, begun } = termCandidates(reading, this.entries);
     const user = termCandidates(reading, this.user);
-    return unique([{ text: this.typed }, ...user.hits, ...hits, ...converted.map((text) => ({ text })), ...user.begun, ...begun, { text: reading }, { text: toKatakana(this.typed) }]);
+    const same = termCandidates(reading, this.user.filter((word) => word.reading === reading)).hits;
+    // かなと同じ字の登録（「ねこ」→「ねこ」）は、先頭のかなと重なって並ばない
+    this.registered = same.find((item) => item.text !== this.typed)?.text;
+    return unique([{ text: this.typed }, ...same, ...hits, ...converted.map((text) => ({ text })), ...user.hits, ...user.begun, ...begun, { text: reading }, { text: toKatakana(this.typed) }]);
   }
 
   /** エンジンへ頼むのは1つずつ。待つあいだに打った分は、いちばん新しい読みだけを頼む */

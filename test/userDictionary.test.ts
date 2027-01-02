@@ -108,11 +108,24 @@ describe("変換の候補", () => {
     expect(texts(book).slice(0, 4)).toEqual(["とうだいもり", "灯台守", "燈台守", "灯台森"]);
     expect(book.items[1]!.label).toBeUndefined();
     expect(book.live).toBe("灯台森");
+    // ライブ変換で「灯台森」が見えているときも、1回目の［空白］は登録した語。続けて押せば、次の候補へ
+    book.next(book.live);
+    expect(book.chosen()).toBe("灯台守");
+    book.next();
+    expect(book.chosen()).toBe("燈台守");
+  });
+  it("続きのある読みでは、エンジンの答えの後ろ。1回目の［空白］も、見えている字の次へ進む", async () => {
+    const book = made(["灯台森へ", "当代森へ"]);
+    book.update("とうだいもりへ", "");
+    await settle();
+    expect(texts(book).slice(0, 5)).toEqual(["とうだいもりへ", "燈台守へ", "灯台森へ", "当代森へ", "灯台守へ"]);
+    book.next(book.live);
+    expect(book.chosen()).toBe("当代森へ");
   });
   it("続きのある読み・打ちかけでも出る。短縮よみは、読みの全部が同じときだけ", () => {
     const book = made([]);
     book.update("とうだいもりは", "");
-    expect(texts(book)[1]).toBe("灯台守は");
+    expect(texts(book)).toContain("灯台守は");
     book.update("とうだ", "");
     expect(texts(book)).toContain("灯台守");
     for (const reading of ["おせわに", "おせ"]) {

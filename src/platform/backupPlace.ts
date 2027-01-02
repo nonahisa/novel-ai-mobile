@@ -1,7 +1,8 @@
 import { localOutlineOf, planChapterImport, type LocalOutlineSource } from "novel-ai-assistant/src/core/chapterOutline";
-import { CHAPTERS_SCHEMA_VERSION, chapterFileBody } from "novel-ai-assistant/src/models/chapter";
+import { CHAPTERS_SCHEMA_VERSION, chapterFileBody, type Chapter } from "novel-ai-assistant/src/models/chapter";
 import { AIWRITER_DIR, CHAPTERS_FILE, decodeBytes } from "../shared";
 import type { OwnBackup, SiteBackup } from "./backupImport";
+import type { BackupSplit } from "./backupSplit";
 import { noteFailure } from "./failureLog";
 import { dirname, joinStorePath, type FileStore } from "./fileStore";
 import { removeTree } from "./git";
@@ -20,6 +21,7 @@ import { readZipEntry } from "./workZipRead";
  * - **今ある作品には触れない。** 同じ題か同じ名前のフォルダーがあれば「○ 2」として別に足す
  * - 隠しフォルダーに全部を置き、作品として開けることを見てから、名前を替えて出す。途中で失敗したら何も残さない
  * - このアプリの書き出しは、ファイルを1バイトも変えない（名前を替えたときの題だけが違う）
+ * - 全話が1つのファイルの物は、作者が選べば話ごとに分けて置く（D0417。`backupSplit.ts`）。分けたときは章立ても作る
  * - 投稿サイトの物は `本文/` に置く。作品情報のファイルも捨てない（話には数えない）。章立てを作れなくても、取り込みは止めない
  */
 export interface BackupPlace {
@@ -66,6 +68,8 @@ export async function addBackup(input: {
   backend: GitFsBackend;
   store: FileStore;
   backup: OwnBackup | SiteBackup;
+  /** 話ごとに分けて置く（`backup.split` が在る物だけ） */
+  split?: boolean;
   base?: string;
   now?: Date;
   onProgress?: (done: number, all: number) => void;
@@ -73,10 +77,12 @@ export async function addBackup(input: {
   const { backend, store, backup } = input;
   const base = input.base ?? "";
   const place = await planBackupPlace(backend, store, backup.title, base);
+  const split = input.split && backup.kind === "site" ? (backup.split ?? undefined) : undefined;
+  if (input.split && !split) throw new Error("話ごとに分けられないバックアップです");
   let result: AddedBackup | undefined;
   await makeWork({ backend, base, root: place.root }, async (making) => {
     if (backup.kind === "own") await putOwn(input, backup, making);
-    else await putSite(input, backup, making, place.title);
+    const names = backup.kind === "site" ? await putSite(input, backup, making, place.title, split) : undefined;
     if ((await readWorkLayout(store, making)).title !== place.title) {
       const renamed = await renameWork(store, making, place.title, input.now);
       if (renamed.kind === "failed") throw new Error(renamed.message);
@@ -88,7 +94,9 @@ export async function addBackup(input: {
     if (work.unreadable) throw new Error(`置いた話を読み込めません（${work.unreadable}）`);
     // 数え方の小さな違い（深すぎるフォルダーなど）では止めない。1話も見えない作品は出さない
     if (backup.stories > 0 && work.stats.episodeCount === 0) throw new Error(`置いた話が見つかりません（${backup.stories}）`);
-    result = { ...place, stories: work.stats.episodeCount, ...(backup.kind === "site" ? await putChapters(store, backup, making, work) : { chapters: work.chapters.length }) };
+    // 分けた話は、1つでも一覧に並ばなければ出さない
+    if (split && work.stats.episodeCount !== split.files.length) throw new Error(`分けた話の数が合いません（${split.files.length}・${work.stats.episodeCount}）`);
+    result = { ...place, stories: work.stats.episodeCount, ...(backup.kind === "site" ? split ? await putSplitChapters(store, backup, split, making, names!) : await putChapters(store, backup, making, work) : { chapters: work.chapters.length }) };
   });
   return result!;
 }
@@ -105,15 +113,20 @@ async function putOwn({ store, onProgress }: Input, backup: OwnBackup, making: s
   }
 }
 
-async function putSite({ store, now, onProgress }: Input, backup: SiteBackup, making: string, title: string): Promise<void> {
+async function putSite({ store, now, onProgress }: Input, backup: SiteBackup, making: string, title: string, split?: BackupSplit): Promise<Map<string, string>> {
   await scaffoldNewWork(store, making, title, now, false);
   const made = new Set<string>();
   const used = new Set<string>();
-  const { files } = backup.inspection;
+  /** 元の名前 → 置いた名前（作品のフォルダーからの道） */
+  const names = new Map<string, string>();
+  const files = split ? [...backup.inspection.files.filter(({ name }) => name !== split.from), ...(split.info ? [split.info] : []), ...split.files] : backup.inspection.files;
   for (const [index, file] of files.entries()) {
-    await put(store, made, joinStorePath(making, "本文", freeName(file.name, used)), file.bytes);
+    const path = joinStorePath("本文", freeName(file.name, used));
+    names.set(file.name, path);
+    await put(store, made, joinStorePath(making, path), file.bytes);
     onProgress?.(index + 1, files.length);
   }
+  return names;
 }
 
 async function put(store: FileStore, made: Set<string>, path: string, bytes: Uint8Array): Promise<void> {
@@ -152,6 +165,23 @@ function shorten(name: string): string {
   return short.trimEnd();
 }
 
+async function writeChapters(store: FileStore, making: string, chapters: readonly Chapter[]): Promise<void> {
+  const body = chapterFileBody({ schemaVersion: CHAPTERS_SCHEMA_VERSION, chapters: [...chapters] });
+  await store.writeFile(joinStorePath(making, "設定", CHAPTERS_FILE), new TextEncoder().encode(JSON.stringify(body, null, 2)), { mode: "create" });
+}
+
+/** 話ごとに分けたときの章立て。書けなくても、取り込みは止めない */
+async function putSplitChapters(store: FileStore, backup: SiteBackup, split: BackupSplit, making: string, names: ReadonlyMap<string, string>): Promise<Pick<AddedBackup, "chapters" | "noChapters">> {
+  try {
+    const chapters = split.chaptersFor((name) => names.get(name)!);
+    if (chapters.length > 0) await writeChapters(store, making, chapters);
+    return { chapters: chapters.length };
+  } catch (error) {
+    noteFailure("バックアップの章立て", error, { 作品: backup.title });
+    return { chapters: 0, noChapters: "unmatched" };
+  }
+}
+
 /** 章立て（決め方は統合の `chapterOutline.ts`。推測で割り当てない） */
 async function putChapters(store: FileStore, backup: SiteBackup, making: string, work: ScannedWork): Promise<Pick<AddedBackup, "chapters" | "noChapters">> {
   if (backup.chapters === 0) return { chapters: 0 };
@@ -163,8 +193,7 @@ async function putChapters(store: FileStore, backup: SiteBackup, making: string,
     }
     const plan = planChapterImport({ outline: backup.inspection.outline, locals: localOutlineOf(sources), existing: [] });
     if (plan.kind !== "create") return { chapters: 0, noChapters: plan.kind === "insideCollected" ? "inside" : "unmatched" };
-    const body = chapterFileBody({ schemaVersion: CHAPTERS_SCHEMA_VERSION, chapters: [...plan.chapters] });
-    await store.writeFile(joinStorePath(making, "設定", CHAPTERS_FILE), new TextEncoder().encode(JSON.stringify(body, null, 2)), { mode: "create" });
+    await writeChapters(store, making, plan.chapters);
     return { chapters: plan.chapters.length };
   } catch (error) {
     noteFailure("バックアップの章立て", error, { 作品: backup.title });

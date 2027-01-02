@@ -1,3 +1,4 @@
+import { splitBackup, type BackupSplit } from "./backupSplit";
 import { inspectWorkTextBackup, inspectWorkZip, WorkZipError, type WorkZipInspection } from "novel-ai-assistant/src/core/workZip";
 import { outlineSections } from "novel-ai-assistant/src/core/chapterOutline";
 import { decodeBytes, isWorkInfoFile, parseCollectedFile } from "../shared";
@@ -48,6 +49,8 @@ export interface SiteBackup {
   skipped: readonly string[];
   /** Shift_JIS の本文に在る半角の「?」の数（書き出したときに置き換わった字かもしれない）。ほかの文字コードなら 0 */
   replaced: number;
+  /** 全話が1つのファイルに入っている物（2話以上）を、話ごとに分けた形（D0417）。分けられなければ null、訊かなくてよい物では省く */
+  split?: BackupSplit | null;
   inspection: WorkZipInspection;
 }
 /**
@@ -191,6 +194,7 @@ function siteOf(inspect: () => WorkZipInspection): SiteBackup | NotBackup {
     dropped: found.dropped,
     skipped: found.skipped,
     replaced: found.encodingNotice.shiftJis ? found.encodingNotice.questionMarks : 0,
+    ...(found.collected && found.episodeCount > 1 ? { split: splitBackup(found.files) ?? null } : {}),
     inspection: found,
   };
 }

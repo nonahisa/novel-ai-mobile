@@ -32,11 +32,21 @@ function siteNotices(backup: SiteBackup): string[] {
     ...(backup.repeated.length > 0 ? [`${stories(backup.repeated)}が2つ以上あります。`] : []),
   ];
   return [
+    ...(backup.split === null ? ["話ごとに分けられない形のため、1つのファイルのまま追加します。"] : []),
     ...(numbers.length > 0 ? [`${numbers.join("")}このまま追加できます。`] : []),
     ...(backup.dropped.length > 0 ? [`同じ内容の話が${backup.dropped.length}件あったため、1つにまとめます。`] : []),
     ...(backup.skipped.length > 0 ? [`話ではないファイル${backup.skipped.length}件は追加しません。`] : []),
     ...(backup.replaced > 0 ? [`①や • などの記号が、バックアップの時点で「?」に置き換わっている可能性があります（「?」は${number(backup.replaced)}個）。投稿サイトで UTF-8 を選んでダウンロードしたファイルなら、そのまま残ります。`] : []),
   ];
+}
+
+/** 全話が1つのファイルの物だけ、話ごとに分けるかを訊く（D0417） */
+function splitQuestion({ split }: SiteBackup): string {
+  if (!split) return "";
+  const note = [...(split.chapters > 0 ? [`章立ても追加します（${number(split.chapters)}章）`] : []), ...(split.unnumbered > 0 ? [`${number(split.unnumbered)}話は話数を読み取れないため、並び順の番号を付けます`] : [])].join("。");
+  const option = (value: "split" | "whole", label: string, small: string) =>
+    `<li><label class="extract-card"><input type="radio" name="backupSplit" value="${value}"${value === "split" ? " checked" : ""} /><div><p class="extract-name">${label}</p>${small ? `<p class="extract-field">${small}</p>` : ""}</div></label></li>`;
+  return `<h2 class="extract-group">話ごとに分けて取り込みますか？</h2><ul class="extract-cards">${option("split", "話ごとに分ける", note)}${option("whole", "1つのファイルのまま", "")}</ul>`;
 }
 
 export function renderBackup(backup: OwnBackup | SiteBackup, place: BackupPlace, now = new Date()): string {
@@ -60,6 +70,7 @@ export function renderBackup(backup: OwnBackup | SiteBackup, place: BackupPlace,
   return (
     `<div class="extract-card lost-one"><div><p class="extract-name">${escapeHtml(backup.title)}</p>${fields.join("")}${field("保存先", "この端末だけ")}</div></div>` +
     notices.map(notice).join("") +
+    (backup.kind === "site" ? splitQuestion(backup) : "") +
     `<div class="lost-actions"><button type="button" class="primary" data-add-backup>作品を追加</button></div>`
   );
 }
@@ -162,15 +173,19 @@ export function mountBackup(screen: HTMLElement, deps: BackupDeps): boolean {
     if (button.dataset.addBackup === undefined || !chosen || chosen.kind === "none") return;
     if (!backend) return toast("端末のアプリで使えます");
     adding = true;
+    const choices = [...slot.querySelectorAll<HTMLInputElement>("[name=backupSplit]")];
+    const split = choices.some((one) => one.checked && one.value === "split");
+    for (const one of choices) one.disabled = true;
     button.disabled = true;
     button.textContent = "追加しています…";
-    void addBackup({ backend, store, backup: chosen, onProgress: (done, all) => (button.textContent = `追加しています（${done}/${all}）`) }).then(
+    void addBackup({ backend, store, backup: chosen, split, onProgress: (done, all) => (button.textContent = `追加しています（${done}/${all}）`) }).then(
       (added) => {
         held = undefined;
         deps.done(added, addedText(added));
       },
       (error: unknown) => {
         adding = false;
+        for (const one of choices) one.disabled = false;
         noteFailure("バックアップの取り込み", error);
         button.disabled = false;
         button.textContent = "作品を追加";

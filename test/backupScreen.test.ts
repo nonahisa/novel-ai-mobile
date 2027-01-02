@@ -50,3 +50,14 @@ test("追加したあとの知らせ：1つのファイルに全話の章のこ�
   expect(addedText({ ...added, noChapters: "inside" })).toBe("「港の灯」を追加しました");
   expect(addedText({ ...added, noChapters: "unmatched" })).toBe("「港の灯」を追加しました。章立ては追加できませんでした");
 });
+
+test("全話が1つのファイルの物だけ、話ごとに分けるかを訊く。初めは分けるほう（D0417）", () => {
+  const split = { chapters: 3, unnumbered: 2 } as SiteBackup["split"];
+  const html = renderBackup(site({ collected: true, split }), place);
+  expect(textOf(html)).toContain("話ごとに分けて取り込みますか？|話ごとに分ける|章立ても追加します（3章）。2話は話数を読み取れないため、並び順の番号を付けます|1つのファイルのまま|作品を追加|");
+  expect(html).toContain(`value="split" checked`);
+  expect(renderBackup(site({}), place)).not.toContain("backupSplit");
+  const cannot = renderBackup(site({ collected: true, split: null }), place);
+  expect(cannot).not.toContain("backupSplit");
+  expect(cannot).toContain("話ごとに分けられない形のため、1つのファイルのまま追加します。");
+});

@@ -51,3 +51,16 @@ test("取り込めない物には訳を出し、別のファイルを選び直�
   await page.locator(".appbar-back").click();
   await expect(page.locator(".work-card")).toHaveCount(1);
 });
+
+test("全話が1つのファイルのバックアップ：話ごとに分けるかを訊き、選び替えられる（D0417）", async ({ page }) => {
+  await openWithWorks(page, "#/works", WORK);
+  const episode = (n: number) => `------------------------- エピソード${n}開始 -------------------------\n【第${n}章】\n章${n}\n\n【エピソードタイトル】\n${n}話　題${n}\n\n【本文】\n文${n}。\n`;
+  await pick(page, "N0000AA.zip", zipOf({ "N0000AA.txt": `【Nコード】\nN0000AA\n\n【タイトル】\n坂の家_確認用\n\n【あらすじ】\n家。\n\n${episode(1)}${episode(2)}` }));
+  const slot = page.locator("#backupSlot");
+  await expect(slot).toContainText("話ごとに分けて取り込みますか？");
+  await expect(slot).toContainText("章立ても追加します（2章）");
+  await expect(slot.locator("input[value=split]")).toBeChecked();
+  await slot.locator("label", { hasText: "1つのファイルのまま" }).click();
+  await expect(slot.locator("input[value=whole]")).toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

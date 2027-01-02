@@ -195,6 +195,21 @@ test.describe("新しく作る", () => {
     expect(created).toEqual([{ name: "minato-kakuninyou", description: "港の灯_確認用", private: true, auto_init: true }]);
   });
 
+  test("サインインしていなければ、GitHub の画面へ移り、先にサインインが要ることが移った先で見える", async ({ page }) => {
+    await openWithWorks(page, "#/works");
+    await page.locator("#addWork").click();
+    await page.locator("[data-choice=new]").click();
+    await page.locator("#dialogInput").fill("港の灯_確認用");
+    await page.locator("[data-answer=yes]").click();
+    await page.locator("[data-choice=cloud]").click();
+    await expect(page).toHaveURL(/#\/github$/);
+    await expect(page.locator("#toast")).toHaveText("先に GitHub にサインインしてください");
+    await expect(page.locator("#toast")).toHaveClass(/shown/);
+    // 関係の無い画面へは持ち越さない
+    await page.evaluate(() => (location.hash = "#/other"));
+    await expect(page.locator("#toast")).not.toHaveClass(/shown/, { timeout: 1_000 });
+  });
+
   test("［この端末だけ］：サインインせずに作れて、一覧に「この端末だけ」の札。押すと［クラウドに置く］、つなぐ前に作品の名前を出す", async ({ page }) => {
     await signIn(page);
     await openWithWorks(page, "#/works");

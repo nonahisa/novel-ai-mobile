@@ -446,6 +446,10 @@ a.menu-item {
 .toast.shown {
   opacity: 0.95;
 }
+/* 下に貼り付いたボタンの帯（資料の抽出・同じ人物の確認）があれば、知らせはその上に出す（押す所の字を隠さない） */
+:root:has(.extract-foot) .toast {
+  bottom: calc(145px + env(safe-area-inset-bottom));
+}
 
 /* ---------- 縦書きの試し ---------- */
 
@@ -5033,4 +5037,29 @@ html:has(.pull-zone) body {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.6;
+}
+.extract-foot.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.extract-foot.two button {
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.extract-foot.two button:not(.primary) {
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+}
+.same-others {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.same-ask {
+  margin: 0;
+  color: inherit;
+  font-size: 17px;
 }

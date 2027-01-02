@@ -140,11 +140,11 @@ async function readRecordFiles(store: FileStore, settingsDir: string, kind: Enri
 }
 
 /** 在る資料が読めないときに、作者へ出す一言（読めれば undefined） */
-export function ledgerProblem(ledger: Pick<ExtractLedger, "errors">): string | undefined {
+export function ledgerProblem(ledger: Pick<ExtractLedger, "errors">, stopped = "抽出しません"): string | undefined {
   if (ledger.errors.length === 0) return undefined;
   const first = ledger.errors[0]!;
   const rest = ledger.errors.length > 1 ? `（ほか${ledger.errors.length - 1}件）` : "";
-  return `読み込めない設定資料があるため、抽出しません：${first.file} ${first.message}${rest}。パソコンで直してから、もう一度実行してください`;
+  return `読み込めない設定資料があるため、${stopped}：${first.file} ${first.message}${rest}。パソコンで直してから、もう一度実行してください`;
 }
 
 /** 案の1件（新しい資料か、在る資料へ足す物）。**選ぶ単位はこの1件** */

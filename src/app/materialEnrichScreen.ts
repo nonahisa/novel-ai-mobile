@@ -49,7 +49,8 @@ export interface MaterialEnrichDeps {
   /** 書く直前に、その道をアプリが書いた控えへ（`touchedPaths.ts`） */
   beforeWrite?: (path: string) => Promise<void>;
   /** 反映したあと・破棄したときに戻る所（1件の画面） */
-  done: () => void;
+  /** 画面を閉じる。知らせは、移った先の画面で出す */
+  done: (notice?: string) => void;
   background?: BackgroundWork;
   now?: () => string;
 }
@@ -336,8 +337,7 @@ export function mountMaterialEnrich(screen: HTMLElement, deps: MaterialEnrichDep
             return;
           }
           if (Object.keys(moveValues).length === 0) {
-            deps.toast(result.notice);
-            deps.done();
+            deps.done(result.notice);
             return;
           }
           // 移した結果（移せなかった訳・承認待ちの片づけ）は長いので、トーストで流さずに画面へ残す

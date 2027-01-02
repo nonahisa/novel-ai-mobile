@@ -107,10 +107,12 @@ import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
 import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
 import { syncAllWorks } from "./syncAll";
+import { leaveNotice, takeNotice } from "./arrivalNotice";
 import { toastTime } from "./toastTime";
 import { checkLocations, locationCheckText } from "../platform/locationCheck";
 import { MASS_DELETE_KEEP, MASS_DELETE_RESTORE, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
-import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
+import { mountSamePeople } from "./samePeopleScreen";
+import { materialsHash, mountMaterialsScreen, samePeopleHash } from "./materialsScreen";
 import { usesOwnKeyboard } from "./kanaKeys";
 import { mountMaterialExtract } from "./materialExtractScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
@@ -204,6 +206,7 @@ import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./epis
  * | `#/aloud` | 設定 → 読み上げ（速さと声。`aloudSettings.ts`） |
  * | `#/licenses` | ライセンス |
  * | `#/stats` | 執筆統計（I。今日・今週の字数。読むだけ） |
+ * | `#/materials/<作品>/same` | 同じ人に見える組を確かめてまとめる（`samePeopleScreen.ts`） |
  * | `#/materials/<作品>/extract` | 本文から設定資料を作る（`materialExtractScreen.ts`） |
  * | `#/materials[/<作品>[/<種類>/<id>[/enrich|/relations|/edit|/sameId]]]` | 設定資料（E。作品を選ぶ・種類ごとの一覧・1件・本文から読み直す・関係を見る・直す・番号の重なりの修正） |
  * | `#/ai` | 設定 → AI（クラウドの AI の鍵） |
@@ -249,7 +252,7 @@ type Route =
   | { kind: "editorMode" }
   | { kind: "userDictionary" }
   | { kind: "stats" }
-  | { kind: "materials"; root?: string; materialKind?: string; id?: string; extract?: true; enrich?: true; relations?: true; edit?: true; sameId?: true }
+  | { kind: "materials"; root?: string; materialKind?: string; id?: string; extract?: true; same?: true; enrich?: true; relations?: true; edit?: true; sameId?: true }
   | { kind: "update" };
 
 /** 書庫の中の作品は「書庫/作品」。置き場の外や隠したフォルダーは指させない */
@@ -341,6 +344,7 @@ export function parseRoute(hash: string): Route {
       const [root, kind, id] = pieces.map((piece) => decodeURIComponent(piece));
       if (pieces.length === 1 && isWorkRoot(root!)) return { kind: "materials", root };
       if (pieces.length === 2 && kind === "extract" && isWorkRoot(root!)) return { kind: "materials", root, extract: true };
+      if (pieces.length === 2 && kind === "same" && isWorkRoot(root!)) return { kind: "materials", root, same: true };
       if (pieces.length === 3 && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id };
       if (pieces.length === 4 && pieces[3] === "enrich" && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id, enrich: true };
       if (pieces.length === 4 && pieces[3] === "edit" && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id, edit: true };
@@ -1095,6 +1099,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       toast(`「${route.root.split("/")[0]}」は同期中です。完了後に、もう一度開いてください（ほかの作品は開けます）`);
       return;
     }
+    // 移る前に預けた知らせは、着いたここで出す（`arrivalNotice.ts`）
+    const arrived = currentHash === previousHash ? undefined : takeNotice(currentHash);
+    if (arrived) toast(arrived);
     // 作り直されたら戻す話（話の画面にいるあいだだけ覚える。`episodeCaret.ts`。引継ぎ書 331章）
     setResumeEpisode(globalThis.localStorage, route.kind === "episode" ? { root: route.root, path: route.path } : undefined);
     const full = route.kind === "tategaki" || route.kind === "check" || route.kind === "episode";
@@ -1403,6 +1410,21 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         if (route.id !== undefined && !route.enrich && !route.relations && !route.edit && !route.sameId && parseRoute(previousHash).kind === "episode") materialsReturn = previousHash;
         else if (route.id === undefined) materialsReturn = undefined;
         lastTabHash = route.root === undefined ? "#/other" : route.id === undefined ? materialsHash() : (materialsReturn ?? materialsHash(route.root));
+        if (route.same && route.root !== undefined) {
+          const sameRoot = route.root;
+          const list = materialsHash(sameRoot);
+          lastTabHash = list;
+          leaveGuard = mountSamePeople(screen, {
+            store,
+            root: sameRoot,
+            ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
+            syncing: () => isSyncing(sameRoot),
+            toast,
+            stillHere,
+            done: (notice) => replaceWith(list, notice),
+          });
+          return;
+        }
         if (route.extract && route.root !== undefined) {
           const extractRoot = route.root;
           const list = materialsHash(extractRoot);
@@ -1419,7 +1441,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             vault: secretVault(),
             toast,
             stillHere,
-            done: () => location.replace(list),
+            done: (samePeople, notice) => replaceWith(samePeople ? samePeopleHash(extractRoot) : list, notice),
           });
           leaveGuard = { isDirty: () => false, destroy: stop };
           return;
@@ -1439,7 +1461,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             vault: secretVault(),
             toast,
             stillHere,
-            done: () => location.replace(detail),
+            done: (notice) => replaceWith(detail, notice),
           });
           leaveGuard = { isDirty: () => false, destroy: stop };
           return;
@@ -1456,7 +1478,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
             toast,
             stillHere,
-            done: () => location.replace(detail),
+            done: (notice) => replaceWith(detail, notice),
           });
           return;
         }
@@ -1749,8 +1771,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (!(store instanceof CapacitorFileStore)) return toast(NOT_BUILT_MESSAGE);
     const token = await githubToken();
     if (!token) {
-      toast("先に GitHub にサインインしてください");
-      location.hash = "#/github";
+      goSignIn();
       return;
     }
     const listed = await readInvitations(token);
@@ -1981,8 +2002,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     }
     const token = await githubToken();
     if (!token) {
-      toast("先に GitHub にサインインしてください");
-      location.hash = "#/github";
+      goSignIn();
     }
     return token;
   };
@@ -2563,6 +2583,18 @@ function otherWorkOf(root: string, path: string): string | undefined {
 /** 同期の画面で送信・受信をしているリポジトリ（画面を離れても続く） */
 const screenSyncing = new Set<string>();
 
+/** 画面を移り、着いた先で知らせを出す（出してから移ると、読む前に消える。`arrivalNotice.ts`） */
+function replaceWith(hash: string, notice: string | undefined): void {
+  leaveNotice(hash, notice);
+  location.replace(hash);
+}
+
+/** サインインの画面を開き、先にサインインが要ることを知らせる */
+function goSignIn(): void {
+  leaveNotice("#/github", "先に GitHub にサインインしてください");
+  location.hash = "#/github";
+}
+
 /** 別に残した内容の画面（読むだけ。`keptScreen.ts`）。全文のコピーと削除だけができる */
 function mountKeptScreen(screen: HTMLElement, store: FileStore, root: string, path: string, stillHere: () => boolean, toast: (text: string) => void, back: string): void {
   const kept = readKeptPath(path);
@@ -2626,8 +2658,7 @@ function mountKeptScreen(screen: HTMLElement, store: FileStore, root: string, pa
     (error: unknown) => {
       noteFailure("別に残した内容を開く", error, { 作品: root });
       if (!stillHere()) return;
-      toast("残した内容を読み込めませんでした");
-      location.replace(back);
+      replaceWith(back, "残した内容を読み込めませんでした");
     }
   );
 }
@@ -3566,8 +3597,7 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
   }
   const token = await secretVault().get(GITHUB_TOKEN_SECRET);
   if (!token) {
-    toast("先に GitHub にサインインしてください");
-    location.hash = "#/github";
+    goSignIn();
     return;
   }
   const repoName = await askText("GitHub のリポジトリの名前（英数字）", { okLabel: "次へ", validate: (value) => repoNameProblem(value) });

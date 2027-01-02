@@ -418,7 +418,7 @@ export function applyEnrichRows(target: RecordFile, chosen: Record<string, strin
 }
 
 export type SaveRecordResult =
-  | { ok: true; recoveryPath?: string }
+  | { ok: true; /** 書いたあとのファイルのハッシュ */ hash: string; recoveryPath?: string }
   | { ok: false; reason: WriteTextFailureReason | "newer_shape" | "unknown_fields"; detail?: string };
 
 /**
@@ -428,25 +428,31 @@ export type SaveRecordResult =
  * - モバイル版の知らない新しい形（`schemaVersion` が新しい）なら書かない
  * - ファイルに、モバイル版の読み方では落ちる欄があれば書かない（パソコンの新しい版で足された欄を、同期で消さない）
  */
-export async function saveRecord(store: FileStore, target: RecordFile, record: EnrichRecord, now: string): Promise<SaveRecordResult> {
+export async function saveRecord(store: FileStore, target: RecordFile, record: EnrichRecord, now: string, options: { /** 元の中身は、もう退避に在る */ skipRecovery?: boolean } = {}): Promise<SaveRecordResult> {
+  const unwritable = unwritableReason(target, record);
+  if (unwritable) return { ok: false, ...unwritable };
+  const text = `${JSON.stringify({ ...record, updatedAt: now }, null, 2)}\n`;
+  const written = await writeTextFilePreservingFormat(store, target.path, text, target.content, target.content.hash, options);
+  if (!written.ok) return { ok: false, reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) };
+  return { ok: true, hash: written.hash, ...(written.recoveryPath ? { recoveryPath: written.recoveryPath } : {}) };
+}
+
+/** モバイル版が書いては・外してはいけない資料なら、その訳（`saveRecord` の上の2つの守り） */
+export function unwritableReason(target: RecordFile, record: EnrichRecord = target.record): { reason: "newer_shape" | "unknown_fields"; detail: string } | undefined {
   const label = `${KIND_LABELS[target.kind]}の資料`;
   const newer = ledgerShapeProblem(label, target.content.text, SCHEMA_VERSION[target.kind]);
-  if (newer) return { ok: false, reason: "newer_shape", detail: newer };
+  if (newer) return { reason: "newer_shape", detail: newer };
   // 知っている欄は、読んだときの記録と直したあとの記録の両方（主人公の印を外す・宿りや追加項目を空にする直しは、本体の
   // 部品が鍵ごと外す。それを「知らない欄」と取り違えて断らない。知らない欄は、モバイル版の読み方で落ちた鍵だけ）
   const known = new Set([...Object.keys(target.record), ...Object.keys(record)]);
   const unknown = Object.keys(target.raw).filter((key) => !known.has(key));
   if (unknown.length > 0) {
     return {
-      ok: false,
       reason: "unknown_fields",
       detail: `この資料には、モバイル版が対応していない欄（${unknown.join("・")}）があるため保存しませんでした。パソコンで反映してください`,
     };
   }
-  const text = `${JSON.stringify({ ...record, updatedAt: now }, null, 2)}\n`;
-  const written = await writeTextFilePreservingFormat(store, target.path, text, target.content, target.content.hash);
-  if (!written.ok) return { ok: false, reason: written.reason, ...(written.detail !== undefined ? { detail: written.detail } : {}) };
-  return { ok: true, ...(written.recoveryPath ? { recoveryPath: written.recoveryPath } : {}) };
+  return undefined;
 }
 
 /** 書けなかったときに作者へ出す一言 */

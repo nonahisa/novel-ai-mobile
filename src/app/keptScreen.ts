@@ -1,5 +1,5 @@
 import { episodeNameOf } from "../platform/paths";
-import type { KeptContent, KeptFile } from "../platform/keptFiles";
+import { isKeptPath, readKeptPath, type KeptContent, type KeptFile } from "../platform/keptFiles";
 import { linesHtml } from "./conflictScreen";
 import { escapeHtml } from "./menuScreen";
 
@@ -10,7 +10,16 @@ import { escapeHtml } from "./menuScreen";
 export const KEPT_LABEL = "別に残した内容";
 /** ［両方残す］のあとの知らせ。`work`：いま開いている作品とは別の作品の話（書庫は全部の作品の競合が並ぶ） */
 export const keptNotice = (work?: string): string => `GitHub の内容は${work ? `、作品「${work}」の` : ""}「${KEPT_LABEL}」に保存しました`;
-export const KEPT_DELETE_QUESTION = "残した内容を削除しますか？\nいまの話は変わりません。次の送信で、GitHub からも削除されます。";
+/** `sent`：GitHub に在る（一度も送信していない物に「GitHub からも」と言わない） */
+export const keptDeleteQuestion = (sent: boolean): string => `残した内容を削除しますか？\nいまの話は変わりません。${sent ? "次の送信で、GitHub からも削除されます。" : ""}`;
+/** 削除されたファイルの一覧の名前。残した内容は、元の話の名前と残した日時で出す */
+export function deletedLabel(path: string, now = new Date()): string {
+  const plain = (one: string) => one.replace(/\.(txt|md)$/i, "");
+  if (!isKeptPath(path)) return plain(path);
+  const kept = readKeptPath(path);
+  const when = keptWhen(kept, now);
+  return `${plain(kept.of)}（${KEPT_LABEL}${when ? `　${when}` : ""}）`;
+}
 
 /** 残した日時。今年でなければ年も出す */
 export function keptWhen({ when, nth }: KeptFile, now = new Date()): string {

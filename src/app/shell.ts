@@ -98,8 +98,8 @@ import { mountUserDictionary } from "./userDictionaryScreen";
 import { keyboardConversion, workUidOf } from "./keyboardConversion";
 import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess } from "./syncScreen";
-import { KEPT_DELETE_QUESTION, KEPT_LABEL, keptNotice, keptWhen, renderKeptList, renderKeptView, type KeptSide } from "./keptScreen";
-import { deleteKept, isKeptPath, listKept, readKept, readKeptPath, type KeptContent } from "../platform/keptFiles";
+import { KEPT_LABEL, deletedLabel, keptDeleteQuestion, keptNotice, keptWhen, renderKeptList, renderKeptView, type KeptSide } from "./keptScreen";
+import { deleteKept, isKeptPath, listKept, readKept, readKeptPath, type KeptContent, type KeptFile } from "../platform/keptFiles";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
 import { hasIncoming, type ConflictChoice, type ConflictMaterial } from "../platform/syncConflict";
 import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser, writeGithubUser, type GithubUser } from "./githubScreen";
@@ -160,7 +160,7 @@ import {
   isSyncing,
 } from "../platform/workSyncRun";
 import { REMOTE_QUESTIONS, REMOTE_QUESTION_BUTTONS, type RewoundKind } from "../platform/rewoundRemote";
-import { listDeleted, planRestore, restoreDeleted, restoredText } from "../platform/restoreDeleted";
+import { keptDeletedHere, listDeleted, wasSynced, planRestore, restoreDeleted, restoredText } from "../platform/restoreDeleted";
 import { rescueLostFiles, rescueQuestion, type RescueResult } from "../platform/rescueLost";
 import { noteFailure } from "../platform/failureLog";
 import { mountIssueReportScreen } from "./issueReportScreen";
@@ -2480,8 +2480,10 @@ function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string
       busy = true;
       slot.setAttribute("aria-busy", "true");
       try {
-        const { applied, outcome } = await chooseConflict({ fs, root, store, material: chosen, choice });
-        if (outcome) await afterIntegrated(store, root)(outcome);
+        const { applied, outcome, unfinished } = await chooseConflict({ fs, root, store, material: chosen, choice });
+        // 選んだことも取り込みも済んでいる。一覧の数え直しに失敗しても「保存できませんでした」と言わない
+        if (outcome) await Promise.resolve(afterIntegrated(store, root)(outcome)).catch((error: unknown) => noteFailure("競合を選んだあとの数え直し", error, { 作品: root }));
+        if (unfinished !== undefined) noteFailure("競合を選んで取り込む", unfinished, { 作品: root });
         if (!applied.ok) {
           noteFailure("競合を選ぶ", applyFailureText(applied), { 種別: applied.reason });
           await tell(applyFailureText(applied));
@@ -2491,7 +2493,7 @@ function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string
           noteFailure("競合を選んで取り込む", outcomeText(outcome), { 種別: outcome.kind === "failed" ? outcome.reason : outcome.kind });
         }
         // ［両方残す］で残した内容は話の一覧に並ばないので、どこに在るかを言う
-        const told = [...(outcome ? [outcomeText(outcome)] : []), ...(applied.sidePath && isKeptPath(applied.sidePath) ? [keptNotice(otherWorkOf(root, applied.sidePath))] : [])];
+        const told = [...(outcome ? [outcomeText(outcome)] : []), ...(unfinished !== undefined ? [CHOSEN_NOT_RECEIVED] : []), ...(applied.sidePath && isKeptPath(applied.sidePath) ? [keptNotice(otherWorkOf(root, applied.sidePath))] : [])];
         back(told.length > 0 ? told.join("。") : undefined);
       } catch (error) {
         noteFailure("競合を選ぶ", error);
@@ -2511,6 +2513,14 @@ function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string
     },
     () => back()
   );
+}
+
+/** 選んだことは記録したのに、そのあとの受信に失敗したとき */
+const CHOSEN_NOT_RECEIVED = "選んだ内容は記録しましたが、受信が終わっていません。もう一度［GitHub から受信］を押してください";
+
+/** 別に残した内容を探す。読めないフォルダーがあれば、失敗の記録に残す */
+function findKept(store: FileStore, root: string): Promise<KeptFile[]> {
+  return listKept(store, root, (error) => noteFailure("別に残した内容を探す", error, { 作品: root }));
 }
 
 /** 書庫の中の道（リポジトリから）が、開いている作品と別の作品の物なら、その作品の名前 */
@@ -2538,7 +2548,9 @@ function mountKeptScreen(screen: HTMLElement, store: FileStore, root: string, pa
     slot.removeAttribute("aria-busy");
   };
   const remove = async (shown: KeptContent): Promise<void> => {
-    if (!(await askChoice(KEPT_DELETE_QUESTION, "削除", "やめる")) || !stillHere()) return;
+    // 調べられなければ、GitHub に在るものとして言う
+    const sent = !(store instanceof CapacitorFileStore) || (await wasSynced({ fs: createGitFs(new CapacitorGitFsBackend()), root }, path).catch(() => true));
+    if (!stillHere() || !(await askChoice(keptDeleteQuestion(sent), "削除", "やめる")) || !stillHere()) return;
     // 送っている最中に消すと、送信が失敗するか、アプリが消した控えが一緒に片づいて、次の送信で訊かれる
     if (screenSyncing.has(root.split("/")[0]!)) return toast("この作品は同期中です。完了後に、もう一度お試しください");
     if (!(await deleteKept(store, root, path, shown.kept))) {
@@ -2761,7 +2773,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
         (roots) => roots.some((work) => work.startsWith(`${root}/`)),
         () => knownLibraries.has(root)
       ),
-      listKept(store, root),
+      findKept(store, root),
     ]);
     if (!stillHere()) return;
     state = incoming ? next : "unreadable";
@@ -2817,7 +2829,9 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     const lost = found ?? (await listDeleted({ store, fs: createGitFs(new CapacitorGitFsBackend(), { steadyGitDir: true }), root }));
     if (lost.length === 0) return "削除された話はありません";
     const base = root.includes("/") ? root.slice(root.indexOf("/") + 1).length + 1 : 0;
-    const options = lost.map((path) => ({ id: path, label: path.slice(base).replace(/\.(txt|md)$/i, ""), checked: true }));
+    // 自分で削除した「別に残した内容」は、初めは選ばない（話を戻すついでに、また増えないように）
+    const ownKept = await keptDeletedHere({ fs: createGitFs(new CapacitorGitFsBackend()), root }, lost);
+    const options = lost.map((path) => ({ id: path, label: deletedLabel(path.slice(base)), checked: !ownKept.has(path) }));
     const picked = await chooseMany("この端末から削除されたファイルです。選択したファイルを、前回同期したときの内容で復元します。現在ある話は変更しません。", options, "戻す", "やめる");
     return picked && picked.length > 0 ? restoreInto(store, root, picked) : undefined;
   };
@@ -3375,7 +3389,7 @@ function mountEpisodeList(screen: HTMLElement, store: FileStore, root: string, o
       afterShown?.(slot);
       void fillEpisodeUnposted(slot, store, work, stillHere);
       // 別に残した内容は、話の下に並べる（話には数えない）
-      void listKept(store, root).then((kept) => {
+      void findKept(store, root).then((kept) => {
         if (stillHere()) slot.insertAdjacentHTML("beforeend", renderKeptList(root, kept));
       });
       void countFlag(store, options, root).then(([state, undecided]) => {

@@ -43,10 +43,13 @@ export function readKeptPath(path: string): KeptFile {
 /** 探す深さ（書庫の中の作品の、本文のフォルダーの中の章まで） */
 const DEPTH = 8;
 
-/** 残した内容を探す（名前だけを見る。中身は読まない）。新しい物が先。読めないフォルダーは飛ばす */
-export async function listKept(store: FileStore, root: string): Promise<KeptFile[]> {
+/** 残した内容を探す（名前だけを見る。中身は読まない）。新しい物が先。読めないフォルダーは飛ばし、`onSkipped` へ訳を渡す */
+export async function listKept(store: FileStore, root: string, onSkipped?: (error: unknown) => void): Promise<KeptFile[]> {
   const walk = async (folder: string, depth: number): Promise<string[]> => {
-    const entries = await store.listEntries(joinStorePath(root, folder)).catch(() => []);
+    const entries = await store.listEntries(joinStorePath(root, folder)).catch((error: unknown) => {
+      if (!(error instanceof FileNotFoundError)) onSkipped?.(error);
+      return [];
+    });
     const found = await Promise.all(
       entries.map(async ([name, kind]): Promise<string[]> => {
         const path = folder ? `${folder}/${name}` : name;

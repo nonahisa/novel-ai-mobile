@@ -1,8 +1,10 @@
 import "./bufferShim";
-import git from "isomorphic-git";
+import git, { Errors } from "isomorphic-git";
 import { FileNotFoundError, dirname, joinStorePath, normalizeStorePath, type FileStore } from "./fileStore";
+import { withoutRecord } from "./deletedPaths";
 import { gitCache } from "./gitCache";
 import type { createGitFs } from "./gitFs";
+import { isKeptPath } from "./keptFiles";
 import { forgetReceived } from "./receivedNote";
 import type { RescueResult } from "./rescueLost";
 import { readTouched } from "./touchedPaths";
@@ -75,6 +77,30 @@ export async function listDeleted({ store, fs, root, base = "" }: Where): Promis
   const kept: string[] = [];
   for (const path of gone) if (!renamed.has((await git.readBlob({ fs, cache: gitCache(fs), dir, oid: head, filepath: path })).oid)) kept.push(path);
   return kept.sort();
+}
+
+/** `paths` のうち、アプリの中で自分で削除した「別に残した内容」。復元の一覧で、初めは選ばない */
+export async function keptDeletedHere({ fs, root, base = "" }: Omit<Where, "store">, paths: readonly string[]): Promise<Set<string>> {
+  const kept = paths.filter(isKeptPath);
+  if (kept.length === 0) return new Set();
+  const dir = `${base}/${split(root).repo}`;
+  const unknown = new Set(await withoutRecord(fs, dir, await git.resolveRef({ fs, dir, ref: "HEAD" }), kept));
+  return new Set(kept.filter((path) => !unknown.has(path)));
+}
+
+/** 前に同期した版に在るファイルか（`path` は `root` から）。git で持っていない・まだ版の無い作品は false。調べられなければ投げる */
+export async function wasSynced({ fs, root, base = "" }: Omit<Where, "store">, path: string): Promise<boolean> {
+  const { repo, inside } = split(root);
+  const dir = `${base}/${repo}`;
+  let head: string;
+  try {
+    head = await git.resolveRef({ fs, dir, ref: "HEAD" });
+  } catch (error) {
+    if (error instanceof Errors.NotFoundError) return false;
+    throw error;
+  }
+  const wanted = `${inside}${path}`.normalize("NFC");
+  return (await git.listFiles({ fs, cache: gitCache(fs), dir, ref: head })).some((one) => one.normalize("NFC") === wanted);
 }
 
 async function missing(store: FileStore, path: string): Promise<boolean> {

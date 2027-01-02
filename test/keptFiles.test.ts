@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { sideFileName } from "novel-ai-assistant/src/core/conflictFile";
 import { deleteKept, isKeptPath, listKept, readKept, readKeptPath } from "../src/platform/keptFiles";
-import { keptNotice, keptWhen, renderKeptList, renderKeptView } from "../src/app/keptScreen";
+import { deletedLabel, keptDeleteQuestion, keptNotice, keptWhen, renderKeptList, renderKeptView } from "../src/app/keptScreen";
 import { renderSyncScreen } from "../src/app/syncScreen";
 import { keptHash, parseRoute } from "../src/app/shell";
 import { scanWorkFolder } from "../src/platform/workScan";
@@ -50,6 +50,24 @@ test("作品の中から探す。新しい物が先。話の数と字数には�
   expect((await listKept(s, WORK)).map((one) => one.path)).toEqual(["本文/第一章/第2話.conflict-2027-01-02-0859.txt", "本文/第1話.conflict-2027-01-01-0100.txt", "設定/覚え.conflict-2026-12-31-2300.md"]);
   expect((await scanWorkFolder(s, WORK)).stats.episodeCount).toBe(1);
   expect(await listKept(s, "無い作品")).toEqual([]);
+});
+
+test("読めないフォルダーは飛ばして、訳を渡す。無いフォルダーは訳に数えない", async () => {
+  const s = await store({ [`${WORK}/本文/第1話.conflict-2027-01-01-0100.txt`]: "一。\n", [`${WORK}/設定/覚え.conflict-2026-12-31-2300.md`]: "覚え。\n" });
+  const real = s.listEntries.bind(s);
+  s.listEntries = async (path) => (path.endsWith("設定") ? Promise.reject(new Error("読み込めない（作り物）")) : real(path));
+  const skipped: unknown[] = [];
+  expect((await listKept(s, WORK, (error) => skipped.push(error))).map((one) => one.path)).toEqual(["本文/第1話.conflict-2027-01-01-0100.txt"]);
+  expect(skipped).toHaveLength(1);
+  await listKept(s, "無い作品", (error) => skipped.push(error));
+  expect(skipped).toHaveLength(1);
+});
+
+test("削除の問い：送信していない物に「GitHub からも」と言わない。復元の一覧では、元の話の名前と日時で出す", () => {
+  expect(keptDeleteQuestion(true)).toBe("残した内容を削除しますか？\nいまの話は変わりません。次の送信で、GitHub からも削除されます。");
+  expect(keptDeleteQuestion(false)).toBe("残した内容を削除しますか？\nいまの話は変わりません。");
+  expect(deletedLabel("本文/第1話.conflict-2027-01-02-0859.txt", NOW)).toBe("本文/第1話（別に残した内容　1/2 8:59）");
+  expect(deletedLabel("本文/第2話.txt", NOW)).toBe("本文/第2話");
 });
 
 describe("削除", () => {

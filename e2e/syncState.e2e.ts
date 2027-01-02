@@ -363,6 +363,8 @@ test.describe("同期の画面（G）", () => {
     // ［やめる］なら残る。［削除］で話の一覧へ戻り、いまの話は変わらない
     await page.locator("[data-kept-delete]").click();
     await expect(page.locator(".dialog-message")).toContainText("いまの話は変わりません");
+    // 残したばかりで、まだ送信していない
+    await expect(page.locator(".dialog-message")).not.toContainText("GitHub");
     await page.locator('[data-answer="no"]').click();
     await page.locator("[data-kept-delete]").click();
     await page.locator('[data-answer="yes"]').click();

@@ -166,6 +166,16 @@ describe("変換のあいだの手", () => {
     expect(history.undo("朝の霧な")).toBeUndefined();
   });
 
+  test("変換の終わりより先に改行・貼り付けが届いても、語の手とまとめない", () => {
+    for (const [added, kind] of [["\n", "other"], ["貼った字", "other"], ["\n", "type"]] as const) {
+      const history = new UndoHistory();
+      history.record("霧", "霧な", "type", 0, undefined, undefined, 1);
+      history.record("霧な", `霧な${added}`, kind, 10, undefined, undefined, 1);
+      expect(history.undo(`霧な${added}`)).toEqual({ text: "霧な", caret: 2 });
+      expect(history.undo("霧な")).toEqual({ text: "霧", caret: 1 });
+    }
+  });
+
   test("別の変換は、間が空けば別の手。選んだ字を打ち替えた変換は、元の字に戻る", () => {
     const history = new UndoHistory();
     history.record("霧", "霧亜", "type", 0, undefined, undefined, 1);

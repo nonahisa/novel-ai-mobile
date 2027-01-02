@@ -106,11 +106,14 @@ export class UndoHistory {
     this.undone = [];
     const prev = this.done[this.done.length - 1];
     // 同じ変換の続き：変換の前の本文と、いまの本文の差を1手にする（iOS は確定のときに1度消して入れ直す。ゆっくり打つと、
-    // 間が空いて1字ずつの手に分かれていた。受付 T0120）。手の字が本文に無ければ（よそで本文が替わった）まとめない
-    if (prev && word !== undefined && prev.word === word && before.startsWith(prev.inserted, prev.start)) {
+    // 間が空いて1字ずつの手に分かれていた。受付 T0120）。手の字が本文に無ければ（よそで本文が替わった）まとめない。
+    // 改行・貼り付けは、変換の終わりの知らせより先に届いても、いつもどおり別の手
+    if (prev && word !== undefined && prev.word === word && kind === "type" && prev.kind === "type" && before.startsWith(prev.inserted, prev.start)) {
       const whole = diffStep(apply(before, prev.start, prev.inserted, prev.removed), after);
-      this.replaceLast({ ...prev, start: 0, removed: "", inserted: "", ...whole, at, pairAfter });
-      return;
+      if (!whole?.inserted.includes("\n")) {
+        this.replaceLast({ ...prev, start: 0, removed: "", inserted: "", ...whole, at, pairAfter });
+        return;
+      }
     }
     // 打たずに片づけた：入れた手ごと無かったことにする（［取り消し］で記号が出てこないように）
     if (prev && addsEmptyPair(prev) && pairBefore === prev.pairAfter && step.inserted === "" && step.removed === prev.inserted && step.start === prev.start) {

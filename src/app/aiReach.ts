@@ -19,7 +19,7 @@ import { askChoice } from "./dialog";
  *   ［すべての機能］の行は［提案］を開くだけ（AI を使わずに一覧を見られる）なので灰色にしない
  */
 
-export type AiAction = "typo" | "proofread" | "ijidokun" | "deviation" | "contradiction" | "foreshadow" | "resolution" | "synopsis" | "enrich" | "notationAdvice" | "consult";
+export type AiAction = "typo" | "proofread" | "ijidokun" | "deviation" | "contradiction" | "foreshadow" | "resolution" | "synopsis" | "enrich" | "extract" | "notationAdvice" | "consult";
 /** 使えない訳。届かないときは、使うはずの AI の名前（「Claude」「Ollama」） */
 export type AiBlock = { kind: "none" } | { kind: "offline"; ai: string };
 
@@ -36,12 +36,13 @@ const FEATURE: Readonly<Record<AiAction, Parameters<typeof decideFeatureAI>[0]>>
   resolution: "foreshadow",
   synopsis: "generate",
   enrich: "extract",
+  extract: "extract",
   // 表記ゆれの助言は誤字脱字の割り当て（本体の `features/notationAdvice.ts` と同じ）
   notationAdvice: "typo",
   consult: "chat",
 };
 /** 窓の文の機能の名前（統合の「誤字脱字の検知に使う AI がありません。」にそろえる） */
-const LABEL: Readonly<Record<AiAction, string>> = { typo: "誤字脱字の検知", proofread: "推敲", ijidokun: "異字同訓", deviation: "プロット逸脱", contradiction: "矛盾検知", foreshadow: "伏線検知", resolution: "伏線回収確認", synopsis: "あらすじ", enrich: "本文から読み直し", notationAdvice: "表記ゆれの助言", consult: "相談" };
+const LABEL: Readonly<Record<AiAction, string>> = { typo: "誤字脱字の検知", proofread: "推敲", ijidokun: "異字同訓", deviation: "プロット逸脱", contradiction: "矛盾検知", foreshadow: "伏線検知", resolution: "伏線回収確認", synopsis: "あらすじ", enrich: "本文から読み直し", extract: "資料の抽出", notationAdvice: "表記ゆれの助言", consult: "相談" };
 
 /** 押したときの窓の文（統合と同じ形。圏外は、なぜ届かないかが分かるように頭に添える） */
 export function aiBlockedText(action: AiAction, block: AiBlock): string {

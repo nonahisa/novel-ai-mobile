@@ -581,6 +581,7 @@ export {
   CHARACTER_EXTRACT_SCHEMA as EXTRACT_SCHEMA,
   CHARACTER_EXTRACT_TEMPERATURE as EXTRACT_TEMPERATURE,
   buildCharacterExtractPrompt as buildExtractPrompt,
+  CHARACTER_EXTRACT_VERSION as EXTRACT_VERSION,
   type CharacterExtractResult as ExtractAnswer,
 } from "novel-ai-assistant/src/prompts/characterExtract";
 export { parseResult as parseExtractAnswer } from "novel-ai-assistant/src/core/characterExtractionValidation";
@@ -597,11 +598,11 @@ export { extractNarratorNotesFor } from "novel-ai-assistant/src/core/sceneNarrat
 export { mergeAdjacentChunks } from "novel-ai-assistant/src/core/chunker";
 export { diffCharacter, type FieldChange } from "novel-ai-assistant/src/core/characterDiff";
 export { diffSettingsRecord } from "novel-ai-assistant/src/core/pendingSettingsMerge";
-export { abilityFileName, emptyAbility, normalizeAbilityName } from "novel-ai-assistant/src/models/ability";
-export { locationFileName, emptyLocation, normalizeLocationName } from "novel-ai-assistant/src/models/location";
-export { organizationFileName, emptyOrganization, normalizeOrganizationName } from "novel-ai-assistant/src/models/organization";
-export { worldItemFileName, emptyWorldItem, normalizeWorldItemName } from "novel-ai-assistant/src/models/world";
-export { emptyCharacter } from "novel-ai-assistant/src/models/character";
+export { abilityFileName, emptyAbility, nextAbilityId, normalizeAbilityName } from "novel-ai-assistant/src/models/ability";
+export { locationFileName, emptyLocation, nextLocationId, normalizeLocationName } from "novel-ai-assistant/src/models/location";
+export { organizationFileName, emptyOrganization, nextOrganizationId, normalizeOrganizationName } from "novel-ai-assistant/src/models/organization";
+export { worldItemFileName, emptyWorldItem, nextWorldItemId, normalizeWorldItemName } from "novel-ai-assistant/src/models/world";
+export { emptyCharacter, nextCharacterId } from "novel-ai-assistant/src/models/character";
 export { normalizeName as normalizeCharacterName } from "novel-ai-assistant/src/core/characterMerge";
 export { isFatalProviderFailure } from "novel-ai-assistant/src/ai/types";
 export { describeSharedFirstPersonNotices, findSharedFirstPersonNotices } from "novel-ai-assistant/src/core/sharedFirstPersonNotice";

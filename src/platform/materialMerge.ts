@@ -23,6 +23,11 @@ import {
   normalizeLocationName,
   normalizeOrganizationName,
   normalizeWorldItemName,
+  nextAbilityId,
+  nextCharacterId,
+  nextLocationId,
+  nextOrganizationId,
+  nextWorldItemId,
   organizationFileName,
   parseAbilitySystem,
   planCharacterSave,
@@ -55,9 +60,9 @@ import { readAllSettled, readErrorMessage } from "./workTerms";
  *
  * 1. 在る資料が1件でも読めなければ、案を作らない・書かない（読めない1件を抜いて合わせると、同じ人物を新しく作り、番号も重なる）
  * 2. 書くのは、作者が選んだ物だけ
- * 3. **新しい資料の番号は、ここでは決めない**（`WriteExtractionInput.newId`）。本体の「在る番号の最大＋1」のままだと、2台で別々に
- *    足したときに同じ番号のファイルが2つでき、片方が読まれなくなる。決め方が統合で決まるまで、アプリのどこからも渡さない
- *    （渡さなければ、新しい資料は1件も書かない）。渡されたときも「新しく作る」だけで書き、同じ番号・同じ名前が在れば書かない
+ * 3. **新しい資料の番号は、書く直前に読み直した資料から決める**（{@link newRecordId}。本体と同じ数え方で、案の仮の番号は使わない）。
+ *    「新しく作る」だけで書き、同じ番号・同じ名前が在れば書かない。2台で別々に足して番号が重なったときは、［番号の重なりの修正］で直す
+ *    （0.15.0・407章）
  * 4. 在る資料は `saveRecord`（読んだときの中身と照らす・知らない欄や新しい形なら書かない・元を退避する）
  * 5. 書く直前に、作者だけの欄が変わっていないかをもう一度見る（本体の部品が変わっても、ここで止まる）
  * 6. パソコンで承認待ちの案がある人物には書かない（後の承認で、案の古い写しに巻き戻るため）
@@ -375,6 +380,17 @@ export interface WriteExtractionInput {
    */
   newId?: (kind: EnrichKind, record: EnrichRecord, taken: ReadonlySet<string>) => string;
 }
+
+const NEXT_ID: Record<EnrichKind, (existing: never[]) => string> = {
+  character: nextCharacterId,
+  ability: nextAbilityId,
+  organization: nextOrganizationId,
+  location: nextLocationId,
+  world: nextWorldItemId,
+};
+
+/** 本体と同じ番号の付け方（在る番号の最大＋1） */
+export const newRecordId: NonNullable<WriteExtractionInput["newId"]> = (kind, _record, taken) => NEXT_ID[kind]([...taken].map((id) => ({ id })) as never[]);
 
 /** 番号の決め方が無いので、新しい資料を書かなかった訳 */
 export const NEW_RECORDS_WAITING_TEXT = "新しい資料の作成は、モバイル版では未対応です（既存の資料への追加はできます）";

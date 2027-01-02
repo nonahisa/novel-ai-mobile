@@ -4793,3 +4793,229 @@ html:has(.pull-zone) body {
   background: transparent;
   color: inherit;
 }
+
+/* 資料の抽出（`src/app/materialExtractScreen.ts`。絵は `docs/試作/資料の抽出の案/見本.png`） */
+.extract {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px 16px 24px;
+}
+.extract p,
+.extract .estimate {
+  margin: 0;
+}
+.extract .estimate-row {
+  grid-template-columns: 5em minmax(0, 1fr);
+}
+.extract-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.extract-range button {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  font-size: 15px;
+}
+.extract-range button[aria-pressed="true"] {
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+.extract-go,
+.extract-foot .primary {
+  width: 100%;
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.extract-go:disabled,
+.extract-foot .primary:disabled {
+  opacity: 0.5;
+}
+.extract-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.extract-chips button {
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: inherit;
+  font-size: 13px;
+}
+.extract-chips button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--surface);
+  font-weight: 700;
+}
+.extract-group {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+}
+.extract-cards,
+.extract-kinds,
+.extract-excluded {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.extract-cards {
+  display: grid;
+  gap: 8px;
+}
+.extract-card {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.extract input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+.extract-card.blocked .extract-name {
+  color: var(--muted);
+}
+.extract-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.extract-tag {
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.extract-tag.author {
+  border-color: var(--shu);
+  color: var(--shu);
+}
+.extract-field {
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.extract-field b {
+  margin-right: 6px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.extract-field del {
+  color: var(--shu);
+}
+.extract-field ins {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+.extract-kinds,
+.extract-excluded {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.extract-kinds li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding-left: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.extract-kinds li:last-child,
+.extract-excluded li:last-child {
+  border-bottom: 0;
+}
+.extract-kinds button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 12px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-size: 15px;
+  text-align: left;
+}
+.extract-kinds svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.extract-kinds small,
+.extract-excluded small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.extract-excluded li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.extract-missed {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--shu-soft);
+  color: var(--shu);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.extract-missed div {
+  display: flex;
+  justify-content: flex-end;
+}
+.extract-missed button {
+  min-height: 40px;
+  padding: 7px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: inherit;
+}
+.extract-notice,
+.extract-empty {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.extract-foot {
+  position: sticky;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  margin: 0 -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}

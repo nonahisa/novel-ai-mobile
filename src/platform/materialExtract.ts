@@ -195,6 +195,8 @@ export interface ExtractOutcome {
   unsent: string[];
   /** 本文と合わないなどで外した物の数 */
   rejected: number;
+  /** 外した物の名前と訳（同じ名前・同じ訳は1つ） */
+  excluded: { name: string; reason: string }[];
   /** 作者が「別人」と決めた呼び名が付いていて、取り込まなかった人物 */
   skippedPeople: string[];
   /** 同じ物かもしれない組（自動ではまとめない） */
@@ -217,6 +219,31 @@ export interface RunExtractOptions {
   answers?: ReadonlyMap<string, ExtractAnswer>;
   /** 1つの区切りに取りかかる前（何番目か・全部でいくつか・区切りの呼び名） */
   onStep?: (index: number, total: number, label: string) => void;
+  /** 新しく読めた答え（画面を離れても頼み直さないための控えに使う） */
+  onAnswer?: (hash: string, answer: ExtractAnswer) => void;
+}
+
+/** 外した訳の呼び名（本体の `describeRejectedCandidates` と同じ分け方を、ふつうの言葉で） */
+const EXCLUDED_REASONS: Readonly<Record<string, string>> = {
+  invalid_shape: "AI の回答の形が不正",
+  invalid_name: "名前が不正",
+  pronoun_name: "代名詞だけの名前",
+  descriptive_name: "呼び名ではなく説明",
+  non_person: "人物ではない",
+  collective: "個人ではなく集団",
+  ungrounded: "本文に見つからない",
+  foreign_narrator_scene: "ほかの語り手の場面の内容",
+  not_an_ability: "能力ではない",
+  not_a_place: "場所ではない",
+  not_worldview: "世界観の項目ではない",
+  instruction_echo: "指示文の写し",
+  ungrounded_relation: "位置関係が本文に見つからない",
+  reversed_relation: "位置関係の向きが本文と逆",
+};
+
+function excludedOf(rejected: readonly { name: string | null; reason: string }[]): { name: string; reason: string }[] {
+  const rows = rejected.map(({ name, reason }) => ({ name: name?.trim() || "（名前なし）", reason: EXCLUDED_REASONS[reason] ?? "本文と合わない" }));
+  return [...new Map(rows.map((row) => [`${row.name}\n${row.reason}`, row])).values()];
 }
 
 /** 話の順に頼み、確かめて、案の一覧を返す。**書かない。** */
@@ -263,6 +290,7 @@ export async function runExtract(material: ExtractMaterial, call: ModelCall, opt
         continue;
       }
       answer = parsed;
+      options.onAnswer?.(chunk.hash, parsed);
     }
     answers.set(chunk.hash, answer);
     replay.accept(answer, chunk);
@@ -279,6 +307,7 @@ export async function runExtract(material: ExtractMaterial, call: ModelCall, opt
     failures,
     unsent,
     rejected: replay.rejected.length + collected.rejected.length,
+    excluded: excludedOf([...replay.rejected, ...collected.rejected]),
     skippedPeople: [...new Set((plan.people?.rejectedDistinct ?? []).map((entry) => entry.characterName))],
     lookAlikes: [
       ...(plan.people?.mergeCandidates ?? []).map((pair) => pair.names),

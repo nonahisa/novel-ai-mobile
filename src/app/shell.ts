@@ -111,6 +111,7 @@ import { toastTime } from "./toastTime";
 import { checkLocations, locationCheckText } from "../platform/locationCheck";
 import { MASS_DELETE_KEEP, MASS_DELETE_RESTORE, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
+import { mountMaterialExtract } from "./materialExtractScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
 import { mountSameIdRepair, noteRepaired, showRepairNotice } from "./sameIdRepairScreen";
@@ -202,6 +203,7 @@ import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./epis
  * | `#/aloud` | 設定 → 読み上げ（速さと声。`aloudSettings.ts`） |
  * | `#/licenses` | ライセンス |
  * | `#/stats` | 執筆統計（I。今日・今週の字数。読むだけ） |
+ * | `#/materials/<作品>/extract` | 本文から設定資料を作る（`materialExtractScreen.ts`） |
  * | `#/materials[/<作品>[/<種類>/<id>[/enrich|/relations|/edit|/sameId]]]` | 設定資料（E。作品を選ぶ・種類ごとの一覧・1件・本文から読み直す・関係を見る・直す・番号の重なりの修正） |
  * | `#/ai` | 設定 → AI（クラウドの AI の鍵） |
  * | `#/drafts` | 設定 → 書きかけの控え（どの話にも合わない控えを見て消す） |
@@ -246,7 +248,7 @@ type Route =
   | { kind: "editorMode" }
   | { kind: "userDictionary" }
   | { kind: "stats" }
-  | { kind: "materials"; root?: string; materialKind?: string; id?: string; enrich?: true; relations?: true; edit?: true; sameId?: true }
+  | { kind: "materials"; root?: string; materialKind?: string; id?: string; extract?: true; enrich?: true; relations?: true; edit?: true; sameId?: true }
   | { kind: "update" };
 
 /** 書庫の中の作品は「書庫/作品」。置き場の外や隠したフォルダーは指させない */
@@ -337,6 +339,7 @@ export function parseRoute(hash: string): Route {
     try {
       const [root, kind, id] = pieces.map((piece) => decodeURIComponent(piece));
       if (pieces.length === 1 && isWorkRoot(root!)) return { kind: "materials", root };
+      if (pieces.length === 2 && kind === "extract" && isWorkRoot(root!)) return { kind: "materials", root, extract: true };
       if (pieces.length === 3 && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id };
       if (pieces.length === 4 && pieces[3] === "enrich" && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id, enrich: true };
       if (pieces.length === 4 && pieces[3] === "edit" && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id, edit: true };
@@ -1399,6 +1402,27 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         if (route.id !== undefined && !route.enrich && !route.relations && !route.edit && !route.sameId && parseRoute(previousHash).kind === "episode") materialsReturn = previousHash;
         else if (route.id === undefined) materialsReturn = undefined;
         lastTabHash = route.root === undefined ? "#/other" : route.id === undefined ? materialsHash() : (materialsReturn ?? materialsHash(route.root));
+        if (route.extract && route.root !== undefined) {
+          const extractRoot = route.root;
+          const list = materialsHash(extractRoot);
+          lastTabHash = list;
+          const from = readLastEpisode(globalThis.localStorage);
+          const stop = mountMaterialExtract(screen, {
+            store,
+            root: extractRoot,
+            ...(from?.root === extractRoot ? { episode: from.path } : {}),
+            undecidedConflicts: () => undecidedConflictPaths(store, extractRoot),
+            ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
+            syncing: () => isSyncing(extractRoot),
+            settings: DeviceSettings.load(capacitorPreferencesBackend).then(({ settings }) => settings),
+            vault: secretVault(),
+            toast,
+            stillHere,
+            done: () => location.replace(list),
+          });
+          leaveGuard = { isDirty: () => false, destroy: stop };
+          return;
+        }
         if (route.enrich && route.root !== undefined && route.materialKind !== undefined && route.id !== undefined) {
           // 読み直しの［←］・反映・破棄は、その1件へ
           const detail = materialsHash(route.root, route.materialKind, route.id);

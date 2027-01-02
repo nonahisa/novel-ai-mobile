@@ -19,6 +19,7 @@ import { clearReceived, forgetReceived, readReceived, receivedRecorder } from ".
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
 import { collectChanges } from "./workPush";
 import { isLearningPath } from "./learningShare";
+import { isKeptPath, readKeptPath } from "./keptFiles";
 import { RENAME_ONE, clashingNames, nameKeyOf, sameFileGroups, sameNamesText } from "./sameFileNames";
 
 /**
@@ -846,11 +847,14 @@ export async function applyConflictChoice(
       // 読めなくても止めない。作るのは「無いときだけ」なので、在るファイルは潰さない
     }
     const fileName = material.path.slice(material.path.lastIndexOf("/") + 1);
-    const name = sideFileName(fileName, input.now ?? new Date(), existing);
-    try {
-      await store.writeFile(joinStorePath(folder, name), bytes, { mode: "create" });
-    } catch (error) {
-      return { ok: false, reason: "path_conflict", detail: describe(error) };
+    const before = await unsentCopy(input, plan.base, folder, existing, bytes);
+    const name = before ?? sideFileName(fileName, input.now ?? new Date(), existing);
+    if (before === undefined) {
+      try {
+        await store.writeFile(joinStorePath(folder, name), bytes, { mode: "create" });
+      } catch (error) {
+        return { ok: false, reason: "path_conflict", detail: describe(error) };
+      }
     }
     const slash = material.path.lastIndexOf("/");
     sidePath = `${slash >= 0 ? material.path.slice(0, slash + 1) : ""}${name}`;
@@ -858,6 +862,32 @@ export async function applyConflictChoice(
 
   await recordChoice(fs, dir, known, material, choice, entry.ours);
   return { ok: true, choice, ...(sidePath ? { sidePath } : {}) };
+}
+
+/**
+ * 前の回に残して、まだ送信していない同じ中身の写し（在れば使い回す）。写しを作ったあとで選んだことの控えに失敗すると、選び直すたびに
+ * 同じ内容が増えた。**送信した写しは使い回さない**：パソコンで削除されていると、このあとの受信で一緒に消え、残した内容が無くなる
+ */
+async function unsentCopy(input: IncomingInput & StoreSide & { material: ConflictMaterial }, base: string, folder: string, names: ReadonlySet<string>, bytes: Uint8Array): Promise<string | undefined> {
+  const { fs, dir, store, material } = input;
+  const slash = material.path.lastIndexOf("/") + 1;
+  const wanted = material.path.slice(slash).normalize("NFC");
+  const seen = new Set<string>();
+  let sent: Set<string> | undefined;
+  for (const name of names) {
+    const key = name.normalize("NFC");
+    if (seen.has(key) || !isKeptPath(name) || readKeptPath(key).of !== wanted) continue;
+    seen.add(key);
+    try {
+      const found = await store.readFile(joinStorePath(folder, name));
+      if (found.length !== bytes.length || found.some((byte, at) => byte !== bytes[at])) continue;
+      sent ??= new Set([...(await flattenCommit(fs, dir, base)).keys()].map((path) => path.normalize("NFC")));
+      if (!sent.has(`${material.path.slice(0, slash)}${name}`.normalize("NFC"))) return name;
+    } catch {
+      // 読めない物は使い回さない（新しく作る）
+    }
+  }
+  return undefined;
 }
 
 async function recordChoice(fs: GitFs, dir: string, known: ChoiceRecord | undefined, material: ConflictMaterial, choice: "ours" | "both" | "theirs", ours: string | null): Promise<void> {

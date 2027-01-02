@@ -596,17 +596,22 @@ export async function readConflictMaterial(deps: ConflictDeps & { path: string }
 
 /**
  * 選んだものを当て、選んでいない競合が残っていなければ取り込む（全部選び終えたら取り込む。設計書 6章）。
- * `outcome` は取り込んだときだけ
+ * `outcome` は取り込んだときだけ。`unfinished` は、選んだことは記録したのに、取り込みの途中で失敗した訳
+ * （「保存できませんでした」と言うと、選び直しになる）
  */
 export async function chooseConflict(
   deps: ConflictDeps & { material: ConflictMaterial; choice: ConflictChoice; now?: Date }
-): Promise<{ applied: ApplyChoiceResult; outcome?: SyncOutcome }> {
+): Promise<{ applied: ApplyChoiceResult; outcome?: SyncOutcome; unfinished?: unknown }> {
   const dir = workRepo(deps.root, deps.base).dir;
   if (await isHalfImported(deps.fs, dir)) return { applied: { ok: false, reason: "not_offered" } };
   const io = { fs: deps.fs, dir, touched: await readTouched(deps.fs, dir), store: deps.store, storeDir: deps.storeDir ?? deps.root.split("/")[0]! };
   const applied = await applyConflictChoice({ ...io, material: deps.material, choice: deps.choice, now: deps.now });
   if (!applied.ok) return { applied };
-  const plan = await planIncoming(io);
-  if (plan.undecided.length > 0) return { applied };
-  return { applied, outcome: integrateOutcome(await integrateIncoming(io)) };
+  try {
+    const plan = await planIncoming(io);
+    if (plan.undecided.length > 0) return { applied };
+    return { applied, outcome: integrateOutcome(await integrateIncoming(io)) };
+  } catch (error) {
+    return { applied, unfinished: error };
+  }
 }

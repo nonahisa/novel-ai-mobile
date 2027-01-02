@@ -190,6 +190,28 @@ describe("取ってくる", () => {
     expect(await gh.files()).toMatchObject({ "本文/第1話 手紙.txt": "この端末\n", "本文/第2話 灯.txt": "GitHub二\n" });
   });
 
+  test("選んだあとの受信だけが失敗したら、「選べなかった」と言わない。もう一度受信すれば済む", async () => {
+    const { gh, fs, fetch, read, store } = await setup("https://github.com/sakka/toudai.git");
+    await fs.promises.writeFile(`${DIR}/本文/第1話 手紙.txt`, utf8("この端末\n"));
+    await gh.commitFiles({ "本文/第1話 手紙.txt": "GitHub\n", "本文/第2話 灯.txt": "GitHub二\n" });
+    await fetch();
+    const io = { fs, root: WORK, base: BASE, store, storeDir: `works/${WORK}` };
+    const material = (await readConflictMaterial({ ...io, path: "本文/第1話 手紙.txt" }))!;
+    const real = store.writeFile.bind(store);
+    store.writeFile = async (path, ...rest) => {
+      if (path.endsWith("第2話 灯.txt")) throw new Error("書けない（作り物）");
+      return real(path, ...rest);
+    };
+    const done = await chooseConflict({ ...io, material, choice: "both" });
+    expect(done.applied).toMatchObject({ ok: true, choice: "both" });
+    expect(done.outcome).toBeUndefined();
+    expect(done.unfinished).toBeInstanceOf(Error);
+    store.writeFile = real;
+    expect(await fetch()).toMatchObject({ kind: "fetched" });
+    expect([await read("本文/第1話 手紙.txt"), await read("本文/第2話 灯.txt")]).toEqual(["この端末\n", "GitHub二\n"]);
+    expect((await store.listFiles(`works/${WORK}/本文`)).filter((name) => name.includes(".conflict-"))).toHaveLength(1);
+  });
+
   test("自動の取得（早送りだけ）：こちらに送っていない変更が無ければ取り込み、あれば取ってくるだけで原稿に触れない", async () => {
     const clean = await setup();
     await clean.gh.commitFiles({ "本文/第2話 灯.txt": "GitHubで書いた\n" });

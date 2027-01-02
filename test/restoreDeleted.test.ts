@@ -2,7 +2,8 @@ import "../src/platform/bufferShim";
 import git from "isomorphic-git";
 import { describe, expect, it } from "vitest";
 import { MemoryGitFsBackend, createGitFs } from "../src/platform/gitFs";
-import { listDeleted, planRestore, restoreDeleted, restoredText } from "../src/platform/restoreDeleted";
+import { noteDeleted } from "../src/platform/deletedPaths";
+import { keptDeletedHere, listDeleted, wasSynced, planRestore, restoreDeleted, restoredText } from "../src/platform/restoreDeleted";
 import { noteTouched } from "../src/platform/touchedPaths";
 import { author } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
@@ -45,6 +46,27 @@ describe("無くなった物を数える", () => {
     await put("甲/本文/第2話 灯台.txt", "二\n");
     await noteTouched(where.fs, "/書庫", "甲/本文/第2話 灯台.txt"); // アプリの名前替えは、新しい名前も控えに書く
     expect(await listDeleted(where)).toEqual([]);
+  });
+  it("アプリで自分で削除した「別に残した内容」だけを見分ける。一覧からは消さない", async () => {
+    const { drop, put, where } = await setup();
+    const own = "甲/本文/第1話.conflict-2027-01-02-0859.txt";
+    const lost = "甲/本文/第2話.conflict-2027-01-02-0859.txt";
+    for (const path of [own, lost]) {
+      await put(path, `${path}\n`);
+      await git.add({ fs: where.fs, dir: "/書庫", filepath: path });
+    }
+    expect(await wasSynced(where, "本文/第1話.conflict-2027-01-02-0859.txt")).toBe(false);
+    await git.commit({ fs: where.fs, dir: "/書庫", message: "写し", author });
+    expect(await wasSynced(where, "本文/第1話.conflict-2027-01-02-0859.txt")).toBe(true);
+    for (const path of [own, lost, "甲/本文/第2話.txt"]) await drop(path);
+    for (const path of [own, "甲/本文/第2話.txt"]) await noteDeleted(where.fs, "/書庫", path);
+    const gone = await listDeleted(where);
+    expect(gone).toEqual([own, lost, "甲/本文/第2話.txt"].sort());
+    expect([...(await keptDeletedHere(where, gone))]).toEqual([own]);
+  });
+  it("git で持っていない作品の物は、同期していない", async () => {
+    const { where } = await setup();
+    expect(await wasSynced({ ...where, root: "端末だけの作品" }, "本文/第1話.txt")).toBe(false);
   });
   it("在るか調べられなければ投げる", async () => {
     const { drop, store, where } = await setup();

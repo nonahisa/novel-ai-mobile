@@ -405,6 +405,42 @@ describe("競合を選ぶ", () => {
     expect((await planIncoming(io)).conflicts.find((entry) => entry.path === "本文/第1話.txt")?.ours).not.toBeNull();
   });
 
+  test("［両方残す］で写しを作ったあと、選んだことの控えに失敗しても、選び直したときに同じ内容は増えない", async () => {
+    const { fs, store, io } = await conflicted();
+    const choose = async (minute: number) => applyConflictChoice({ ...io, material: (await readConflict({ ...io, path: "本文/第3話.txt" }))!, choice: "both", now: new Date(2027, 0, 2, 8, minute) });
+    const sides = async () => (await store.listFiles(`${WORK}/本文`)).filter((name) => name.includes(".conflict-"));
+    const real = fs.promises.writeFile.bind(fs.promises);
+    const broken = vi.spyOn(fs.promises, "writeFile").mockImplementation((async (...args: Parameters<typeof real>) => {
+      if (String(args[0]).endsWith("novelai-conflict-choices.json")) throw new Error("書けない（作り物）");
+      return real(...args);
+    }) as typeof fs.promises.writeFile);
+    await expect(choose(59)).rejects.toThrow("書けない");
+    broken.mockRestore();
+    expect(await sides()).toEqual(["第3話.conflict-2027-01-02-0859.txt"]);
+    expect(await choose(5)).toEqual({ ok: true, choice: "both", sidePath: "本文/第3話.conflict-2027-01-02-0859.txt" });
+    expect(await sides()).toEqual(["第3話.conflict-2027-01-02-0859.txt"]);
+  });
+
+  test("同じ中身でも、送信した写しは使い回さない（パソコンで削除されていると、受信で一緒に消える）", async () => {
+    const { fs, io, store } = await conflicted();
+    const sent = "本文/第3話.conflict-2027-01-01-0100.txt";
+    await writeWork(fs, sent, sjis("とんと見当がつかぬ。パソコン。\r\n"));
+    const before = (await planIncoming(io)).base;
+    await git.add({ fs, dir: DIR, filepath: sent });
+    // 手元の版に入れる（あちらの版には無い＝パソコンで削除された）
+    const head = await git.commit({ fs, dir: DIR, message: "写しを送った", author, parent: [before] });
+    const theirs = await git.resolveRef({ fs, dir: DIR, ref: "refs/remotes/origin/main" });
+    const { commit } = await git.readCommit({ fs, dir: DIR, oid: theirs });
+    const gone = await git.commit({ fs, dir: DIR, message: "写しを削除した", author, tree: commit.tree, parent: [head], ref: "refs/remotes/origin/main" });
+    expect((await planIncoming(io)).theirs).toBe(gone);
+    const material = (await readConflict({ ...io, path: "本文/第3話.txt" }))!;
+    const applied = await applyConflictChoice({ ...io, material, choice: "both", now: new Date(2027, 0, 2, 8, 59) });
+    expect(applied).toMatchObject({ ok: true, sidePath: "本文/第3話.conflict-2027-01-02-0859.txt" });
+    for (const path of ["本文/第1話.txt", "設定/characters.json"]) await applyConflictChoice({ ...io, material: (await readConflict({ ...io, path }))!, choice: "ours" });
+    await integrateIncoming(io);
+    expect((await store.listFiles(`${WORK}/本文`)).filter((name) => name.includes(".conflict-"))).toEqual(["第3話.conflict-2027-01-02-0859.txt"]);
+  });
+
   test("［両方残す］を出していない話（JSON）では選べない", async () => {
     const { io } = await conflicted();
     const material = (await readConflict({ ...io, path: "設定/characters.json" }))!;

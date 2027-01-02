@@ -89,13 +89,15 @@ export async function createPrivateRepo(
 }
 
 /** 本体の「本文起点」と同じ形を、取り寄せた作品の中に置く（在るファイルは書かない） */
-export async function scaffoldNewWork(store: FileStore, root: string, title: string, now: Date = new Date()): Promise<void> {
+export async function scaffoldNewWork(store: FileStore, root: string, title: string, now: Date = new Date(), firstStory = true): Promise<void> {
   const encode = (text: string) => new TextEncoder().encode(text);
   await store.createDirectory(joinStorePath(root, ".aiwriter"));
   await store.createDirectory(joinStorePath(root, "本文"));
   await store.createDirectory(joinStorePath(root, "設定", "icons"));
   await store.writeFile(joinStorePath(root, ".aiwriter", "config.json"), encode(newWorkConfig(title, now)), { mode: "create" });
   await store.writeFile(joinStorePath(root, ".gitignore"), encode(newWorkGitignore()), { mode: "create" });
+  // バックアップから作るときは、話が入っているので要らない
+  if (!firstStory) return;
   // 第1話は空で作る（本体の `createFirstEpisodeFile`。番号3桁・.txt）
   await store.writeFile(joinStorePath(root, "本文", "001.txt"), new Uint8Array(), { mode: "create" });
 }

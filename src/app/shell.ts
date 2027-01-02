@@ -1,4 +1,4 @@
-import { episodeNameOf, isEpisodeFileName } from "../platform/paths";
+import { conflictNameOf, episodeNameOf, isEpisodeFileName, materialKindOf, recordName } from "../platform/paths";
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 import { defaultUpdateFetch, fetchLatestTicket } from "../platform/appUpdate";
 import { AppUpdateNative, installUpdate, snapshotSettings } from "../platform/appInstaller";
@@ -100,7 +100,9 @@ import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftL
 import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess } from "./syncScreen";
 import { KEPT_LABEL, deletedLabel, keptDeleteQuestion, keptNotice, keptWhen, renderKeptList, renderKeptView, type KeptSide } from "./keptScreen";
 import { deleteKept, isKeptPath, listKept, readKept, readKeptPath, type KeptContent, type KeptFile } from "../platform/keptFiles";
-import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
+import { applyFailureText, firstPicks, renderConflictView, renderFieldsView, renderRecordView, theirsQuestion, type ConflictView, type OtherName } from "./conflictScreen";
+import { askedFields, resolveFields, type FieldChoice, type FieldSide } from "../platform/settingsFields";
+import { isSettingsJsonPath } from "../platform/settingsMerge";
 import { hasIncoming, type ConflictChoice, type ConflictMaterial } from "../platform/syncConflict";
 import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser, writeGithubUser, type GithubUser } from "./githubScreen";
 import { createTouchedRecorder } from "../platform/touchedPaths";
@@ -125,6 +127,7 @@ import { createNewWork, newWorkResultText, repoNameProblem } from "../platform/n
 import { createLocalWork, linkResultText, linkWorkToGithub } from "../platform/localWork";
 import { choosePlace } from "./placeDialog";
 import { journalPathsFor } from "./draftJournal";
+import { BACKUP_LABEL, backupPicker, mountBackup } from "./backupScreen";
 import { forgetExport, placeZipFile, readLastExport, rememberExport } from "./placeZipFile";
 import { lostFlagHtml, mountLost, mountLostZip, renderLostNotice, type LostDeps } from "./lostScreen";
 import { isRecoveryPath } from "../platform/workPush";
@@ -160,6 +163,7 @@ import {
   outsideLedgerText,
   sendLedger,
   pushMessage,
+  readChangeSender,
   readConflictMaterial,
   readRepoTarget,
   sendWork,
@@ -207,6 +211,7 @@ import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./epis
  * | `#/tategaki` | 縦書きの試し |
  * | `#/github` | GitHub と同期（サインイン） |
  * | `#/import` | GitHub から取り寄せる |
+ * | `#/backup` | バックアップ取込（［作品］の［＋］で選んだファイルを見せ、作品として足す。`backupScreen.ts`） |
  * | `#/display` | 表示（書体の取り寄せ） |
  * | `#/aloud` | 設定 → 読み上げ（速さと声。`aloudSettings.ts`） |
  * | `#/licenses` | ライセンス |
@@ -251,6 +256,7 @@ type Route =
   /** `start`：取り寄せの画面の［サインイン］から来た（サインイン前ならすぐコードを出し、許されたら取り寄せへ戻る） */
   | { kind: "github"; start?: boolean }
   | { kind: "import" }
+  | { kind: "backup" }
   | { kind: "display" }
   | { kind: "licenses" }
   | { kind: "issueReport" }
@@ -337,6 +343,7 @@ export function parseRoute(hash: string): Route {
   if (name === "github") return { kind: "github" };
   if (name === "github/import") return { kind: "github", start: true };
   if (name === "import") return { kind: "import" };
+  if (name === "backup") return { kind: "backup" };
   if (name === "display") return { kind: "display" };
   if (name === "licenses") return { kind: "licenses" };
   if (name === "issueReport") return { kind: "issueReport" };
@@ -1142,7 +1149,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // 話の画面は窓にぴったり収め、ページを送れないようにする（`style.css` の data-episode。引継ぎ書 336章）
     document.documentElement.toggleAttribute("data-episode", route.kind === "episode");
     const currentTab =
-      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "foreshadows" || route.kind === "keepwords" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "kept" || route.kind === "lost" || route.kind === "lostzip" || route.kind === "episode" || route.kind === "userDictionary" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
+      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "foreshadows" || route.kind === "keepwords" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "kept" || route.kind === "lost" || route.kind === "lostzip" || route.kind === "episode" || route.kind === "userDictionary" || route.kind === "import" || route.kind === "backup" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
     const seq = ++renderSeq;
     const stillHere = () => seq === renderSeq;
     tabbar.innerHTML = renderTabBar(TABS, currentTab, tabBadges());
@@ -1188,12 +1195,15 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             void chooseFrom([
               { id: "import", label: "GitHub から追加" },
               { id: "new", label: "新規作成" },
+              { id: "backup", label: BACKUP_LABEL },
             ]).then((choice) => {
+              if (choice === "backup") return picker.click();
               if (choice === "import") location.hash = "#/import";
               else if (choice === "new") void startNewWork(store, toast);
             });
           });
           screen.appendChild(add);
+          const picker = backupPicker(screen, () => (location.hash = "#/backup"));
           afterWorksRender();
         }
         return;
@@ -1609,6 +1619,26 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
           if (stillHere()) screen.querySelector<HTMLElement>("#licenseSlot")!.innerHTML = renderLicenses(...texts);
         })();
         return;
+      case "backup": {
+        lastTabHash = "#/works";
+        const backend = store instanceof CapacitorFileStore ? new CapacitorGitFsBackend() : undefined;
+        const mounted = mountBackup(screen, {
+          store,
+          backend,
+          stillHere,
+          toast,
+          done: (added, notice) => {
+            forgetExport(added.root);
+            // 取り込んだ字を、今日書いた字に数えない
+            void recorderOf(store)
+              .rebaseline(added.root)
+              .catch((error: unknown) => noteFailure("取り込んだあとの記録", error, { 作品: added.root }))
+              .then(() => (stillHere() ? replaceWith(workHash(added.root), notice) : toast(notice)));
+          },
+        });
+        if (!mounted) location.replace("#/works");
+        return;
+      }
       case "import":
         lastTabHash = "#/works";
         mountImportScreen(screen, store, stillHere);
@@ -1705,7 +1735,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       // ユーザー辞書も外す：ファイルを選んで戻ったときに受信が始まると、開いていた話へすぐ戻れない
       if (kind === "userDictionary") return false;
       // 同期の画面（G）も外す（［取ってくる］［送る］と同じ作品の git を重ねて触らない）
-      return !pulling && !leaveGuard && !bulkRunning && kind !== "episode" && kind !== "conflict" && kind !== "kept" && kind !== "lost" && kind !== "lostzip" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
+      return !pulling && !leaveGuard && !bulkRunning && kind !== "episode" && kind !== "conflict" && kind !== "kept" && kind !== "lost" && kind !== "lostzip" && kind !== "tategaki" && kind !== "import" && kind !== "backup" && kind !== "sync";
     },
     onHeld: (root, outcome) => noteFailure("自動の受信", outcomeText(outcome), { 種別: outcome.kind, 作品: root }),
     onCurrent: (root) => {
@@ -2552,35 +2582,50 @@ function takeSyncNotice(root: string): string | undefined {
  * ［GitHub の版］は確かめてから。選んだら同期の画面へ戻る（全部選び終えていれば取り込んで、その結果を出す）
  */
 function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string, path: string, stillHere: () => boolean): void {
-  const name = episodeNameOf(path);
-  screen.innerHTML = `${renderAppBar(name, { back: true, sub: "競合" })}<div id="conflictSlot" aria-busy="true"></div>`;
+  screen.innerHTML = `${renderAppBar(conflictNameOf(path).name, { back: true, sub: "競合" })}<div id="conflictSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#conflictSlot")!;
   if (!(store instanceof CapacitorFileStore)) return;
   const fs = createGitFs(new CapacitorGitFsBackend());
   let material: ConflictMaterial | undefined;
   let view: ConflictView = "ours";
+  let other: OtherName = "GitHub";
+  /** 項目ごとに選ぶ設定資料（選べない資料・話では無い） */
+  let fields: FieldChoice[] | undefined;
+  let picks: Record<string, FieldSide> = {};
   let busy = false;
+  const textsOf = ({ path, base, ours, theirs }: ConflictMaterial) => ({ path, ...(base.exists ? { base: base.text } : {}), ours: ours.text, theirs: theirs.text });
   const back = (notice?: string) => {
     if (notice) syncNotices.set(root, notice);
     location.replace(syncHash(root));
   };
   const show = () => {
     if (!stillHere() || !material) return;
-    slot.innerHTML = renderConflictView(material, view);
+    slot.innerHTML = fields ? renderFieldsView(fields, picks, other) : (renderRecordView(material, other) ?? renderConflictView(material, view, other));
     slot.removeAttribute("aria-busy");
   };
+  slot.addEventListener("change", (event) => {
+    const { cfField, cfSide } = (event.target as HTMLElement).dataset;
+    if (cfField !== undefined) picks[cfField] = cfSide === "theirs" ? "theirs" : "ours";
+  });
   slot.addEventListener("click", (event) => {
-    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-cf-view],[data-cf-choice]");
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-cf-view],[data-cf-choice],[data-cf-save]");
     if (!target || !material || busy) return;
     if (target.dataset.cfView) {
       view = target.dataset.cfView === "theirs" ? "theirs" : "ours";
       return show();
     }
-    const choice = target.dataset.cfChoice as ConflictChoice;
     const chosen = material;
+    const text = target.dataset.cfSave === undefined ? undefined : resolveFields(textsOf(chosen), picks);
+    if (target.dataset.cfSave !== undefined && text === undefined) {
+      // 選んだ組み合わせのとおりに合わせられない（ほかの項目と組で決まる値など）。資料ごとに選ぶ形にする
+      fields = undefined;
+      show();
+      return void tell("この組み合わせでは保存できません。どちらか一方の内容を選んでください");
+    }
+    const choice = text === undefined ? (target.dataset.cfChoice as ConflictChoice) : { text };
     void (async () => {
       if (choice === "theirs") {
-        const question = theirsQuestion(chosen);
+        const question = theirsQuestion(chosen, other);
         if (!(await askChoice(question.message, question.yes, "やめる"))) return;
       }
       busy = true;
@@ -2611,10 +2656,16 @@ function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string
     })();
   });
   void readConflictMaterial({ fs, root, store, path }).then(
-    (read) => {
+    async (read) => {
       if (!stillHere()) return;
       if (!read) return back();
+      other = (await readChangeSender(fs, root, read, () => secretVault().get(GITHUB_TOKEN_SECRET))) ?? "GitHub";
+      if (!stillHere()) return;
       material = read;
+      if (read.ours.exists && read.theirs.exists && isSettingsJsonPath(path)) fields = askedFields(textsOf(read));
+      if (fields) picks = firstPicks(fields);
+      const name = recordName(read.ours.exists ? read.ours.text : read.theirs.text);
+      if (name && materialKindOf(path)) screen.querySelector(".appbar-title")!.firstChild!.textContent = name;
       show();
     },
     () => back()

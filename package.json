@@ -1,7 +1,7 @@
 {
   "name": "novel-ai-mobile",
   "private": true,
-  "version": "0.27.1",
+  "version": "0.29.0",
   "description": "統合小説執筆環境の Android 版（移植作業中）",
   "license": "MIT",
   "packageManager": "pnpm@10.34.9",
@@ -17,7 +17,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test leftTcy caretMemory episodePageFit mdEpisode screens fieldCheck composed episode hardwareBack writeTab syncState seeingEditor localAi githubSignin widthTiers importWork fontDownload aiKeys paidConfirm aiAssignment compositionLine verticalGlyphs leftLine termTag compact lookChoice typoCheck rightRange orphanDrafts synopsis proposalBoard longPress bodyFont workLongPress proposalBadge episodeMore leftLongPress verticalInputCheck landscapeKeyboard writingStats appUpdate caretFlicker csp looks navInset noteBoard materials community issueReport aloudSettings unposted sinkTrackpad orientKeep verticalRepaint aiGray composingTerms rightTcy sinkTrial sinkDrag sinkRangeDrag sinkLines sinkOverflow proofreadSuite workListCache colorScheme editorMode ijiDokun editorReview editorWorkRemove ownKeyboard noteTab notation deviation contradiction foreshadow foreshadowList episodePlot imeAcrossLines consult locationCheck foreshadowResolve keepWords undoShowsCaret sameIdRepair paneKeepsPlace commitKeepsView liveConversion typingFollowsCaret episodeRename learningSync noteArticle notePane noteTools userDictionary undoAfterReturn undoCommit materialExtract lostStories",
+    "e2e": "playwright test leftTcy caretMemory episodePageFit mdEpisode screens fieldCheck composed episode hardwareBack writeTab syncState seeingEditor localAi githubSignin widthTiers importWork fontDownload aiKeys paidConfirm aiAssignment compositionLine verticalGlyphs leftLine termTag compact lookChoice typoCheck rightRange orphanDrafts synopsis proposalBoard longPress bodyFont workLongPress proposalBadge episodeMore leftLongPress verticalInputCheck landscapeKeyboard writingStats appUpdate caretFlicker csp looks navInset noteBoard materials community issueReport aloudSettings unposted sinkTrackpad orientKeep verticalRepaint aiGray composingTerms rightTcy sinkTrial sinkDrag sinkRangeDrag sinkLines sinkOverflow proofreadSuite workListCache colorScheme editorMode ijiDokun editorReview editorWorkRemove ownKeyboard noteTab notation deviation contradiction foreshadow foreshadowList episodePlot imeAcrossLines consult locationCheck foreshadowResolve keepWords undoShowsCaret sameIdRepair paneKeepsPlace commitKeepsView liveConversion typingFollowsCaret episodeRename learningSync noteArticle notePane noteTools userDictionary undoAfterReturn undoCommit materialExtract lostStories backupImport",
     "shots": "playwright test shots",
     "sync": "pnpm run build && cap sync android",
     "apk": "pnpm run sync && cd android && .\\gradlew.bat assembleDebug",
@@ -32,7 +32,6 @@
     "@playwright/test": "1.65.2",
     "@types/node": "^22.20.5",
     "@types/path-browserify": "^1.0.3",
-    "fflate": "0.8.3",
     "typescript": "~6.0.2",
     "vite": "^8.4.1",
     "vitest": "^4.1.12"
@@ -49,6 +48,7 @@
     "@capacitor/share": "^8.0.3",
     "@capacitor/status-bar": "^8.0.4",
     "buffer": "^6.0.3",
+    "fflate": "0.8.3",
     "isomorphic-git": "1.45.16",
     "novel-ai-assistant": "github:nonahisa/novel-ai-assistant#v1.39.2",
     "path-browserify": "^1.0.1"

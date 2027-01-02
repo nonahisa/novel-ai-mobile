@@ -1,6 +1,4 @@
-import { conflictAmount, episodeNameOf } from "../platform/paths";
-import { KEEP_WORDS_FILE } from "../platform/proofreadCheck";
-import { POSTING_FILE } from "../shared";
+import { conflictAmount, conflictNameOf, episodeNameOf } from "../platform/paths";
 import { escapeHtml } from "./menuScreen";
 import type { KeptFile } from "../platform/keptFiles";
 import { KEPT_LABEL, renderKeptList } from "./keptScreen";
@@ -59,40 +57,36 @@ export function renderLocalOnlyScreen(lastExport: string): string {
 /** 取ってきた版と競合した話（リポジトリの中の道）。選んだものは `decision` */
 export interface SyncConflictRow {
   path: string;
+  /** 設定資料の中に書いてある名前 */
+  name?: string;
   /** `merge`：投稿の台帳・指摘対象外の記録を、両方の印（語）を残して合わせる（選ばなくてよい。押せない行にする。`syncConflict.ts`） */
   decision?: "ours" | "both" | "theirs" | "merge";
-}
-
-/** 選ばずに合わせる行の札（投稿の台帳と編集部の台帳は「印」、指摘対象外は「語」、ほかの設定資料は「項目」） */
-function mergeLabel(path: string): string {
-  if (path.endsWith(`/${KEEP_WORDS_FILE}`)) return "語を合わせる";
-  return path.endsWith(".json") && !path.endsWith(`/${POSTING_FILE}`) ? "項目を合わせる" : DECISION_LABELS.merge;
 }
 
 /** 「送信が必要な話」の訳（母艦から 2027-01-02：「未送信」と並ぶと違いが分かりにくい） */
 export const NEEDS_SEND_WHY = "GitHub に、同じ話の古い内容が残っています。送信すると、新しい内容にそろいます。";
 
-const DECISION_LABELS = { ours: "この端末", both: "両方", theirs: "GitHub", merge: "印を合わせる" } as const;
+const DECISION_LABELS = { ours: "この端末", both: "両方", theirs: "GitHub" } as const;
 
-/** 競合の一覧（取り込むまで出す）。押すと選ぶ画面。選んだ話には選んだものの印 */
+/**
+ * 競合の一覧（取り込むまで出す）。押すと選ぶ画面。選んだ話には選んだものの印。
+ * 選ばずに合わせる資料と記録は、別の見出しに分けて名前だけを出す（押せない。D0414）
+ */
 function conflictList(root: string, conflicts: readonly SyncConflictRow[]): string {
-  if (conflicts.length === 0) return "";
+  const nameHtml = (row: SyncConflictRow) => {
+    const { name, kind } = conflictNameOf(row.path, row.name);
+    return `<span class="name">${escapeHtml(name)}${kind ? `<small>${kind}</small>` : ""}</span>`;
+  };
+  const list = (title: string, rows: string[]) => (rows.length === 0 ? "" : `<div class="ep-list sync-list conflict-list"><h2 class="chap">${title}</h2>${rows.join("")}</div>`);
+  const choose = conflicts.filter((row) => row.decision !== "merge");
   // 全部選び終えて受信だけが残った回は、数を出さない（「競合：0話」の下に行が並ぶと、食い違って見える）
-  const undecided = conflicts.filter((row) => !row.decision).map((row) => row.path);
-  const rows = conflicts
-    .map((row) => {
-      const name = episodeNameOf(row.path);
-      const mark = row.decision
-        ? `<span class="flag ok">${row.decision === "merge" ? mergeLabel(row.path) : DECISION_LABELS[row.decision]}</span>`
-        : `<span class="flag shu">選んでください</span>`;
-      // 投稿の台帳を合わせる行は押せない（［こちら］を選ぶと、あちらの印を消して送ることになる）
-      if (row.decision === "merge") {
-        return `<div class="ep" data-merged-ledger="${escapeHtml(row.path)}"><span class="no"></span><span class="name">${escapeHtml(name)}</span><span class="chars">${mark}</span></div>`;
-      }
-      return `<button class="ep" data-conflict="${escapeHtml(row.path)}" data-root="${escapeHtml(root)}"><span class="no"></span><span class="name">${escapeHtml(name)}</span><span class="chars">${mark}</span></button>`;
-    })
-    .join("");
-  return `<div class="ep-list sync-list conflict-list"><h2 class="chap">${undecided.length > 0 ? `競合：${conflictAmount(undecided)}` : "競合"}</h2>${rows}</div>`;
+  const undecided = choose.filter((row) => !row.decision).map((row) => row.path);
+  const rows = choose.map((row) => {
+    const mark = row.decision && row.decision !== "merge" ? `<span class="flag ok">${DECISION_LABELS[row.decision]}</span>` : `<span class="flag shu">選んでください</span>`;
+    return `<button class="ep" data-conflict="${escapeHtml(row.path)}" data-root="${escapeHtml(root)}"><span class="no"></span>${nameHtml(row)}<span class="chars">${mark}</span></button>`;
+  });
+  const merged = conflicts.filter((row) => row.decision === "merge").map((row) => `<div class="ep" data-merged-ledger="${escapeHtml(row.path)}"><span class="no"></span>${nameHtml(row)}<span class="chars"></span></div>`);
+  return list(undecided.length > 0 ? `競合：${conflictAmount(undecided)}` : "競合", rows) + list(`自動で合わせる資料：${merged.length}件`, merged);
 }
 
 export function renderSyncScreen(

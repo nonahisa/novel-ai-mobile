@@ -140,6 +140,22 @@ test("［…］→ 書き出し → カクヨム：カクヨムの書き方に�
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("｜灯台《とうだい》の《《手紙》》が届いた。");
 });
 
+test("［…］→ 書き出し → なろう：パソコンで「そのまま」と決めた丸括弧は、ルビを避ける縦線を置いて写す（引継ぎ書 449章）", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await openWithWorks(page, "#/works", {
+    ...FAKE_WORKS,
+    "灯台守_確認用/設定/paren_ruby_kept.json": JSON.stringify({ schemaVersion: 1, kept: [{ word: "港（みなと）", line: "", decidedAt: "2027-01-02" }] }),
+  });
+  await page.locator(".work-card", { hasText: "灯台守の手紙_確認用" }).click();
+  await page.locator(".ep-list .ep").first().click();
+  await page.locator("textarea#msEditor").fill("港（みなと）と灯台（とうだい）を見た。\n");
+  await page.locator("#episodeMore").click();
+  await page.locator(".dialog-choices button", { hasText: "書き出し" }).click();
+  await page.locator(".dialog-choices button", { hasText: /^小説家になろう$/ }).click();
+  await expect(page.locator("#toast")).toHaveText("小説家になろう向けにコピーしました（20字）");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("港｜（みなと）と灯台（とうだい）を見た。");
+});
+
 // 本体の設計書 6.68.6：写したあと、台帳にそのサイトの投稿ページがあれば［◯◯の投稿ページを開く］を添える。押したときだけ開く
 test("［…］→ 書き出し：台帳に登録した投稿先が先に並び、写したあと投稿ページへのリンクが出る", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);

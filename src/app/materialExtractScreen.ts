@@ -376,7 +376,7 @@ export function mountMaterialExtract(screen: HTMLElement, deps: MaterialExtractD
             signal: stopRun.signal,
             answers: known,
             onStep: (_index, _total, label) => progress(`AI が処理しています（${label}・${done + 1}/${calls}）`),
-            onAnswer: (hash, answer) => saving.push(answers.add(key, hash, answer).catch((error: unknown) => noteFailure(`${EXTRACT_LABEL}（答えの控え）`, error))),
+            onAnswer: (hash, answer) => saving.push(answers.add(key, hash, answer).catch((error: unknown) => noteFailure(`${EXTRACT_LABEL}（結果の保存）`, error))),
           });
         };
         if (calls > 0) await whileWorking(deps.background ?? backgroundWork(), EXTRACT_LABEL, calls, work);

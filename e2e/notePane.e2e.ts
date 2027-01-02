@@ -236,3 +236,34 @@ test("離れた所からの［取り消し］［やり直し］で、変わっ�
     await expect.poll(top).toBeLessThan(200);
   }
 });
+
+for (const done of ["なつ", "夏"]) {
+  test(`ゆっくり打って「${done}」で確定した1語は、1回の［取り消し］で消える（iOS の消す・入れるの順。受付 T0120）`, async ({ page }) => {
+    await open(page, "冬に。\n");
+    await caret(page, 0, 3);
+    await page.locator("#msEditor").evaluate(async (el, done) => {
+      const node = el.children[0]!.firstChild as Text;
+      const fire = (inputType: string, data: string | null) => {
+        node.data = `冬に。${data ?? ""}`;
+        getSelection()!.collapse(node, node.length);
+        el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType, data, isComposing: true }));
+      };
+      el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+      for (const part of ["な", "なつ"]) {
+        fire("insertCompositionText", part);
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+      }
+      fire("deleteCompositionText", null);
+      fire("insertFromComposition", done);
+      el.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: done }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }, done);
+    expect(await text(page)).toBe(`冬に。${done}\n`);
+    const undo = page.getByRole("button", { name: "取り消し", exact: true }).first();
+    await undo.click();
+    await expect.poll(() => text(page)).toBe("冬に。\n");
+    await expect(undo).toBeDisabled();
+    await page.getByRole("button", { name: "やり直し", exact: true }).first().click();
+    await expect.poll(() => text(page)).toBe(`冬に。${done}\n`);
+  });
+}

@@ -8,6 +8,8 @@
  * - 手は本文（記法の字）の上の「start から removed を消し、inserted を入れた」で持つ。塊（ルビ・傍点）も
  *   記法の字のまま戻すので、戻した本文はいつも記法として正しい
  * - 変換で、打ったばかりの読みの中を替えた手は、読みを打った手にまとめる（{@link CONVERT_MS}）
+ * - 同じ変換のあいだの変わり目は、間が空いても、消して入れ直しても、全部で1手（{@link nextWord}）
+ * - 差し引きで何も変わらない手（打って、消しきった）は残さない
  * - 続けて打った字（間が {@link MERGE_MS} ミリ秒より短く、続いた所に入った）は1手にまとめる。続けて ⌫ で
  *   消した字も同じ。改行・貼り付け・ルビ・傍点はいつも1手
  * - 取り消したあとに新しく打つと、やり直しの手は捨てる
@@ -27,6 +29,8 @@ export interface EditStep {
    */
   pairBefore?: number | undefined;
   pairAfter?: number | undefined;
+  /** どの変換で変わったか（{@link nextWord}）。変換の外なら無い */
+  word?: number | undefined;
 }
 
 /** 戻した・やり直した本文と、カーソルを置く所。`emptyPair` は、カーソルの所がボタンで入れた中身の無い記号か */
@@ -84,17 +88,30 @@ function replacesWithin(prev: EditStep, next: EditStep): boolean {
 /** 中身の無い記号だけを入れた手か */
 const addsEmptyPair = (step: EditStep): boolean => step.pairBefore === undefined && step.removed === "" && step.inserted.length === 4 && step.pairAfter === step.start + 2;
 
+let words = 0;
+/**
+ * 変換が始まるたびに取る番号。欄を作り直しても（向き・キーボードの切り替え）手は続くので、番号は欄ごとにせず、ここで1つに数える
+ */
+export const nextWord = (): number => ++words;
+
 export class UndoHistory {
   private done: EditStep[] = [];
   private undone: EditStep[] = [];
 
   /** before から after へ変わったことを積む。変わっていなければ何もしない */
-  record(before: string, after: string, kind: EditStep["kind"], at: number, pairBefore?: number, pairAfter?: number): void {
+  record(before: string, after: string, kind: EditStep["kind"], at: number, pairBefore?: number, pairAfter?: number, word?: number): void {
     const diff = diffStep(before, after);
     if (!diff) return;
-    const step: EditStep = { ...diff, kind, at, pairBefore, pairAfter };
+    const step: EditStep = { ...diff, kind, at, pairBefore, pairAfter, word };
     this.undone = [];
     const prev = this.done[this.done.length - 1];
+    // 同じ変換の続き：変換の前の本文と、いまの本文の差を1手にする（iOS は確定のときに1度消して入れ直す。ゆっくり打つと、
+    // 間が空いて1字ずつの手に分かれていた。受付 T0120）。手の字が本文に無ければ（よそで本文が替わった）まとめない
+    if (prev && word !== undefined && prev.word === word && before.startsWith(prev.inserted, prev.start)) {
+      const whole = diffStep(apply(before, prev.start, prev.inserted, prev.removed), after);
+      this.replaceLast({ ...prev, start: 0, removed: "", inserted: "", ...whole, at, pairAfter });
+      return;
+    }
     // 打たずに片づけた：入れた手ごと無かったことにする（［取り消し］で記号が出てこないように）
     if (prev && addsEmptyPair(prev) && pairBefore === prev.pairAfter && step.inserted === "" && step.removed === prev.inserted && step.start === prev.start) {
       this.done.pop();
@@ -103,18 +120,25 @@ export class UndoHistory {
     if (prev && replacesWithin(prev, step)) {
       const at0 = step.start - prev.start;
       const inserted = prev.inserted.slice(0, at0) + step.inserted + prev.inserted.slice(at0 + step.removed.length);
-      this.done[this.done.length - 1] = { ...prev, inserted, at, pairAfter };
+      this.replaceLast({ ...prev, inserted, at, pairAfter, word });
       return;
     }
     if (prev && canMerge(prev, step)) {
-      this.done[this.done.length - 1] =
+      this.replaceLast(
         step.removed === ""
-          ? { ...prev, inserted: prev.inserted + step.inserted, at, pairAfter }
-          : { ...prev, start: step.start, removed: step.removed + prev.removed, at, pairAfter };
+          ? { ...prev, inserted: prev.inserted + step.inserted, at, pairAfter, word }
+          : { ...prev, start: step.start, removed: step.removed + prev.removed, at, pairAfter, word }
+      );
       return;
     }
     this.done.push(step);
     if (this.done.length > MAX_STEPS) this.done.shift();
+  }
+
+  /** いちばん新しい手を、まとめた手に替える。差し引きで何も変わらなければ捨てる（［取り消し］に、何も変わらない回を残さない。受付 T0121） */
+  private replaceLast(step: EditStep): void {
+    this.done.pop();
+    if (step.removed !== step.inserted) this.done.push(step);
   }
 
   /** 1手戻す。戻した本文と、カーソルを置く所（戻した字のすぐ後） */

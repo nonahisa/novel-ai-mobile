@@ -73,6 +73,7 @@ const DECISION_LABELS = { ours: "この端末", both: "両方", theirs: "GitHub"
 /** 競合の一覧（取り込むまで出す）。押すと選ぶ画面。選んだ話には選んだものの印 */
 function conflictList(root: string, conflicts: readonly SyncConflictRow[]): string {
   if (conflicts.length === 0) return "";
+  // 全部選び終えて受信だけが残った回は、数を出さない（「競合：0話」の下に行が並ぶと、食い違って見える）
   const undecided = conflicts.filter((row) => !row.decision).length;
   const rows = conflicts
     .map((row) => {
@@ -87,7 +88,7 @@ function conflictList(root: string, conflicts: readonly SyncConflictRow[]): stri
       return `<button class="ep" data-conflict="${escapeHtml(row.path)}" data-root="${escapeHtml(root)}"><span class="no"></span><span class="name">${escapeHtml(name)}</span><span class="chars">${mark}</span></button>`;
     })
     .join("");
-  return `<div class="ep-list sync-list conflict-list"><h2 class="chap">${escapeHtml(`競合：${undecided}話`)}</h2>${rows}</div>`;
+  return `<div class="ep-list sync-list conflict-list"><h2 class="chap">${undecided > 0 ? `競合：${undecided}話` : "競合"}</h2>${rows}</div>`;
 }
 
 export function renderSyncScreen(

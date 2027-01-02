@@ -22,9 +22,9 @@ async function open(page: Page, body: string, orientation: string): Promise<void
  * iOS の順で、`parts` を順に変換中の字として出し、`done` で確定する（undefined なら、消しきって終わる）。
  * `swap` が false なら、消す・入れるの知らせを出さずに終わる（本文の別の所を押して確定した形）
  */
-async function compose(page: Page, at: number, parts: string[], done: string | undefined, swap = true): Promise<void> {
+async function compose(page: Page, at: number, parts: string[], done: string | undefined, swap = true, gap = 20): Promise<void> {
   await page.locator("#msEditor").evaluate(
-    async (el, { at, parts, done, swap }) => {
+    async (el, { at, parts, done, swap, gap }) => {
       const area = el as HTMLTextAreaElement;
       area.focus();
       let length = 0;
@@ -39,13 +39,13 @@ async function compose(page: Page, at: number, parts: string[], done: string | u
       area.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
       for (const part of parts) {
         put("insertCompositionText", part);
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await new Promise((resolve) => setTimeout(resolve, gap));
       }
       if (swap) put("deleteCompositionText", null);
       if (swap && done !== undefined) put("insertFromComposition", done);
       area.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: done ?? "" }));
     },
-    { at, parts, done, swap }
+    { at, parts, done, swap, gap }
   );
 }
 
@@ -110,3 +110,27 @@ test("変換中の字を消しきって終わっても、消えたことが本�
   await expect(page.locator("#msEditor")).toHaveCount(0);
   await expect.poll(() => readFakeFile(page, EPISODE)).toBe("霧。胃");
 });
+
+for (const way of ["vertical", "horizontal"]) {
+  test(`${way}・ゆっくり打って確定した1語も、1回の［取り消し］で消える`, async ({ page }) => {
+    await open(page, "霧。", way);
+    await compose(page, 2, ["な", "なつ"], "夏", true, 1100);
+    await expect.poll(() => text(page)).toBe("霧。夏");
+    await tool(page, "取り消し").click();
+    await expect.poll(() => text(page)).toBe("霧。");
+    await expect(tool(page, "取り消し")).toBeDisabled();
+    await tool(page, "やり直し").click();
+    await expect.poll(() => text(page)).toBe("霧。夏");
+  });
+
+  test(`${way}・打って消しきったあとに確定した語の［取り消し］に、何も変わらない回が残らない（受付 T0121）`, async ({ page }) => {
+    await open(page, "霧。", way);
+    await compose(page, 2, ["あ", "あい", "あ"], undefined);
+    await expect(tool(page, "取り消し")).toBeDisabled();
+    await page.waitForTimeout(1100);
+    await compose(page, 2, ["い"], "胃");
+    await tool(page, "取り消し").click();
+    await expect.poll(() => text(page)).toBe("霧。");
+    await expect(tool(page, "取り消し")).toBeDisabled();
+  });
+}

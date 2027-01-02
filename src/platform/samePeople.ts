@@ -205,7 +205,8 @@ function deviceStore(input: DecideSameInput, choice: GroupChoice, backedUp: Map<
 }
 
 /**
- * 本体（1.38.0）のまとめ方が運ばない物を補う（受付 T0123。本体が直ったら外す）：性別・容姿の細目・作者が足した項目。残す側が空の所だけ。
+ * 本体（1.39.2）のまとめ方が運ばない物を補う（受付 T0123。本体が直ったら外す）：性別・作者が足した項目。残す側が空の所だけ。
+ * 容姿の細目は、1.39 から本体が項目ごとに補う
  * まとめた紹介（`introduction`）と性格の要約は運ばない：材料の指紋の付いた AI の文で、まとめて材料が変われば作り直す物
  */
 export function fillFromAbsorbed(unified: Character, absorbed: Character): Character {
@@ -219,8 +220,5 @@ export function fillFromAbsorbed(unified: Character, absorbed: Character): Chara
     else if (!empty(value) && !custom[key]!.includes(value)) custom[key] = `${custom[key]}\n\n${value}`;
   }
   if (Object.keys(custom).length > 0) filled.customFields = custom;
-  if (unified.physical && absorbed.physical) {
-    filled.physical = Object.fromEntries(Object.entries(unified.physical).map(([key, value]) => [key, empty(value) ? (absorbed.physical as unknown as Record<string, unknown>)[key] ?? value : value]));
-  }
   return filled as unknown as Character;
 }

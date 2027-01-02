@@ -11,6 +11,7 @@ import { lockScrollChain } from "./scrollChainLock";
 import { fitToVisible, revealInBox } from "./fitToVisible";
 import { exportCopy, exportTargets } from "./exportCopy";
 import { readWorkMemoMarkers } from "../platform/memoMarkers";
+import { readKeptParens } from "../platform/keptParens";
 import { readingSpansForEpisode } from "../platform/readingDictionary";
 import { nameReadingSpansForWork } from "../platform/nameReadings";
 import { markPosted, markRevised, readPostingMark, readRevisionNeeds, type RevisionNeedsRead } from "../platform/postingMark";
@@ -2213,7 +2214,10 @@ export function mountEpisodeScreen(
       return options.toast("作品の設定（メモの印）を読み込めないため、コピーできません");
     }
     const chosen = targets[Number(picked)]!;
-    const result = exportCopy(target.value(), target.selection(), chosen, markers);
+    const parens = options.workRoot ? await readKeptParens(store, options.workRoot, chosen.site) : undefined;
+    if (pane !== target) return;
+    const result = exportCopy(target.value(), target.selection(), chosen, markers, parens?.kept);
+    if (parens?.failed) result.message += "。「そのまま」と決めた丸括弧の記録を読み込めないため、ルビになる所があります";
     try {
       await navigator.clipboard.writeText(result.text);
     } catch {

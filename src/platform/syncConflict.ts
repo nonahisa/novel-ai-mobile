@@ -933,6 +933,33 @@ async function unsentCopy(input: IncomingInput & StoreSide & { material: Conflic
   return undefined;
 }
 
+/**
+ * 項目ごとに選んで合わせた中身を書く（D0414。`settingsFields.ts`）。書いたあとは、あちらの中身を「分かれる前」とみるので、残る違いは
+ * こちらの直しになり、次の送信で届く。書く前に止まれば元のまま、書いたあとに止まれば、もう一度選べば済む
+ */
+export async function applyConflictText(input: IncomingInput & StoreSide & { material: ConflictMaterial; text: string }): Promise<ApplyChoiceResult> {
+  const { fs, dir, store, storeDir, material, text } = input;
+  // どちらかと同じ中身になったら、その側を選んだのと同じ
+  if (text === material.theirs.text) return applyConflictChoice({ ...input, choice: "theirs" });
+  if (text === material.ours.text) return applyConflictChoice({ ...input, choice: "ours" });
+  const original = material.ours.content;
+  if (!original || !material.theirs.exists || !isReceivable(material.path)) return { ok: false, reason: "not_offered" };
+  const plan = await planIncoming(input);
+  const entry = plan.conflicts.find((candidate) => candidate.path === material.path);
+  if (plan.theirs !== material.theirsCommit || plan.sameNames || !entry || entry.theirs !== material.theirs.oid) return { ok: false, reason: "stale" };
+  if (entry.ours !== material.ours.oid) return { ok: false, reason: "modified_externally" };
+  // 先に選んだ分の控えを読めないなら、書く前に止める
+  const known = await readChoices(fs, dir, true);
+  await forgetReceived(fs, dir, plan.base, material.path);
+  const written = await writeTextFilePreservingFormat(store, joinStorePath(storeDir, material.path), text, original, original.hash);
+  if (!written.ok) return { ok: false, reason: written.reason, ...(written.detail ? { detail: written.detail } : {}) };
+  const received = receivedRecorder(fs, dir, plan.base, await readReceived(fs, dir, plan.base));
+  await received.add(material.path, material.theirs.oid);
+  await received.flush();
+  await recordChoice(fs, dir, known, material, "ours", await worktreeOid(fs, dir, material.path).catch(() => null));
+  return { ok: true, choice: "ours" };
+}
+
 async function recordChoice(fs: GitFs, dir: string, known: ChoiceRecord | undefined, material: ConflictMaterial, choice: "ours" | "both" | "theirs", ours: string | null): Promise<void> {
   const record = known ?? { theirs: material.theirsCommit, entries: {} };
   const next: ChoiceRecord = record.theirs === material.theirsCommit ? record : { theirs: material.theirsCommit, entries: {} };

@@ -29,6 +29,13 @@ export function missingStories(root: string, stories: readonly string[], files: 
 /** 新規作成が空のまま作るフォルダー */
 const MADE_EMPTY = /(^|\/)icons$/;
 
+/** ZIP に入れない物（同期の記録・退避・学習した文字変換の写し・書きかけの一時ファイル・作り直せる作業用の物）。取り込むときも、同じ物を除く。`path` は作品のフォルダーからの道 */
+export function isLeftOut(path: string): boolean {
+  // 学習した文字変換の写しは、人に渡ることのある ZIP に入れない（元はエンジンの記録にある）
+  if (path === ".git" || path.startsWith(".git/") || isRecoveryPath(path) || isLearningPath(`${path}/`) || TEMPORARY.test(path)) return true;
+  return IGNORED_PATHS.some((known) => (known.endsWith("/") ? `${path}/`.startsWith(known) : path === known));
+}
+
 /** ZIP に入れるファイル。空と返ったフォルダーは、少しおいて読み直す */
 export async function listWorkFiles(store: FileStore, root: string, waitMs = 200): Promise<WorkFiles> {
   const files: string[] = [];
@@ -45,9 +52,7 @@ export async function listWorkFiles(store: FileStore, root: string, waitMs = 200
   const walk = async (relative: string): Promise<void> => {
     for (const [name, kind] of await list(relative)) {
       const path = relative ? `${relative}/${name}` : name;
-      // 学習した文字変換の写しは、人に渡ることのある ZIP に入れない（元はエンジンの記録にある）
-      if (path === ".git" || isRecoveryPath(path) || isLearningPath(`${path}/`) || TEMPORARY.test(path)) continue;
-      if (IGNORED_PATHS.some((known) => (known.endsWith("/") ? `${path}/` === known : path === known))) continue;
+      if (isLeftOut(path)) continue;
       if (kind === "directory") await walk(path);
       else files.push(path);
     }

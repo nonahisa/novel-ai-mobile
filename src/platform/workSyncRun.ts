@@ -1,5 +1,8 @@
 import "./bufferShim";
-import { conflictAmount, episodeNameOf } from "./paths";
+import { conflictAmount, episodeNameOf, materialKindOf, recordName } from "./paths";
+import { decodeBytes } from "../shared";
+import { gitCache } from "./gitCache";
+import { findChangeSender, type ChangeSender } from "./changeSender";
 import { RENAME_ONE, sameNamesCount, sameNamesText } from "./sameFileNames";
 import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
@@ -14,6 +17,7 @@ import { collectChanges, pushWork } from "./workPush";
 import { changesOutsideLedger, LEDGER_DIRECTORY } from "../shared";
 import {
   applyConflictChoice,
+  applyConflictText,
   fetchRemoteHead,
   integrateIncoming,
   planIncoming,
@@ -539,7 +543,7 @@ export function pushMessage(paths: readonly string[]): string {
 
 export interface IncomingView {
   /** 取ってきた版と競合している話（リポジトリの中の道と、選んだもの）。取ってきていなければ空 */
-  conflicts: Array<{ path: string; decision?: "ours" | "both" | "theirs" | "merge" }>;
+  conflicts: Array<{ path: string; decision?: "ours" | "both" | "theirs" | "merge"; /** 設定資料の中に書いてある名前 */ name?: string }>;
   /** 区別できない名前が並んでいて、受信が止まっている（`sameFileNames.ts`）。あるあいだは、どの競合も選べない */
   sameNames?: string[];
 }
@@ -568,13 +572,29 @@ export async function readIncomingView(
   }
   try {
     const plan = await planIncoming({ fs, dir, touched: await readTouched(fs, dir) });
+    const conflicts: IncomingView["conflicts"] = [];
+    for (const { path, decision, ours, theirs } of plan.conflicts) {
+      const name = await recordNameOf(fs, dir, path, ours, theirs);
+      conflicts.push({ path, ...(decision ? { decision } : {}), ...(name ? { name } : {}) });
+    }
     return {
-      conflicts: plan.conflicts.map((entry) => (entry.decision ? { path: entry.path, decision: entry.decision } : { path: entry.path })),
+      conflicts,
       ...(plan.sameNames ? { sameNames: plan.sameNames } : {}),
     };
   } catch (error) {
     if (strict) throw error;
     return { conflicts: [] };
+  }
+}
+
+/** 1件1ファイルの設定資料の、中に書いてある名前（ファイルの名前は、改名しても古いまま・番号だけのことがある）。読めなければ undefined */
+async function recordNameOf(fs: GitFs, dir: string, path: string, ours: string | null, theirs: string | null): Promise<string | undefined> {
+  if (!materialKindOf(path)) return undefined;
+  try {
+    const bytes = ours !== null ? ((await fs.promises.readFile(`${dir}/${path}`)) as Uint8Array) : theirs !== null ? (await git.readBlob({ fs, cache: gitCache(fs), dir, oid: theirs })).blob : undefined;
+    return bytes && recordName(decodeBytes(new Uint8Array(bytes)).text);
+  } catch {
+    return undefined;
   }
 }
 
@@ -594,18 +614,30 @@ export async function readConflictMaterial(deps: ConflictDeps & { path: string }
   return readConflict({ fs: deps.fs, dir, touched, store: deps.store, storeDir: deps.storeDir ?? deps.root.split("/")[0]!, path: deps.path });
 }
 
+/** 競合した物を GitHub の側で変えたのが、パソコンかモバイル版か（`changeSender.ts`）。通信が遅いときは待たない（あとから画面の字を替えない） */
+export async function readChangeSender(fs: GitFs, root: string, material: ConflictMaterial, token: () => Promise<string | undefined>, wait = 2500): Promise<ChangeSender | undefined> {
+  const find = async () => {
+    const { dir } = workRepo(root);
+    const [key, target, base] = await Promise.all([token(), readRepoTarget(fs, dir), git.resolveRef({ fs, dir, ref: "HEAD" })]);
+    return key && target ? findChangeSender({ owner: target.owner, repo: target.repo, token: key, base, theirs: material.theirsCommit, path: material.path }) : undefined;
+  };
+  return Promise.race([find().catch(() => undefined), new Promise<undefined>((done) => setTimeout(() => done(undefined), wait))]);
+}
+
 /**
  * 選んだものを当て、選んでいない競合が残っていなければ取り込む（全部選び終えたら取り込む。設計書 6章）。
  * `outcome` は取り込んだときだけ。`unfinished` は、選んだことは記録したのに、取り込みの途中で失敗した訳
  * （「保存できませんでした」と言うと、選び直しになる）
  */
 export async function chooseConflict(
-  deps: ConflictDeps & { material: ConflictMaterial; choice: ConflictChoice; now?: Date }
+  /** `choice` が `{ text }` なら、項目ごとに選んで合わせた中身を書く */
+  deps: ConflictDeps & { material: ConflictMaterial; choice: ConflictChoice | { text: string }; now?: Date }
 ): Promise<{ applied: ApplyChoiceResult; outcome?: SyncOutcome; unfinished?: unknown }> {
   const dir = workRepo(deps.root, deps.base).dir;
   if (await isHalfImported(deps.fs, dir)) return { applied: { ok: false, reason: "not_offered" } };
   const io = { fs: deps.fs, dir, touched: await readTouched(deps.fs, dir), store: deps.store, storeDir: deps.storeDir ?? deps.root.split("/")[0]! };
-  const applied = await applyConflictChoice({ ...io, material: deps.material, choice: deps.choice, now: deps.now });
+  const { material, choice, now } = deps;
+  const applied = typeof choice === "string" ? await applyConflictChoice({ ...io, material, choice, now }) : await applyConflictText({ ...io, material, text: choice.text });
   if (!applied.ok) return { applied };
   try {
     const plan = await planIncoming(io);

@@ -6,7 +6,7 @@ import { MemoryFileStore } from "../src/platform/memoryFileStore";
 import { listWorkFiles, zipWork } from "../src/platform/workZip";
 import type { ZipSource } from "../src/platform/workZipRead";
 
-/** ［バックアップ取込］の見分けと読み取り（D0404。記録 448章）。中身は全部作り物。投稿サイトの形は、統合の試験から写した */
+/** ［バックアップ取込］の見分けと読み取り（D0404。記録 451章）。中身は全部作り物。投稿サイトの形は、統合の試験から写した */
 type Files = Record<string, string | Uint8Array>;
 const utf8 = (text: string) => new TextEncoder().encode(text);
 const bytesOf = (files: Files) => Object.fromEntries(Object.entries(files).map(([name, value]) => [name, typeof value === "string" ? utf8(value) : value]));

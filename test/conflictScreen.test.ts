@@ -35,6 +35,7 @@ describe("競合を選ぶ画面", () => {
     const deleted: ConflictMaterial = { ...material("この端末\n", ""), theirs: side("", false), choices: ["ours", "theirs"] };
     expect(visibleText(renderConflictView(deleted, "theirs"))).toContain("消した");
     expect(theirsQuestion(deleted)).toEqual({ message: "GitHub では、この話が消されています。\nこの端末からも消します", yes: "消す" });
+    expect(theirsQuestion({ ...deleted, path: "設定/characters/char_801_ヨネ.json" }).message).toContain("この資料が消されています");
     expect(theirsQuestion(material("a\n", "b\n"))).toEqual({ message: "この端末の内容を GitHub の内容に置き換えます。\nこの端末の内容は消えます", yes: "GitHub の内容" });
     expect(theirsQuestion({ ...material("", "b\n"), ours: side("", false) }).message).toContain("GitHub の内容で戻します");
     expect(applyFailureText({ ok: false, reason: "stale" })).toContain("［GitHub から受信］");

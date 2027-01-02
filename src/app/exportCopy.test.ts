@@ -26,4 +26,26 @@ describe("［…］→ 書き出し：投稿サイト向けの本文を写す（
     expect(result.text).toBe("｜灯台《とうだい》の");
     expect(result.message).toContain("選んだところを");
   });
+
+  const all = { start: 0, end: 0 };
+  const kept = [{ word: "港（みなと）", line: "", decidedAt: "2027-01-02" }];
+
+  it("なろう向け：「そのまま」と決めた丸括弧にだけ、ルビを避ける縦線を置く。ほかのサイトには置かない（引継ぎ書 449章）", () => {
+    const text = "港（みなと）と灯台（とうだい）を見た。";
+    expect(exportCopy(text, all, site("narou"), undefined, kept).text).toBe("港｜（みなと）と灯台（とうだい）を見た。");
+    expect(exportCopy(text, all, site("narou")).text).toBe(text);
+    expect(exportCopy(text, all, site("kakuyomu"), undefined, kept).text).toBe(text);
+  });
+
+  it("原稿に自分で書いた、ルビを避ける縦線は、なろうには残し、カクヨムでは外す", () => {
+    expect(exportCopy("港｜（みなと）", all, site("narou")).text).toBe("港｜（みなと）");
+    expect(exportCopy("港｜（みなと）", all, site("kakuyomu")).text).toBe("港（みなと）");
+  });
+
+  it("なろう向け：10文字を超える傍点は分け、ルビにならない見込みの所は言い添える", () => {
+    expect(exportCopy("{{あいうえおかきくけこさし}}", all, site("narou")).text).toBe("｜あいうえおかきくけこ《・・・・・・・・・・》｜さし《・・》");
+    const long = exportCopy("{長い長い長い長い長い名前|ながいなまえ}", all, site("narou"));
+    expect(long.message).toContain("ルビにならない見込み");
+    expect(exportCopy("{長い長い長い長い長い名前|ながいなまえ}", all, site("kakuyomu")).message).not.toContain("見込み");
+  });
 });

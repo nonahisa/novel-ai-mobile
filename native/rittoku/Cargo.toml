@@ -11,10 +11,10 @@ name = "novelai_rittoku"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-# v0.12.4
-novel-ime-core = { git = "https://github.com/nonahisa/rittoku-ime", rev = "695fd5cf" }
+# v0.14.0
+novel-ime-core = { git = "https://github.com/nonahisa/rittoku-ime", rev = "eed05524" }
 # 文節の区切り（IME の殻の部品。Windows に縛られない所だけ使う）
-setsuna-core = { git = "https://github.com/nonahisa/rittoku-ime", rev = "695fd5cf" }
+setsuna-core = { git = "https://github.com/nonahisa/rittoku-ime", rev = "eed05524" }
 serde_json = "1"
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

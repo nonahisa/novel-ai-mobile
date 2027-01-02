@@ -341,9 +341,9 @@ describe("守り：作者の書いた設定資料を変えない", () => {
     }
   });
 
-  it("まとめた性格を使うかは、作者だけが決める。まだ知らない部品で読んだ資料でも見つける", () => {
-    const before = { ...emptyCharacter("char_001", "ミナト"), personalitySummaryUse: false } as unknown as Character;
-    expect(authorDataTouched(before, { ...before, personalitySummaryUse: true } as unknown as Character)).toEqual(["まとめた性格を使うか"]);
+  it("まとめた性格を使うかは、作者だけが決める。印が付いても外れても見つける", () => {
+    const before = { ...emptyCharacter("char_001", "ミナト"), personalitySummaryUse: "declined" } as Character;
+    expect(authorDataTouched(before, { ...before, personalitySummaryUse: undefined } as Character)).toEqual(["まとめた性格を使うか"]);
     const { personalitySummaryUse: _dropped, ...without } = before as unknown as Record<string, unknown>;
     expect(authorDataTouched(before, without as unknown as Character)).toEqual(["まとめた性格を使うか"]);
   });
@@ -372,13 +372,14 @@ describe("守り：作者の書いた設定資料を変えない", () => {
     expect(kept).toContain(original);
   });
 
-  it("統合 1.39.0 の性格のまとめの欄がある資料は、部品を上げる前でも、欄を落とさずに書く", async () => {
-    const original = json({ ...JSON.parse(minato({ appearedChapters: [] })), personalitySummary: "静かで頑固", personalitySummaryUse: false });
+  it("性格のまとめの欄（統合 1.39.0）がある資料は、欄を落とさずに書く", async () => {
+    const personalitySummary = { text: "静かで頑固", throughChapter: 1, materialKey: "a1", sourceKeys: ["b1"], model: "gemma4:26b", promptVersion: "1" };
+    const original = json({ ...JSON.parse(minato({ appearedChapters: [] })), personalitySummary, personalitySummaryUse: "declined" });
     const store = storeWith({ [MINATO]: original });
     const outcome = await run(store);
     const result = await write(store, outcome.proposals, [named(outcome, "ミナト").key]);
     const after = JSON.parse(dec(store.peek(MINATO)!)) as Record<string, unknown>;
-    expect(after).toMatchObject({ personalitySummary: "静かで頑固", personalitySummaryUse: false });
+    expect(after).toMatchObject({ personalitySummary, personalitySummaryUse: "declined" });
     expect(result.written).toHaveLength(1);
   });
 

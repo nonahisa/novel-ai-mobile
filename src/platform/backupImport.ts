@@ -6,7 +6,7 @@ import { isLeftOut } from "./workZip";
 import { NotOurZip, exactly, isOsExtra, openWorkZip, readZipEntries, readZipEntry, type WorkZip, type ZipEntry, type ZipSource } from "./workZipRead";
 
 /**
- * **［バックアップ取込］で選んだファイルを、中身で見分けて読む**（D0404「自動認識させてください」。記録 448章）。
+ * **［バックアップ取込］で選んだファイルを、中身で見分けて読む**（D0404「自動認識させてください」。記録 451章）。
  *
  * **端末には何も書かない。** 返すのは、何のバックアップかと、入れる物の一覧だけ。見分ける順：
  * 1. このアプリの［書き出す（ZIP）］（`openWorkZip` の決まり）

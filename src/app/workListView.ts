@@ -13,7 +13,7 @@ import {
   type PostingSiteId,
 } from "../shared";
 import { lockOfFile } from "../platform/reviewLockGate";
-import { fromStorePath, toStorePath } from "../platform/paths";
+import { conflictAmount, fromStorePath, toStorePath } from "../platform/paths";
 import type { ScannedWork, WorkListItem } from "../platform/workScan";
 import type { WorkSyncState, WorkSyncView } from "../platform/workSync";
 
@@ -160,15 +160,15 @@ function workFolderLocation(work: ScannedWork): string {
  * 同期の状態の印（見本の作品一覧の「送っていない話：1」「同期済み」）。git で持っていない作品は出さない。
  * 原稿のほかの変更しか無いときは「送っていない変更」（送り忘れに気づけるように。設計書 6章）。
  * 取ってきた版と競合して、まだ選んでいない話（`undecided`。自動の取得で見つかったものも）があれば、それをいちばん先に
- * 「競合：N話」で出す（設計書 4.2 A「同期の状態（送っていない話の数・競合の印）」。押すと同期の画面で選べる）。
+ * 「競合：N話」（設定資料が入っていれば「N件」）で出す（設計書 4.2 A「同期の状態（送っていない話の数・競合の印）」。押すと同期の画面で選べる）。
  * 区別できない名前で受信が止まっている（`same_names`）あいだは、選んでも進まないので「競合」と言わない（訳は同期の画面に出す）
  */
-export type UndecidedCount = number | "same_names";
-export function syncFlag(state: WorkSyncView, undecided: UndecidedCount = 0): { text: string; tone: "warn" | "ok" | "shu" } | undefined {
+export type Undecided = readonly string[] | "same_names";
+export function syncFlag(state: WorkSyncView, undecided: Undecided = []): { text: string; tone: "warn" | "ok" | "shu" } | undefined {
   if (!state) return undefined;
   if (state === "half") return { text: "追加の途中で停止", tone: "shu" };
   if (undecided === "same_names") return { text: "受信できません", tone: "shu" };
-  if (undecided > 0) return { text: `競合：${undecided}話`, tone: "shu" };
+  if (undecided.length > 0) return { text: `競合：${conflictAmount(undecided)}`, tone: "shu" };
   // git で持っているのに数えられない（2026-12-04 作者の iPad。札が出ず同期の画面へ入れなかった。引継ぎ書 250章）
   if (state === "unreadable") return { text: "状態を読み込めません", tone: "shu" };
   if (state.unsent.length > 0) return { text: `未送信の話：${state.unsent.length}`, tone: "warn" };

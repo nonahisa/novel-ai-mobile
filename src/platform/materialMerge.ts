@@ -273,7 +273,7 @@ const AUTHOR_KEYS: Readonly<Record<string, string>> = {
   aiNotes: "承認したメモ",
   sketchPosition: "見取り図の位置",
   introductionUse: "まとめた紹介を使うか",
-  // 統合 1.39.0 の欄。部品を上げる前から見張る（パソコンで付いた印を、端末の抽出が落とさない）
+  // 統合 1.39.0 の欄（パソコンで付いた印を、端末の抽出が落とさない）
   personalitySummaryUse: "まとめた性格を使うか",
   placement: "略図の置き場",
   group: "まとまり",

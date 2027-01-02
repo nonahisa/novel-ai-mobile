@@ -28,12 +28,19 @@ export const FILE_MAX = 8 * 1024 * 1024;
 
 const keyOf = (word: UserWord) => `${word.reading}\t${word.surface}\t${word.pos}`;
 
-/** `bad` は、語として読めない行の数（空の行と `#` の行は数えない） */
+/** 見出し・注釈の行か。打つ記号そのものの読み（`#` → ＃、`!important` など）で始まる行は語（IME の `user_dict.rs` と同じ決まり） */
+function isComment(line: string): boolean {
+  if (!/^\s*[#!]/.test(line)) return false;
+  const tab = line.indexOf("\t");
+  return tab < 0 || !/^[\x21-\x7e]+$/.test(line.slice(0, tab).trim());
+}
+
+/** `bad` は、語として読めない行の数（空の行と注釈の行は数えない） */
 export function parseWords(text: string): { words: UserWord[]; bad: number } {
   const words = new Map<string, UserWord>();
   let bad = 0;
   for (const line of text.split(/\r\n|\r|\n/)) {
-    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
+    if (line.trim() === "" || isComment(line)) continue;
     const [first = "", surface = "", last = ""] = line.split("\t");
     const [reading, pos] = [first.trim(), last.trim()];
     // 改行は上で分けてあるので、残る制御文字は文字の一覧でないファイルの印

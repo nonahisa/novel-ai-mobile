@@ -15,7 +15,7 @@ import { findWorkRoots, readWorkLayout, scanWorkFolder, type ScannedWork } from 
 import { readZipEntry } from "./workZipRead";
 
 /**
- * **［バックアップ取込］で読んだ物を、「この端末だけ」の新しい作品として置く**（D0404。記録 448章。読む側は `backupImport.ts`）。
+ * **［バックアップ取込］で読んだ物を、「この端末だけ」の新しい作品として置く**（D0404。記録 451章。読む側は `backupImport.ts`）。
  *
  * - **今ある作品には触れない。** 同じ題か同じ名前のフォルダーがあれば「○ 2」として別に足す
  * - 隠しフォルダーに全部を置き、作品として開けることを見てから、名前を替えて出す。途中で失敗したら何も残さない

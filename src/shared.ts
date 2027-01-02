@@ -387,6 +387,8 @@ export { detectJsonFileFormat, formatJsonForFile } from "novel-ai-assistant/src/
 export { describeWrittenAmount } from "novel-ai-assistant/src/core/writingAmountText";
 // ［…］→ 書き出し（2026-11-19 夜 作者の決定「投稿サイト向けの本文を写す」）：本体の「コピー（投稿サイト用）」と同じ変換
 export { convertForPosting, noteCopyMessage } from "novel-ai-assistant/src/core/postingConvert";
+export { longNarouRubyNotice, unescapedKeptNotice } from "novel-ai-assistant/src/core/narouRuby";
+export { PAREN_RUBY_KEPT_FILE, parseParenRubyKeptSet, type ParenRubyKept } from "novel-ai-assistant/src/models/parenRubyKept";
 export { postingCopyTargets, type PostingCopyTarget } from "novel-ai-assistant/src/core/postingCopyTargets";
 export { extractEpisodeParts, postingCopySource } from "novel-ai-assistant/src/core/episodeCopy";
 export { postingPageUrl, revisionPageUrl } from "novel-ai-assistant/src/core/postingSiteUrls";

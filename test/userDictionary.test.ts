@@ -36,6 +36,10 @@ describe("ファイルを読む", () => {
     const read = parseWords("本文の1行。\nかざみ\t\n\t風見\nかぜ\t風邪\t抑制単語\nあ\t\u0001\nかざみ\t風見\t人名\nかざみ\t風見\t人名\nかざみ\t風見\t地名");
     expect(read).toEqual({ words: [word("かざみ", "風見", "人名"), word("かざみ", "風見", "地名")], bad: 5 });
   });
+  it("Rittoku IME 0.14.0 の［エクスポート…］が書く形（`user_dict::to_text`）を読む。`#` や `!` で始まる読みの語も落とさない", () => {
+    const text = "# Setsuna IME user dictionary: reading\tword\tpart of speech\tcomment\nきょう\t今日\t名詞\tメモ\nめーる\ta@example.com\t短縮よみ\n\t嫌な語\t抑制単語\n#\t＃\t記号\n!important\t重要\t短縮よみ\n";
+    expect(parseWords(text)).toEqual({ words: [word("きょう", "今日"), word("めーる", "a@example.com", "短縮よみ"), word("#", "＃", "記号"), word("!important", "重要", "短縮よみ")], bad: 1 });
+  });
   it("UTF-8（印つきも）と UTF-16 を読み、ほかは読まない", () => {
     const text = "かざみ\t風見\t人名";
     const utf16 = new Uint8Array([0xff, 0xfe, ...[...text].flatMap((ch) => [ch.charCodeAt(0) & 255, ch.charCodeAt(0) >> 8])]);

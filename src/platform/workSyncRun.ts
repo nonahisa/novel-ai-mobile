@@ -1,5 +1,5 @@
 import "./bufferShim";
-import { episodeNameOf } from "./paths";
+import { conflictAmount, episodeNameOf } from "./paths";
 import { RENAME_ONE, sameNamesCount, sameNamesText } from "./sameFileNames";
 import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
@@ -137,7 +137,7 @@ export function outcomeText(outcome: SyncOutcome, onSyncScreen = false): string 
     case "held":
       return "GitHub に新しい変更があります。［GitHub から受信］で取り込みます";
     case "conflicts":
-      return `この端末と GitHub の両方で変更された話があります（${outcome.paths.length}話）。選ぶと受信します`;
+      return `この端末と GitHub の両方で変更された内容があります（${conflictAmount(outcome.paths)}）。選ぶと受信します`;
     case "changed_meanwhile":
       return "受信中にファイルが変更されたため、中止しました。もう一度お試しください";
     case "no_remote":

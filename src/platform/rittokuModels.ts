@@ -4,7 +4,7 @@ import type { RittokuBridge } from "./rittoku";
  * **変換のモデルの一覧と取り寄せ**（作者 2026-12-27「使い始めるときに落とす」。設計書 5.8）。
  *
  * - 取り寄せ先は Hugging Face の、作った人の置き場から直に（自分では配らない。作者の 12-24 の答えと同じ形）。版は決まったコミット
- * - 一覧は Rittoku IME v0.12.4 の `installer/部品の一覧.json` と同じ値（読み辞書は、エンジンが読まないので入れない）
+ * - 一覧は Rittoku IME v0.14.0 の `installer/部品の一覧.json` と同じ値（読み辞書は、エンジンが読まないので入れない）
  * - 落とすのも照らすのも端末の側（`RittokuPlugin.java`）。大きさと SHA-256 が合った物だけを置く。途中でやめても、済んだ物は残り、続きからになる
  */
 export interface ModelFile {

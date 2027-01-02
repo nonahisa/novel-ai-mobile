@@ -780,7 +780,7 @@ dependencies = [
 [[package]]
 name = "novel-ime-core"
 version = "0.1.0"
-source = "git+https://github.com/nonahisa/rittoku-ime?rev=695fd5cf#695fd5cfbb1d77568f0d9892415a79619a248a3f"
+source = "git+https://github.com/nonahisa/rittoku-ime?rev=eed05524#eed055246ea778718da7422265f7081a6464566a"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1108,7 +1108,7 @@ dependencies = [
 [[package]]
 name = "setsuna-analyzer"
 version = "0.1.0"
-source = "git+https://github.com/nonahisa/rittoku-ime?rev=695fd5cf#695fd5cfbb1d77568f0d9892415a79619a248a3f"
+source = "git+https://github.com/nonahisa/rittoku-ime?rev=eed05524#eed055246ea778718da7422265f7081a6464566a"
 dependencies = [
  "anyhow",
  "serde",
@@ -1121,7 +1121,7 @@ dependencies = [
 [[package]]
 name = "setsuna-artifact"
 version = "0.4.0"
-source = "git+https://github.com/nonahisa/rittoku-ime?rev=695fd5cf#695fd5cfbb1d77568f0d9892415a79619a248a3f"
+source = "git+https://github.com/nonahisa/rittoku-ime?rev=eed05524#eed055246ea778718da7422265f7081a6464566a"
 dependencies = [
  "anyhow",
  "serde",
@@ -1131,7 +1131,7 @@ dependencies = [
 [[package]]
 name = "setsuna-core"
 version = "0.4.0"
-source = "git+https://github.com/nonahisa/rittoku-ime?rev=695fd5cf#695fd5cfbb1d77568f0d9892415a79619a248a3f"
+source = "git+https://github.com/nonahisa/rittoku-ime?rev=eed05524#eed055246ea778718da7422265f7081a6464566a"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1149,7 +1149,7 @@ dependencies = [
 [[package]]
 name = "setsuna-engine"
 version = "0.4.0"
-source = "git+https://github.com/nonahisa/rittoku-ime?rev=695fd5cf#695fd5cfbb1d77568f0d9892415a79619a248a3f"
+source = "git+https://github.com/nonahisa/rittoku-ime?rev=eed05524#eed055246ea778718da7422265f7081a6464566a"
 dependencies = [
  "anyhow",
  "clap",
@@ -1166,7 +1166,7 @@ dependencies = [
 [[package]]
 name = "setsuna-pipe"
 version = "0.4.0"
-source = "git+https://github.com/nonahisa/rittoku-ime?rev=695fd5cf#695fd5cfbb1d77568f0d9892415a79619a248a3f"
+source = "git+https://github.com/nonahisa/rittoku-ime?rev=eed05524#eed055246ea778718da7422265f7081a6464566a"
 dependencies = [
  "anyhow",
  "windows-sys 0.61.2",
@@ -1447,7 +1447,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vibrato-packed"
 version = "0.5.3"
-source = "git+https://github.com/nonahisa/rittoku-ime?rev=695fd5cf#695fd5cfbb1d77568f0d9892415a79619a248a3f"
+source = "git+https://github.com/nonahisa/rittoku-ime?rev=eed05524#eed055246ea778718da7422265f7081a6464566a"
 dependencies = [
  "bincode",
  "csv-core",

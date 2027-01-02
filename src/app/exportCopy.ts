@@ -1,5 +1,5 @@
-import { convertForPosting, noteCopyMessage, postingCopySource, postingCopyTargets, type PostingCopyTarget, type PostingSiteId } from "../shared";
-import type { MemoMarkers } from "../shared";
+import { convertForPosting, longNarouRubyNotice, noteCopyMessage, postingCopySource, postingCopyTargets, unescapedKeptNotice, type PostingCopyTarget, type PostingSiteId } from "../shared";
+import type { MemoMarkers, ParenRubyKept } from "../shared";
 
 /**
  * **［…］→ 書き出し：投稿サイト向けの本文を写す**（2026-11-19 夜 作者の決定、案1。設計書 4.4「上のバーの［…］：
@@ -30,15 +30,18 @@ export function exportCopy(
   fullText: string,
   selection: { start: number; end: number },
   target: PostingCopyTarget,
-  memoMarkers?: MemoMarkers
+  memoMarkers?: MemoMarkers,
+  keptParens: readonly ParenRubyKept[] = []
 ): ExportResult {
   const caretLine = fullText.slice(0, selection.start).split("\n").length;
   const selectedText = selection.end > selection.start ? fullText.slice(selection.start, selection.end) : undefined;
   const { source, selected } = postingCopySource(fullText, caretLine, selectedText);
-  const converted = convertForPosting(source, target, { trimEdges: !selected, ...(memoMarkers ? { memoMarkers } : {}) });
+  const converted = convertForPosting(source, target, { trimEdges: !selected, keptParens, ...(memoMarkers ? { memoMarkers } : {}) });
   const length = [...converted.text].length;
+  // なろうでルビにならない・避けられない所は、統合と同じ文で言い添える（引継ぎ書 449章）。直し方は作者しか決められない
+  const narou = target.site === "narou" ? [longNarouRubyNotice(converted.text, "narou") ?? "", unescapedKeptNotice(source, keptParens)].filter(Boolean) : [];
   const message = converted.note
     ? noteCopyMessage(converted.note, length)
-    : `${target.label}向けに${selected ? "選んだところを" : ""}コピーしました（${length.toLocaleString("ja-JP")}字）`;
+    : [`${target.label}向けに${selected ? "選んだところを" : ""}コピーしました（${length.toLocaleString("ja-JP")}字）`, ...narou].join("。");
   return { text: converted.text, message };
 }

@@ -7,7 +7,7 @@ import { createLocalWork } from "../src/platform/localWork";
 import { scanWorkFolder } from "../src/platform/workScan";
 import { GitFsFileStore } from "./support/gitFsFileStore";
 
-/** ［バックアップ取込］で読んだ物を、作品として端末に置く（D0404。記録 448章）。中身は全部作り物 */
+/** ［バックアップ取込］で読んだ物を、作品として端末に置く（D0404。記録 451章）。中身は全部作り物 */
 type Files = Record<string, string | Uint8Array>;
 const utf8 = (text: string) => new TextEncoder().encode(text);
 const zip = (files: Files) => zipSync(Object.fromEntries(Object.entries(files).map(([name, value]) => [name, typeof value === "string" ? utf8(value) : value])));

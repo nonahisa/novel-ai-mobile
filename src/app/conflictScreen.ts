@@ -23,9 +23,10 @@ export const CHOICE_LABELS: Readonly<Record<ConflictChoice, string>> = {
 };
 
 /** ［GitHub の内容］の確かめ。GitHub で消した話なら、この端末からも消す */
-export function theirsQuestion(material: Pick<ConflictMaterial, "theirs" | "ours">): { message: string; yes: string } {
-  if (!material.theirs.exists) return { message: "GitHub では、この話が消されています。\nこの端末からも消します", yes: "消す" };
-  if (!material.ours.exists) return { message: "この端末で消した話を、GitHub の内容で戻します", yes: "GitHub の内容" };
+export function theirsQuestion(material: Pick<ConflictMaterial, "path" | "theirs" | "ours">): { message: string; yes: string } {
+  const what = /\.json$/i.test(material.path) ? "資料" : "話";
+  if (!material.theirs.exists) return { message: `GitHub では、この${what}が消されています。\nこの端末からも消します`, yes: "消す" };
+  if (!material.ours.exists) return { message: `この端末で消した${what}を、GitHub の内容で戻します`, yes: "GitHub の内容" };
   return { message: "この端末の内容を GitHub の内容に置き換えます。\nこの端末の内容は消えます", yes: "GitHub の内容" };
 }
 

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<title>設定資料の競合の案</title>
+<!-- 同期で設定資料がぶつかったときの、一覧と選ぶ画面。絵だけで、押せない。中身は作り物 -->
+<link rel="stylesheet" href="../../src/style.css" />
+<link rel="stylesheet" href="../../src/looks.css" />
+<style>
+  :root { color-scheme: light; }
+  body { background: #cfc8ba; padding: 20px; margin: 0; }
+  #all { width: max-content; padding: 4px; }
+  .row { display: flex; gap: 20px; align-items: flex-start; }
+  .row h3 { font-size: 15px; margin: 0 0 6px; color: #2b2620; width: 372px; line-height: 1.5; min-height: 46px; }
+  .dev { width: 372px; height: 700px; position: relative; overflow: hidden; background: var(--paper); border: 1px solid #a79f8f; border-radius: 16px; display: flex; flex-direction: column; }
+  .dev .appbar { position: static; margin: 0; flex: none; }
+  .pg { padding: 14px; display: grid; gap: 14px; align-content: start; flex: 1; }
+  .group { font-size: 13px; color: var(--muted); letter-spacing: .08em; margin: 0 0 6px; }
+  .list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+  .list li { display: flex; gap: 10px; align-items: center; justify-content: space-between; min-height: 50px; padding: 0 12px; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .list li:last-child { border-bottom: 0; }
+  .list small { font-size: 13px; color: var(--muted); margin-left: 8px; }
+  .item h4 { font-size: 15px; margin: 0 0 6px; }
+  .opt { display: grid; grid-template-columns: 24px 1fr; gap: 10px; padding: 11px 12px; background: var(--surface); border: 1px solid var(--line); font-size: 15px; line-height: 1.6; }
+  .opt:first-of-type { border-radius: 12px 12px 0 0; border-bottom: 0; }
+  .opt:last-of-type { border-radius: 0 0 12px 12px; }
+  .opt b { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .opt.plain { grid-template-columns: 1fr; }
+  .pick { width: 22px; height: 22px; border: 2px solid var(--muted); border-radius: 50%; box-sizing: border-box; margin-top: 2px; }
+  .pick.on { border: 7px solid var(--accent); }
+  .foot { flex: none; border-top: 1px solid var(--line); background: var(--surface); padding: 12px 16px; display: grid; gap: 8px; }
+  .foot.two { grid-template-columns: 1fr 1fr; }
+  .wide { min-height: 46px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; }
+  .wide.p { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .wide.off { opacity: .45; }
+</style>
+</head>
+<body><div id="all"><div class="row">
+<div><h3>1　同期の画面（選ぶ物と、選ばなくてよい物を分け、資料は名前で出す）</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">港の灯</span></header><div class="pg">
+  <div><p class="group">競合：2件</p><ul class="list"><li><span>第7話 楽屋</span><span class="flag shu">選んでください</span></li><li><span>ヨネ<small>人物</small></span><span class="flag shu">選んでください</span></li></ul></div>
+  <div><p class="group">自動で合わせる資料：2件</p><ul class="list"><li><span>潮見<small>人物</small></span></li><li><span>岬の灯台<small>場所</small></span></li></ul></div>
+</div></div></div>
+<div><h3>2-A　項目ごとに選ぶ（勧め）<br>違う項目だけが並ぶ。ほかの項目は自動で合わせる</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">ヨネ</span></header><div class="pg">
+  <div class="item"><h4>作者メモ</h4><div class="opt"><span class="pick on"></span><span><b>この端末</b>実は元船乗り。三章で明かす。</span></div><div class="opt"><span class="pick"></span><span><b>GitHub</b>実は元船乗り。五章まで伏せる。</span></div></div>
+  <div class="item"><h4>性別</h4><div class="opt"><span class="pick"></span><span><b>この端末</b>（空欄）</span></div><div class="opt"><span class="pick on"></span><span><b>GitHub</b>女性</span></div></div>
+</div><div class="foot"><button class="wide p">選択した内容で保存</button></div></div></div>
+<div><h3>2-B　資料ごとに選ぶ<br>違う項目だけを見比べ、どちらか一方を丸ごと使う</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">ヨネ</span></header><div class="pg">
+  <div class="item"><h4>作者メモ</h4><div class="opt plain"><span><b>この端末</b>実は元船乗り。三章で明かす。</span></div><div class="opt plain"><span><b>GitHub</b>実は元船乗り。五章まで伏せる。</span></div></div>
+  <div class="item"><h4>性別</h4><div class="opt plain"><span><b>この端末</b>（空欄）</span></div><div class="opt plain"><span><b>GitHub</b>女性</span></div></div>
+</div><div class="foot two"><button class="wide">この端末の内容</button><button class="wide">GitHub の内容</button></div></div></div>
+<div><h3>3　項目に分けられないとき（片方で削除した・同じ名前で別々に作った）。A・B とも同じ</h3><div class="dev"><header class="appbar"><button class="appbar-back">‹</button><span class="appbar-title">ヨネ</span></header><div class="pg">
+  <div class="item"><div class="opt plain"><span><b>この端末</b>人物　ヨネ<br>紹介　灯台を守ってきた老人<br>作者メモ　実は元船乗り</span></div><div class="opt plain"><span><b>GitHub</b>削除されています</span></div></div>
+</div><div class="foot two"><button class="wide">この端末の内容</button><button class="wide">GitHub の内容</button></div></div></div>
+</div></div></body></html>

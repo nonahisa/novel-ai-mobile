@@ -111,7 +111,9 @@ describe("区別できない名前で受信が止まっている", () => {
   });
   test("一覧の札は「競合」と言わない", () => {
     expect(syncFlag({ unsent: [], otherCount: 0 }, "same_names")).toEqual({ text: "受信できません", tone: "shu" });
-    expect(syncFlag({ unsent: [], otherCount: 0 }, 1)?.text).toBe("競合：1話");
+    expect(syncFlag({ unsent: [], otherCount: 0 }, ["本文/第7話.txt"])?.text).toBe("競合：1話");
+    // 設定資料が入っていれば「話」と数えない（引継ぎ書 450章）
+    expect(syncFlag({ unsent: [], otherCount: 0 }, ["本文/第7話.txt", "設定/characters/char_801_ヨネ.json"])?.text).toBe("競合：2件");
     expect(syncFlag("half", "same_names")?.text).toBe("追加の途中で停止");
   });
 });

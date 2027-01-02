@@ -88,7 +88,7 @@ import { mountEditorModeScreen } from "./editorModeScreen";
 import { readWorkWritingDays, statsDayKey, writingSummary } from "../platform/writingStatsRead";
 import { renderWritingStats, todayLineHtml, type WorkWriting } from "./writingStatsView";
 import { lastCommitTime, lastCommitTimeCached } from "../platform/git";
-import { dayLabel, libraryWorkUnsent, revisedEpisodeLabel, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary, type UndecidedCount } from "./workListView";
+import { dayLabel, libraryWorkUnsent, revisedEpisodeLabel, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary, type Undecided } from "./workListView";
 import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { countedState, latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
@@ -2485,7 +2485,7 @@ async function syncStateOf(store: FileStore, root: string): Promise<WorkSyncView
  * 同期の札。押すと同期の画面（G）。作品一覧の作品の行・書庫の見出し・話の一覧の頭に置く。
  * 「同期」の字を添えた大きいボタンにする（2026-12-03 作者「各作品の札を大きくして同期の字を添えてください」。引継ぎ書 247章）
  */
-function flagButtonHtml(state: WorkSyncView, root: string, undecided: UndecidedCount = 0, inCard = false): string {
+function flagButtonHtml(state: WorkSyncView, root: string, undecided: Undecided = [], inCard = false): string {
   const flag = syncFlag(state, undecided);
   if (!flag) return "";
   const inner = `<span class="sync-open-word">同期</span><span class="sync-open-state" data-sync-flag>${escapeHtml(flag.text)}</span>`;
@@ -2509,10 +2509,10 @@ function keepWordDeps(store: FileStore, toast: (text: string) => void, busyRepos
   return { store, toast, busyRepos, undecidedConflicts: (root) => undecidedConflictPaths(store, root), ...(beforeWrite ? { beforeWrite } : {}) };
 }
 
-/** 取ってきた版と競合して、まだ選んでいない話の数（作品一覧・話の一覧の印。読めなければ 0）。名前で受信が止まっていれば `same_names` */
-async function undecidedCountOf(store: FileStore, root: string): Promise<UndecidedCount> {
+/** 取ってきた版と競合して、まだ選んでいない物の道（作品一覧・話の一覧の印。読めなければ空）。名前で受信が止まっていれば `same_names` */
+async function undecidedOf(store: FileStore, root: string): Promise<Undecided> {
   const incoming = await incomingOf(store, root).catch((): IncomingView => ({ conflicts: [] }));
-  return incoming.sameNames ? "same_names" : incoming.conflicts.filter((row) => !row.decision).length;
+  return incoming.sameNames ? "same_names" : incoming.conflicts.filter((row) => !row.decision).map((row) => row.path);
 }
 
 /** 取ってきた版と競合している話と、受信が止まっている名前（端末の置き場のときだけ） */
@@ -3058,10 +3058,10 @@ async function timed<T extends { kind: string }>(label: string, run: () => Promi
 }
 
 /** 札の数え（同じ書庫は1つにまとめる。`sharedCount.ts`）。書いた所は一覧の覚えが知らせる */
-let flagCounts: { store: FileStore; shared: SharedCount<[WorkSyncView, UndecidedCount]> } | undefined;
-function countFlag(store: FileStore, options: ScanOptions, repo: string): Promise<[WorkSyncView, UndecidedCount]> {
+let flagCounts: { store: FileStore; shared: SharedCount<[WorkSyncView, Undecided]> } | undefined;
+function countFlag(store: FileStore, options: ScanOptions, repo: string): Promise<[WorkSyncView, Undecided]> {
   workListOf(store, options); // 書いた所の知らせを受け始める
-  if (flagCounts?.store !== store) flagCounts = { store, shared: createSharedCount((root) => Promise.all([syncStateOf(store, root), undecidedCountOf(store, root)])) };
+  if (flagCounts?.store !== store) flagCounts = { store, shared: createSharedCount((root) => Promise.all([syncStateOf(store, root), undecidedOf(store, root)])) };
   return flagCounts.shared.count(repo);
 }
 
@@ -3158,7 +3158,7 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, options: ScanOp
       const counting = performance.now();
       const [state, undecided] = await countFlag(store, options, library);
       worksTiming(
-        `作品一覧：書庫の札を数える ${Math.round(performance.now() - counting)}ms（${typeof state === "string" ? "数えられない" : state ? `送っていない話 ${state.unsent.length}・ほかの変更 ${state.otherCount}` : "git で持っていない"}・競合 ${undecided}）`
+        `作品一覧：書庫の札を数える ${Math.round(performance.now() - counting)}ms（${typeof state === "string" ? "数えられない" : state ? `送っていない話 ${state.unsent.length}・ほかの変更 ${state.otherCount}` : "git で持っていない"}・競合 ${typeof undecided === "string" ? undecided : undecided.length}）`
       );
       if (!stillHere()) return;
       const head = section.querySelector<HTMLElement>(".library-head")!;

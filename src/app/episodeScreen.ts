@@ -1278,6 +1278,8 @@ export function mountEpisodeScreen(
       if (pane !== target || !options.stillHere()) return;
       target.setDictionary?.(entries);
       void workUidOf(store, root).then(async (work) => {
+        // 番号を調べるあいだに別の作品へ移っていたら渡さない（前の作品の語で変換し、学習も前の作品へ入る。引継ぎ書 450章）
+        if (pane !== target || !options.stillHere()) return;
         await keyboardConversion().setWork(work, entries);
         if (!options.learning || (await keyboardConversion().open()) !== "ready") return;
         const text = target.value();

@@ -89,7 +89,7 @@ export async function refreshWorks(deps: RefreshDeps): Promise<RefreshResult> {
       failures.push({ root, text: outcome.kind === "no_remote" ? "この作品の GitHub のリポジトリが見つかりません" : "受信中にファイルが変更されたため、中止しました", kind: outcome.kind });
     }
   }
-  if (conflicts > 0) return { message: "この端末と GitHub の両方で変更された話があります。作品の一覧の「競合」を押して選んでください", failures };
+  if (conflicts > 0) return { message: "この端末と GitHub の両方で変更された内容があります。作品の一覧の「競合」を押して選んでください", failures };
   if (failures.length > 0 && fetched === 0) {
     if (offline === failures.length) return { message: "通信できないため、更新していません", failures };
     const reasons = [...new Set(failures.map((failure) => failure.text))];

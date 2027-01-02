@@ -108,7 +108,7 @@ describe("syncAllWorks", () => {
     );
     const result = await syncAllWorks(d);
     expect(d.asked).toEqual(["受信:灯台守", "受信:雨の駅", "送信:雨の駅"]);
-    expect(result.message).toBe("1作品を送信しました。この端末と GitHub の両方で変更された話がある作品は、送信していません（1作品）。作品の一覧の「競合」を押して選んでください");
+    expect(result.message).toBe("1作品を送信しました。この端末と GitHub の両方で変更された内容がある作品は、送信していません（1作品）。作品の一覧の「競合」を押して選んでください");
   });
 
   it("受信できなかった作品は送らない。通信できなければ「前のまま」", async () => {

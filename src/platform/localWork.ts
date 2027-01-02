@@ -46,22 +46,32 @@ export async function createLocalWork(input: { backend: GitFsBackend; store: Fil
   const { backend, store } = input;
   const base = input.base ?? "";
   if (await backend.stat(`${base}/${root}`)) return { kind: "local_exists" };
+  await makeWork({ backend, base, root }, (making) => scaffoldNewWork(store, making, title, input.now));
+  return { kind: "created", root };
+}
+
+/**
+ * 隠しフォルダーで形を作り終えてから、名前を替えて出す（途中で止まって、欠けた作品が残らないように）。`root` が無いことは、呼ぶ側が見ておく。
+ * `fill` には、隠しフォルダーの名前（置き場の根から）を渡す
+ */
+export async function makeWork(place: { backend: GitFsBackend; base?: string; root: string }, fill: (making: string) => Promise<void>): Promise<void> {
+  const { backend, root } = place;
+  const base = place.base ?? "";
   if (!backend.renameDirectory) throw new Error("名前を変えられない保存先です");
-  // 隠しフォルダーで形を作り終えてから、名前を替えて出す（途中で止まって、話の無い作品が残らないように）
   const making = `${MAKING_PREFIX}${crypto.randomUUID()}`;
   makingNow.add(making);
   try {
-    // 前に止まった作りかけは、空の形だけなので片づける（いま作っている物には触らない）
+    // 前に止まった作りかけは、空の形か、バックアップから写した途中の物だけなので片づける（いま作っている物には触らない）
     for (const left of await backend.readdir(base || "/").catch(() => [] as string[])) {
       if (left.startsWith(MAKING_PREFIX) && !makingNow.has(left)) await removeTree(backend, `${base}/${left}`).catch(() => undefined);
     }
-    await scaffoldNewWork(store, making, title, input.now);
+    await fill(making);
+    if (await backend.stat(`${base}/${root}`)) throw new Error("同じ名前のフォルダーが、途中でできました");
     await backend.renameDirectory(`${base}/${making}`, `${base}/${root}`);
   } finally {
     await removeTree(backend, `${base}/${making}`).catch(() => undefined);
     makingNow.delete(making);
   }
-  return { kind: "created", root };
 }
 
 /** 作りかけの作品の名前の頭（`.` で始まるので、作品の一覧にも同期にも出ない） */

@@ -139,6 +139,7 @@ async function foldersOf(zip: WorkZip): Promise<{ manuscript: string; settings: 
     }
     // 入れても、作品の一覧で開けない
     if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+    if ([value.manuscriptDir, value.settingsDir].some((one) => typeof one === "string" && (/^\s*([\\/]|[A-Za-z]:)/.test(one) || one.split(/[\\/]/).some((part) => part.trim() === "..")))) return undefined;
   }
   const named = (one: unknown, usual: string) => (typeof one === "string" && one.trim() ? one.trim().replace(/\/+$/, "").normalize("NFC") : usual);
   return { manuscript: named(value.manuscriptDir, "本文"), settings: named(value.settingsDir, "設定") };

@@ -100,6 +100,7 @@ test.each<[string, Uint8Array, string, string]>([
   ["どのサイトか分からない文章の束", zip({ "第1話.txt": "あ", "第2話.txt": "い" }), "原稿.zip", "unknownSite"],
   ["大文字と小文字だけが違う名前が2つ", zip(inFolder({ ...WORK, "設定/Plot.md": "x" })), "a.zip", "sameNames"],
   ["作品の設定が破損", zip(inFolder({ ...WORK, ".aiwriter/config.json": "{" })), "a.zip", "brokenSettings"],
+  ["作品の外を指す設定", zip(inFolder({ ...WORK, ".aiwriter/config.json": JSON.stringify({ manuscriptDir: "../外" }) })), "a.zip", "brokenSettings"],
   ["作品が2つ", zip({ ...inFolder(WORK), ...inFolder(WORK, "山の道") }), "a.zip", "workFolder"],
   ["書庫の中の作品", zip(inFolder(inFolder(WORK), "書庫")), "a.zip", "workFolder"],
   ["リポジトリ", zip({ "a/.git/config": "x", "a/README.md": "x" }), "a.zip", "workFolder"],

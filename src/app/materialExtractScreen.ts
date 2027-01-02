@@ -7,7 +7,7 @@ import { createExtractAnswerStore } from "../platform/extractAnswers";
 import { noteFailure } from "../platform/failureLog";
 import type { FileStore } from "../platform/fileStore";
 import type { EnrichKind } from "../platform/materialEnrich";
-import { estimateExtract, prepareExtract, runExtract, type ExtractMaterial, type ExtractOutcome } from "../platform/materialExtract";
+import { UNREADABLE_ANSWER, estimateExtract, prepareExtract, runExtract, type ExtractMaterial, type ExtractOutcome } from "../platform/materialExtract";
 import { newRecordId, writeExtraction, type ExtractProposal } from "../platform/materialMerge";
 import { toStorePath } from "../platform/paths";
 import type { SecretVault } from "../platform/secretVault";
@@ -102,7 +102,11 @@ function cardHtml(proposal: ExtractProposal, chosen: ReadonlySet<string>): strin
     (proposal.isMob ? `<span class="extract-tag">モブ</span>` : "") +
     (proposal.byAuthor ? `<span class="extract-tag author">作者</span>` : "") +
     (waiting ? `<span class="extract-tag">パソコンで承認待ち</span>` : "");
-  const fields = proposal.blocked ? (waiting ? "" : `<p class="extract-field">${escapeHtml(proposal.blocked)}</p>`) : proposal.changes.map((change) => fieldHtml(change, proposal)).join("");
+  const fields = proposal.blocked ? (waiting ? "" : `<p class="extract-field">${escapeHtml(proposal.blocked)}</p>`) : proposal.changes
+        // 新しい資料の名前は、見出しに出ている
+        .filter((change) => !(proposal.status === "new" && change.label === "名前"))
+        .map((change) => fieldHtml(change, proposal))
+        .join("");
   return (
     `<li><label class="extract-card${proposal.blocked ? " blocked" : ""}"><input type="checkbox" data-pick="${escapeHtml(proposal.key)}"${chosen.has(proposal.key) ? " checked" : ""}${proposal.blocked ? " disabled" : ""} />` +
     `<div><p class="extract-name">${escapeHtml(proposal.name)}${tags}</p>${fields}</div></label></li>`
@@ -132,7 +136,10 @@ function cardsHtml(proposals: readonly ExtractProposal[], chosen: ReadonlySet<st
 function missedHtml(outcome: ExtractOutcome): string {
   const reasons = new Map<string, string[]>();
   for (const { label, reason } of outcome.failures) reasons.set(reason, [...(reasons.get(reason) ?? []), label]);
-  const lines = [...reasons].map(([reason, labels]) => `${labels.join("・")}は、読み取れませんでした（${reason.replace(/。$/, "")}）。`);
+  const lines = [...reasons].map(([reason, labels]) => {
+    const text = reason.replace(/。$/, "");
+    return `${labels.join("・")}は、${text === UNREADABLE_ANSWER ? text : `読み取れませんでした（${text}）`}。`;
+  });
   if (outcome.unsent.length > 0) lines.push(`${outcome.unsent.length > 3 ? `${outcome.unsent[0]}〜${outcome.unsent[outcome.unsent.length - 1]}` : outcome.unsent.join("・")}は、まだ実行していません。`);
   if (lines.length === 0) return "";
   const labels = [...outcome.failures.map((failure) => failure.label), ...outcome.unsent];

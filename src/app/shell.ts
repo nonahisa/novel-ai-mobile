@@ -31,7 +31,7 @@ import {
   type TermInput,
 } from "./termHighlight";
 import { localPendingStore, readPending, type PendingStore } from "../platform/githubPending";
-import { TABS, TRIAL_ITEMS, buildActionList, hiddenActions, searchActions, type PlannedTab, type ScreenId } from "./menuPlan";
+import { TABS, TRIAL_ITEMS, allActions, hiddenActions, searchActions, type PlannedTab, type ScreenId } from "./menuPlan";
 import { revealInBox } from "./fitToVisible";
 import { NOT_BUILT_MESSAGE, escapeHtml, itemButton, renderActionRows, renderAppBar, renderTab, renderTabBar } from "./menuScreen";
 import {
@@ -111,6 +111,7 @@ import { toastTime } from "./toastTime";
 import { checkLocations, locationCheckText } from "../platform/locationCheck";
 import { MASS_DELETE_KEEP, MASS_DELETE_RESTORE, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
 import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
+import { usesOwnKeyboard } from "./kanaKeys";
 import { mountMaterialExtract } from "./materialExtractScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
 import { mountMaterialEdit } from "./materialEditScreen";
@@ -427,7 +428,7 @@ export function parseRoute(hash: string): Route {
 }
 
 const GITHUB_START_HASH = "#/github/import";
-const SCREEN_HASH = { works: "#/works", tategaki: "#/tategaki", check: "#/check", allActions: "#/all", github: "#/github", import: "#/import", display: "#/display", licenses: "#/licenses", stats: "#/stats", materials: "#/materials", ai: "#/ai", drafts: "#/drafts", proposals: "#/proposals", update: "#/update", issueReport: "#/issueReport", aloud: "#/aloud", editorMode: "#/editorMode" } as const satisfies Record<ScreenId, string>;
+const SCREEN_HASH = { works: "#/works", tategaki: "#/tategaki", check: "#/check", allActions: "#/all", github: "#/github", import: "#/import", display: "#/display", licenses: "#/licenses", stats: "#/stats", materials: "#/materials", ai: "#/ai", drafts: "#/drafts", proposals: "#/proposals", update: "#/update", issueReport: "#/issueReport", aloud: "#/aloud", editorMode: "#/editorMode", userDictionary: "#/userDictionary" } as const satisfies Record<ScreenId, string>;
 // ↑ 画面を足したら、ここにも足す（足し忘れると型の検査が止める。押しても行き先が無く、作品一覧に戻っていた）
 
 /**
@@ -1366,7 +1367,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         mountOrphanDrafts(screen, store, stillHere, toast);
         return;
       case "userDictionary":
-        if (parseRoute(previousHash).kind === "episode") dictionaryReturn = previousHash;
+        if (["episode", "all"].includes(parseRoute(previousHash).kind)) dictionaryReturn = previousHash;
         lastTabHash = dictionaryReturn;
         screen.innerHTML = `${renderAppBar("ユーザー辞書", { back: true })}<div id="dictionarySlot" aria-busy="true"></div>`;
         mountUserDictionary(screen.querySelector<HTMLElement>("#dictionarySlot")!, stillHere);
@@ -4361,7 +4362,8 @@ function wireProposals(screen: HTMLElement, store: FileStore, toast: (text: stri
 /* ---------- すべての機能 ---------- */
 
 function mountAllActions(screen: HTMLElement): void {
-  const list = buildActionList();
+  // ユーザー辞書は、アプリのキーボードを使う設定の端末だけ（端末のキーボードで打つ人が登録しても、候補に出ない）
+  const list = allActions({ ownKeyboard: usesOwnKeyboard(globalThis.localStorage), editorMode: readEditorMode(globalThis.localStorage) });
   const hidden = hiddenActions();
   screen.innerHTML = `
     ${renderAppBar("すべての機能", { back: true })}

@@ -14,7 +14,7 @@ import { ACTION_TREE, COMMUNITY_DISCORD_URL, isItemVisibleInRuntime, type Action
 
 /** 開ける画面 */
 /** `proposals` は［提案］のタブ（頭に、最後に開いた話の誤字脱字の入口がある） */
-export type ScreenId = "works" | "tategaki" | "check" | "allActions" | "github" | "import" | "display" | "licenses" | "ai" | "drafts" | "proposals" | "stats" | "update" | "materials" | "issueReport" | "aloud" | "editorMode";
+export type ScreenId = "works" | "tategaki" | "check" | "allActions" | "github" | "import" | "display" | "licenses" | "ai" | "drafts" | "proposals" | "stats" | "update" | "materials" | "issueReport" | "aloud" | "editorMode" | "userDictionary";
 
 /**
  * 外の決まった URL を端末のブラウザで開く項目（画面を持たない）。開く先は ここの1つずつだけで、作品や原稿は送らない。
@@ -162,7 +162,8 @@ export const TABS: readonly PlannedTab[] = [
           { label: "表示", built: "display" },
           // 2026-11-29 作者の答え「［ほか］→［設定］に置く」：読み上げの速さと声（`aloudSettings.ts`）
           { label: "読み上げ", built: "aloud" },
-          { label: "書きかけの控え", built: "drafts" },
+          // 2027-01-02 作者の答え D0388「保存していない書きかけ」（前は「書きかけの控え」）
+          { label: "保存していない書きかけ", built: "drafts" },
           // 2026-12-06 作者の答え「案1：［ほか］→［設定］。端末ごと」：編集者モード（設計書 13.2。名前は名詞の形の決まりで「編集者モード」）
           { label: "編集者モード", built: "editorMode" },
           { label: "更新", built: "update" },
@@ -367,6 +368,42 @@ export function buildActionList(tree: readonly ActionGroup[] = ACTION_TREE): Act
         push(entry, group.label);
       }
     }
+  }
+  return out;
+}
+
+const mobile = (label: string, group: string, detail: string, place: string, built: ScreenId = "works"): ActionEntry => ({ label, group, detail, usesAI: false, place, built });
+
+/**
+ * **モバイル版にだけある画面と押し所**（2027-01-02 作者の答え D0387「AとBの両方を足す」）。統合のメニューの写しには載らないので、
+ * 探しても見つからなかった。長押しや［…］から使う物は、作品の一覧を開いて場所を知らせる（`works`。「作品名変更」などと同じ）
+ */
+export const MOBILE_ACTIONS: readonly ActionEntry[] = [
+  mobile("ユーザー辞書", "環境設定", "登録した語を、変換の候補に表示します。パソコンの Rittoku IME の辞書を、ファイルから追加できます キーボード 漢字変換", "キーボードの［形］→ ユーザー辞書", "userDictionary"),
+  mobile("GitHub と同期", "環境設定", "GitHub のサインインと、サインアウト", "［ほか］→ 設定", "github"),
+  mobile("表示", "環境設定", "本文の書体と、変換中の線の位置", "［ほか］→ 設定", "display"),
+  mobile("読み上げ", "環境設定", "読み上げの速さと声", "［ほか］→ 設定", "aloud"),
+  mobile("保存していない書きかけ", "環境設定", "保存されなかった書きかけの確認と削除", "［ほか］→ 設定", "drafts"),
+  mobile("編集者モード", "環境設定", "編集者として、作品の校閲と提案を行います", "［ほか］→ 設定", "editorMode"),
+  mobile("更新", "環境設定", "新しいバージョンの確認とインストール", "［ほか］→ 設定", "update"),
+  mobile("ライセンス", "ヘルプ", "使用している書体と変換エンジンのライセンス", "［ほか］→ ヘルプ", "licenses"),
+  mobile("登録の解除", "作品管理", "この端末から作品を外します。GitHub のリポジトリは削除しません", "作品を長押し → 登録の解除"),
+  // 「作品名変更」と並ぶので、一覧でだけ（話）を付ける
+  mobile("名前の変更（話）", "作品執筆", "話の名前とファイル名の変更", "話を長押し → 名前の変更"),
+  mobile("新しい話", "作品執筆", "話の追加", "話を開いて［…］→ 新しい話"),
+  mobile("章の追加", "作品執筆", "章の見出しの追加", "話を開いて［…］→ 章の追加"),
+  mobile("メモ", "作品執筆", "本文の中に残すメモ", "話を開いて［…］→ メモ"),
+  mobile("書き出し", "投稿脱稿", "話の本文のコピーと共有", "話を開いて［…］→ 書き出し"),
+  mobile("投稿の印", "投稿脱稿", "投稿済みと未投稿の記録", "話を開いて［…］→ 投稿の印"),
+];
+
+/** 「すべての機能」に並べる全部。モバイル版だけの物は、同じ分類の終わりに入れる。ユーザー辞書はアプリのキーボードを使う端末だけ、メモは編集者モードだけ（作者の作品の［…］には無い） */
+export function allActions({ ownKeyboard, editorMode }: { ownKeyboard: boolean; editorMode: boolean }): ActionEntry[] {
+  const out = buildActionList();
+  for (const entry of MOBILE_ACTIONS) {
+    if ((entry.built === "userDictionary" && !ownKeyboard) || (entry.label === "メモ" && !editorMode)) continue;
+    const last = out.map((item) => item.group).lastIndexOf(entry.group);
+    out.splice(last < 0 ? out.length : last + 1, 0, entry);
   }
   return out;
 }

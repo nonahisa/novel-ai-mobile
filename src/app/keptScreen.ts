@@ -28,12 +28,15 @@ export function keptWhen({ when, nth }: KeptFile, now = new Date()): string {
 }
 
 /** 一覧。無ければ空 */
+/** 見出しの下の説明（2027-01-02 作者の答え D0389） */
+export const KEPT_NOTE = "この端末と GitHub で内容が違ったときに、もう片方を残したものです。押すと、いまの話との違いを確認できます。";
+
 export function renderKeptList(root: string, kept: readonly KeptFile[], now = new Date()): string {
   if (kept.length === 0) return "";
   const rows = kept
     .map((one) => `<button class="ep" data-kept="${escapeHtml(one.path)}" data-root="${escapeHtml(root)}"><span class="no"></span><span class="name">${escapeHtml(episodeNameOf(one.of))}</span><span class="chars">${escapeHtml(keptWhen(one, now))}</span></button>`)
     .join("");
-  return `<div class="ep-list kept-list"><h2 class="chap">${KEPT_LABEL}：${kept.length}</h2>${rows}</div>`;
+  return `<div class="ep-list kept-list"><h2 class="chap">${KEPT_LABEL}：${kept.length}</h2><p class="kept-note">${KEPT_NOTE}</p>${rows}</div>`;
 }
 
 export type KeptSide = "current" | "kept";

@@ -8,6 +8,13 @@ import { parseRoute, syncHash } from "../src/app/shell";
 const visibleText = (html: string) => html.replace(/<[^>]+>/g, "");
 
 describe("同期の画面", () => {
+  test("別に残した内容を残した・消した分は、ほかの変更と分けて数える（D0389）", () => {
+    const shown = (kept: { added: number; removed: number }, otherCount: number) => visibleText(renderSyncScreen("灯台守_確認用", { unsent: [], otherCount, kept }, "ready"));
+    expect(shown({ added: 1, removed: 0 }, 1)).toContain("別に残した内容の追加：1");
+    expect(shown({ added: 1, removed: 0 }, 1)).not.toContain("ほかの変更");
+    expect(shown({ added: 0, removed: 2 }, 3)).toMatch(/別に残した内容の削除：2.*ほかの変更：1/);
+  });
+
   test("送っていない話は開ける・消した話は押せない", () => {
     const html = renderSyncScreen("灯台守_確認用", {
       unsent: [

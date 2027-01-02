@@ -3,6 +3,7 @@ import "./bufferShim";
 import { gitCache } from "./gitCache";
 import git from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
+import { isKeptPath } from "./keptFiles";
 import { collectChanges } from "./workPush";
 import { readTouched } from "./touchedPaths";
 import { isBaselineOnlyStatsChange, isStatsFilePath } from "./writingStatsRecord";
@@ -60,6 +61,8 @@ export interface WorkSyncState {
   unsent: UnsentFile[];
   /** 原稿のほかの、送っていない変更の数（設定・章立てなど） */
   otherCount: number;
+  /** そのうち、別に残した内容（`keptFiles.ts`）を残した数・消した数。無ければ省く（2027-01-02 D0389） */
+  kept?: { added: number; removed: number };
 }
 
 /** 作品のリポジトリと、その中の作品のフォルダー（`base` は git の置き場の根。端末では空） */
@@ -181,6 +184,7 @@ export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<
   const repoName = dir.slice(base.length + 1);
   const unsent: UnsentFile[] = [];
   let otherCount = 0;
+  const kept = { added: 0, removed: 0 };
   // 同じファイルになる2つの名前（`sameFileNames.ts`）は、端末では1つの話なので、1回だけ数える
   const key = changes.length > 0 ? await nameKeyOf(fs, dir) : undefined;
   const counted = new Set<string>();
@@ -200,6 +204,7 @@ export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<
     if (!(await isStory(change.path, "deleted" in change && change.deleted))) {
       if (!("deleted" in change && change.deleted) && (await isBaselineOnlyChange(fs, dir, change.path))) continue;
       otherCount += 1;
+      if (isKeptPath(change.path)) kept["deleted" in change && change.deleted ? "removed" : "added"] += 1;
       continue;
     }
     // 話の一覧の名前（1字の形）と合わせる
@@ -216,7 +221,7 @@ export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<
     }
     unsent.push({ path, deleted: false, ...(mtimeMs !== undefined ? { mtimeMs } : {}) });
   }
-  return { unsent, otherCount };
+  return { unsent, otherCount, ...(kept.added + kept.removed > 0 ? { kept } : {}) };
 }
 
 /**

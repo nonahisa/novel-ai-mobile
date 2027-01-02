@@ -226,7 +226,7 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
     return { ok: false, message: "話を読み込めないため、名前を変えませんでした" };
   }
   if (containsConflictMarkers(body.text) || input.undecidedConflicts?.includes(path)) return { ok: false, message: "競合が残っている話の名前は変えません" };
-  if ((await Promise.all(journalPathsFor(path).map((file) => exists(store, file)))).some(Boolean)) return { ok: false, message: "この話に書きかけの控えがあります。先に話を開いて、保存するか捨ててから、名前を変えてください" };
+  if ((await Promise.all(journalPathsFor(path).map((file) => exists(store, file)))).some(Boolean)) return { ok: false, message: "この話に、保存していない書きかけがあります。先に話を開いて、保存するか捨ててから、名前を変えてください" };
   let layout;
   let work;
   try {

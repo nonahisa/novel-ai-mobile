@@ -125,7 +125,7 @@ describe("名前を変えて台帳を付け替える", () => {
     const drafted = work({ [journalPathFor(EP)]: "#novelai-draft\n書きかけ" });
     const outcome = await renameEpisodeWithLedgers({ store: drafted, root: ROOT, path: EP, rename: { subtitle: "灯台の朝" } });
     expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.message).toContain("書きかけの控え");
+    if (!outcome.ok) expect(outcome.message).toContain("この話に、保存していない書きかけがあります");
 
     const locked = work({ [`${ROOT}/.aiwriter/locks/locks.jsonl`]: `${JSON.stringify({ kind: "acquire", file: "本文/第5話.txt", holder: "編集部", holderKind: "editor", time: new Date().toISOString(), note: "校閲中" })}\n` });
     const lockedOutcome = await renameEpisodeWithLedgers({ store: locked, root: ROOT, path: EP, rename: { subtitle: "灯台の朝" } });

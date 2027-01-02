@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest";
 import { ACTION_TREE } from "../src/shared";
 import {
   ACTION_PLACES,
+  MOBILE_ACTIONS,
+  allActions,
   BUILT_ACTIONS,
   LINK_ACTIONS,
   HIDDEN_ON_MOBILE,
@@ -20,7 +22,7 @@ import { parseRoute } from "../src/app/shell";
  * 作ってある項目だけが画面を開き、ほかは灰色で「まだ作っていません」と出ることを見張る。
  */
 
-const SCREENS: readonly ScreenId[] = ["tategaki", "check", "allActions", "github", "import", "display", "licenses", "ai", "drafts", "proposals", "stats", "update", "materials", "issueReport", "aloud", "editorMode"];
+const SCREENS: readonly ScreenId[] = ["tategaki", "check", "allActions", "github", "import", "display", "licenses", "ai", "drafts", "proposals", "stats", "update", "materials", "issueReport", "aloud", "editorMode", "userDictionary"];
 
 /** 本体の木の操作の名前を全部 */
 function bodyLabels(): Set<string> {
@@ -41,7 +43,7 @@ describe("下のタブ（4.3）", () => {
   test("作ってある項目は、知っている画面だけを開く", () => {
     const built = TABS.flatMap((t) => t.sections.flatMap((s) => s.items)).filter((i) => i.built);
     for (const item of built) expect(SCREENS).toContain(item.built);
-    expect(built.map((i) => i.label)).toEqual(["すべての機能", "設定資料", "執筆統計", "AI", "GitHub と同期", "表示", "読み上げ", "書きかけの控え", "編集者モード", "更新", "バージョン確認", "ライセンス", "障害報告用の記録"]);
+    expect(built.map((i) => i.label)).toEqual(["すべての機能", "設定資料", "執筆統計", "AI", "GitHub と同期", "表示", "読み上げ", "保存していない書きかけ", "編集者モード", "更新", "バージョン確認", "ライセンス", "障害報告用の記録"]);
   });
 
   test("試しの画面はタブに置かず、すべての機能のいちばん下にだけ置く（2026-11-18 作者「テスト用のものでなくてもいい」）", () => {
@@ -129,6 +131,23 @@ describe("すべての機能（4.4.1 の3段目）", () => {
     const html = renderActionRows(list);
     expect(html.match(/data-guide=/g)).toHaveLength(Object.values(BUILT_ACTIONS).filter((screen) => screen === "works").length);
     expect(html).toContain('data-guide="作品を長押し → 題の変更"');
+  });
+
+  test("モバイル版にだけある画面と押し所も載る（D0387）。同じ分類の中に並び、ユーザー辞書はアプリのキーボードを使う端末だけ", () => {
+    const all = allActions({ ownKeyboard: true, editorMode: true });
+    expect(all).toHaveLength(list.length + 15);
+    for (const entry of MOBILE_ACTIONS) expect(SCREENS.concat("works"), entry.label).toContain(entry.built);
+    // 分類の見出しが2度出ない
+    const heads = [...renderActionRows(all).matchAll(/<h2 class="menu-group">([^<]+)<\/h2>/g)].map((match) => match[1]);
+    expect(new Set(heads).size).toBe(heads.length);
+    // 名前が、統合の写しの行と重ならない
+    expect(new Set(all.map((entry) => entry.label)).size).toBe(all.length);
+    for (const word of ["辞書", "キーボード"]) expect(searchActions(all, word).map((entry) => entry.label)).toContain("ユーザー辞書");
+    const plain = allActions({ ownKeyboard: false, editorMode: false }).map((entry) => entry.label);
+    expect(plain).toHaveLength(list.length + 13);
+    expect(plain).not.toContain("ユーザー辞書");
+    expect(plain).not.toContain("メモ");
+    expect(renderActionRows(all)).toContain('data-guide="話を長押し → 名前の変更"');
   });
 
   test("検索：2〜3文字で絞れる・空白で区切ると全部を含む行・全角英数字も当たる", () => {

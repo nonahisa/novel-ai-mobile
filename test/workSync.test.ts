@@ -69,6 +69,15 @@ describe("作品の同期の状態", () => {
     expect(latestUnsentTime({ unsent: [], otherCount: 0 })).toBeUndefined();
   });
 
+  test("別に残した内容は、残した数と消した数を分けて添える。話には数えない（D0389）", async () => {
+    const side = (time: string) => `本文/第1話.conflict-2027-01-02-${time}.txt`;
+    const fs = await repo("灯台守_確認用", { "本文/第1話.txt": "一\n", [side("0900")]: "前に残した\n", "設定/characters.json": "{}\n" });
+    await write(fs, `灯台守_確認用/${side("1424")}`, "残した\n");
+    await fs.promises.unlink(`${BASE}/灯台守_確認用/${side("0900")}`);
+    await write(fs, "灯台守_確認用/設定/characters.json", "{\"a\":1}\n");
+    expect(await readWorkSync(fs, "灯台守_確認用", BASE)).toEqual({ unsent: [], otherCount: 3, kept: { added: 1, removed: 1 } });
+  });
+
   test("書き戻しの退避（.gitignore で外していなくても）は数えない", async () => {
     const fs = await repo("灯台守_確認用", { "本文/第1話.txt": "一\n" });
     await write(fs, "灯台守_確認用/本文/.novelai-recovery/a.bak", "前の本文\n");

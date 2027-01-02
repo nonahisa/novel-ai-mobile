@@ -136,7 +136,7 @@ describe("登録から外す", () => {
     const store = storeOf();
     const readFile = store.readFile.bind(store);
     store.readFile = async (path) => (path.startsWith(".novelai-drafts/") ? Promise.reject(new Error("読み込めない（作り物）")) : readFile(path));
-    expect(await checkRemovable(store, fs, ROOT, "/works")).toEqual({ ok: false, reason: "書きかけの控えを読み込めない話があるため外せません。もう一度お試しください" });
+    expect(await checkRemovable(store, fs, ROOT, "/works")).toEqual({ ok: false, reason: "保存していない書きかけを読み込めない話があるため外せません。もう一度お試しください" });
   });
   test("送っていない話があれば外さない", async () => {
     const { fs } = await gitWork(ROOT, files);

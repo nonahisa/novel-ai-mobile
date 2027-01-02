@@ -63,6 +63,46 @@ export function episodeNameOf(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1).replace(/\.(txt|md)$/i, "");
 }
 
+/** 1件1ファイルの設定資料なら、その種類の名前（人物・場所など） */
+export function materialKindOf(path: string): string | undefined {
+  const parts = path.split("/");
+  return /\.json$/i.test(path) ? MATERIAL_KINDS[parts.at(-2) ?? ""] : undefined;
+}
+const MATERIAL_KINDS: Readonly<Record<string, string>> = { characters: "人物", abilities: "能力", organizations: "組織", locations: "場所", world: "世界観", foreshadows: "伏線" };
+
+/** 設定資料の中に書いてある名前（伏線は短い名） */
+export function recordName(text: string): string | undefined {
+  try {
+    const { name, label } = JSON.parse(text) as { name?: unknown; label?: unknown };
+    return [name, label].find((one): one is string => typeof one === "string" && one.trim() !== "");
+  } catch {
+    return undefined;
+  }
+}
+
+/** ほかの記録・設定の呼び名（英字のファイルの名前を画面に出さない） */
+const FILE_LABELS: Readonly<Record<string, string>> = {
+  "config.json": "作品の設定",
+  "keep_words.json": "指摘対象外の語",
+  "iji_dokun_choices.json": "異字同訓の選択",
+  "notation_choices.json": "表記の選択",
+  "paren_ruby_kept.json": "丸括弧ルビの選択",
+  "allowed_fact_contradictions.json": "意図的な食い違い",
+  "custom_fields.json": "追加した項目の種類",
+  "timeline.json": "年表",
+  "chapter_synopses.json": "各話あらすじ",
+  "proposals.jsonl": "提案の記録",
+  "locks.jsonl": "校閲中の話の記録",
+};
+
+/** 競合の行に出す名前と種類。`name` は資料の中に書いてある名前（無ければファイルの名前から） */
+export function conflictNameOf(path: string, name?: string): { name: string; kind?: string } {
+  const file = path.slice(path.lastIndexOf("/") + 1);
+  const kind = materialKindOf(path);
+  if (kind) return { name: name ?? (file.replace(/\.json$/i, "").replace(/^[a-z]+_\d+_?/, "") || kind), kind };
+  return { name: FILE_LABELS[file] ?? episodeNameOf(path).replace(/\.jsonl?$/i, "") };
+}
+
 /** 競合の数の言い方。設定資料（`.json`）は「話」と数えない（引継ぎ書 450章） */
 export function conflictAmount(paths: readonly string[]): string {
   return `${paths.length}${paths.some((path) => /\.json$/i.test(path)) ? "件" : "話"}`;

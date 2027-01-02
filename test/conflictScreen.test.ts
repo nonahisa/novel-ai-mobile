@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { applyFailureText, renderConflictView, theirsQuestion } from "../src/app/conflictScreen";
+import { applyFailureText, firstPicks, readableLines, renderConflictView, renderFieldsView, renderRecordView, theirsQuestion } from "../src/app/conflictScreen";
 import { renderSyncScreen } from "../src/app/syncScreen";
 import { conflictHash, parseRoute } from "../src/app/shell";
 import type { ConflictMaterial } from "../src/platform/syncConflict";
@@ -63,19 +63,57 @@ describe("競合を選ぶ画面", () => {
     expect(text).toContain("両方");
   });
 
-  test("投稿の台帳を合わせる行は「印を合わせる」と出し、押せない（選ぶ画面へ行かない）。競合の数にも入れない", () => {
+  test("選ばずに合わせる資料は、別の見出しに名前で並べ、押せない。競合の数にも入れない（D0414）", () => {
     const html = renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready", [
       { path: "本文/第1話 手紙.txt" },
       { path: "設定/投稿状態.json", decision: "merge" },
     ]);
     expect(visibleText(html)).toContain("競合：1話");
-    expect(visibleText(html)).toContain("印を合わせる");
+    expect(visibleText(html)).toContain("自動で合わせる資料：1件投稿状態");
     expect(html).not.toContain(`data-conflict="設定/投稿状態.json"`);
     expect(html).toContain(`data-merged-ledger="設定/投稿状態.json"`);
     const words = renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready", [{ path: "設定/keep_words.json", decision: "merge" }]);
-    expect(visibleText(words)).toContain("語を合わせる");
+    expect(visibleText(words)).toContain("自動で合わせる資料：1件指摘対象外の語");
+    expect(visibleText(words)).not.toContain("競合");
     expect(words).not.toContain("data-conflict=");
-    const person = renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready", [{ path: "設定/characters/char_001.json", decision: "merge" }]);
-    expect(visibleText(person)).toContain("項目を合わせる");
+    const person = renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready", [{ path: "設定/characters/char_001.json", name: "潮見", decision: "merge" }, { path: "設定/locations/loc_002_岬の灯台.json" }]);
+    expect(visibleText(person)).toContain("競合：1件岬の灯台場所選んでください");
+    expect(visibleText(person)).toContain("自動で合わせる資料：1件潮見人物");
+  });
+});
+
+describe("設定資料を選ぶ画面（D0414）", () => {
+  const PERSON = "設定/characters/char_801_ヨネ.json";
+  const fields = [
+    { key: "authorNotes", label: "作者メモ", ours: "三章で<明かす>。", theirs: "五章まで伏せる。" },
+    { key: "gender", label: "性別", ours: null, theirs: "女性" },
+  ];
+
+  test("違う項目だけを名前で並べる。この端末が空欄なら、書いてあるほうを初めに選んでおく", () => {
+    const html = renderFieldsView(fields, firstPicks(fields), "パソコン");
+    expect(visibleText(html)).toBe("作者メモこの端末三章で&lt;明かす&gt;。パソコン五章まで伏せる。性別この端末（空欄）パソコン女性選択した内容で保存");
+    expect([...html.matchAll(/data-cf-field="(\w+)" data-cf-side="(\w+)" checked/g)].map(([, key, side]) => [key, side])).toEqual([["authorNotes", "ours"], ["gender", "theirs"]]);
+  });
+
+  test("中身は JSON の記号・英字の欄の名前・番号を出さない", () => {
+    expect(readableLines([{ id: "n1", value: "黒髪", chapters: [1, 3] }, { value: "寡黙" }], "personalityFacets").join("|")).toBe("黒髪／第1話・第3話|寡黙");
+    expect(readableLines({ status: "resolved", resolvedChapter: 5 }).join("|")).toBe("状態：回収済み|第5話");
+    expect(readableLines({ 好物: "干物" }, "customFields")).toEqual(["好物：干物"]);
+    expect(readableLines([])).toEqual([]);
+    expect(renderFieldsView([{ key: "x", label: "メモ", ours: { id: "1" }, theirs: { id: "2" } }], { x: "ours" }, "GitHub")).toContain("画面に表示しない情報が違います");
+  });
+
+  test("項目に分けられないときは、資料ごとに選ぶ。JSON をそのまま出さない", () => {
+    const gone = { ...material(JSON.stringify({ id: "char_801", name: "ヨネ", authorNotes: "元船乗り" }), "", ["ours", "theirs"]), path: PERSON, theirs: side("", false) };
+    expect(visibleText(renderRecordView(gone, "モバイル版")!)).toBe("この端末名前：ヨネ作者メモ：元船乗りモバイル版削除されていますこの端末の内容モバイル版の内容");
+    // 破損した資料と、話は、今までの見比べのまま
+    expect(renderRecordView({ ...gone, ours: side("{") }, "GitHub")).toBeUndefined();
+    expect(renderRecordView(material("a", "b"), "GitHub")).toBeUndefined();
+  });
+
+  test("相手が分かれば、切り替え・ボタン・確かめの窓も同じ名前にそろえる", () => {
+    const m = material("a\n", "b\n");
+    expect(visibleText(renderConflictView(m, "ours", "パソコン"))).toBe("この端末パソコンaこの端末の内容パソコンの内容両方残す");
+    expect(theirsQuestion(m, "パソコン")).toEqual({ message: "この端末の内容をパソコンの内容に置き換えます。\nこの端末の内容は消えます", yes: "パソコンの内容" });
   });
 });

@@ -289,7 +289,7 @@ export async function renameEpisodeWithLedgers(input: EpisodeRenameInput): Promi
   }
 
   // 付け替えないと、前の名前の話が「見つからない話」に出る（本文は無事なので、名前の変更は止めない）
-  await followStoryRename(store, root, relative, newRelative).catch((error: unknown) => noteFailure("話の控えの付け替え", error, { 作品: root }));
+  await followStoryRename(store, root, relative, newRelative).catch((error: unknown) => noteFailure("話の記録の更新（名前の変更）", error, { 作品: root }));
 
   // 台帳を付け替える。書けなかったものは知らせる（名前はもう変わっている）
   const notes: string[] = [];

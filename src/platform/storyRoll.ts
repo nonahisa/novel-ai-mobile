@@ -51,7 +51,7 @@ async function readRoll(store: FileStore, root: string): Promise<Roll | undefine
   }
   const value = JSON.parse(new TextDecoder().decode(bytes)) as Partial<Roll> | null;
   // 知らない形を、空から作り直して潰さない
-  if (value?.version !== 1 || typeof value.stories !== "object" || value.stories === null) throw new Error("話の控えを読めません");
+  if (value?.version !== 1 || typeof value.stories !== "object" || value.stories === null) throw new Error("話の記録を読み込めません");
   return value as Roll;
 }
 
@@ -167,7 +167,7 @@ export function settleAfterPush(store: FileStore, root: string): Promise<void> {
     const lost = new Set((await goneIn(store, root, roll)).map(({ path }) => path));
     if (lost.size === 0) await store.deleteFile(rollPath(root));
     else await writeRoll(store, root, { version: 1, sent: true, stories: Object.fromEntries(Object.entries(roll.stories).filter(([path]) => lost.has(path))) }, true);
-  }).catch((error: unknown) => noteFailure("話の控えの片づけ", error, { 作品: root }));
+  }).catch((error: unknown) => noteFailure("話の記録の更新（送信）", error, { 作品: root }));
 }
 
 /** 無いときだけ、元の所へ置く。置いた中身を読み戻して確かめる。`exists`：もう在るので触らなかった */

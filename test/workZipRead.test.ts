@@ -68,7 +68,7 @@ test("投稿サイトのバックアップ・外を指す名前・壊れた物�
   const at = Buffer.from(bent).indexOf(Buffer.from("桟橋", "utf8"));
   bent[at] = bent[at]! ^ 1;
   const zip = await openWorkZip(sourceOf(bent));
-  await expect(readZipEntry(zip.source, zip.entries.get("本文/第3話 ガス灯.txt")!)).rejects.toThrow("壊れています");
+  await expect(readZipEntry(zip.source, zip.entries.get("本文/第3話 ガス灯.txt")!)).rejects.toThrow("破損しています");
 });
 
 test("別の作品の ZIP を見分ける。題の変更・作り直しでは、別の作品と言わない", () => {

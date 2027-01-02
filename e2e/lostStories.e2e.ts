@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { listWorkFiles, zipWork } from "../src/platform/workZip";
-import { MemoryFileStore } from "../src/platform/memoryFileStore";
+import { zipSync } from "fflate";
 import { openWithWorks, readFakeFile } from "./support/fakeWorks";
 
 /**
@@ -26,13 +25,9 @@ const LOST = {
 };
 const open = (page: Page, files: Record<string, string>) => openWithWorks(page, `#/work/${encodeURIComponent(ROOT)}`, files);
 
-async function zipOf(files: Record<string, string>): Promise<Buffer> {
-  const store = new MemoryFileStore();
-  for (const [path, text] of Object.entries(files)) store.putExternally(path, new TextEncoder().encode(text));
-  const parts: Uint8Array[] = [];
-  for await (const part of zipWork((path) => store.readFile(`${ROOT}/${path}`), ROOT, (await listWorkFiles(store, ROOT, 0)).files, new Date(2026, 11, 30, 14, 20))) parts.push(part);
-  return Buffer.concat(parts);
-}
+/** 書き出した ZIP と同じ形（外のフォルダー1つ・無圧縮）。アプリが書いた物そのものは `test/workZipRead.test.ts` で読む */
+const zipOf = (files: Record<string, string>): Buffer =>
+  Buffer.from(zipSync(Object.fromEntries(Object.entries(files).map(([path, text]) => [path, new TextEncoder().encode(text)])), { level: 0, mtime: new Date(2026, 11, 30, 14, 20) }));
 
 test("無くなった話を知らせ、選んだ保存から復元する。復元したら、知らせは消える", async ({ page }) => {
   await open(page, LOST);
@@ -79,8 +74,8 @@ test("一覧で見た話が、あとで無くなったら知らせる。［削�
   await expect(page.locator(".lost-notice")).toHaveCount(0);
 });
 
-test("書き出した ZIP から、見つからない話だけを復元する。今ある話は変えない。別の作品・別の形の ZIP は断る", async ({ page }) => {
-  const zip = await zipOf({ ...WORK, [`${ROOT}/本文/第2話 灯台の朝.txt`]: "前の朝。\n", [THIRD]: "桟橋。\n", [FOURTH]: "霧笛が鳴る。\n" });
+test("書き出した ZIP から、見つからない話だけを復元する。今ある話は変えない。別の形の ZIP は断り、別の作品に見える ZIP は確かめる", async ({ page }) => {
+  const zip = zipOf({ ...WORK, [`${ROOT}/本文/第2話 灯台の朝.txt`]: "前の朝。\n", [THIRD]: "桟橋。\n", [FOURTH]: "霧笛が鳴る。\n" });
   await open(page, { ...LOST, [`${ROOT}/.novelai-recovery/stories.json`]: roll(THIRD, FOURTH) });
   await page.locator(".lost-notice button").click();
   await expect(page.locator("[data-lost-story]")).toHaveCount(2);
@@ -89,8 +84,10 @@ test("書き出した ZIP から、見つからない話だけを復元する。
   const pick = (name: string, buffer: Buffer) => page.locator("#lostZip").setInputFiles({ name, mimeType: "application/zip", buffer });
   await pick("ほか.zip", Buffer.from("ZIP ではない"));
   await expect(page.locator("#toast")).toContainText("読み込めません");
-  await pick("山の道.zip", await zipOf({ ...WORK, [`${ROOT}/.aiwriter/config.json`]: JSON.stringify({ workTitle: "山の道_確認用", createdAt: "2026-11-01T00:00:00.000Z" }) }));
-  await expect(page.locator("#toast")).toContainText("別の作品「山の道_確認用」");
+  await pick("山の道.zip", zipOf({ ...WORK, [`${ROOT}/.aiwriter/config.json`]: JSON.stringify({ workTitle: "山の道_確認用", createdAt: "2026-11-01T00:00:00.000Z" }) }));
+  await expect(page.locator(".dialog-message")).toContainText("「山の道_確認用」を書き出した ZIP です");
+  await page.locator('.dialog [data-answer="no"]').click();
+  await expect(page.locator(".appbar-title")).toHaveText("見つからない話");
   await pick("港の灯_確認用_20261230-142000.zip", zip);
   await expect(page.locator(".appbar-title")).toHaveText("ZIP から復元");
   await expect(page.locator("[data-zip-story]")).toHaveCount(2);

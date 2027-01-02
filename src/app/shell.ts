@@ -127,6 +127,7 @@ import { choosePlace } from "./placeDialog";
 import { journalPathsFor } from "./draftJournal";
 import { forgetExport, placeZipFile, readLastExport, rememberExport } from "./placeZipFile";
 import { mountLost, mountLostZip, renderLostNotice, type LostDeps } from "./lostScreen";
+import { isRecoveryPath } from "../platform/workPush";
 import { checkStories, settleAfterPush, type LostStory } from "../platform/storyRoll";
 import { countUnsaved, listWorkFiles, missingStories, workZipName, zipFolderName, zipWork } from "../platform/workZip";
 import { DeviceFontShelf } from "../platform/fontShelf";
@@ -3444,7 +3445,10 @@ function workListOf(store: FileStore, options: ScanOptions): WorkListCache {
       scan: (root) => scanWorkItem(store, root, options),
       onTouch: (path) => flagCounts?.shared.touch(path),
     });
-    onStoreChange((path) => cache.touch(path));
+    // 退避と話の控えは、一覧の中身を変えない（話の一覧を開くたびに、その作品を読み直さない）
+    onStoreChange((path) => {
+      if (!isRecoveryPath(path)) cache.touch(path);
+    });
     workListCache = { store, cache };
   }
   return workListCache.cache;
@@ -3492,7 +3496,7 @@ function worksTiming(line: string): void {
  */
 async function lostStoriesOf(store: FileStore, work: ScannedWork): Promise<LostStory[]> {
   try {
-    const git = store instanceof CapacitorFileStore && (await new CapacitorGitFsBackend().stat(`/${work.root.split("/")[0]}/.git`)) !== undefined;
+    const git = store instanceof CapacitorFileStore && Boolean(await new CapacitorGitFsBackend().stat(`/${work.root.split("/")[0]}/.git`));
     return await checkStories(store, work, git);
   } catch (error) {
     noteFailure("見つからない話の確認", error, { 作品: work.root });

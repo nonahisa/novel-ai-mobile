@@ -42,7 +42,7 @@ interface ZipEntry {
 /** 画面に出す訳（使う人の言葉） */
 export class WorkZipProblem extends Error {}
 
-const BROKEN = "この ZIP は読み込めません。途中までしか保存されていないか、壊れています。";
+const BROKEN = "この ZIP は読み込めません。途中までしか保存されていないか、破損しています。";
 const NOT_OURS = "このアプリの［書き出す（ZIP）］で作った ZIP ではありません。";
 /** 1つの話の大きさの上限（壊れた目録・膨らむ圧縮で、メモリーを使い切らない） */
 const STORY_LIMIT = 20 * 1024 * 1024;

@@ -156,7 +156,10 @@ export function mountLost(screen: HTMLElement, deps: LostDeps, path: string | un
       const zip = await openWorkZip(fileSource(file));
       const title = (await readWorkLayout(store, root)).title;
       const createdAt = await store.readFile(joinStorePath(root, WORK_CONFIG_PATH)).then((bytes) => (JSON.parse(new TextDecoder().decode(bytes)) as { createdAt?: unknown }).createdAt, () => undefined);
-      if (isOtherWork(zip, { title, ...(typeof createdAt === "string" ? { createdAt } : {}) })) throw new WorkZipProblem(`別の作品「${zip.title}」の ZIP です。「${title}」を書き出した ZIP を選択してください。`);
+      if (isOtherWork(zip, { title, ...(typeof createdAt === "string" ? { createdAt } : {}) })) {
+        // 題を変える前の自分の ZIP かもしれないので、断らない（置くのは、話の無い所だけ）
+        if (!stillHere() || !(await askChoice(`「${zip.title}」を書き出した ZIP です。「${title}」の話の復元に使いますか？`, "使う", "やめる"))) return;
+      }
       if (!stillHere()) return;
       held = { root, zip };
       deps.openZip();

@@ -24,7 +24,7 @@ async function caretToEnd(page: Page): Promise<void> {
   await page.keyboard.press("Control+End");
 }
 
-const tool = (page: Page, label: string) => page.locator("#msTools button", { hasText: label });
+const tool = (page: Page, label: string) => page.locator("#msTools").getByRole("button", { name: label, exact: true });
 
 test.describe("原稿エディターの見たまま（隠しの仕切り）", () => {
   test("仕切りが無ければ、いままでの欄（textarea）のまま", async ({ page }) => {

@@ -323,6 +323,56 @@ test.describe("同期の画面（G）", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 
+  test("［両方残す］で残した内容：どこに在るかを知らせ、同期の画面と話の一覧の下から開いて、読む・写す・削除ができる（受付 T0114）", async ({ page }) => {
+    const story = "本文/第1話 手紙.txt";
+    await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void ((globalThis as { copied?: string }).copied = text) } }));
+    await openWithWorks(
+      page,
+      `#/sync/${encodeURIComponent(WORK)}`,
+      await workAsRepo({ [`${WORK}/${story}`]: "同じ行。\nこの端末で書いた。\n" }, undefined, { [story]: "同じ行。\nGitHubで書いた。\n" })
+    );
+    await page.locator(".conflict-list .ep", { hasText: "第1話 手紙" }).click();
+    await page.locator("[data-cf-choice=both]").click();
+    await expect(page.locator("#syncResult")).toContainText("GitHub の内容は「別に残した内容」に保存しました");
+    await expect(page.locator(".kept-list .chap")).toHaveText("別に残した内容：1");
+    const row = page.locator(".kept-list .ep", { hasText: "第1話 手紙" });
+    await expect(row.locator(".chars")).toHaveText(/^\d+\/\d+ \d+:\d\d$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+    // 同期の画面から開き、［←］で同期の画面へ戻る
+    await row.click();
+    await expect(page).toHaveURL(/#\/kept\//);
+    await expect(page.locator(".appbar-title")).toContainText("別に残した内容");
+    await expect(page.locator(".cf-text .cf-diff")).toHaveText("GitHubで書いた。");
+    await page.locator("[data-kept-copy]").click();
+    await expect(page.locator("#toast")).toHaveText("全文をコピーしました");
+    expect(await page.evaluate(() => (globalThis as { copied?: string }).copied)).toBe("同じ行。\nGitHubで書いた。\n");
+    await page.locator("[data-kept-view=current]").click();
+    await expect(page.locator(".cf-text .cf-diff")).toHaveText("この端末で書いた。");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await page.locator("[data-back]").click();
+    await expect(page).toHaveURL(/#\/sync\//);
+
+    // 話の一覧の下。話には数えない
+    await page.locator("[data-back]").click();
+    await expect(page).toHaveURL(/#\/work\//);
+    await expect(page.locator("#episodeSlot > .ep-list").last()).toHaveClass(/kept-list/);
+    await expect(page.locator("#episodeSlot .ep[data-episode]", { hasText: "手紙" })).toHaveCount(1);
+    await page.locator(".kept-list .ep").click();
+
+    // ［やめる］なら残る。［削除］で話の一覧へ戻り、いまの話は変わらない
+    await page.locator("[data-kept-delete]").click();
+    await expect(page.locator(".dialog-message")).toContainText("いまの話は変わりません");
+    await page.locator('[data-answer="no"]').click();
+    await page.locator("[data-kept-delete]").click();
+    await page.locator('[data-answer="yes"]').click();
+    await expect(page).toHaveURL(/#\/work\//);
+    await expect(page.locator("#episodeSlot .ep[data-episode]").first()).toBeVisible();
+    await expect(page.locator(".kept-list")).toHaveCount(0);
+    expect(await readFakeFile(page, `${WORK}/${story}`)).toBe("同じ行。\nこの端末で書いた。\n");
+    await expect.poll(async () => Object.keys(JSON.parse((await readFakeFile(page, `${WORK}/.git/novelai-deleted.json`)) ?? "{}"))).toEqual([expect.stringMatching(/^本文\/第1話 手紙\.conflict-.*\.txt$/)]);
+  });
+
   test("自動の取得：前に出たとき、作品一覧なら GitHub へ取りに行く。原稿を開いているあいだは行かない（引継ぎ書 66章）", async ({ page }) => {
     const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
     await page.addInitScript(() => ((globalThis as { __novelaiTestGithubClientId?: string }).__novelaiTestGithubClientId = "Ov-e2e"));

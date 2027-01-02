@@ -1119,6 +1119,11 @@ a.menu-item {
 .work-warn + .ep-list {
   margin-top: 12px;
 }
+/* 別に残した内容は、前後の一覧と重ねない */
+.ep-list + .kept-list,
+.kept-list + .ep-list {
+  margin-top: 12px;
+}
 .ep-list .work-empty {
   margin: 12px;
 }

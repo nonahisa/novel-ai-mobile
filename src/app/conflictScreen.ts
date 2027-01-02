@@ -47,7 +47,8 @@ export function applyFailureText(result: Extract<ApplyChoiceResult, { ok: false 
   }
 }
 
-function linesHtml(text: string, other: string): string {
+/** 1行ずつ。`other` に無い行に色 */
+export function linesHtml(text: string, other: string): string {
   const others = new Set(other.split("\n"));
   const lines = text.split("\n");
   if (lines.at(-1) === "") lines.pop();

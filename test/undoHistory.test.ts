@@ -147,6 +147,56 @@ describe("取り消し・やり直し", () => {
   });
 });
 
+describe("変換のあいだの手", () => {
+  test("同じ変換の変わり目は、間が空いても、消して入れ直しても1手", () => {
+    const history = new UndoHistory();
+    history.record("霧", "霧。", "other", 0);
+    for (const [before, after, at] of [["霧。", "霧。な", 5000], ["霧。な", "霧。なつ", 9000], ["霧。なつ", "霧。", 50_000], ["霧。", "霧。夏", 50_001]] as const) history.record(before, after, "type", at, undefined, undefined, 1);
+    expect(history.undo("霧。夏")).toEqual({ text: "霧。", caret: 2 });
+    expect(history.redo("霧。")).toEqual({ text: "霧。夏", caret: 3 });
+    expect(history.undo("霧。夏")).toBeDefined();
+    expect(history.undo("霧。")).toEqual({ text: "霧", caret: 1 });
+  });
+
+  test("変換の途中で本文が外から替わったら、前の手とまとめず、外から入った字を消さない", () => {
+    const history = new UndoHistory();
+    history.record("霧", "霧な", "type", 0, undefined, undefined, 1);
+    history.record("朝の霧な", "朝の霧なつ", "type", 5000, undefined, undefined, 1);
+    expect(history.undo("朝の霧なつ")).toEqual({ text: "朝の霧な", caret: 4 });
+    expect(history.undo("朝の霧な")).toBeUndefined();
+  });
+
+  test("変換の終わりより先に改行・貼り付けが届いても、語の手とまとめない", () => {
+    for (const [added, kind] of [["\n", "other"], ["貼った字", "other"], ["\n", "type"]] as const) {
+      const history = new UndoHistory();
+      history.record("霧", "霧な", "type", 0, undefined, undefined, 1);
+      history.record("霧な", `霧な${added}`, kind, 10, undefined, undefined, 1);
+      expect(history.undo(`霧な${added}`)).toEqual({ text: "霧な", caret: 2 });
+      expect(history.undo("霧な")).toEqual({ text: "霧", caret: 1 });
+    }
+  });
+
+  test("別の変換は、間が空けば別の手。選んだ字を打ち替えた変換は、元の字に戻る", () => {
+    const history = new UndoHistory();
+    history.record("霧", "霧亜", "type", 0, undefined, undefined, 1);
+    history.record("霧亜", "霧い", "type", 40_000, undefined, undefined, 2);
+    history.record("霧い", "霧いぬ", "type", 45_000, undefined, undefined, 2);
+    expect(history.undo("霧いぬ")).toEqual({ text: "霧亜", caret: 2 });
+    expect(history.undo("霧亜")).toEqual({ text: "霧", caret: 1 });
+  });
+
+  test("打った字を消しきった手は残さず、その前の手はそのまま戻せる", () => {
+    for (const word of [undefined, 3]) {
+      const history = new UndoHistory();
+      history.record("", "霧", "other", 0);
+      history.record("霧", "霧あ", "type", 5000, undefined, undefined, word);
+      history.record("霧あ", "霧", "type", 5100, undefined, undefined, word);
+      expect(history.undo("霧")).toEqual({ text: "", caret: 0 });
+      expect(history.canUndo()).toBe(false);
+    }
+  });
+});
+
 describe("話を離れて戻る", () => {
   const made = (before: string, after: string) => {
     const history = new UndoHistory();

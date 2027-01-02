@@ -32,7 +32,7 @@ import { mountEpisodePlotStrip, renderEpisodePlotBody } from "./episodePlotStrip
 import { manuscriptEpisodePlotChapter, readEpisodePlotView, type EpisodePlotView } from "../platform/episodePlotView";
 import type { EpisodeFile } from "../shared";
 import { TOOL_STRIP, toolIcon, applyRuby, insertText, rubyPlan, toggleEmphasis, wrapBrackets, type TextEdit, type ToolId } from "./manuscriptTools";
-import { UndoHistory, keepHistory, takeHistory } from "./undoHistory";
+import { UndoHistory, keepHistory, nextWord, takeHistory } from "./undoHistory";
 import { Capacitor } from "@capacitor/core";
 import { editContextSupport } from "./editContextModel";
 import { mountEditContextPane } from "./editContextPane";
@@ -281,7 +281,8 @@ interface WritingPane {
 function mountWritingPane(
   host: HTMLElement,
   orientation: WritingOrientation,
-  onChange: (text: string, kind: "type" | "other") => void,
+  /** `word`：変換のあいだの変わり目なら、その変換の番号（`undoHistory.ts` の `nextWord`） */
+  onChange: (text: string, kind: "type" | "other", word?: number) => void,
   colors = false,
   /** 縦書きで打った字が本文へ届かなかったときに知らせる（設計書 5.3 の2。`verticalInputCheck.ts`） */
   onVerticalBroken?: (message: string) => void
@@ -300,6 +301,8 @@ function mountWritingPane(
    * 消えた知らせは持っておき、字が入ればまとめて1回で渡す。入らずに変換が終われば（消しきったとき）、そこで渡す
    */
   let heldDelete = false;
+  /** いまの変換の番号（変換の外なら無い） */
+  let word: number | undefined;
   let heldTimer = 0;
   const dropHeldDelete = () => {
     heldDelete = false;
@@ -308,7 +311,7 @@ function mountWritingPane(
   const giveHeldDelete = () => {
     if (!heldDelete) return;
     dropHeldDelete();
-    onChange(area.value, "type");
+    onChange(area.value, "type", word);
   };
   // 打った字・⌫ の1字消し・変換中の字はまとめてよい手。改行・貼り付けなどはいつも1手
   const onInput = (event: Event) => {
@@ -319,7 +322,7 @@ function mountWritingPane(
     } else {
       dropHeldDelete();
       const kind = /^(insertText|insertCompositionText|insertFromComposition|deleteContentBackward|deleteContentForward)$/.test(type) ? "type" : "other";
-      onChange(area.value, kind);
+      onChange(area.value, kind, word);
     }
     if (type.startsWith("delete") && !(event as InputEvent).isComposing) repaintVertical();
   };
@@ -370,10 +373,14 @@ function mountWritingPane(
   const marks = mountAloudMarks(area);
   const chosen = mountAloudMarks(area, "chosenMarks", "ms-chosen-marks");
   let composing = false;
-  const onCompositionStart = () => (composing = true);
+  const onCompositionStart = () => {
+    composing = true;
+    word = nextWord();
+  };
   const onCompositionEnd = (event: CompositionEvent) => {
     composing = false;
     giveHeldDelete();
+    word = undefined;
     // 変換中の字を ⌫ で消しきって変換が終わったとき
     if ((event.data ?? "") === "") repaintVertical();
   };
@@ -1491,10 +1498,10 @@ export function mountEpisodeScreen(
     strip.querySelector<HTMLElement>("[data-own-keyboard]")!.hidden = !wantsOwnKeyboard(globalThis.localStorage) || usesOwnKeyboard(globalThis.localStorage) || wantsSeeingPane(globalThis.localStorage);
     markNoteSoon();
   };
-  const onEdit = (text: string, kind: "type" | "other") => {
+  const onEdit = (text: string, kind: "type" | "other", word?: number) => {
     hideTag();
     const pair = pane?.emptyPair?.();
-    history.record(shown, text, kind, Date.now(), shownPair, pair);
+    history.record(shown, text, kind, Date.now(), shownPair, pair, word);
     shownPair = pair;
     shown = text;
     session?.edit(pane?.stored?.(text) ?? text);

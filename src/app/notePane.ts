@@ -6,6 +6,7 @@ import { type NoteLineShape, noteRules, noteShapes, settleCaret } from "./noteSh
 import { emptyPairAt } from "./noteTools";
 import { setPaneMeasure } from "./orientKeep";
 import { createPaneHighlights } from "./paneHighlights";
+import { nextWord } from "./undoHistory";
 import { memoLineMask, type MemoMarkers } from "../shared";
 
 /**
@@ -21,7 +22,8 @@ import { memoLineMask, type MemoMarkers } from "../shared";
  * - 取り消しの手は原稿エディターの側だけが持つ
  */
 export interface NotePaneDeps {
-  onChange(text: string, kind: "type" | "other"): void;
+  /** `word`：変換のあいだの変わり目なら、その変換の番号（`undoHistory.ts` の `nextWord`） */
+  onChange(text: string, kind: "type" | "other", word?: number): void;
   onHistoryKey(which: "undo" | "redo"): void;
   /** 守りで止めたときなどの1行 */
   onNotice(message: string): void;
@@ -88,6 +90,8 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
   /** 記号のまま出しているか（読み戻しが合わなかった・守りで止めた）。本文を入れ直したら、また飾る */
   let plain = false;
   let composing = false;
+  /** いまの（確定の字を読み終えるまでは、いま済んだ）変換の番号 */
+  let word: number | undefined;
   /** 変換中の字 */
   let marked = "";
   /** 変換中に道具を押した（iOS）：押した時点の本文・変換中の字・カーソル */
@@ -317,7 +321,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
     const before = base;
     if (composing) {
       current = next;
-      deps.onChange(current, "type");
+      deps.onChange(current, "type", word);
       return;
     }
     base = undefined;
@@ -344,7 +348,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
     const touched = render(next) || out !== null;
     if (touched && focused()) select(Math.min(caret, next.length), Math.min(caret, next.length));
     else lastSel = sel ?? lastSel;
-    deps.onChange(current, "type");
+    deps.onChange(current, "type", data === undefined ? undefined : word);
     colors.paintTerms();
   };
   const keyEdit = (key: "Enter" | "Break" | "Backspace" | "Delete", sel: Sel) => (plain ? null : noteRules.noteKeyEdit(key, current, sel.start, sel.end, noteMemo, deps.mode));
@@ -402,7 +406,9 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
   const flushCommit = () => {
     if (!committing) return;
     committing = false;
-    if (!composing) readBack(committed);
+    if (composing) return;
+    readBack(committed);
+    word = undefined;
   };
   const onInput = () => {
     if (!committing) readBack();
@@ -411,6 +417,7 @@ export function mountNotePane(host: HTMLElement, deps: NotePaneDeps) {
     settle();
     base = { text: current, sel: domSel() ?? lastSel };
     composing = true;
+    word = nextWord();
     marked = "";
   };
   const onCompUpdate = (e: CompositionEvent): void => {

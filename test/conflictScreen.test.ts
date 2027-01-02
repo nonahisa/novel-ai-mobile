@@ -55,6 +55,13 @@ describe("競合を選ぶ画面", () => {
     expect(parseRoute("#/conflict/灯台守_確認用/.git%2Fconfig").kind).toBe("tab");
   });
 
+  test("全部選び終えて、受信だけが残った回は「競合：0話」と言わない", () => {
+    const text = visibleText(renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready", [{ path: "本文/第1話 手紙.txt", decision: "both" }]));
+    expect(text).toContain("競合");
+    expect(text).not.toContain("0話");
+    expect(text).toContain("両方");
+  });
+
   test("投稿の台帳を合わせる行は「印を合わせる」と出し、押せない（選ぶ画面へ行かない）。競合の数にも入れない", () => {
     const html = renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready", [
       { path: "本文/第1話 手紙.txt" },

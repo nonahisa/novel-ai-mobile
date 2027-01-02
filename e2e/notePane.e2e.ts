@@ -66,6 +66,19 @@ test("太字の記号の隣で ⌫・Delete をしても、片方だけの記号
   expect(await text(page)).toBe("冬を\n");
 });
 
+test("打った字を ⌫ で消したあと、［取り消し］で字が戻る。もう1回で打つ前へ（受付 T0127）", async ({ page }) => {
+  await open(page);
+  await caret(page, 11, 4);
+  await page.keyboard.type("abc");
+  await page.waitForTimeout(1500);
+  for (let n = 0; n < 3; n++) await page.keyboard.press("Backspace");
+  expect(await text(page)).toBe(BODY);
+  await page.locator('[data-tool="undo"]').click();
+  expect(await text(page)).toBe(BODY.replace("終わり。", "終わり。abc"));
+  await page.locator('[data-tool="undo"]').click();
+  expect(await text(page)).toBe(BODY);
+});
+
 test("［取り消し］で戻り、保存した字が画面と同じ", async ({ page }) => {
   await open(page);
   await caret(page, 11, 4);

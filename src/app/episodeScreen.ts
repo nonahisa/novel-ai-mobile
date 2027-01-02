@@ -1653,6 +1653,8 @@ export function mountEpisodeScreen(
   const scrollOf = (el: HTMLElement) => `${Math.round(el.scrollLeft)},${Math.round(el.scrollTop)}`;
   /** カーソルを離れて読んでいる所の頭の字（送りが止まったときに覚える） */
   let readingAt: KeepAnchor | undefined;
+  /** 大きさが変わって、カーソルの所を見せ直すのを待っている（受付 T0126） */
+  let reshowing = false;
   const follow = createCaretFollow({
     reading: (byHand) => {
       const el = host.querySelector<HTMLElement>("#msEditor");
@@ -1661,7 +1663,8 @@ export function mountEpisodeScreen(
     },
     shown: () => {
       const el = host.querySelector<HTMLElement>("#msEditor");
-      if (!el || pendingCaret(el) !== undefined || sizeOf(el) !== keptSize) return undefined;
+      // 見せ直す前の1コマだけ外に在るのを、作者が離れて読んでいると取り違えない（取り違えると、次に大きさが変わったとき見失う）
+      if (!el || reshowing || pendingCaret(el) !== undefined || sizeOf(el) !== keptSize) return undefined;
       const measure = keepMeasureOf(el);
       return measure ? caretSide(el, measure) === 0 : undefined;
     },
@@ -1707,6 +1710,7 @@ export function mountEpisodeScreen(
     const now = host.querySelector<HTMLElement>("#msEditor");
     if (now) keptSize = sizeOf(now);
     cancelAnimationFrame(resizeFrame);
+    reshowing = follow.on;
     if (!follow.on) {
       trace?.skipped(caretTouchedAt ? "カーソルの所を離れて読んでいる" : "まだ触っていない");
       if (!readingAt) return;
@@ -1721,6 +1725,7 @@ export function mountEpisodeScreen(
       return;
     }
     resizeFrame = requestAnimationFrame(() => {
+      reshowing = false;
       const el = host.querySelector<HTMLElement>("#msEditor");
       if (!el) return trace?.skipped("欄なし");
       // 焦点が無くても見せる：板を開け閉めするボタンを押すと焦点が外れ、そのあと欄の幅と高さが変わって、カーソルの所を

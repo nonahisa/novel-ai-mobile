@@ -9,7 +9,8 @@
  *   記法の字のまま戻すので、戻した本文はいつも記法として正しい
  * - 変換で、打ったばかりの読みの中を替えた手は、読みを打った手にまとめる（{@link CONVERT_MS}）
  * - 同じ変換のあいだの変わり目は、間が空いても、消して入れ直しても、全部で1手（{@link nextWord}）
- * - 差し引きで何も変わらない手（打って、消しきった）は残さない
+ * - 確定した字を ⌫ で消した手は、打った手と別（［取り消し］で字が戻る。受付 T0127）
+ * - 差し引きで何も変わらない手（変換のあいだに打って、消しきった）は残さない
  * - 続けて打った字（間が {@link MERGE_MS} ミリ秒より短く、続いた所に入った）は1手にまとめる。続けて ⌫ で
  *   消した字も同じ。改行・貼り付け・ルビ・傍点はいつも1手
  * - 取り消したあとに新しく打つと、やり直しの手は捨てる
@@ -81,7 +82,8 @@ export const CONVERT_MS = 30_000;
 function replacesWithin(prev: EditStep, next: EditStep): boolean {
   if (prev.kind !== "type" || next.kind !== "type") return false;
   if (next.at - prev.at >= CONVERT_MS) return false;
-  if (next.removed === "" || next.inserted.includes("\n")) return false;
+  // 消しただけの手は変換ではない。混ぜると、［取り消し］で消した字が戻らない（受付 T0127）。変換のあいだに消した読みは、変換の番号でまとめる
+  if (next.removed === "" || next.inserted === "" || next.inserted.includes("\n")) return false;
   return next.start >= prev.start && next.start + next.removed.length <= prev.start + prev.inserted.length;
 }
 

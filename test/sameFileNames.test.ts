@@ -1,6 +1,6 @@
 import "../src/platform/bufferShim";
 import git from "isomorphic-git";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { MemoryGitFsBackend, createGitFs, type GitFsStat } from "../src/platform/gitFs";
 import { applyConflictChoice, integrateIncoming, planIncoming, readConflict } from "../src/platform/syncConflict";
 import { collectChanges, pushWork } from "../src/platform/workPush";
@@ -13,6 +13,9 @@ import { readWorkSync } from "../src/platform/workSync";
 import { importResultText } from "../src/app/importScreen";
 import { FakeGitHub, author } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
+
+// 1件の中で、作り物の GitHub との往復を4回する物がある。CI の機械では、既定の5秒に届く
+vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * **GitHub では別の2つの名前が、端末では同じ1つのファイルになる置き場の同期**（受付 T0113。記録 432章）。

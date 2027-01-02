@@ -45,7 +45,7 @@ export async function checkRemovable(store: FileStore, fs: GitFs, root: string, 
           return { ok: false, reason: "保存していない書きかけがある話があるため外せません。その話を開いて保存してください" };
         } catch (error) {
           // 無いのがふつう。在るのに読めないなら、書きかけが無いとは言えない
-          if (!(error instanceof FileNotFoundError)) return { ok: false, reason: "書きかけの控えを読み込めない話があるため外せません。もう一度お試しください" };
+          if (!(error instanceof FileNotFoundError)) return { ok: false, reason: "保存していない書きかけを読み込めない話があるため外せません。もう一度お試しください" };
         }
       }
     }

@@ -18,7 +18,7 @@ const FILES = {
 
 test("どの話にも合わない控えだけを並べ、確かめてから1つずつ消す。いまある話の控えは残す", async ({ page }) => {
   await openWithWorks(page, "#/other", FILES);
-  await page.locator(".menu-item", { hasText: "書きかけの控え" }).click();
+  await page.locator(".menu-item", { hasText: "保存していない書きかけ" }).click();
   await expect(page).toHaveURL(/#\/drafts$/);
   const rows = page.locator(".orphan-draft");
   await expect(rows).toHaveCount(1);

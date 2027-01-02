@@ -3,7 +3,7 @@ import { KEEP_WORDS_FILE } from "../platform/proofreadCheck";
 import { POSTING_FILE } from "../shared";
 import { escapeHtml } from "./menuScreen";
 import type { KeptFile } from "../platform/keptFiles";
-import { renderKeptList } from "./keptScreen";
+import { KEPT_LABEL, renderKeptList } from "./keptScreen";
 import type { WorkSyncView } from "../platform/workSync";
 
 /**
@@ -126,7 +126,17 @@ export function renderSyncScreen(
   const keptHtml = renderKeptList(root, kept);
   // git で持っているのに数えられない：［受信］［送信］は押せる（作者が選ぶ）。送っていない話の一覧は出せない（引継ぎ書 250章）
   if (state === "unreadable") return `${actions}${conflictHtml}${keptHtml}<p class="sync-state"><span class="flag shu">状態を読み込めません</span></p>`;
-  const others = state.otherCount > 0 ? `<span class="flag warn">${escapeHtml(`ほかの変更：${state.otherCount}`)}</span>` : "";
+  const { added = 0, removed = 0 } = state.kept ?? {};
+  const others = (
+    [
+      [`${KEPT_LABEL}の追加`, added],
+      [`${KEPT_LABEL}の削除`, removed],
+      ["ほかの変更", state.otherCount - added - removed],
+    ] as const
+  )
+    .filter(([, count]) => count > 0)
+    .map(([label, count]) => `<span class="flag warn">${escapeHtml(`${label}：${count}`)}</span>`)
+    .join(" ");
   if (state.unsent.length === 0) {
     const flag = others || (conflictHtml || stopped ? "" : `<span class="flag ok">送信済み</span>`);
     return `${actions}${conflictHtml}${keptHtml}${flag ? `<p class="sync-state">${flag}</p>` : ""}`;

@@ -7,7 +7,7 @@ import { askChoice } from "./dialog";
 import { DRAFT_PATH } from "./tategakiDraft";
 
 /**
- * **どの話にも合わない書きかけの控え**（設定 → 書きかけの控え。2026-11-18 作者の答え「一覧にして、1つずつ消せる
+ * **どの話にも合わない書きかけの控え**（設定 → 保存していない書きかけ。2026-11-18 作者の答え「一覧にして、1つずつ消せる
  * ようにする（自動では消さない）」）。
  *
  * 控え（`draftJournal.ts`）の名前は話のパスのハッシュなので、話が消えたり名前が変わったりすると、控えだけが残り、
@@ -86,7 +86,7 @@ export function dropQuestion(draft: OrphanDraft): string {
 }
 
 export function mountOrphanDrafts(screen: HTMLElement, store: FileStore, stillHere: () => boolean, toast: (text: string) => void): void {
-  screen.innerHTML = `${renderAppBar("書きかけの控え", { back: true })}<div id="orphanSlot" aria-busy="true"></div>`;
+  screen.innerHTML = `${renderAppBar("保存していない書きかけ", { back: true })}<div id="orphanSlot" aria-busy="true"></div>`;
   const slot = screen.querySelector<HTMLElement>("#orphanSlot")!;
   let list: OrphanDraft[] = [];
   const show = () => {

@@ -668,6 +668,30 @@ test("濁点を分けた名前の話の「未送信の話」は、一覧と同�
   expect((await readWorkSync(fs, "灯台_確認用", "/works"))!.unsent.map((one) => one.path)).toEqual([`灯台_確認用/${NFC}`]);
 });
 
+test.each(both.filter(([name]) => !name.startsWith("フォルダー")))("止まる組の話の名前を、端末で変更した：送信は止まり、GitHub で直したあと訊き、［GitHub の内容］でどの話も残る（%s）", async (_name, kind, a, b) => {
+  for (const [onDisk, moved] of [[a, a], [a, b], [b, a], [b, b]] as const) {
+    const text: Files = { [a]: "あ\n", [b]: "び\n", ...MANY };
+    const env = await withGitHub(kind, text, { [onDisk]: text[onDisk]!, ...MANY });
+    const { io, gh, fetch, send, stories } = env;
+    recordDeletes(env);
+    expect(await renameEpisodeWithLedgers({ store: io.store, root: WORK, path: `${WORK}/${onDisk}`, rename: { name: "第1話 新しい名前" } })).toMatchObject({ ok: true });
+    expect((await send([onDisk])).kind).toBe("same_names");
+    await gh.commitFiles({ [moved]: null, "本文/別名.txt": text[moved]! });
+    await fetch();
+    const asked = (await planIncoming(io)).undecided;
+    expect(asked.map((entry) => entry.path)).toEqual([moved === a ? b : a]);
+    const material = (await readConflict({ ...io, path: asked[0]!.path }))!;
+    expect(material.ours.exists).toBe(false);
+    expect(await applyConflictChoice({ ...io, material, choice: "theirs" })).toMatchObject({ ok: true });
+    expect((await integrateIncoming(io)).kind).toBe("integrated");
+    expect((await send([onDisk])).kind).toBe("pushed");
+    const left = [...Object.values(MANY), "あ\n", "び\n", text[onDisk]!].sort();
+    expect(Object.values(await gh.files()).sort()).toEqual(left);
+    expect(await stories()).toEqual(left);
+    expect(env.asked()).toBe(0);
+  }
+});
+
 test("知らせは、どの話かと次の操作を言う", () => {
   const paths = [NFC, NFD];
   expect(outcomeText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。端末の話はそのままです。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください");

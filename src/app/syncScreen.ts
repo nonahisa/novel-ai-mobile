@@ -5,6 +5,7 @@ import { escapeHtml } from "./menuScreen";
 import type { KeptFile } from "../platform/keptFiles";
 import { KEPT_LABEL, renderKeptList } from "./keptScreen";
 import type { WorkSyncView } from "../platform/workSync";
+import { needsSendText } from "./workListView";
 
 /**
  * **同期の画面（G）**（設計書 6章。画面の見本は無いので、作品一覧・話の一覧の札と一覧の形にそろえる）。
@@ -135,7 +136,9 @@ export function renderSyncScreen(
     ] as const
   )
     .filter(([, count]) => count > 0)
-    .map(([label, count]) => `<span class="flag warn">${escapeHtml(`${label}：${count}`)}</span>`)
+    .map(([label, count]) => `${label}：${count}`)
+    .concat(state.toAlign ? [needsSendText(state.toAlign)] : [])
+    .map((text) => `<span class="flag warn">${escapeHtml(text)}</span>`)
     .join(" ");
   if (state.unsent.length === 0) {
     const flag = others || (conflictHtml || stopped ? "" : `<span class="flag ok">送信済み</span>`);

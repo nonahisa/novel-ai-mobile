@@ -715,8 +715,27 @@ test.each(both)("中身の違う2つの話を、端末で消した：「消し�
   expect(counted.unsent.length + counted.otherCount).toBe(1);
 });
 
+test.each(both)("送信で止まったあと GitHub で直したら、知らせのとおり受信すれば、次の送信が通る（%s）", async (_name, kind, a, b) => {
+  const env = await withGitHub(kind, { [a]: "あ\n", [b]: "び\n", ...MANY }, { [a]: "あ\n", ...MANY });
+  await env.write(a, "あ\n書き足し\n");
+  await env.gh.commitFiles({ [b]: null, "本文/別名.txt": "び\n" });
+  // 受信するまでは、何度送信しても同じ所で止まる
+  expect((await env.send([a])).kind).toBe("same_names");
+  await env.fetch();
+  const asked = (await planIncoming(env.io)).undecided;
+  for (const { path } of asked) expect(await applyConflictChoice({ ...env.io, material: (await readConflict({ ...env.io, path }))!, choice: "ours" })).toMatchObject({ ok: true });
+  expect((await integrateIncoming(env.io)).kind).toBe("integrated");
+  expect((await env.send([a])).kind).toBe("pushed");
+  expect(Object.values(await env.gh.files()).sort()).toEqual([...Object.values(MANY), "あ\n書き足し\n", "び\n"].sort());
+});
+
 test("知らせは、どの話かと次の操作を言う", () => {
   const paths = [NFC, NFD];
-  expect(outcomeText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。GitHub には2つとも残っています。この端末の内容も変えていません。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください");
+  const head = "GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。GitHub の2つも、この端末の内容も、変えていません。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、";
+  expect(outcomeText({ kind: "same_names", paths }, true)).toBe(`${head}［GitHub から受信］を押してください`);
+  expect(outcomeText({ kind: "same_names", paths })).toBe(`${head}同期の画面で［GitHub から受信］を押してください`);
+  // 3つ並んだ組・ほかの組・書庫の中の作品
+  const three = ["甲/本文/Ep1.txt", "甲/本文/ep1.txt", "甲/本文/EP1.txt", "甲/本文/Ep2.txt", "甲/本文/ep2.txt"];
+  expect(outcomeText({ kind: "same_names", paths: three }, true)).toContain("ファイルが3つあり（甲/本文 の Ep1）、内容が違うため、同期していません。GitHub の3つも、");
   expect(importResultText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、追加できませんでした。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください。");
 });

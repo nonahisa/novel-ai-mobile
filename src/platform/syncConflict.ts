@@ -19,7 +19,7 @@ import { clearReceived, forgetReceived, readReceived, receivedRecorder } from ".
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
 import { collectChanges } from "./workPush";
 import { isLearningPath } from "./learningShare";
-import { SAME_NAMES_NEXT, clashingNames, nameKeyOf, sameFileGroups, sameNamesText } from "./sameFileNames";
+import { RENAME_ONE, clashingNames, nameKeyOf, sameFileGroups, sameNamesText } from "./sameFileNames";
 
 /**
  * 同期の食い違いの扱い（設計書 6章「競合したら、両方とも残す」。決まりは共通設計書 2.8・本体の設計書 5.5.4）。
@@ -774,7 +774,7 @@ export async function applyConflictChoice(
   if (!material.choices.includes(choice)) return { ok: false, reason: "not_offered" };
   const plan = await planIncoming(input);
   if (plan.theirs !== material.theirsCommit) return { ok: false, reason: "stale" };
-  if (plan.sameNames) return { ok: false, reason: "not_offered", detail: `${sameNamesText(plan.sameNames)}、選べません。${SAME_NAMES_NEXT}` };
+  if (plan.sameNames) return { ok: false, reason: "not_offered", detail: `${sameNamesText(plan.sameNames)}、選べません。${RENAME_ONE}同期の画面で［GitHub から受信］を押してください` };
   const entry = plan.conflicts.find((candidate) => candidate.path === material.path);
   if (!entry || entry.theirs !== material.theirs.oid) return { ok: false, reason: "stale" };
   // 作者が見たこちらの中身のままか

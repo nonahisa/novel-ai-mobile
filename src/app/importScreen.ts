@@ -1,5 +1,5 @@
 import { escapeHtml } from "./menuScreen";
-import { SAME_NAMES_NEXT, sameNamesText } from "../platform/sameFileNames";
+import { RENAME_ONE, sameNamesText } from "../platform/sameFileNames";
 import type { ApiFailureKind } from "../platform/githubCommitApi";
 import type { GithubRepo, ImportResult } from "../platform/workImport";
 
@@ -46,7 +46,7 @@ export function importResultText(result: ImportResult): string | undefined {
     case "empty":
       return "このリポジトリは空です。パソコンから作品を送ったあとで、もう一度追加してください。";
     case "same_names":
-      return `${sameNamesText(result.paths)}、追加できませんでした。${SAME_NAMES_NEXT}。`;
+      return `${sameNamesText(result.paths)}、追加できませんでした。${RENAME_ONE}もう一度お試しください。`;
     case "failed":
       return result.detail ? `${failureText(result.reason)}（${result.detail}）` : failureText(result.reason);
   }

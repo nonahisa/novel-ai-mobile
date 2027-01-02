@@ -1,6 +1,6 @@
 import "./bufferShim";
 import { episodeNameOf } from "./paths";
-import { SAME_NAMES_NEXT, sameNamesText } from "./sameFileNames";
+import { RENAME_ONE, sameNamesCount, sameNamesText } from "./sameFileNames";
 import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import type { FileStore } from "./fileStore";
@@ -149,7 +149,7 @@ export function outcomeText(outcome: SyncOutcome, onSyncScreen = false): string 
     case "conflict_markers":
       return `競合の印（<<<<<<<）が残っているため送信していません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
     case "same_names":
-      return `${sameNamesText(outcome.paths)}、同期していません。GitHub には2つとも残っています。この端末の内容も変えていません。${SAME_NAMES_NEXT}`;
+      return `${sameNamesText(outcome.paths)}、同期していません。GitHub の${sameNamesCount(outcome.paths)}つも、この端末の内容も、変えていません。${RENAME_ONE}${onSyncScreen ? "" : "同期の画面で"}［GitHub から受信］を押してください`;
     case "rewound":
       return "GitHub の内容が、この端末で前回同期した内容より古くなっているため、同期していません。端末の話はそのままです。パソコンなどで GitHub の内容を元に戻してから、もう一度同期してください";
     case "rewritten":

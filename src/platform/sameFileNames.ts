@@ -49,6 +49,20 @@ export function clashingNames(files: ReadonlyMap<string, string>, key: NameKey, 
     .flat();
 }
 
-/** 同じファイルになる名前の知らせの頭（追加の画面と共通）。濁点の書き方の違いは見た目では分からないので、名前は1つだけ出す */
-export const sameNamesText = (paths: readonly string[]): string => `GitHub に、この端末では区別できない名前のファイルが2つあり（${episodeNameOf(paths[0]!)}）、内容が違うため`;
-export const SAME_NAMES_NEXT = "パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください";
+/** 知らせに出す組（はじめの1つ）に、名前がいくつ並んでいるか */
+export function sameNamesCount(paths: readonly string[]): number {
+  const key = (path: string) => path.normalize("NFC").toLowerCase();
+  return paths.filter((path) => key(path) === key(paths[0]!)).length;
+}
+
+/**
+ * 同じファイルになる名前の知らせの頭（追加の画面と共通）。濁点の書き方の違いは見た目では分からないので、名前は1つだけ出す。
+ * 深い所のファイルはフォルダーも出す（書庫では、開いている作品とは別の作品の話のことがある）
+ */
+export function sameNamesText(paths: readonly string[]): string {
+  const folders = paths[0]!.split("/").slice(0, -1);
+  const where = folders.length > 1 ? `${folders.join("/")} の ` : "";
+  return `GitHub に、この端末では区別できない名前のファイルが${sameNamesCount(paths)}つあり（${where}${episodeNameOf(paths[0]!)}）、内容が違うため`;
+}
+/** 直し方。このあとに、直したら押す所を続ける（直しても受信するまでは、送信が同じ所で止まる） */
+export const RENAME_ONE = "パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、";

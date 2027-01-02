@@ -1797,6 +1797,17 @@ a.menu-item {
 .sync-state {
   margin: 4px 0;
 }
+
+.sync-why {
+  margin: 6px 0 10px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.sync-list .sync-why {
+  padding: 0 16px;
+}
 /* 競合を選ぶ画面。上で見る文を替え、文は行ごと。もう片方に無い行に朱の地。下に選ぶボタン */
 .cf-tabs {
   margin: 12px 0;

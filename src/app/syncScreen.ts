@@ -69,6 +69,9 @@ function mergeLabel(path: string): string {
   return path.endsWith(".json") && !path.endsWith(`/${POSTING_FILE}`) ? "項目を合わせる" : DECISION_LABELS.merge;
 }
 
+/** 「送信が必要な話」の訳（母艦から 2027-01-02：「未送信」と並ぶと違いが分かりにくい） */
+export const NEEDS_SEND_WHY = "GitHub に、同じ話の古い内容が残っています。送信すると、新しい内容にそろいます。";
+
 const DECISION_LABELS = { ours: "この端末", both: "両方", theirs: "GitHub", merge: "印を合わせる" } as const;
 
 /** 競合の一覧（取り込むまで出す）。押すと選ぶ画面。選んだ話には選んだものの印 */
@@ -140,9 +143,10 @@ export function renderSyncScreen(
     .concat(state.toAlign ? [needsSendText(state.toAlign)] : [])
     .map((text) => `<span class="flag warn">${escapeHtml(text)}</span>`)
     .join(" ");
+  const why = state.toAlign ? `<p class="sync-why">${NEEDS_SEND_WHY}</p>` : "";
   if (state.unsent.length === 0) {
     const flag = others || (conflictHtml || stopped ? "" : `<span class="flag ok">送信済み</span>`);
-    return `${actions}${conflictHtml}${keptHtml}${flag ? `<p class="sync-state">${flag}</p>` : ""}`;
+    return `${actions}${conflictHtml}${keptHtml}${flag ? `<p class="sync-state">${flag}</p>` : ""}${why}`;
   }
   const rows = state.unsent
     .map((file) => {
@@ -159,5 +163,5 @@ export function renderSyncScreen(
     .join("");
   // 無くなった話があるときだけ（自分で消したのなら、押さずに送ればよい）
   const restore = state.unsent.some((file) => file.deleted) ? `<div class="sync-restore"><button type="button" class="ghost" data-restore-deleted>削除された話の復元</button></div>` : "";
-  return `${actions}${conflictHtml}${keptHtml}<div class="ep-list sync-list"><h2 class="chap">${escapeHtml(`未送信の話：${state.unsent.length}`)}${others}</h2>${rows}</div>${restore}`;
+  return `${actions}${conflictHtml}${keptHtml}<div class="ep-list sync-list"><h2 class="chap">${escapeHtml(`未送信の話：${state.unsent.length}`)}${others}</h2>${why}${rows}</div>${restore}`;
 }

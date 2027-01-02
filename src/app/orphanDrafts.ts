@@ -1,5 +1,6 @@
 import { FileNotFoundError, joinStorePath, type FileStore } from "../platform/fileStore";
 import { toStorePath } from "../platform/paths";
+import { listLost } from "../platform/storyRoll";
 import { findWorkRoots, scanWorkFolder } from "../platform/workScan";
 import { JOURNAL_DIRECTORY, decodeJournal, journalPathFor, journalPathsFor } from "./draftJournal";
 import { escapeHtml, renderAppBar } from "./menuScreen";
@@ -31,6 +32,10 @@ export async function knownJournalPaths(store: FileStore): Promise<Set<string>> 
       for (const episode of (await scanWorkFolder(store, root)).episodes) {
         const path = toStorePath(episode.filePath);
         if (path) for (const file of journalPathsFor(path)) known.add(file);
+      }
+      // 見つからない話の書きかけは、その話を復元するときに使う（ここで消させない）
+      for (const { path, was = [] } of await listLost(store, root)) {
+        for (const one of [path, ...was]) for (const file of journalPathsFor(joinStorePath(root, one))) known.add(file);
       }
     } catch {
       /* 読めない作品は飛ばす。その作品の控えは一覧に出るが、消すのは作者が見てから */

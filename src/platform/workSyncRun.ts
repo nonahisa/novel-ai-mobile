@@ -519,7 +519,7 @@ async function sendLedgerOnce(
 export async function ledgerOutsideChanges(fs: GitFs, root: string, base = ""): Promise<string[]> {
   const { dir, prefix } = workRepo(root, base);
   const inWork = (path: string) => !prefix || path.startsWith(prefix);
-  const changed = (await collectChanges(fs, dir, await readTouched(fs, dir), inWork)).map((change) => (prefix ? change.path.slice(prefix.length) : change.path));
+  const changed = (await collectChanges(fs, dir, await readTouched(fs, dir), inWork)).filter((change) => !("waiting" in change)).map((change) => (prefix ? change.path.slice(prefix.length) : change.path));
   return changesOutsideLedger(changed);
 }
 

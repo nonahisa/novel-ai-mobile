@@ -16,6 +16,7 @@ import { noteFailure } from "./failureLog";
 import { isKeptPath } from "./keptFiles";
 import { isLearningPath } from "./learningShare";
 import { clashingNames, nameKeyOf } from "./sameFileNames";
+import { noteSameStories, readSameStories } from "./sameStory";
 import { withoutRecord } from "./deletedPaths";
 import { massDeletion, type MassDeletion } from "./massDelete";
 import { RECOVERY_DIRECTORY_NAME } from "./textFile";
@@ -83,7 +84,9 @@ export async function clashingInHead(fs: GitFs, dir: string, touches?: (path: st
     throw error;
   });
   if (!head) return [];
-  return clashingNames(await headFiles(fs, dir, head), key, touches && ((path) => touches(path, key)));
+  // 1つの話と分かっている組は、両方を同じ中身にそろえて送る（`sameStory.ts`）
+  const stories = new Set((await readSameStories(fs, dir, head)).map((one) => key(one.names[0]!)));
+  return clashingNames(await headFiles(fs, dir, head), key, touches && ((path) => touches(path, key))).filter((path) => !stories.has(key(path)));
 }
 
 /** 消した話と決める前に待つ長さ（保存の名前の変更が済むまで） */
@@ -107,6 +110,8 @@ async function exists(fs: GitFs, path: string): Promise<boolean> {
  * **書き戻しの退避（`.novelai-recovery/`）はいつも外す**。端末の中だけの、開く前の本文の写しで、
  * 作品の `.gitignore` で外していない作品でも送らない（作者の古い控えを GitHub へ出さない。2026-11-16 母艦）。
  * 前の版に入っていた退避も、消したことにしない（手を付けない）
+ *
+ * **そろえ待ちの名前（`waiting`）は、送るときだけ一緒に送る物**。端末では何も書いていないので、数える所・編集部の「本文が変わっている」の見分けでは除く
  *
  * **学習した文字変換の写し（`.aiwriter/ime/`）も外す**（`learningShare.ts`）。`learningPaths` で名指しした物だけを拾う
  */
@@ -136,8 +141,11 @@ export async function collectChanges(
   const key = candidates.size > 0 ? await nameKeyOf(fs, dir) : undefined;
   /** 同じファイルになる名前が2つ以上在る話の、GitHub の中身のどれか */
   const contents = new Map<string, ReadonlySet<string>>();
+  /** 1つの話と分かっている組の、新しいほうの中身 */
+  const stories = new Map<string, string>();
   if (key) {
     const known = await headFiles(fs, dir, head);
+    for (const one of await readSameStories(fs, dir, head)) stories.set(key(one.names[0]!), one.text);
     const byKey = new Map<string, string[]>();
     for (const path of known.keys()) byKey.set(key(path), [...(byKey.get(key(path)) ?? []), path]);
     for (const path of [...candidates]) {
@@ -148,7 +156,8 @@ export async function collectChanges(
       const oids = new Set(names.map((name) => known.get(name)!));
       for (const name of names) {
         candidates.add(name);
-        if (names.length > 1) contents.set(name, oids);
+        // 1つの話と分かっている組は、古い中身のままの名前も、端末の中身にそろえて送る
+        if (names.length > 1 && !stories.has(key(name))) contents.set(name, oids);
       }
     }
   }
@@ -173,7 +182,8 @@ export async function collectChanges(
     const bytes = new Uint8Array((await fs.promises.readFile(`${dir}/${path}`)) as Uint8Array);
     const { oid } = await git.hashBlob({ object: bytes });
     // 中身の違う2つのどちらかと同じなら、この端末では触っていない（数えると、触っていない話のせいで、ほかの話も送れない）
-    if (oid !== before && !contents.get(path)?.has(oid)) changes.push({ path, bytes, oid });
+    if (oid === before || contents.get(path)?.has(oid)) continue;
+    changes.push({ path, bytes, oid, ...(key && stories.get(key(path)) === oid ? { waiting: true as const } : {}) });
   }
   return changes;
 }
@@ -464,6 +474,10 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   if (!(await hasCommit(fs, dir, result.commit))) return { ...result, adopted: false };
   const adoptedTree = (await git.readCommit({ fs, cache: gitCache(fs), dir, oid: result.commit })).commit.tree;
   if (adoptedTree !== expectedTree) return { ...result, adopted: false };
+  // 今回送らなかった組（ほかの作品だけを送った回など）は、まだそろっていない。忘れると、次の受信で「もともと違う2つ」に見えて止まる
+  const sent = new Set(changes.map((change) => change.path));
+  const waiting = (await readSameStories(fs, dir, baseCommit)).filter((one) => !one.names.some((name) => sent.has(name)));
+  await noteSameStories(fs, dir, baseCommit, result.commit, waiting);
   await git.writeRef({ fs, dir, ref: `refs/heads/${input.branch}`, value: result.commit, force: true });
   await git.writeRef({ fs, dir, ref: `refs/remotes/origin/${input.branch}`, value: result.commit, force: true });
   return { ...result, adopted: true };

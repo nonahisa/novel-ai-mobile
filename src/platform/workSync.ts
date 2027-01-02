@@ -197,6 +197,7 @@ export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<
     return match ? match(`${repoName}/${path}`, deleted) : looksLikeStory(path.slice(prefix.length));
   };
   for (const change of changes) {
+    if ("waiting" in change) continue;
     if (key) {
       if (counted.has(key(change.path))) continue;
       counted.add(key(change.path));

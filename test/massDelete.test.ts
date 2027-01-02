@@ -44,9 +44,9 @@ describe("多すぎるか", () => {
 describe("窓の文", () => {
   it("件数と題を出す。多ければ8つまでと、残りの数", () => {
     expect(massDeletionQuestion({ stories: stories("本文", 12), others: [] }).split("\n")).toEqual([
-      "原稿が12話、この端末で見つかりません。",
-      "このまま同期すると、GitHub からも消えます。ほかの端末でも、次の同期で消えます。",
-      "自分で消しましたか？",
+      "原稿が12話、この端末で見つからなくなっています。",
+      "このまま同期すると、GitHub からも削除されます。ほかの端末でも、次の同期で削除されます。",
+      "ご自身で削除しましたか？",
       "",
       ...Array.from({ length: 8 }, (_, i) => `・第${i + 1}話`),
       "ほか 4話",
@@ -54,11 +54,11 @@ describe("窓の文", () => {
   });
   it("話のほかのファイルも無くなっていれば、分けて数える", () => {
     const text = massDeletionQuestion({ stories: stories("本文", 12), others: ["設定/plot.md"] });
-    expect(text.split("\n")[0]).toBe("原稿が12話と、ほかのファイルが1件、この端末で見つかりません。");
+    expect(text.split("\n")[0]).toBe("原稿が12話と、ほかのファイルが1件、この端末で見つからなくなっています。");
     expect(text).toContain("・第1話\n");
     expect(text.match(/^・/gm)).toHaveLength(8);
     expect(text).toMatch(/\nほか 5件$/);
-    expect(massDeletionQuestion({ stories: [], others: ["設定/a.json", "設定/b.json"] })).toMatch(/^ファイルが2件、この端末で見つかりません。/);
+    expect(massDeletionQuestion({ stories: [], others: ["設定/a.json", "設定/b.json"] })).toMatch(/^ファイルが2件、この端末で見つからなくなっています。/);
   });
   it("止めたときの同期の結果も、何が起きているかを言う", () =>
     expect(outcomeText({ kind: "mass_delete", found: { stories: stories("本文", 12), others: [] } })).toBe(

@@ -126,6 +126,9 @@ import { createLocalWork, linkResultText, linkWorkToGithub } from "../platform/l
 import { choosePlace } from "./placeDialog";
 import { journalPathsFor } from "./draftJournal";
 import { forgetExport, placeZipFile, readLastExport, rememberExport } from "./placeZipFile";
+import { mountLost, mountLostZip, renderLostNotice, type LostDeps } from "./lostScreen";
+import { isRecoveryPath } from "../platform/workPush";
+import { checkStories, settleAfterPush, type LostStory } from "../platform/storyRoll";
 import { countUnsaved, listWorkFiles, missingStories, workZipName, zipFolderName, zipWork } from "../platform/workZip";
 import { DeviceFontShelf } from "../platform/fontShelf";
 import { CLOUD_PROVIDERS, checkApiKey, keyCheckText, saveApiKey, validateApiKeyFormat, type CloudProviderId } from "../platform/aiKeys";
@@ -198,6 +201,8 @@ import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./epis
  * | `#/suite/<作品>/<作品の中の場所>` | 上のバーの［校正］のまとめ実行（この話か作品全体は端末に覚えた選び。`proofreadSuite.ts`） |
  * | `#/episode/<作品>/<作品の中の場所>` | 原稿エディター（C）。下のタブを隠し、［←］で話の一覧へ |
  * | `#/kept/<作品>/<中の道>` | 別に残した内容（読むだけ。［←］は開いた元の画面へ。`keptScreen.ts`） |
+ * | `#/lost/<作品>[/<中の道>]` | 見つからない話（この端末だけの作品。`lostScreen.ts`） |
+ * | `#/lostzip/<作品>` | 書き出した ZIP から、見つからない話を復元 |
  * | `#/all` | すべての機能（検索欄つきの一覧） |
  * | `#/tategaki` | 縦書きの試し |
  * | `#/github` | GitHub と同期（サインイン） |
@@ -226,6 +231,9 @@ type Route =
   | { kind: "conflict"; root: string; path: string }
   /** 別に残した内容（読むだけ。`keptScreen.ts`） */
   | { kind: "kept"; root: string; path: string }
+  /** 見つからない話（この端末だけの作品。`lostScreen.ts`） */
+  | { kind: "lost"; root: string; path?: string }
+  | { kind: "lostzip"; root: string }
   | { kind: "episode"; root: string; path: string }
   /** AI で1話を見る（誤字脱字・推敲）。見積もり → 有料の確認 → 指摘は［提案］へ */
   | { kind: "typo"; check: CheckKind; root: string; path: string }
@@ -363,6 +371,21 @@ export function parseRoute(hash: string): Route {
         const root = decodeURIComponent(pieces[0]!);
         const path = decodeURIComponent(pieces[1]!);
         if (isWorkRoot(root) && path.split("/").every((part) => part !== "" && part !== "..") && isKeptPath(path)) return { kind: "kept", root, path };
+      }
+    } catch {
+      /* 読めない名前は作品一覧へ */
+    }
+    return { kind: "tab", tab: TABS[0] };
+  }
+  if (name.startsWith("lost/") || name.startsWith("lostzip/")) {
+    const [kind, ...pieces] = name.split("/");
+    try {
+      const root = decodeURIComponent(pieces[0]!);
+      if (isWorkRoot(root)) {
+        if (kind === "lostzip" && pieces.length === 1) return { kind: "lostzip", root };
+        if (kind === "lost" && pieces.length === 1) return { kind: "lost", root };
+        const path = decodeURIComponent(pieces[1] ?? "");
+        if (kind === "lost" && pieces.length === 2 && isEpisodeInWork(path)) return { kind: "lost", root, path };
       }
     } catch {
       /* 読めない名前は作品一覧へ */
@@ -511,6 +534,12 @@ export function workHash(root: string): string {
 export function keptHash(root: string, path: string): string {
   return `#/kept/${encodeURIComponent(root)}/${encodeURIComponent(path)}`;
 }
+
+/** 見つからない話の画面を開く場所 */
+export function lostHash(root: string, path?: string): string {
+  return `#/lost/${encodeURIComponent(root)}${path === undefined ? "" : `/${encodeURIComponent(path)}`}`;
+}
+const lostZipHash = (root: string): string => `#/lostzip/${encodeURIComponent(root)}`;
 
 /** 競合した話を選ぶ画面を開く場所 */
 export function conflictHash(root: string, path: string): string {
@@ -858,7 +887,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   };
 
   root.addEventListener("click", (event) => {
-    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-screen],[data-github-start],[data-planned],[data-tab],[data-back],[data-work],[data-episode],[data-sync],[data-conflict],[data-kept]");
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-screen],[data-github-start],[data-planned],[data-tab],[data-back],[data-work],[data-episode],[data-sync],[data-conflict],[data-kept],[data-lost]");
     if (!target) return;
     if (target.dataset.episode && target.dataset.root) {
       location.hash = episodeHash(target.dataset.root, target.dataset.episode);
@@ -876,6 +905,10 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       // ［←］は、開いた元の画面（同期の画面か話の一覧）へ
       keptReturn = location.hash;
       location.hash = keptHash(target.dataset.root, target.dataset.kept);
+      return;
+    }
+    if (target.dataset.lost) {
+      location.hash = lostHash(target.dataset.lost);
       return;
     }
     if (target.dataset.sync) {
@@ -1109,7 +1142,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // 話の画面は窓にぴったり収め、ページを送れないようにする（`style.css` の data-episode。引継ぎ書 336章）
     document.documentElement.toggleAttribute("data-episode", route.kind === "episode");
     const currentTab =
-      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "foreshadows" || route.kind === "keepwords" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "kept" || route.kind === "episode" || route.kind === "userDictionary" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
+      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "foreshadows" || route.kind === "keepwords" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "kept" || route.kind === "lost" || route.kind === "lostzip" || route.kind === "episode" || route.kind === "userDictionary" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
     const seq = ++renderSeq;
     const stillHere = () => seq === renderSeq;
     tabbar.innerHTML = renderTabBar(TABS, currentTab, tabBadges());
@@ -1192,6 +1225,32 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         lastTabHash = keptReturn ?? syncHash(route.root);
         mountKeptScreen(screen, store, route.root, route.path, stillHere, toast, lastTabHash);
         return;
+      case "lost":
+      case "lostzip": {
+        const lostRoot = route.root;
+        const list = workHash(lostRoot);
+        const deps: LostDeps = {
+          store,
+          root: lostRoot,
+          toast,
+          stillHere,
+          lastExport: lastExportLabel(lostRoot),
+          openStory: (path, replace) => {
+            if (replace) location.replace(lostHash(lostRoot, path));
+            else location.hash = lostHash(lostRoot, path);
+          },
+          openZip: () => (location.hash = lostZipHash(lostRoot)),
+          done: (notice, restored) => {
+            // 戻した字を、今日書いた字に数えない
+            void (restored ? recorderOf(store).rebaseline(lostRoot).catch((error: unknown) => noteFailure("復元したあとの記録", error, { 作品: lostRoot })) : Promise.resolve()).then(() => (stillHere() ? replaceWith(list, notice) : toast(notice)));
+          },
+        };
+        // ［←］：ZIP・1つの話 → 話の一覧
+        lastTabHash = list;
+        if (route.kind === "lost") mountLost(screen, deps, route.path);
+        else if (!mountLostZip(screen, deps)) location.replace(lostHash(lostRoot));
+        return;
+      }
       case "sync":
         // ［←］は話の一覧へ。書庫の見出しの札から開いた書庫の同期の画面は、作品一覧へ
         lastTabHash = knownLibraries.has(route.root) ? "#/works" : workHash(route.root);
@@ -1646,7 +1705,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       // ユーザー辞書も外す：ファイルを選んで戻ったときに受信が始まると、開いていた話へすぐ戻れない
       if (kind === "userDictionary") return false;
       // 同期の画面（G）も外す（［取ってくる］［送る］と同じ作品の git を重ねて触らない）
-      return !pulling && !leaveGuard && !bulkRunning && kind !== "episode" && kind !== "conflict" && kind !== "kept" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
+      return !pulling && !leaveGuard && !bulkRunning && kind !== "episode" && kind !== "conflict" && kind !== "kept" && kind !== "lost" && kind !== "lostzip" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
     },
     onHeld: (root, outcome) => noteFailure("自動の受信", outcomeText(outcome), { 種別: outcome.kind, 作品: root }),
     onCurrent: (root) => {
@@ -2773,7 +2832,10 @@ async function sendRepo(
   const prepareLearning = learningFlow().preparer(token, fs);
   const outcome = await sendWork({ fs, root, token, author: githubIdentity(user.login, user.id), message, ...(prepareLearning ? { prepareLearning } : {}), ...(askDeleted.length > 0 ? { askDeleted } : {}), ...(confirmMassDelete ? { confirmMassDelete } : {}) });
   // 送ると最後の版の日（一覧の「最後に書いた日」）が変わる
-  if (outcome.kind === "pushed") touchWorkList(root);
+  if (outcome.kind === "pushed") {
+    touchWorkList(root);
+    await settleAfterPush(new CapacitorFileStore(), root);
+  }
   return outcome;
 }
 
@@ -3383,7 +3445,10 @@ function workListOf(store: FileStore, options: ScanOptions): WorkListCache {
       scan: (root) => scanWorkItem(store, root, options),
       onTouch: (path) => flagCounts?.shared.touch(path),
     });
-    onStoreChange((path) => cache.touch(path));
+    // 退避と話の控えは、一覧の中身を変えない（話の一覧を開くたびに、その作品を読み直さない）
+    onStoreChange((path) => {
+      if (!isRecoveryPath(path)) cache.touch(path);
+    });
     workListCache = { store, cache };
   }
   return workListCache.cache;
@@ -3425,6 +3490,20 @@ function worksTiming(line: string): void {
 }
 
 /** 話の一覧。題と字数は読み終えてから上のバーへ入れる（読む間はフォルダーの名前） */
+/**
+ * 在る話を控え、見つからない話を返す（この端末だけの作品。`storyRoll.ts`）。GitHub と連携しているか分からないときは、何もしない
+ * （連携した作品を「見つからない」と言わない）
+ */
+async function lostStoriesOf(store: FileStore, work: ScannedWork): Promise<LostStory[]> {
+  try {
+    const git = store instanceof CapacitorFileStore && Boolean(await new CapacitorGitFsBackend().stat(`/${work.root.split("/")[0]}/.git`));
+    return await checkStories(store, work, git);
+  } catch (error) {
+    noteFailure("見つからない話の確認", error, { 作品: work.root });
+    return [];
+  }
+}
+
 /** 戻した話を足して、話の一覧を読み直した作品（1度だけ） */
 const rescueShown = new Set<string>();
 function mountEpisodeList(screen: HTMLElement, store: FileStore, root: string, options: ScanOptions, stillHere: () => boolean, afterShown?: (slot: HTMLElement) => void): void {
@@ -3449,6 +3528,9 @@ function mountEpisodeList(screen: HTMLElement, store: FileStore, root: string, o
       screen.querySelector<HTMLElement>("#workSummary")!.textContent = workSummary(work);
       show(renderEpisodeList(work));
       afterShown?.(slot);
+      void lostStoriesOf(store, work).then((lost) => {
+        if (stillHere()) slot.insertAdjacentHTML("afterbegin", renderLostNotice(root, lost.length));
+      });
       void fillEpisodeUnposted(slot, store, work, stillHere);
       // 別に残した内容は、話の下に並べる（話には数えない）
       void findKept(store, root).then((kept) => {
@@ -3478,6 +3560,8 @@ function fillEpisodeSide(screen: HTMLElement, store: FileStore, root: string, pa
         if (row.dataset.episode === path) row.setAttribute("aria-current", "page");
       }
       void fillEpisodeUnposted(side, store, work, stillHere);
+      // 新しく作った話は、一覧へ戻らなくても控える
+      void lostStoriesOf(store, work);
       // 開いた話を一覧の見える所へ（2026-11-20 iPhone 17 シミュレーター 0.1.132：第20話を開くと一覧が頭へ戻り、開いた話が
       // 見えない所にあった）。送るのは一覧の中だけ（`scrollIntoView` はページも送るので使わない）
       const current = side.querySelector<HTMLElement>('[aria-current="page"]');

@@ -57,7 +57,7 @@ export interface RepoRef {
 
 /** 変わったファイル。道は作品の根からの `/` 区切り */
 export type FileChange =
-  | { path: string; bytes: Uint8Array; /** 手元の git で数えた中身の名前（`git.hashBlob`） */ oid?: string }
+  | { path: string; bytes: Uint8Array; /** 手元の git で数えた中身の名前（`git.hashBlob`） */ oid?: string; /** 端末では何も書いていない。同じ話の古い名前を、新しい中身にそろえるだけ（`sameStory.ts`） */ waiting?: true }
   | { path: string; deleted: true };
 
 export interface CommitIdentity {

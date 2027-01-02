@@ -29,7 +29,7 @@ export type UnsentExport =
 export async function buildUnsentExport(fs: GitFs, root: string, title: string, base = ""): Promise<UnsentExport> {
   const { dir, prefix } = workRepo(root, base);
   if (prefix) return { kind: "refused", reason: "書庫の中の作品は外せません" };
-  const changes = await collectChanges(fs, dir, await readTouched(fs, dir));
+  const changes = (await collectChanges(fs, dir, await readTouched(fs, dir))).filter((change) => !("waiting" in change));
   if (changes.length === 0) return { kind: "none" };
   const outside = changesOutsideLedger(changes.map((change) => change.path));
   if (outside.length > 0) return { kind: "refused", reason: `提案のほかに変わったファイルが ${outside.length} つあるため外せません（${outside[0]}）` };

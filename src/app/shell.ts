@@ -126,9 +126,9 @@ import { createLocalWork, linkResultText, linkWorkToGithub } from "../platform/l
 import { choosePlace } from "./placeDialog";
 import { journalPathsFor } from "./draftJournal";
 import { forgetExport, placeZipFile, readLastExport, rememberExport } from "./placeZipFile";
-import { mountLost, mountLostZip, renderLostNotice, type LostDeps } from "./lostScreen";
+import { lostFlagHtml, mountLost, mountLostZip, renderLostNotice, type LostDeps } from "./lostScreen";
 import { isRecoveryPath } from "../platform/workPush";
-import { checkStories, settleAfterPush, type LostStory } from "../platform/storyRoll";
+import { checkStories, countLost, settleAfterPush, type LostStory } from "../platform/storyRoll";
 import { countUnsaved, listWorkFiles, missingStories, workZipName, zipFolderName, zipWork } from "../platform/workZip";
 import { DeviceFontShelf } from "../platform/fontShelf";
 import { CLOUD_PROVIDERS, checkApiKey, keyCheckText, saveApiKey, validateApiKeyFormat, type CloudProviderId } from "../platform/aiKeys";
@@ -2464,6 +2464,8 @@ async function syncStateOf(store: FileStore, root: string): Promise<WorkSyncView
     // 1回の読み取りのあいだだけ見たものを覚える置き場（読み終えたら捨てる。`createGitFs` の `snapshot`）
     if (await isHalfImported(createGitFs(new CapacitorGitFsBackend()), workRepo(root).dir)) return "half";
     const state = await readWorkSync(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), root);
+    // 編集部の作品からは、本文をそろえて送らない。送信が要ると言わない
+    if (state?.toAlign && (await isEditorWork(store, root)) !== false) return { ...state, toAlign: 0 };
     if (state) return state;
     // 版を読めなかった。git で持っていなければ札を出さない。`.git` が在るのに読めなければ「状態を読めません」
     const repo = workRepo(root).dir;
@@ -3124,9 +3126,27 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, options: ScanOp
   if (!stillHere()) return;
   sections.forEach((section, index) => putGitFlag(section, sectionGit[index]));
   cards.forEach((card, index) => putGitFlag(card, cardGit[index]));
+  void fillLost();
   // 書庫と、書庫の外の作品は、並べて数える（2026-12-05 iPad：18作品の書庫を数え終わるまで、ほかの作品の札も出なかった。
   // 引継ぎ書 261章）。書庫の外の作品から先に始める（1作品ずつで、早く済む）
   await Promise.all([fillSingleWorks(), fillLibraries()]);
+
+  async function fillLost(): Promise<void> {
+    for (const [index, card] of cards.entries()) {
+      const root = card.dataset.work!;
+      // GitHub と連携しているか分からないときは、何も言わない（話の一覧と同じ）
+      if (cardGit[index] === undefined) continue;
+      const html = lostFlagHtml(
+        await countLost(store, root).catch((error: unknown) => {
+          noteFailure("見つからない話の確認（作品の一覧）", error, { 作品: root });
+          return 0;
+        })
+      );
+      rememberedMarks.lost.set(root, html);
+      if (!stillHere()) return;
+      putLostFlag(card, html);
+    }
+  }
 
   async function fillLibraries(): Promise<void> {
     // 書庫（2026-11-29 作者の答え「案C」）：書庫ぜんぶの同期の状態は1回だけ調べ、札と最後に書いた日は見出しへ。
@@ -3174,7 +3194,7 @@ async function fillWorkSync(slot: HTMLElement, store: FileStore, options: ScanOp
  * 前に出した印（今日の字数の行・「未投稿」・git で持っているか）。覚えた一覧をすぐ出すとき、これも一緒に出す：あとから足すと行の高さが
  * 変わり、押そうとした指の下に別の作品が来る（#290）。**送っていない話の数と同期の状態は入れない**（古い数を今の数に見せない。「確認中…」）
  */
-const rememberedMarks = { today: "", unposted: new Map<string, string>(), git: new Map<string, boolean | undefined>() };
+const rememberedMarks = { today: "", unposted: new Map<string, string>(), git: new Map<string, boolean | undefined>(), lost: new Map<string, string>() };
 
 /** 「確認中…」か「この端末だけ」の札を付ける（もう札があれば付けない） */
 function putGitFlag(holder: HTMLElement, git: boolean | undefined): void {
@@ -3194,6 +3214,12 @@ function putUnpostedFlag(card: HTMLElement, html: string): void {
   else if (html) card.insertAdjacentHTML("beforeend", html);
 }
 
+function putLostFlag(card: HTMLElement, html: string): void {
+  const old = card.querySelector("[data-lost-flag]");
+  if (old) old.outerHTML = html;
+  else if (html) card.insertAdjacentHTML("beforeend", html);
+}
+
 function putTodayLine(slot: HTMLElement, html: string): void {
   const old = slot.querySelector(".today-amount");
   if (old) old.outerHTML = html;
@@ -3207,6 +3233,7 @@ function putRememberedMarks(slot: HTMLElement): void {
   for (const card of slot.querySelectorAll<HTMLElement>(".work-card[data-work]")) {
     if (libraryOf(card.dataset.work!) === undefined) putGitFlag(card, rememberedMarks.git.get(card.dataset.work!));
     putUnpostedFlag(card, rememberedMarks.unposted.get(card.dataset.work!) ?? "");
+    putLostFlag(card, rememberedMarks.lost.get(card.dataset.work!) ?? "");
   }
 }
 

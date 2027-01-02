@@ -40,10 +40,23 @@ test("無くなった話を知らせ、選んだ保存から復元する。復�
   await expect(saves.first()).toBeChecked();
   await saves.nth(1).check();
   await page.locator("[data-restore-save]").click();
-  await expect(page.locator("#toast")).toContainText("「第3話 桟橋」を復元しました");
+  await expect(page.locator("#toast")).toContainText("「第3話　桟橋」を復元しました");
   await expect(page.locator(".ep-list .ep")).toHaveCount(3);
   await expect(page.locator(".lost-notice")).toHaveCount(0);
   expect(await readFakeFile(page, THIRD)).toBe("桟橋の板が鳴る。\n");
+});
+
+test("作品の一覧にも印が出る。復元すると消える", async ({ page }) => {
+  await open(page, LOST);
+  await expect(page.locator(".lost-notice")).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/works"));
+  await expect(page.locator(".work-card [data-lost-flag]")).toHaveText("見つからない話：1");
+  await page.evaluate((root) => (location.hash = `#/lost/${encodeURIComponent(root)}`), ROOT);
+  await page.locator("[data-restore-save]").click();
+  await expect(page.locator(".ep-list .ep")).toHaveCount(3);
+  await page.evaluate(() => (location.hash = "#/works"));
+  await expect(page.locator(".work-card")).toHaveCount(1);
+  await expect(page.locator("[data-lost-flag]")).toHaveCount(0);
 });
 
 test("一覧で見た話が、あとで無くなったら知らせる。［削除した話として非表示］で知らせを止める", async ({ page }) => {
@@ -94,7 +107,7 @@ test("書き出した ZIP から、見つからない話だけを復元する。
   await expect(page.locator(".extract-kinds small")).toHaveText(["同じ内容", "内容が違います"]);
   await page.locator("[data-zip-story]").nth(1).uncheck();
   await page.getByRole("button", { name: "1話を復元" }).click();
-  await expect(page.locator("#toast")).toContainText("「第3話 桟橋」を復元しました");
+  await expect(page.locator("#toast")).toContainText("「第3話　桟橋」を復元しました");
   await expect(page.locator(".lost-notice")).toContainText("1つ見つかりません");
   expect(await readFakeFile(page, THIRD)).toBe("桟橋。\n");
   expect(await readFakeFile(page, FOURTH)).toBeUndefined();

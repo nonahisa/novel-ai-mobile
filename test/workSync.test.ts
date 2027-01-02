@@ -139,6 +139,7 @@ describe("同期の状態の印", () => {
     const file = { path: "灯台守_確認用/本文/第1話.txt", deleted: false };
     expect(syncFlag({ unsent: [file], otherCount: 2 })).toEqual({ text: "未送信の話：1", tone: "warn" });
     expect(syncFlag({ unsent: [], otherCount: 2 })).toEqual({ text: "未送信の変更：2", tone: "warn" });
+    expect(syncFlag({ unsent: [], otherCount: 0, toAlign: 1 })).toEqual({ text: "送信が必要な話：1", tone: "warn" });
     expect(syncFlag({ unsent: [], otherCount: 0 })).toEqual({ text: "送信済み", tone: "ok" });
     expect(syncFlag(undefined)).toBeUndefined();
   });

@@ -63,6 +63,11 @@ export interface WorkSyncState {
   otherCount: number;
   /** そのうち、別に残した内容（`keptFiles.ts`）を残した数・消した数。無ければ省く（2027-01-02 D0389） */
   kept?: { added: number; removed: number };
+  /**
+   * 端末では何も書いていないが、GitHub の同じ話の古い名前に前の内容が残っていて、送信するとそろう話の数（`sameStory.ts`）。無ければ省く。
+   * 未送信には数えない（受信しただけで、登録の解除と編集部の送信が止まるため）
+   */
+  toAlign?: number;
 }
 
 /** 作品のリポジトリと、その中の作品のフォルダー（`base` は git の置き場の根。端末では空） */
@@ -188,6 +193,7 @@ export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<
   // 同じファイルになる2つの名前（`sameFileNames.ts`）は、端末では1つの話なので、1回だけ数える
   const key = changes.length > 0 ? await nameKeyOf(fs, dir) : undefined;
   const counted = new Set<string>();
+  const toAlign = new Set<string>();
   // 話かを決める決まりは、原稿らしい名前の変更があるときだけ作る（本文フォルダーの下見に置き場を読むので）
   let matcher: Promise<((storePath: string, deleted: boolean) => Promise<boolean>) | undefined> | undefined;
   const isStory = async (path: string, deleted: boolean) => {
@@ -197,7 +203,10 @@ export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<
     return match ? match(`${repoName}/${path}`, deleted) : looksLikeStory(path.slice(prefix.length));
   };
   for (const change of changes) {
-    if ("waiting" in change) continue;
+    if ("waiting" in change) {
+      toAlign.add(key ? key(change.path) : change.path);
+      continue;
+    }
     if (key) {
       if (counted.has(key(change.path))) continue;
       counted.add(key(change.path));
@@ -222,7 +231,9 @@ export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<
     }
     unsent.push({ path, deleted: false, ...(mtimeMs !== undefined ? { mtimeMs } : {}) });
   }
-  return { unsent, otherCount, ...(kept.added + kept.removed > 0 ? { kept } : {}) };
+  // 同じ話の別の名前を自分でも書き直していれば、未送信のほうで数えている
+  const aligning = [...toAlign].filter((name) => !counted.has(name)).length;
+  return { unsent, otherCount, ...(kept.added + kept.removed > 0 ? { kept } : {}), ...(aligning > 0 ? { toAlign: aligning } : {}) };
 }
 
 /**

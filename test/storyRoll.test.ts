@@ -4,7 +4,9 @@ import { knownJournalPaths } from "../src/app/orphanDrafts";
 import { renameEpisodeWithLedgers } from "../src/platform/episodeRename";
 import { FileNotFoundError } from "../src/platform/fileStore";
 import { MemoryFileStore } from "../src/platform/memoryFileStore";
-import { checkStories, hideLost, listLost, putBack, settleAfterPush } from "../src/platform/storyRoll";
+import { checkStories, countLost, hideLost, listLost, putBack, settleAfterPush } from "../src/platform/storyRoll";
+import { storyNameFromPath } from "../src/platform/storyName";
+import { formatChapterLabel } from "../src/shared";
 import { listSaves, restoreSave } from "../src/platform/storySaves";
 import { readTextFile, writeTextFilePreservingFormat } from "../src/platform/textFile";
 import { listWorkFiles } from "../src/platform/workZip";
@@ -39,7 +41,7 @@ test("在った話が無くなったら気づく。控えは ZIP に入らない
   expect(await check()).toEqual([THIRD]);
   // 何度見ても、知らせは消えない
   expect(await check()).toEqual([THIRD]);
-  expect(await lostOf()).toMatchObject({ chars: 14 });
+  expect(await lostOf()).toMatchObject({ chars: 14, name: "第3話　桟橋" });
   expect((await listWorkFiles(store, ROOT, 0)).files.some((path) => path.includes("stories.json"))).toBe(false);
 });
 
@@ -182,4 +184,38 @@ test("読めない保存があれば「残っていない」と言わない。�
   expect(await listSaves(bare, ROOT, story)).toEqual({ saves: [], unreadable: false });
   await expect(bare.listFiles(at("本文"))).rejects.toBeInstanceOf(FileNotFoundError);
   expect(await putBack(bare, ROOT, THIRD, utf8("戻した。\n"))).toBe("restored");
+});
+
+test("見つからない話は、話の一覧に見えていた名前で呼ぶ。番号だけのファイルも「第2話」", async () => {
+  store.putExternally(at("本文/004.txt"), utf8("四話。\n"));
+  expect(await check()).toEqual([]);
+  const row = (await scanWorkFolder(store, ROOT)).episodes.find((one) => one.filePath.endsWith("/004.txt"))!;
+  await store.deleteFile(at("本文/004.txt"));
+  const name = (await lostOf("本文/004.txt")).name!;
+  expect(name).toBe("第4話");
+  expect(formatChapterLabel(row)).toBe(name);
+  // 名前を控える前の記録・名前を変えたあとは、ファイルの名前から作る
+  expect(storyNameFromPath("本文/004.txt")).toBe("第4話");
+  expect(storyNameFromPath("本文/第3話 桟橋.txt")).toBe("第3話　桟橋");
+  expect(storyNameFromPath("本文/覚え書き.txt")).toBe("覚え書き");
+});
+
+test("作品の一覧の印：無くなった話の数。話の中身は読まない。調べられないフォルダー・非表示の話は数えない", async () => {
+  expect(await countLost(store, ROOT)).toBe(0);
+  await check();
+  await store.deleteFile(at(THIRD));
+  const read: string[] = [];
+  const spied = new Proxy(store, {
+    get: (target, key) => {
+      const value = Reflect.get(target, key) as unknown;
+      if (typeof value !== "function") return value;
+      return key === "readFile" ? (path: string) => (read.push(path), target.readFile(path)) : value.bind(target);
+    },
+  });
+  expect(await countLost(spied, ROOT)).toBe(1);
+  expect(read.filter((path) => path.includes("/本文/"))).toEqual([at(THIRD)]);
+  const blind = new Proxy(store, { get: (target, key) => (key === "listFiles" ? () => Promise.reject(new Error("読めない")) : (Reflect.get(target, key) as () => unknown).bind?.(target)) });
+  expect(await countLost(blind, ROOT)).toBe(0);
+  await hideLost(store, ROOT, THIRD);
+  expect(await countLost(store, ROOT)).toBe(0);
 });

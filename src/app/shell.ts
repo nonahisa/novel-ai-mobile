@@ -96,7 +96,7 @@ import { LearningFlow } from "./learningFlow";
 import { keyboardConversion, workUidOf } from "./keyboardConversion";
 import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess } from "./syncScreen";
-import { KEPT_DELETE_QUESTION, KEPT_LABEL, KEPT_NOTICE, keptWhen, renderKeptList, renderKeptView, type KeptSide } from "./keptScreen";
+import { KEPT_DELETE_QUESTION, KEPT_LABEL, keptNotice, keptWhen, renderKeptList, renderKeptView, type KeptSide } from "./keptScreen";
 import { deleteKept, isKeptPath, listKept, readKept, readKeptPath, type KeptContent } from "../platform/keptFiles";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
 import { hasIncoming, type ConflictChoice, type ConflictMaterial } from "../platform/syncConflict";
@@ -2470,7 +2470,7 @@ function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string
           noteFailure("競合を選んで取り込む", outcomeText(outcome), { 種別: outcome.kind === "failed" ? outcome.reason : outcome.kind });
         }
         // ［両方残す］で残した内容は話の一覧に並ばないので、どこに在るかを言う
-        const told = [...(outcome ? [outcomeText(outcome)] : []), ...(applied.sidePath && isKeptPath(applied.sidePath) ? [KEPT_NOTICE] : [])];
+        const told = [...(outcome ? [outcomeText(outcome)] : []), ...(applied.sidePath && isKeptPath(applied.sidePath) ? [keptNotice(otherWorkOf(root, applied.sidePath))] : [])];
         back(told.length > 0 ? told.join("。") : undefined);
       } catch (error) {
         noteFailure("競合を選ぶ", error);
@@ -2492,6 +2492,15 @@ function mountConflictScreen(screen: HTMLElement, store: FileStore, root: string
   );
 }
 
+/** 書庫の中の道（リポジトリから）が、開いている作品と別の作品の物なら、その作品の名前 */
+function otherWorkOf(root: string, path: string): string | undefined {
+  const { prefix } = workRepo(root);
+  return prefix && !path.startsWith(prefix) ? path.split("/")[0] : undefined;
+}
+
+/** 同期の画面で送信・受信をしているリポジトリ（画面を離れても続く） */
+const screenSyncing = new Set<string>();
+
 /** 別に残した内容の画面（読むだけ。`keptScreen.ts`）。全文のコピーと削除だけができる */
 function mountKeptScreen(screen: HTMLElement, store: FileStore, root: string, path: string, stillHere: () => boolean, toast: (text: string) => void, back: string): void {
   const kept = readKeptPath(path);
@@ -2509,6 +2518,8 @@ function mountKeptScreen(screen: HTMLElement, store: FileStore, root: string, pa
   };
   const remove = async (shown: KeptContent): Promise<void> => {
     if (!(await askChoice(KEPT_DELETE_QUESTION, "削除", "やめる")) || !stillHere()) return;
+    // 送っている最中に消すと、送信が失敗するか、アプリが消した控えが一緒に片づいて、次の送信で訊かれる
+    if (screenSyncing.has(root.split("/")[0]!)) return toast("この作品は同期中です。完了後に、もう一度お試しください");
     if (!(await deleteKept(store, root, path, shown.kept))) {
       noteFailure("別に残した内容の削除", "削除できなかった", { 作品: root });
       return toast("削除できませんでした。もう一度開いてから、お試しください");
@@ -2540,12 +2551,12 @@ function mountKeptScreen(screen: HTMLElement, store: FileStore, root: string, pa
       })
       .finally(() => (busy = false));
   });
-  // 編集部から受け取った作品の本文は変えない（書庫の同期の画面から開いたときも見分けられるよう、作品のフォルダーで見る）
-  const owner = knownLibraries.has(root) ? `${root}/${path.split("/")[0]}` : root;
-  void Promise.all([readKept(store, root, path), isEditorWork(store, owner).catch(() => undefined)]).then(
-    ([read, editor]) => {
+  // 編集部から受け取った作品の本文は変えない。書庫から開いたときは作品がその1つ下なので、両方のフォルダーで見る
+  const owners = [root, `${root}/${path.split("/")[0]}`];
+  void Promise.all([readKept(store, root, path), ...owners.map((owner) => isEditorWork(store, owner).catch(() => "unknown" as const))]).then(
+    ([read, ...editors]) => {
       content = read;
-      removable = editor === false;
+      removable = editors.every((editor) => editor === false);
       show();
     },
     (error: unknown) => {
@@ -2846,6 +2857,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-sync-run]");
     if (!target || running) return;
     running = true;
+    screenSyncing.add(root.split("/")[0]!);
     slot.setAttribute("aria-busy", "true");
     for (const button of slot.querySelectorAll<HTMLButtonElement>("[data-sync-run]")) button.disabled = true;
     slot.querySelector<HTMLElement>("#syncResult")!.textContent = "";
@@ -2857,6 +2869,7 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
       })
       .then(async (result) => {
         running = false;
+        screenSyncing.delete(root.split("/")[0]!);
         await paint(result);
         // 学習の記録の在る作品が、公開・共有に変わっていたら知らせる
         if (stillHere()) await learningFlow().synced(root, (await workUidOf(store, root)).title);

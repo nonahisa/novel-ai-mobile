@@ -1,6 +1,6 @@
 import { isConflictSideFile } from "novel-ai-assistant/src/core/conflictFile";
 import { isPreviousVersionsPath } from "../shared";
-import { joinStorePath, type FileStore } from "./fileStore";
+import { FileNotFoundError, joinStorePath, type FileStore } from "./fileStore";
 import { deleteTextFileWithRecovery, readTextFile, type TextFileContent } from "./textFile";
 
 /**
@@ -64,13 +64,18 @@ export interface KeptContent {
   kept: TextFileContent;
   /** いまの話。無ければ undefined */
   current?: TextFileContent;
+  /** いまの話が在るのに読めなかった（「無い」とは言わない） */
+  unreadable?: true;
 }
 
 /** 残した内容と、いまの話を読む。残した内容を読めなければ投げる */
 export async function readKept(store: FileStore, root: string, path: string): Promise<KeptContent> {
   const kept = await readTextFile(store, joinStorePath(root, path));
-  const current = await readTextFile(store, joinStorePath(root, readKeptPath(path).of)).catch(() => undefined);
-  return { kept, ...(current ? { current } : {}) };
+  try {
+    return { kept, current: await readTextFile(store, joinStorePath(root, readKeptPath(path).of)) };
+  } catch (error) {
+    return error instanceof FileNotFoundError ? { kept } : { kept, unreadable: true };
+  }
 }
 
 /** 残した内容を削除する（見せた中身のままのときだけ。消す前に端末の退避へ写す）。残した内容でない物は消さない */

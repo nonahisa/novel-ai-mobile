@@ -8,8 +8,8 @@ import { escapeHtml } from "./menuScreen";
  * 読むだけの画面（`#/kept/<作品>/<中の道>`）。文字列で作るので、DOM の無いテストでも中身を確かめられる
  */
 export const KEPT_LABEL = "別に残した内容";
-/** ［両方残す］のあとの知らせ */
-export const KEPT_NOTICE = `GitHub の内容は「${KEPT_LABEL}」に保存しました`;
+/** ［両方残す］のあとの知らせ。`work`：いま開いている作品とは別の作品の話（書庫は全部の作品の競合が並ぶ） */
+export const keptNotice = (work?: string): string => `GitHub の内容は${work ? `、作品「${work}」の` : ""}「${KEPT_LABEL}」に保存しました`;
 export const KEPT_DELETE_QUESTION = "残した内容を削除しますか？\nいまの話は変わりません。次の送信で、GitHub からも削除されます。";
 
 /** 残した日時。今年でなければ年も出す */
@@ -30,12 +30,12 @@ export function renderKeptList(root: string, kept: readonly KeptFile[], now = ne
 export type KeptSide = "current" | "kept";
 
 /** 読むだけの画面。もう片方に無い行に色（競合の画面と同じ見た目）。`removable` でなければ［削除］を出さない */
-export function renderKeptView({ kept, current }: KeptContent, side: KeptSide, removable: boolean): string {
+export function renderKeptView({ kept, current, unreadable }: KeptContent, side: KeptSide, removable: boolean): string {
   const tab = (one: KeptSide, label: string) => `<button data-kept-view="${one}" aria-pressed="${side === one}">${label}</button>`;
   const shown = side === "kept" ? kept : current;
   const other = side === "kept" ? current : kept;
   const body = shown
     ? `<div class="cf-text" data-side="${side}">${linesHtml(shown.text, (other ?? shown).text)}</div>`
-    : `<p class="sync-state"><span class="flag warn">元の話が見つかりません</span></p>`;
+    : `<p class="sync-state"><span class="flag warn">${unreadable ? "いまの話を読み込めませんでした" : "元の話が見つかりません"}</span></p>`;
   return `<div class="seg cf-tabs">${tab("current", "いまの話")}${tab("kept", "残した内容")}</div>${body}<div class="cf-choices">${shown ? `<button data-kept-copy>全文をコピー</button>` : ""}${removable ? `<button data-kept-delete class="danger">削除</button>` : ""}</div>`;
 }

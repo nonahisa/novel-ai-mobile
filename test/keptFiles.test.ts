@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { sideFileName } from "novel-ai-assistant/src/core/conflictFile";
 import { deleteKept, isKeptPath, listKept, readKept, readKeptPath } from "../src/platform/keptFiles";
-import { keptWhen, renderKeptList, renderKeptView } from "../src/app/keptScreen";
+import { keptNotice, keptWhen, renderKeptList, renderKeptView } from "../src/app/keptScreen";
 import { renderSyncScreen } from "../src/app/syncScreen";
 import { keptHash, parseRoute } from "../src/app/shell";
 import { scanWorkFolder } from "../src/platform/workScan";
@@ -104,9 +104,28 @@ describe("画面", () => {
     expect(missing).toContain("元の話が見つかりません");
     expect(missing).not.toContain("data-kept-copy");
   });
+  test("いまの話を読めないときは、「見つかりません」と言わない", async () => {
+    const path = "本文/第1話.conflict-2027-01-02-0859.txt";
+    const s = await store({ [`${WORK}/${path}`]: "残した。\n" });
+    expect(await readKept(s, WORK, path)).toEqual({ kept: expect.objectContaining({ text: "残した。\n" }) });
+    const read = s.readFile.bind(s);
+    s.readFile = async (at) => {
+      if (at.endsWith("第1話.txt")) throw new Error("一時的に読めない");
+      return read(at);
+    };
+    const content = await readKept(s, WORK, path);
+    expect(content.unreadable).toBe(true);
+    expect(renderKeptView(content, "current", true)).toContain("いまの話を読み込めませんでした");
+  });
+  test("［両方残す］の知らせ：別の作品の話なら、作品の名前を添える", () => {
+    expect(keptNotice()).toBe("GitHub の内容は「別に残した内容」に保存しました");
+    expect(keptNotice("港町")).toBe("GitHub の内容は、作品「港町」の「別に残した内容」に保存しました");
+  });
   test("開く場所：残した内容だけを指せる", () => {
     const path = "本文/第5話 がくや.conflict-2027-01-02-0859.txt";
     expect(parseRoute(keptHash(WORK, path))).toEqual({ kind: "kept", root: WORK, path });
+    const odd = "本文/100%41#1.conflict-2027-01-02-0859.md";
+    expect(parseRoute(keptHash("書庫/作品", odd))).toEqual({ kind: "kept", root: "書庫/作品", path: odd });
     for (const wrong of ["本文/第5話.txt", "../x.conflict-2027-01-02-0859.txt", ".git/x.conflict-1.txt"]) expect(parseRoute(keptHash(WORK, wrong)).kind).toBe("tab");
   });
 });

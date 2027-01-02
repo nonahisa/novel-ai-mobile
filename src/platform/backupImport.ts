@@ -3,7 +3,7 @@ import { outlineSections } from "novel-ai-assistant/src/core/chapterOutline";
 import { decodeBytes, isWorkInfoFile, parseCollectedFile } from "../shared";
 import { isEpisodeFileName } from "./paths";
 import { isLeftOut } from "./workZip";
-import { NotOurZip, exactly, isMacExtra, openWorkZip, readZipEntries, readZipEntry, type WorkZip, type ZipEntry, type ZipSource } from "./workZipRead";
+import { NotOurZip, exactly, isOsExtra, openWorkZip, readZipEntries, readZipEntry, type WorkZip, type ZipEntry, type ZipSource } from "./workZipRead";
 
 /**
  * **［バックアップ取込］で選んだファイルを、中身で見分けて読む**（D0404「自動認識させてください」。記録 448章）。
@@ -49,11 +49,11 @@ export interface SiteBackup {
 }
 /**
  * 取り込めない訳。`unknownSite`：話らしい物は在るが、どのサイトの物か分からない／`workFolder`：作品のフォルダーらしいが、書き出しの形でない／
- * `tooLarge`：大きすぎる／`other`：バックアップではない
+ * `tooLarge`：大きすぎる／`sameNames`：大文字と小文字だけが違う名前が2つある（iPhone・iPad では片方が失われる）／`brokenSettings`：作品の設定が破損している／`other`：バックアップではない
  */
 export interface NotBackup {
   kind: "none";
-  reason: "unknownSite" | "workFolder" | "tooLarge" | "other";
+  reason: "unknownSite" | "workFolder" | "tooLarge" | "sameNames" | "brokenSettings" | "other";
 }
 export type Backup = OwnBackup | SiteBackup | NotBackup;
 
@@ -65,6 +65,18 @@ export interface BackupLimits {
   own: number;
 }
 const LIMITS: BackupLimits = { site: 64 * MB, own: 100 * MB };
+
+/** 開くだけで動く形式。作品に要らない（統合の `workFolderZip.ts` と同じ一覧） */
+const RUNNABLE = /\.(exe|com|scr|msi|bat|cmd|ps1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|reg|dll|jar|sh|command|app)$/i;
+
+/**
+ * 作品に入れない物。書き出すときに入れない物（`isLeftOut`）に、固め直した ZIP に入りうる物を足す。iPhone・iPad は大文字と小文字を区別しないので、
+ * 小文字にそろえて見る（`.GIT` を置くと、よそのリポジトリにつながる）
+ */
+function isRefused(path: string): boolean {
+  const lower = path.toLowerCase();
+  return isLeftOut(path) || isLeftOut(lower) || lower.split("/").includes(".git") || RUNNABLE.test(path) || (lower.startsWith(".vscode/") && lower !== ".vscode/settings.json");
+}
 
 const isText = (name: string) => /\.(txt|md)$/i.test(name);
 const none = (reason: NotBackup["reason"]): NotBackup => ({ kind: "none", reason });
@@ -90,10 +102,13 @@ async function broken(source: ZipSource): Promise<NotBackup> {
 }
 
 async function readOwn(zip: WorkZip, limits: BackupLimits): Promise<OwnBackup | NotBackup> {
-  const files = new Map([...zip.entries].filter(([path]) => !isLeftOut(path)));
+  const files = new Map([...zip.entries].filter(([path]) => !isRefused(path)));
+  if (new Set([...files.keys()].map((path) => path.toLowerCase())).size !== files.size) return none("sameNames");
   // 1つだけ抜いて入れると、欠けた作品ができる
   if ([...files.values()].some(({ size, packed }) => Math.max(size, packed) > limits.own)) return none("tooLarge");
-  const { manuscript, settings } = await foldersOf(zip);
+  const folders = await foldersOf(zip);
+  if (!folders) return none("brokenSettings");
+  const { manuscript, settings } = folders;
   let stories = 0;
   for (const [path, entry] of files) {
     if (!path.startsWith(`${manuscript}/`) || !isEpisodeFileName(path) || path.split("/").some((part) => part.startsWith("."))) continue;
@@ -112,22 +127,25 @@ async function readOwn(zip: WorkZip, limits: BackupLimits): Promise<OwnBackup | 
   };
 }
 
-async function foldersOf(zip: WorkZip): Promise<{ manuscript: string; settings: string }> {
+async function foldersOf(zip: WorkZip): Promise<{ manuscript: string; settings: string } | undefined> {
   const config = zip.entries.get(".aiwriter/config.json");
   let value: { manuscriptDir?: unknown; settingsDir?: unknown } = {};
   if (config) {
+    const bytes = await readZipEntry(zip.source, config);
     try {
-      value = (JSON.parse(decodeBytes(await readZipEntry(zip.source, config)).text) as typeof value | null) ?? {};
+      value = JSON.parse(decodeBytes(bytes).text) as typeof value;
     } catch {
-      // 設定が読めなくても、数えるだけなので、いつもの名前で数える
+      return undefined;
     }
+    // 入れても、作品の一覧で開けない
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
   }
   const named = (one: unknown, usual: string) => (typeof one === "string" && one.trim() ? one.trim().replace(/\/+$/, "").normalize("NFC") : usual);
   return { manuscript: named(value.manuscriptDir, "本文"), settings: named(value.settingsDir, "設定") };
 }
 
 async function readSiteZip(source: ZipSource, limits: BackupLimits): Promise<SiteBackup | NotBackup> {
-  const entries = (await readZipEntries(source)).filter(({ name }) => !isMacExtra(name));
+  const entries = (await readZipEntries(source)).filter(({ name }) => !isOsExtra(name));
   if (entries.some(({ name }) => name.split("/").some((part) => part === ".aiwriter" || part === ".git"))) return none("workFolder");
   const texts = entries.filter(({ name }) => isText(name));
   if (texts.length === 0) return none("other");

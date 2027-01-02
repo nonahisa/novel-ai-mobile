@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { zipSync } from "fflate";
 import { expect, test } from "vitest";
 import { readBackup, type Backup } from "../src/platform/backupImport";
@@ -55,8 +56,8 @@ test("このアプリの［書き出す（ZIP）］：話・設定資料・書�
 });
 
 test("作品のフォルダーをパソコンで固めた物：同期の記録・退避・作業用の物は、入れる物に含めない", async () => {
-  const extra = { ".git/config": "[remote]", ".git/hooks/x": "x", ".novelai-recovery/a.bak": "x", ".aiwriter/cache/deep/a": "x", "本文/.novelai-recovery/b.bak": "x", "本文/.tmp-1": "x" };
-  const found = await read(zip({ ...inFolder({ ...WORK, ...extra }), "__MACOSX/港の灯/._a": "x" }), "港の灯.zip");
+  const extra = { ".git/config": "[remote]", ".git/hooks/x": "x", ".novelai-recovery/a.bak": "x", ".aiwriter/cache/deep/a": "x", "本文/.novelai-recovery/b.bak": "x", "本文/.tmp-1": "x", ".GIT/config": "x", "設定/.git/config": "x", ".vscode/tasks.json": "x", "設定/a.exe": "x" };
+  const found = await read(zip({ ...inFolder({ ...WORK, ...extra }), "__MACOSX/港の灯/._a": "x", "Thumbs.db": "x", "港の灯/desktop.ini": "x" }), "港の灯.zip");
   expect(found).toMatchObject({ kind: "own", stories: 2 });
   expect([...(found as Extract<Backup, { kind: "own" }>).files.keys()].sort()).toEqual(Object.keys(WORK).sort());
 });
@@ -97,7 +98,8 @@ test.each<[string, Uint8Array, string, string]>([
   ["空", new Uint8Array(), "a.txt", "other"],
   ["空の ZIP", zip({}), "a.zip", "other"],
   ["どのサイトか分からない文章の束", zip({ "第1話.txt": "あ", "第2話.txt": "い" }), "原稿.zip", "unknownSite"],
-  ["外のフォルダーの無い作品（設定資料を話にしない）", zip(WORK), "港の灯.zip", "workFolder"],
+  ["大文字と小文字だけが違う名前が2つ", zip(inFolder({ ...WORK, "設定/Plot.md": "x" })), "a.zip", "sameNames"],
+  ["作品の設定が破損", zip(inFolder({ ...WORK, ".aiwriter/config.json": "{" })), "a.zip", "brokenSettings"],
   ["作品が2つ", zip({ ...inFolder(WORK), ...inFolder(WORK, "山の道") }), "a.zip", "workFolder"],
   ["書庫の中の作品", zip(inFolder(inFolder(WORK), "書庫")), "a.zip", "workFolder"],
   ["リポジトリ", zip({ "a/.git/config": "x", "a/README.md": "x" }), "a.zip", "workFolder"],
@@ -139,4 +141,29 @@ test("古い端末（開く口が無い）でも、圧縮した物を読む", as
   } finally {
     globalThis.DecompressionStream = had;
   }
+});
+
+test("統合と同じ見本（test/fixtures/mobile-work.zip。統合の試験と同じ物）を、このアプリの書き出しとして読む", async () => {
+  const bytes = new Uint8Array(readFileSync(new URL("./fixtures/mobile-work.zip", import.meta.url)));
+  const found = await read(bytes, "mobile-work.zip");
+  expect(found).toMatchObject({ kind: "own", title: "港の灯：第一部", stories: 2, materials: 3 });
+  expect((found as Extract<Backup, { kind: "own" }>).files.size).toBe(8);
+});
+
+test("中身だけを固めた物（外のフォルダーが無い）も、このアプリの書き出しとして読む。題は設定から、無ければ ZIP の名前から", async () => {
+  expect(await read(zip(WORK), "a.zip")).toMatchObject({ kind: "own", title: "港の灯", stories: 2, materials: 3 });
+  expect(await read(zip({ ...WORK, ".aiwriter/config.json": "{}" }), "山の道_20261230-142004.zip")).toMatchObject({ kind: "own", title: "山の道", stories: 2 });
+});
+
+test.each([["Shift_JIS", sjis], ["印の無い UTF-8", utf8]])("名前が %s の ZIP も、元の名前で読む", async (_name, encode) => {
+  // 同じ長さの英字の名前で固めてから、名前のバイトだけを入れ替える
+  const path = encode("港の灯/本文/手紙.txt");
+  const plain = "x".repeat(path.length);
+  const settings = encode("港の灯/.aiwriter/config.json");
+  const other = "y".repeat(settings.length);
+  const bytes = Buffer.from(zip({ [plain]: "手紙。\n", [other]: "{}" }, 0));
+  for (const [from, to] of [[plain, path], [other, settings]] as const) for (let at = bytes.indexOf(from); at >= 0; at = bytes.indexOf(from, at + 1)) bytes.set(to, at);
+  const found = await read(new Uint8Array(bytes), "a.zip");
+  expect(found).toMatchObject({ kind: "own", title: "港の灯", stories: 1 });
+  expect([...(found as Extract<Backup, { kind: "own" }>).files.keys()]).toContain("本文/手紙.txt");
 });

@@ -14,7 +14,8 @@ import { isRecoveryPath } from "./workPush";
  *
  * - 末尾の目録だけを先に読み、要る物だけを切り出す（絵の入った大きい ZIP を、丸ごと抱えない）
  * - 中身は CRC を照らしてから渡す。1字でも合わなければ投げる
- * - **このアプリの書き出しと認めるのは、外のフォルダーが1つだけで、その直下の `.aiwriter/` にファイルが在る物**（投稿サイトのバックアップには無い）。
+ * - **このアプリの書き出しと認めるのは、外のフォルダーが1つだけで、その直下の `.aiwriter/` にファイルが在る物と、中身だけを固め直した物（根に `.aiwriter/`）**
+ *   （投稿サイトのバックアップには無い）。統合の `core/workFolderZip.ts` の `workFolderRootOf` と同じ決まり。変えるときは知らせ合う。
  *   外を指す名前が1つでもあれば、何も読まない
  * - 圧縮は、パソコンで固め直した物と、投稿サイトの物だけ（自分の物は無圧縮）
  */
@@ -59,6 +60,20 @@ export async function exactly(source: ZipSource, from: number, length: number): 
   return bytes;
 }
 
+/** 名前の字。UTF-8 の印が無ければ、パソコンで固め直した Shift_JIS のことがある */
+function nameText(bytes: Uint8Array, utf8: boolean): string {
+  if (!utf8) {
+    for (const encoding of ["utf-8", "shift_jis"]) {
+      try {
+        return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+      } catch {
+        // この文字コードではない
+      }
+    }
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 /** 目録を読む。フォルダーだけの行は返さない */
 export async function readZipEntries(source: ZipSource): Promise<ZipEntry[]> {
   // 終わりの印は末尾の22バイトか、注釈（65,535バイトまで）の前
@@ -79,7 +94,7 @@ export async function readZipEntries(source: ZipSource): Promise<ZipEntry[]> {
     if (p + 46 > list.length || fields.getUint32(p, true) !== 0x02014b50) throw new WorkZipProblem(BROKEN);
     const [nameSize, extraSize, noteSize] = [fields.getUint16(p + 28, true), fields.getUint16(p + 30, true), fields.getUint16(p + 32, true)];
     if (p + 46 + nameSize > list.length) throw new WorkZipProblem(BROKEN);
-    const name = new TextDecoder().decode(list.subarray(p + 46, p + 46 + nameSize)).replace(/\\/g, "/").normalize("NFC");
+    const name = nameText(list.subarray(p + 46, p + 46 + nameSize), (fields.getUint16(p + 8, true) & 0x0800) !== 0).replace(/\\/g, "/").normalize("NFC");
     const [time, date] = [fields.getUint16(p + 12, true), fields.getUint16(p + 14, true)];
     const when = new Date(1980 + (date >> 9), ((date >> 5) & 15) - 1, date & 31, time >> 11, (time >> 5) & 63, (time & 31) * 2).getTime();
     if (!name.endsWith("/")) {
@@ -140,27 +155,28 @@ export interface WorkZip {
   source: ZipSource;
   /** 書き出した日時（ZIP に書いてある日時） */
   when?: number;
-  /** 作品の題（設定ファイルに無ければ、外のフォルダーの名前） */
+  /** 作品の題（設定ファイルに無ければ、外のフォルダーか ZIP の名前） */
   title: string;
   createdAt?: string;
   /** 鍵は作品のフォルダーからの道（NFC） */
   entries: Map<string, ZipEntry>;
 }
 
-/** Mac が固め直したときに足す物は、作品の中身ではない */
-export const isMacExtra = (name: string): boolean => name.startsWith("__MACOSX/") || name.endsWith("/.DS_Store") || name === ".DS_Store";
+/** Mac・Windows が固め直したときに足す物は、作品の中身ではない */
+export const isOsExtra = (name: string): boolean => /(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$|desktop\.ini$|\._[^/]*$)/i.test(name);
 
 /** 書き出した ZIP として開く。違えば、訳を持った {@link WorkZipProblem} を投げる */
 export async function openWorkZip(source: ZipSource): Promise<WorkZip> {
   const list = await readZipEntries(source);
-  const real = list.filter(({ name }) => !isMacExtra(name));
+  const real = list.filter(({ name }) => !isOsExtra(name));
   if (real.some(({ name }) => /^(\/|[A-Za-z]:)/.test(name) || name.includes("\0") || name.split("/").some((part) => part === ".." || part === "." || part === ""))) throw new WorkZipProblem("作品のフォルダーの外を指すファイルが入っているため、読み込みません。");
   const folders = new Set(real.map(({ name }) => (name.includes("/") ? name.slice(0, name.indexOf("/")) : "")));
-  const folder = [...folders][0];
-  if (folders.size !== 1 || !folder || !real.some(({ name }) => name.startsWith(`${folder}/.aiwriter/`))) throw new NotOurZip(NOT_OURS);
+  const inside = (root: string) => real.some(({ name }) => name.startsWith(`${root}.aiwriter/`));
+  const outer = inside("") ? "" : folders.size === 1 ? `${[...folders][0]}/` : undefined;
+  if (outer === undefined || !inside(outer)) throw new NotOurZip(NOT_OURS);
   const entries = new Map<string, ZipEntry>();
   for (const entry of real) {
-    const path = entry.name.slice(folder.length + 1);
+    const path = entry.name.slice(outer.length);
     if (entries.has(path)) throw new WorkZipProblem(BROKEN);
     entries.set(path, entry);
   }
@@ -178,7 +194,7 @@ export async function openWorkZip(source: ZipSource): Promise<WorkZip> {
   return {
     source,
     entries,
-    title: typeof setting.workTitle === "string" && setting.workTitle.trim() ? setting.workTitle.trim() : folder,
+    title: typeof setting.workTitle === "string" && setting.workTitle.trim() ? setting.workTitle.trim() : outer.slice(0, -1) || source.name.replace(/\.zip$/i, "").replace(/_\d{8}-\d{6}$/, "").trim() || "作品",
     ...(typeof setting.createdAt === "string" ? { createdAt: setting.createdAt } : {}),
     ...(when === undefined ? {} : { when }),
   };

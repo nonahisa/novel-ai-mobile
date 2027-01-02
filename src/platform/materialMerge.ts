@@ -268,9 +268,14 @@ const AUTHOR_KEYS: Readonly<Record<string, string>> = {
   aiNotes: "承認したメモ",
   sketchPosition: "見取り図の位置",
   introductionUse: "まとめた紹介を使うか",
+  // 統合 1.39.0 の欄。部品を上げる前から見張る（パソコンで付いた印を、端末の抽出が落とさない）
+  personalitySummaryUse: "まとめた性格を使うか",
   placement: "略図の置き場",
   group: "まとまり",
 };
+
+/** 中に細目を持つ欄の呼び名 */
+const PARTS_LABELS: Readonly<Record<string, string>> = { physical: "容姿の細目", firstPerson: "一人称" };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -292,6 +297,15 @@ export function authorDataTouched(before: EnrichRecord, after: EnrichRecord): st
   for (const key of keys) {
     const value = left[key];
     if (typeof value === "string" && value.trim() && !(typeof right[key] === "string" && (right[key] as string).trim())) touched.add(AUTHOR_KEYS[key] ?? key);
+  }
+  // 中に細目を持つ欄（容姿の細目 physical・一人称）も、1つでも空にしない
+  for (const [key, label] of Object.entries(PARTS_LABELS)) {
+    const parts = left[key];
+    if (!parts || typeof parts !== "object") continue;
+    const next = (right[key] ?? {}) as Record<string, unknown>;
+    for (const [part, value] of Object.entries(parts)) {
+      if (typeof value === "string" && value.trim() && !(typeof next[part] === "string" && (next[part] as string).trim())) touched.add(label);
+    }
   }
   if (before.appearedChapters.some((chapter) => !after.appearedChapters.includes(chapter))) touched.add("登場話");
   if (before.aliases.some((alias) => !after.aliases.includes(alias))) touched.add("別名");

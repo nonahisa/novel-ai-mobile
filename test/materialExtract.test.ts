@@ -318,6 +318,23 @@ describe("守り：作者の書いた設定資料を変えない", () => {
     }
   });
 
+  it("まとめた性格を使うかは、作者だけが決める。まだ知らない部品で読んだ資料でも見つける", () => {
+    const before = { ...emptyCharacter("char_001", "ミナト"), personalitySummaryUse: false } as unknown as Character;
+    expect(authorDataTouched(before, { ...before, personalitySummaryUse: true } as unknown as Character)).toEqual(["まとめた性格を使うか"]);
+    const { personalitySummaryUse: _dropped, ...without } = before as unknown as Record<string, unknown>;
+    expect(authorDataTouched(before, without as unknown as Character)).toEqual(["まとめた性格を使うか"]);
+  });
+
+  it("容姿の細目は、1つでも空になれば見つける。埋まる・言い換わるだけなら通す", () => {
+    const physical = { age: null, height: null, build: null, hair: "銀色", eyes: "青", skin: null, distinctive: null, clothing: null };
+    const before = { ...emptyCharacter("char_001", "ミナト"), physical } as unknown as Character;
+    for (const after of [null, undefined, { ...physical, hair: null }, { ...physical, eyes: " " }]) {
+      expect(authorDataTouched(before, { ...before, physical: after } as unknown as Character), JSON.stringify(after)).toEqual(["容姿の細目"]);
+    }
+    expect(authorDataTouched(before, { ...before, physical: { ...physical, build: "細身" } } as unknown as Character)).toEqual([]);
+    expect(authorDataTouched({ ...before, physical: null } as Character, before)).toEqual([]);
+  });
+
   it("作者が固定した呼び名・位置関係が変わった記録も見つける", () => {
     const base = emptyLocation("loc_001", "港町");
     const relation = { kind: "adjacent" as const, target: "灯台", targetId: null, value: null, chapters: [1], evidence: null, authorLocked: true };

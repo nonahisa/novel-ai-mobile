@@ -28,7 +28,7 @@ export const NO_REMOTE_MESSAGE = "この作品の GitHub のリポジトリが�
  */
 export type SyncAccess = "checking" | "ready" | "signedOut" | "noRemote";
 
-function actionButtons(access: SyncAccess): string {
+function actionButtons(access: SyncAccess, result = ""): string {
   const button = (label: string, run: "fetch" | "send") => {
     switch (access) {
       case "ready":
@@ -41,7 +41,7 @@ function actionButtons(access: SyncAccess): string {
         return `<button class="planned" aria-disabled="true">${escapeHtml(label)}</button>`;
     }
   };
-  return `<div class="seg sync-actions">${button("GitHub から受信", "fetch")}${button("GitHub へ送信", "send")}</div><p class="sync-result" id="syncResult" role="status"></p>`;
+  return `<div class="seg sync-actions">${button("GitHub から受信", "fetch")}${button("GitHub へ送信", "send")}</div><p class="sync-result" id="syncResult" role="status">${escapeHtml(result)}</p>`;
 }
 
 /** この端末だけの作品の同期の画面（引継ぎ書 374章） */
@@ -97,7 +97,9 @@ export function renderSyncScreen(
    * `root` が書庫（書庫の見出しの札から開いた。#228）。話の行は、その話の作品（「書庫/作品」）で開く。書庫そのものを作品として
    * 渡すと、字数の記録などが書庫の直下に書かれ、［送る］で出ていく。どの作品にも入らない書庫の直下のファイルは押せない行にする
    */
-  library = false
+  library = false,
+  /** 区別できない名前で受信が止まっている訳（`outcomeText`）。あるあいだは、どの競合も選べないので、競合の一覧を出さない */
+  stopped?: string
 ): string {
   const episodeRoot = (path: string): string | undefined => {
     if (!library) return root;
@@ -112,14 +114,15 @@ export function renderSyncScreen(
       `<a class="primary" href="#/import">GitHub から追加</a><p class="sync-result" id="syncResult" role="status"></p></div>`
     );
   }
-  const actions = actionButtons(state ? access : "noRemote");
+  const actions = actionButtons(state ? access : "noRemote", stopped);
+  if (stopped) conflicts = [];
   if (!state) return `${actions}<div class="ep-list"><div class="work-empty" aria-hidden="true"></div></div>`;
   // git で持っているのに数えられない：［受信］［送信］は押せる（作者が選ぶ）。送っていない話の一覧は出せない（引継ぎ書 250章）
   if (state === "unreadable") return `${actions}${conflictList(root, conflicts)}<p class="sync-state"><span class="flag shu">状態を読み込めません</span></p>`;
   const others = state.otherCount > 0 ? `<span class="flag warn">${escapeHtml(`ほかの変更：${state.otherCount}`)}</span>` : "";
   const conflictHtml = conflictList(root, conflicts);
   if (state.unsent.length === 0) {
-    const flag = others || (conflictHtml ? "" : `<span class="flag ok">送信済み</span>`);
+    const flag = others || (conflictHtml || stopped ? "" : `<span class="flag ok">送信済み</span>`);
     return `${actions}${conflictHtml}${flag ? `<p class="sync-state">${flag}</p>` : ""}`;
   }
   const rows = state.unsent

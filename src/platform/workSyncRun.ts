@@ -149,7 +149,7 @@ export function outcomeText(outcome: SyncOutcome, onSyncScreen = false): string 
     case "conflict_markers":
       return `競合の印（<<<<<<<）が残っているため送信していません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
     case "same_names":
-      return `${sameNamesText(outcome.paths)}、同期していません。端末の話はそのままです。${SAME_NAMES_NEXT}`;
+      return `${sameNamesText(outcome.paths)}、同期していません。この端末の内容は変えていません。${SAME_NAMES_NEXT}`;
     case "rewound":
       return "GitHub の内容が、この端末で前回同期した内容より古くなっているため、同期していません。端末の話はそのままです。パソコンなどで GitHub の内容を元に戻してから、もう一度同期してください";
     case "rewritten":
@@ -537,14 +537,24 @@ export function pushMessage(paths: readonly string[]): string {
   return names.length > 3 ? `モバイル版で書いた：${shown} ほか${names.length - 3}話` : `モバイル版で書いた：${shown}`;
 }
 
-/** 取ってきた版と競合している話（リポジトリの中の道と、選んだもの）。取ってきていなければ空 */
-export async function listConflicts(
+export interface IncomingView {
+  /** 取ってきた版と競合している話（リポジトリの中の道と、選んだもの）。取ってきていなければ空 */
+  conflicts: Array<{ path: string; decision?: "ours" | "both" | "theirs" | "merge" }>;
+  /** 区別できない名前が並んでいて、受信が止まっている（`sameFileNames.ts`）。あるあいだは、どの競合も選べない */
+  sameNames?: string[];
+}
+
+/** 取ってきた版と競合している話。書く前の守りは、名前で止まっている組もここで数える（画面に出すのは `readIncomingView`） */
+export const listConflicts = async (...args: Parameters<typeof readIncomingView>): Promise<IncomingView["conflicts"]> => (await readIncomingView(...args)).conflicts;
+
+/** 取ってきた版を、画面に出すために見る */
+export async function readIncomingView(
   fs: GitFs,
   root: string,
   base = "",
   /** 調べに失敗したら投げる（本文や資料に書く前の守り。「競合なし」とみなして書かない）。省けば空（画面に出すだけの所） */
   strict = false
-): Promise<Array<{ path: string; decision?: "ours" | "both" | "theirs" | "merge" }>> {
+): Promise<IncomingView> {
   const dir = workRepo(root, base).dir;
   try {
     // git で持っていない・まだ取ってきていない作品には、競合が無い
@@ -554,14 +564,17 @@ export async function listConflicts(
   } catch (error) {
     // 「無い」と分かったときだけ「競合なし」。読めなかっただけなら、書く前の守りでは投げる
     if (strict && (error as { code?: string }).code !== "NotFoundError") throw error;
-    return [];
+    return { conflicts: [] };
   }
   try {
     const plan = await planIncoming({ fs, dir, touched: await readTouched(fs, dir) });
-    return plan.conflicts.map((entry) => (entry.decision ? { path: entry.path, decision: entry.decision } : { path: entry.path }));
+    return {
+      conflicts: plan.conflicts.map((entry) => (entry.decision ? { path: entry.path, decision: entry.decision } : { path: entry.path })),
+      ...(plan.sameNames ? { sameNames: plan.sameNames } : {}),
+    };
   } catch (error) {
     if (strict) throw error;
-    return [];
+    return { conflicts: [] };
   }
 }
 

@@ -8,7 +8,7 @@ import { renameEpisodeWithLedgers } from "../src/platform/episodeRename";
 import { importWork } from "../src/platform/workImport";
 import { noteDeleted } from "../src/platform/deletedPaths";
 import { refreshWorks } from "../src/app/pullRefresh";
-import { fetchWork, ledgerOutsideChanges, outcomeText } from "../src/platform/workSyncRun";
+import { fetchWork, ledgerOutsideChanges, listConflicts, outcomeText, readIncomingView } from "../src/platform/workSyncRun";
 import { readWorkSync } from "../src/platform/workSync";
 import { importResultText } from "../src/app/importScreen";
 import { FakeGitHub, author } from "./support/fakeGitHub";
@@ -692,8 +692,31 @@ test.each(both.filter(([name]) => !name.startsWith("フォルダー")))("止ま�
   }
 });
 
+test.each(both)("区別できない名前で受信が止まっている：画面には競合と出さず、止まっている名前を返す。書く前の守りには、今までどおり数える（%s）", async (_name, kind, mine, added) => {
+  const env = await withGitHub(kind, { [mine]: "一話。\n", ...MANY }, { [mine]: "一話。\n", ...MANY });
+  await env.write(mine, "一話。\n書き足し\n");
+  await env.gh.commitFiles({ [added]: "届いた話。\n", [mine]: "GitHub で直した話。\n" });
+  await env.fetch();
+  const view = await readIncomingView(env.fs, "灯台_確認用", "/works");
+  expect([...view.sameNames!].sort()).toEqual([mine, added].sort());
+  expect(await listConflicts(env.fs, "灯台_確認用", "/works", true)).toEqual(view.conflicts);
+  expect(view.conflicts.length).toBeGreaterThan(0);
+
+  await env.gh.commitFiles({ [added]: null, "本文/別名.txt": "届いた話。\n" });
+  await env.fetch();
+  const after = await readIncomingView(env.fs, "灯台_確認用", "/works");
+  expect(after).toEqual({ conflicts: [{ path: mine }] });
+});
+
+test.each(both)("中身の違う2つの話を、端末で消した：「消した」は1つだけ並ぶ（%s）", async (_name, kind, a, b) => {
+  const { fs, io } = await withGitHub(kind, { [a]: "あ\n", [b]: "び\n", ...MANY }, { [a]: "あ\n", ...MANY });
+  await io.store.deleteFile(`${WORK}/${a}`, {});
+  const counted = (await readWorkSync(fs, "灯台_確認用", "/works"))!;
+  expect(counted.unsent.length + counted.otherCount).toBe(1);
+});
+
 test("知らせは、どの話かと次の操作を言う", () => {
   const paths = [NFC, NFD];
-  expect(outcomeText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。端末の話はそのままです。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください");
+  expect(outcomeText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。この端末の内容は変えていません。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください");
   expect(importResultText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、追加できませんでした。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください。");
 });

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { DELETED_STORY_LABEL, renderSyncScreen } from "../src/app/syncScreen";
+import { syncFlag } from "../src/app/workListView";
 import { parseRoute, syncHash } from "../src/app/shell";
 
 /** 同期の画面（G。`src/app/syncScreen.ts`）。作品は作り物（`_確認用`）だけ */
@@ -87,5 +88,23 @@ describe("書庫の同期の画面", () => {
   test("作品の同期の画面は、いままでどおりその作品で開く", () => {
     const html = renderSyncScreen("灯台守_確認用", { unsent: [{ path: "灯台守_確認用/本文/第1話.txt", deleted: false }], otherCount: 0 });
     expect(html).toContain(`data-episode="灯台守_確認用/本文/第1話.txt" data-root="灯台守_確認用"`);
+  });
+});
+
+describe("区別できない名前で受信が止まっている", () => {
+  const why = "GitHub に、この端末では区別できない名前のファイルが2つあります";
+  test("止まった訳を、画面を開いたときから出す。競合の一覧と「送信済み」は出さない", () => {
+    const html = renderSyncScreen("灯台守_確認用", { unsent: [], otherCount: 0 }, "ready", [{ path: "本文/第7話 がくや.txt" }], false, why);
+    expect(visibleText(html)).toBe(`GitHub から受信GitHub へ送信${why}`);
+  });
+  test("数えられない作品でも訳を出す", () => {
+    const html = renderSyncScreen("灯台守_確認用", "unreadable", "ready", [{ path: "本文/第7話 がくや.txt" }], false, why);
+    expect(html).toContain(why);
+    expect(html).not.toContain("選んでください");
+  });
+  test("一覧の札は「競合」と言わない", () => {
+    expect(syncFlag({ unsent: [], otherCount: 0 }, "same_names")).toEqual({ text: "受信できません", tone: "shu" });
+    expect(syncFlag({ unsent: [], otherCount: 0 }, 1)?.text).toBe("競合：1話");
+    expect(syncFlag("half", "same_names")?.text).toBe("追加の途中で停止");
   });
 });

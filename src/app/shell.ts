@@ -887,7 +887,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   };
 
   root.addEventListener("click", (event) => {
-    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-screen],[data-github-start],[data-planned],[data-tab],[data-back],[data-work],[data-episode],[data-sync],[data-conflict],[data-kept]");
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-screen],[data-github-start],[data-planned],[data-tab],[data-back],[data-work],[data-episode],[data-sync],[data-conflict],[data-kept],[data-lost]");
     if (!target) return;
     if (target.dataset.episode && target.dataset.root) {
       location.hash = episodeHash(target.dataset.root, target.dataset.episode);

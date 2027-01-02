@@ -35,7 +35,7 @@ export interface SameGroup {
 
 export async function findSamePeople(store: FileStore, root: string, settingsDir: string): Promise<SameGroup[]> {
   const ledger = await readExtractLedger(store, settingsDir);
-  const problem = ledgerProblem(ledger);
+  const problem = ledgerProblem(ledger, "同じ人物を確認できません");
   if (problem) throw new Error(problem);
   const characters = ledger.baseline.characters;
   const waiting = await pendingCharacterIds(store, root);

@@ -75,6 +75,32 @@ describe("同じ人物の確認", () => {
     expect(await findSamePeople(store, ROOT, SET)).toEqual([]);
   });
 
+  it("全員に印のまま3人をまとめる：2人の資料が外れ、3人分の元の中身が退避に残り、2人目にだけある物も残る人に入る", async () => {
+    const store = storeWith({ [KEEPER]: text({ id: "char_003", name: "灯台守のヨネ", aliases: ["ヨネ"], affiliation: "灯台組合", customFields: { 口癖: "さてと" }, authorNotes: "三人目の覚え", appearedChapters: [6] }) });
+    const before = [YONE, GRANNY, KEEPER].map((path) => dec(store.peek(path)!));
+    const ids = ["char_001", "char_002", "char_003"];
+    expect(await decide(store, ids, ids, "char_001")).toMatchObject({ changed: true, failed: false });
+    expect(store.peek(GRANNY)).toBeUndefined();
+    expect(store.peek(KEEPER)).toBeUndefined();
+    const kept = read(store, YONE);
+    expect(kept).toMatchObject({ name: "ヨネ", gender: "女性", affiliation: "灯台組合", customFields: { 持ち物: "古い鍵", 口癖: "さてと" }, appearedChapters: [1, 2, 3, 4, 6] });
+    expect(kept.customFields["癖"]).toBe("咳払い\n\n鼻歌");
+    expect(kept.authorNotes).toContain("実は元船乗り");
+    expect(kept.authorNotes).toContain("三人目の覚え");
+    expect(await recovered(store)).toEqual(expect.arrayContaining(before));
+    expect(await findSamePeople(store, ROOT, SET)).toEqual([]);
+  });
+
+  it("同じ番号の資料が2つあれば、並べない・1人も書かない・外さない", async () => {
+    const twin = fileOf("char_002", "別のヨネ");
+    const store = storeWith({ [twin]: text({ id: "char_002", name: "別のヨネ", aliases: ["ヨネ"], appearedChapters: [5] }) });
+    const paths = [YONE, GRANNY, KEEPER, twin];
+    const before = paths.map((path) => dec(store.peek(path)!));
+    await expect(findSamePeople(store, ROOT, SET)).rejects.toThrow("同じ人物を確認できません");
+    await expect(decide(store, ["char_001", "char_002"], ["char_001", "char_002"])).rejects.toThrow();
+    expect(paths.map((path) => dec(store.peek(path)!))).toEqual(before);
+  });
+
   it("容姿の細目は、残す人の空いた所だけを補う", async () => {
     const physical = (values: Record<string, string>) => ({ age: null, height: null, build: null, hair: null, eyes: null, skin: null, distinctive: null, clothing: null, ...values }) as unknown as Character["physical"];
     const store = storeWith({

@@ -794,7 +794,10 @@ describe.each(both)("同じ中身の2つの片方だけが直って届く：%s",
     await fetch();
     expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
     expect(await stories()).toEqual(["一話の直し。\n", "二話の直し。\n"]);
+    // 「未送信」には数えず、送信が要ることだけを言う。送ると消える
+    expect(await readWorkSync(io.fs, "灯台_確認用", "/works")).toEqual({ unsent: [], otherCount: 0, toAlign: 1 });
     expect((await send()).kind).toBe("pushed");
+    expect(await readWorkSync(io.fs, "灯台_確認用", "/works")).toEqual({ unsent: [], otherCount: 0 });
     expect(await gh.files()).toEqual({ [a]: "一話の直し。\n", [b]: "一話の直し。\n", [OTHER]: "二話の直し。\n" });
     expect((await send()).kind).toBe("nothing_to_push");
     expect(await stories()).toEqual(["一話の直し。\n", "二話の直し。\n"]);
@@ -845,13 +848,14 @@ describe.each(both)("同じ中身の2つの片方だけが直って届く：%s",
     await gh.commitFiles({ [b]: "一話の直し。\n" });
     await fetch();
     expect(await integrateIncoming(io)).toMatchObject({ kind: "integrated" });
-    expect(await readWorkSync(fs, "灯台_確認用", "/works")).toEqual({ unsent: [], otherCount: 0 });
+    expect(await readWorkSync(fs, "灯台_確認用", "/works")).toEqual({ unsent: [], otherCount: 0, toAlign: 1 });
     expect(await ledgerOutsideChanges(fs, "灯台_確認用", "/works")).toEqual([]);
     expect(await buildUnsentExport(fs, "灯台_確認用", "灯台", "/works")).toEqual({ kind: "none" });
     await write(a, "書き足し。\n");
     // 「本文」でないフォルダーの話は、ほかの変更に数える
     const counted = (await readWorkSync(fs, "灯台_確認用", "/works"))!;
     expect(counted.unsent.length + counted.otherCount).toBe(1);
+    expect(counted).not.toHaveProperty("toAlign");
     expect(await ledgerOutsideChanges(fs, "灯台_確認用", "/works")).not.toEqual([]);
   });
 

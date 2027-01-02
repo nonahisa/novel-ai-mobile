@@ -79,6 +79,9 @@ export function workSummary(work: ScannedWork): string {
   return `${work.stats.episodeCount}話・${formatCount(work.stats.totals.net)}字`;
 }
 
+/** 端末では何も書いていないのに、送信が要る話（GitHub の同じ話の古い名前に、前の内容が残っている。`sameStory.ts`） */
+export const needsSendText = (count: number): string => `送信が必要な話：${count}`;
+
 /** 話の一覧の1行 */
 export type EpisodeListRow =
   | { type: "chapter"; name: string; missingStart: boolean }
@@ -170,6 +173,7 @@ export function syncFlag(state: WorkSyncView, undecided: UndecidedCount = 0): { 
   if (state === "unreadable") return { text: "状態を読み込めません", tone: "shu" };
   if (state.unsent.length > 0) return { text: `未送信の話：${state.unsent.length}`, tone: "warn" };
   if (state.otherCount > 0) return { text: `未送信の変更：${state.otherCount}`, tone: "warn" };
+  if (state.toAlign) return { text: needsSendText(state.toAlign), tone: "warn" };
   return { text: "送信済み", tone: "ok" };
 }
 

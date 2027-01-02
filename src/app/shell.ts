@@ -2464,6 +2464,8 @@ async function syncStateOf(store: FileStore, root: string): Promise<WorkSyncView
     // 1回の読み取りのあいだだけ見たものを覚える置き場（読み終えたら捨てる。`createGitFs` の `snapshot`）
     if (await isHalfImported(createGitFs(new CapacitorGitFsBackend()), workRepo(root).dir)) return "half";
     const state = await readWorkSync(createGitFs(new CapacitorGitFsBackend(), { snapshot: true }), root);
+    // 編集部の作品からは、本文をそろえて送らない。送信が要ると言わない
+    if (state?.toAlign && (await isEditorWork(store, root)) !== false) return { ...state, toAlign: 0 };
     if (state) return state;
     // 版を読めなかった。git で持っていなければ札を出さない。`.git` が在るのに読めなければ「状態を読めません」
     const repo = workRepo(root).dir;

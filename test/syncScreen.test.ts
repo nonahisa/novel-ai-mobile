@@ -115,3 +115,10 @@ describe("区別できない名前で受信が止まっている", () => {
     expect(syncFlag("half", "same_names")?.text).toBe("追加の途中で停止");
   });
 });
+
+test("GitHub の古い名前に前の内容が残っているあいだは「送信済み」と言わず、送信が要ると言う", () => {
+  const html = renderSyncScreen("灯台_確認用", { unsent: [], otherCount: 0, toAlign: 1 }, "ready");
+  expect(html).toContain(`<span class="flag warn">送信が必要な話：1</span>`);
+  expect(html).not.toContain("送信済み");
+  expect(html).not.toContain("未送信");
+});

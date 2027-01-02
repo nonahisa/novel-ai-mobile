@@ -19,7 +19,8 @@ export interface SamePeopleDeps {
   beforeWrite?: (path: string) => Promise<void>;
   syncing?: () => boolean;
   /** 全部決めたあと（設定資料の一覧へ） */
-  done: () => void;
+  /** 画面を閉じる。知らせは、移った先の画面で出す */
+  done: (notice?: string) => void;
   now?: () => string;
 }
 
@@ -80,11 +81,11 @@ export function mountSamePeople(screen: HTMLElement, deps: SamePeopleDeps): { is
     slot.innerHTML = `<p class="flag shu long" id="sameProblem">${escapeHtml(error instanceof Error ? error.message : String(error))}</p>`;
   };
 
-  const next = async (): Promise<void> => {
+  const next = async (notice?: string): Promise<void> => {
     const groups = (await findSamePeople(deps.store, deps.root, settingsDir)).filter((group) => !settled.has(keyOf(group)));
     if (!deps.stillHere()) return;
     const group = groups[0];
-    if (!group) return deps.done();
+    if (!group) return deps.done(notice);
     slot.removeAttribute("aria-busy");
     const title = screen.querySelector<HTMLElement>(".appbar-title");
     if (title) title.textContent = `${SAME_PEOPLE_LABEL}　${settled.size + 1}／${settled.size + groups.length}`;
@@ -126,7 +127,8 @@ export function mountSamePeople(screen: HTMLElement, deps: SamePeopleDeps): { is
         else settled.add(keyOf(group));
         if (!deps.stillHere()) return;
         deps.toast(result.notice);
-        await next();
+        // 最後の組なら一覧へ移るので、同じ知らせを移った先でも出す
+        await next(result.notice);
       })().catch(fail);
     };
   };

@@ -446,6 +446,10 @@ a.menu-item {
 .toast.shown {
   opacity: 0.95;
 }
+/* 下に貼り付いたボタンの帯（資料の抽出・同じ人物の確認）があれば、知らせはその上に出す（押す所の字を隠さない） */
+:root:has(.extract-foot) .toast {
+  bottom: calc(145px + env(safe-area-inset-bottom));
+}
 
 /* ---------- 縦書きの試し ---------- */
 

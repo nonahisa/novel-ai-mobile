@@ -51,7 +51,8 @@ export interface MaterialEditDeps {
   /** 書く直前に、その道をアプリが書いた控えへ（`touchedPaths.ts`） */
   beforeWrite?: (path: string) => Promise<void>;
   /** 保存したあと・［やめる］で戻る所（1件の画面） */
-  done: () => void;
+  /** 画面を閉じる。知らせは、移った先の画面で出す */
+  done: (notice?: string) => void;
   now?: () => string;
 }
 
@@ -203,8 +204,7 @@ export function mountMaterialEdit(screen: HTMLElement, deps: MaterialEditDeps): 
         }
         saved = true;
         writeFormDraft(storage, "material", deps.root, undefined, draftKey);
-        deps.toast(result.notice);
-        deps.done();
+        deps.done(result.notice);
       })();
     });
   })();

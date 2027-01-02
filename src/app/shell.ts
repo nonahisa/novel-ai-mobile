@@ -107,6 +107,7 @@ import { createTouchedRecorder } from "../platform/touchedPaths";
 import { createAutoFetch } from "./autoFetch";
 import { PULL_READY_PX, PULL_REFRESH_OFFSET_PX, pullAngle, pullOffset, refreshWorks, watchPullDown } from "./pullRefresh";
 import { syncAllWorks } from "./syncAll";
+import { leaveNotice, takeNotice } from "./arrivalNotice";
 import { toastTime } from "./toastTime";
 import { checkLocations, locationCheckText } from "../platform/locationCheck";
 import { MASS_DELETE_KEEP, MASS_DELETE_RESTORE, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
@@ -1098,6 +1099,9 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       toast(`「${route.root.split("/")[0]}」は同期中です。完了後に、もう一度開いてください（ほかの作品は開けます）`);
       return;
     }
+    // 移る前に預けた知らせは、着いたここで出す（`arrivalNotice.ts`）
+    const arrived = currentHash === previousHash ? undefined : takeNotice(currentHash);
+    if (arrived) toast(arrived);
     // 作り直されたら戻す話（話の画面にいるあいだだけ覚える。`episodeCaret.ts`。引継ぎ書 331章）
     setResumeEpisode(globalThis.localStorage, route.kind === "episode" ? { root: route.root, path: route.path } : undefined);
     const full = route.kind === "tategaki" || route.kind === "check" || route.kind === "episode";
@@ -1417,7 +1421,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             syncing: () => isSyncing(sameRoot),
             toast,
             stillHere,
-            done: () => location.replace(list),
+            done: (notice) => replaceWith(list, notice),
           });
           return;
         }
@@ -1437,7 +1441,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             vault: secretVault(),
             toast,
             stillHere,
-            done: (samePeople) => location.replace(samePeople ? samePeopleHash(extractRoot) : list),
+            done: (samePeople, notice) => replaceWith(samePeople ? samePeopleHash(extractRoot) : list, notice),
           });
           leaveGuard = { isDirty: () => false, destroy: stop };
           return;
@@ -1457,7 +1461,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             vault: secretVault(),
             toast,
             stillHere,
-            done: () => location.replace(detail),
+            done: (notice) => replaceWith(detail, notice),
           });
           leaveGuard = { isDirty: () => false, destroy: stop };
           return;
@@ -1474,7 +1478,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
             toast,
             stillHere,
-            done: () => location.replace(detail),
+            done: (notice) => replaceWith(detail, notice),
           });
           return;
         }
@@ -1767,8 +1771,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     if (!(store instanceof CapacitorFileStore)) return toast(NOT_BUILT_MESSAGE);
     const token = await githubToken();
     if (!token) {
-      toast("先に GitHub にサインインしてください");
-      location.hash = "#/github";
+      goSignIn();
       return;
     }
     const listed = await readInvitations(token);
@@ -1999,8 +2002,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     }
     const token = await githubToken();
     if (!token) {
-      toast("先に GitHub にサインインしてください");
-      location.hash = "#/github";
+      goSignIn();
     }
     return token;
   };
@@ -2581,6 +2583,18 @@ function otherWorkOf(root: string, path: string): string | undefined {
 /** 同期の画面で送信・受信をしているリポジトリ（画面を離れても続く） */
 const screenSyncing = new Set<string>();
 
+/** 画面を移り、着いた先で知らせを出す（出してから移ると、読む前に消える。`arrivalNotice.ts`） */
+function replaceWith(hash: string, notice: string | undefined): void {
+  leaveNotice(hash, notice);
+  location.replace(hash);
+}
+
+/** サインインの画面を開き、先にサインインが要ることを知らせる */
+function goSignIn(): void {
+  leaveNotice("#/github", "先に GitHub にサインインしてください");
+  location.hash = "#/github";
+}
+
 /** 別に残した内容の画面（読むだけ。`keptScreen.ts`）。全文のコピーと削除だけができる */
 function mountKeptScreen(screen: HTMLElement, store: FileStore, root: string, path: string, stillHere: () => boolean, toast: (text: string) => void, back: string): void {
   const kept = readKeptPath(path);
@@ -2644,8 +2658,7 @@ function mountKeptScreen(screen: HTMLElement, store: FileStore, root: string, pa
     (error: unknown) => {
       noteFailure("別に残した内容を開く", error, { 作品: root });
       if (!stillHere()) return;
-      toast("残した内容を読み込めませんでした");
-      location.replace(back);
+      replaceWith(back, "残した内容を読み込めませんでした");
     }
   );
 }
@@ -3584,8 +3597,7 @@ async function startNewWork(store: FileStore, toast: (text: string) => void): Pr
   }
   const token = await secretVault().get(GITHUB_TOKEN_SECRET);
   if (!token) {
-    toast("先に GitHub にサインインしてください");
-    location.hash = "#/github";
+    goSignIn();
     return;
   }
   const repoName = await askText("GitHub のリポジトリの名前（英数字）", { okLabel: "次へ", validate: (value) => repoNameProblem(value) });

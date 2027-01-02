@@ -240,6 +240,12 @@ test("同じ人物の確認：抽出で資料に追加したあとに出る。�
   await page.locator("#extractApply").click();
 
   await expect(page.locator(".same-ask")).toHaveText("この3人は同じ人物ですか？");
+  // 抽出で追加した知らせは、移った先のここで見える。下のボタンには重ならない
+  await expect(page.locator("#toast")).toHaveClass(/shown/);
+  const notice = (await page.locator("#toast").boundingBox())!;
+  const foot = (await page.locator(".extract-foot").boundingBox())!;
+  expect(notice.y + notice.height).toBeLessThanOrEqual(foot.y);
+  await expect(page.locator("#toast")).not.toHaveClass(/shown/, { timeout: 12_000 });
   await expect(page.locator("[data-same]:checked")).toHaveCount(3);
   await expect(page.locator("#sameMerge")).toHaveText("3人をまとめる");
   expect(await fits(page)).toBe(true);
@@ -253,9 +259,13 @@ test("同じ人物の確認：抽出で資料に追加したあとに出る。�
   expect(await fits(page)).toBe(true);
   await shot(page, "5");
   await page.locator("#sameMerge").click();
-  await expect(page.locator("#toast")).toContainText("「岬のヨネ」を「ヨネ」にまとめました");
-  // 組が無くなったので、設定資料の一覧へ
+  // 組が無くなったので、設定資料の一覧へ。知らせは移ったあとも読める（前は移った瞬間に消えた。2027-01-02 Mac）
   await expect(page.locator("#materialExtract")).toBeVisible();
+  await expect(page.locator("#toast")).toContainText("「岬のヨネ」を「ヨネ」にまとめました");
+  await expect(page.locator("#toast")).toHaveClass(/shown/);
+  await page.waitForTimeout(2_500);
+  await expect(page.locator("#toast")).toHaveClass(/shown/, { timeout: 1 });
+  await shot(page, "6");
   await expect(page.locator("#materialSame")).toHaveCount(0);
   const left = await listFakeFiles(page, `${SET}/characters/`);
   expect(left).not.toContain(MISAKI);

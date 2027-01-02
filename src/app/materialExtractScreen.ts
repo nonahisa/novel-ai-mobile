@@ -47,7 +47,8 @@ export interface MaterialExtractDeps {
   /** 同期しているあいだは書かない（書いている物と、受け取る物が混ざらないように） */
   syncing?: () => boolean;
   /** 設定資料の一覧へ。`samePeople` なら、同じ人に見える組を確かめる画面へ（D0166「抽出の終わりに」） */
-  done: (samePeople?: boolean) => void;
+  /** 画面を閉じる。知らせは、移った先の画面で出す */
+  done: (samePeople?: boolean, notice?: string) => void;
   background?: BackgroundWork;
   /** 裏に回ったら、いまの1か所で止めるか（既定は iOS だけ。`typoScreen.ts` と同じ） */
   pauseWhenHidden?: boolean;
@@ -476,8 +477,7 @@ export function mountMaterialExtract(screen: HTMLElement, deps: MaterialExtractD
           const people = result.written.some((one) => one.key.startsWith("character:"));
           const same = people ? await findSamePeople(deps.store, deps.root, layout.settings).catch(() => []) : [];
           if (!deps.stillHere()) return;
-          deps.toast(result.notice);
-          return deps.done(same.length > 0);
+          return deps.done(same.length > 0, result.notice);
         }
         // 入れられなかった物の訳は長いので、流さずに画面へ残す
         setTitle(EXTRACT_LABEL);

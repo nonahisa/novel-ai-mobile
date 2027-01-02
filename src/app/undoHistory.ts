@@ -155,3 +155,25 @@ export class UndoHistory {
     this.undone = [];
   }
 }
+
+/** 覚えておく話の数（古いものから捨てる）。アプリを終わらせるまでで、端末には書かない */
+export const KEPT_EPISODES = 5;
+const kept = new Map<string, { text: string; history: UndoHistory }>();
+
+/** 話を離れるとき：手と、そのときの本文を覚える */
+export function keepHistory(path: string, text: string, history: UndoHistory): void {
+  kept.delete(path);
+  if (!history.canUndo() && !history.canRedo()) return;
+  kept.set(path, { text, history });
+  if (kept.size > KEPT_EPISODES) kept.delete(kept.keys().next().value!);
+}
+
+/**
+ * 話を開いたとき：離れたときの手。**本文が1字でも違えば渡さない**（受信・同期・校正の反映・復元などで外から変わった本文に
+ * 古い手を当てると、外から入った字を消す）。1度渡したら忘れる
+ */
+export function takeHistory(path: string, text: string): UndoHistory | undefined {
+  const found = kept.get(path);
+  kept.delete(path);
+  return found?.text === text ? found.history : undefined;
+}

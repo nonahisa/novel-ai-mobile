@@ -5,7 +5,12 @@
 //! - `{"op":"ask",…}`：変換を頼む（欄はエンジンの `compat::Request`。`app` はこちらで付ける）
 //! - `{"op":"learn","reading":"…","text":"…","key":"…"}`：選んだ候補を覚える（`key` は答えの `learn_key`）
 //! - `{"op":"segments","text":"…","context":"…","reading":"…"}`：字を文節に分ける（`{"segments":[{"text","reading"},…]}`）。`reading` を省くと、読みも引く（確定した字を直すとき）
+//! - `{"op":"learning"}`：学習を書き出せるか（`{"sync":true}`）
+//! - `{"op":"export","work":"…","id":"…"}`：作品1つの学習の写し（`{"device","text","lines"}`）。時刻は日付に丸めてある
+//! - `{"op":"import","work":"…","id":"…","text":"…"}`：ほかの端末の写しを足す。起きていれば、次の変換から効く
 //! - `{"op":"stop"}`：止めて、メモリーを返す
+//!
+//! 学習の3つは、起こしていなくても答える（送信のためだけに、大きいモデルを読み込ませない）
 //!
 //! 頼みは1つずつ順に答える。待たせるので、画面のスレッドからは呼ばない。失敗は `{"error":"…"}` で返す（panic でアプリごと落とさない）
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -16,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, ensure, Context, Result};
 use novel_ime_core::compat::{load, Args, Engine};
+use novel_ime_core::record;
 use serde_json::{json, Value};
 use setsuna_core::{bunsetsu, engine_client::Word, segments::char_starts};
 
@@ -103,11 +109,8 @@ const CONVERTER: &str = "Diphylleia-v1.1-flash/Diphylleia-v1.1-flash.manifest.js
 const ANALYZER: &str = "analyzer/nid-ma-v2-600k-tb-packed/analyzer.manifest.json";
 const CORRECTOR: &str = "Nandina-v1.0-tiny/Nandina-v1.0-tiny.manifest.json";
 
-fn wake(models: &str, work: &str) -> Result<(Engine, String)> {
-    let model = |path: &str| format!("{models}/{path}");
-    for path in [CONVERTER, ANALYZER, CORRECTOR] {
-        ensure!(Path::new(&model(path)).is_file(), "モデルが無い：{path}");
-    }
+/// エンジンの書く置き場を決める。エンジンのどの口よりも先に呼ぶ
+fn settle(work: &str) -> Result<()> {
     std::fs::create_dir_all(work).context("書く置き場を作れない")?;
     // 学習・状態は、渡された置き場の中だけに書かせる。HOME は替えない（アプリのほかの所が見ている）。
     // 頼みの記録（NOVEL_IME_REQLOG）は付けない
@@ -120,8 +123,21 @@ fn wake(models: &str, work: &str) -> Result<(Engine, String)> {
         ("NOVEL_IME_MACHINE", "/機械.json"),
         ("NOVEL_IME_SHELL_LEARN", "/learning.jsonl"),
     ] {
-        std::env::set_var(key, format!("{work}{place}"));
+        let value = format!("{work}{place}");
+        // 起きているエンジンの裏の仕事が読んでいるかもしれないので、同じなら触らない
+        if std::env::var_os(key).is_none_or(|now| now != *value) {
+            std::env::set_var(key, value);
+        }
     }
+    Ok(())
+}
+
+fn wake(models: &str, work: &str) -> Result<(Engine, String)> {
+    let model = |path: &str| format!("{models}/{path}");
+    for path in [CONVERTER, ANALYZER, CORRECTOR] {
+        ensure!(Path::new(&model(path)).is_file(), "モデルが無い：{path}");
+    }
+    settle(work)?;
     load(&Args::parse(&[
         "--manifest".to_string(),
         model(CONVERTER),
@@ -146,6 +162,17 @@ fn run(line: &str) -> Result<String> {
         }
         "stop" => {
             *slot = None;
+            return Ok(done());
+        }
+        "learning" => return Ok(json!({"sync": true}).to_string()),
+        "export" => {
+            settle(text("work")?)?;
+            let copy = record::export_day(Some(text("id")?))?;
+            return Ok(json!({"device": record::machine_id(), "text": copy.text, "lines": copy.lines}).to_string());
+        }
+        "import" => {
+            settle(text("work")?)?;
+            record::import_work(text("id")?, text("text")?)?;
             return Ok(done());
         }
         _ => {}

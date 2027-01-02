@@ -45,8 +45,11 @@ public class RittokuPlugin extends Plugin {
             }
             try {
                 final JSONObject request = new JSONObject(line);
-                if ("start".equals(request.optString("op"))) {
+                final String op = request.optString("op");
+                if ("start".equals(op)) {
                     request.put("models", models().getPath());
+                }
+                if ("start".equals(op) || "export".equals(op) || "import".equals(op)) {
                     request.put("work", new File(getContext().getNoBackupFilesDir(), "rittoku").getPath());
                 }
                 call.resolve(new JSObject().put("answer", RittokuEngine.ask(request.toString())));

@@ -1,4 +1,4 @@
-Rittoku IME のエンジン（https://github.com/nonahisa/rittoku-ime 、コミット 695fd5cf）
+Rittoku IME のエンジン（https://github.com/nonahisa/rittoku-ime 、コミット eed05524）
 
 MIT License
 

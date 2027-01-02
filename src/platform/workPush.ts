@@ -133,6 +133,8 @@ export async function collectChanges(
 
   // この端末では同じファイルになる名前で GitHub に在る話は、GitHub の名前で見る。端末の名前のままだと「新しい話」に見え、送ると2つずつになる
   const key = candidates.size > 0 ? await nameKeyOf(fs, dir) : undefined;
+  /** 同じファイルになる名前が2つ以上在る話の、GitHub の中身のどれか */
+  const contents = new Map<string, ReadonlySet<string>>();
   if (key) {
     const known = await headFiles(fs, dir, head);
     const byKey = new Map<string, string[]>();
@@ -142,7 +144,11 @@ export async function collectChanges(
       if (!names) continue;
       candidates.delete(path);
       // 同じ中身の2つが並んでいれば、両方とも送る。1つだけ送る絞り方（`filter`）で片方を古いまま残すと、中身の違う2つになって次から送れない
-      for (const name of names) candidates.add(name);
+      const oids = new Set(names.map((name) => known.get(name)!));
+      for (const name of names) {
+        candidates.add(name);
+        if (names.length > 1) contents.set(name, oids);
+      }
     }
   }
 
@@ -165,7 +171,8 @@ export async function collectChanges(
     }
     const bytes = new Uint8Array((await fs.promises.readFile(`${dir}/${path}`)) as Uint8Array);
     const { oid } = await git.hashBlob({ object: bytes });
-    if (oid !== before) changes.push({ path, bytes, oid });
+    // 中身の違う2つのどちらかと同じなら、この端末では触っていない（数えると、触っていない話のせいで、ほかの話も送れない）
+    if (oid !== before && !contents.get(path)?.has(oid)) changes.push({ path, bytes, oid });
   }
   return changes;
 }

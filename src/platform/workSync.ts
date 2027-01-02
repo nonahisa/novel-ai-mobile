@@ -1,3 +1,4 @@
+import { nameKeyOf } from "./sameFileNames";
 import "./bufferShim";
 import { gitCache } from "./gitCache";
 import git from "isomorphic-git";
@@ -180,6 +181,9 @@ export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<
   const repoName = dir.slice(base.length + 1);
   const unsent: UnsentFile[] = [];
   let otherCount = 0;
+  // 同じファイルになる2つの名前（`sameFileNames.ts`）は、端末では1つの話なので、1回だけ数える
+  const key = changes.length > 0 ? await nameKeyOf(fs, dir) : undefined;
+  const counted = new Set<string>();
   // 話かを決める決まりは、原稿らしい名前の変更があるときだけ作る（本文フォルダーの下見に置き場を読むので）
   let matcher: Promise<((storePath: string, deleted: boolean) => Promise<boolean>) | undefined> | undefined;
   const isStory = async (path: string, deleted: boolean) => {
@@ -189,12 +193,17 @@ export async function readWorkSync(fs: GitFs, root: string, base = ""): Promise<
     return match ? match(`${repoName}/${path}`, deleted) : looksLikeStory(path.slice(prefix.length));
   };
   for (const change of changes) {
+    if (key) {
+      if (counted.has(key(change.path))) continue;
+      counted.add(key(change.path));
+    }
     if (!(await isStory(change.path, "deleted" in change && change.deleted))) {
       if (!("deleted" in change && change.deleted) && (await isBaselineOnlyChange(fs, dir, change.path))) continue;
       otherCount += 1;
       continue;
     }
-    const path = `${repoName}/${change.path}`;
+    // 話の一覧の名前（1字の形）と合わせる
+    const path = `${repoName}/${fs.decomposesNames ? change.path.normalize("NFC") : change.path}`;
     if ("deleted" in change && change.deleted) {
       unsent.push({ path, deleted: true });
       continue;

@@ -51,4 +51,4 @@ export function clashingNames(files: ReadonlyMap<string, string>, key: NameKey, 
 
 /** 同じファイルになる名前の知らせの頭（追加の画面と共通）。濁点の書き方の違いは見た目では分からないので、名前は1つだけ出す */
 export const sameNamesText = (paths: readonly string[]): string => `GitHub に、この端末では区別できない名前のファイルが2つあり（${episodeNameOf(paths[0]!)}）、内容が違うため`;
-export const SAME_NAMES_NEXT = "パソコンか GitHub で、片方を別の名前に変更してから、もう一度お試しください";
+export const SAME_NAMES_NEXT = "パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください";

@@ -8,7 +8,8 @@ import { renameEpisodeWithLedgers } from "../src/platform/episodeRename";
 import { importWork } from "../src/platform/workImport";
 import { noteDeleted } from "../src/platform/deletedPaths";
 import { refreshWorks } from "../src/app/pullRefresh";
-import { fetchWork, outcomeText } from "../src/platform/workSyncRun";
+import { fetchWork, ledgerOutsideChanges, outcomeText } from "../src/platform/workSyncRun";
+import { readWorkSync } from "../src/platform/workSync";
 import { importResultText } from "../src/app/importScreen";
 import { FakeGitHub, author } from "./support/fakeGitHub";
 import { GitFsFileStore } from "./support/gitFsFileStore";
@@ -393,7 +394,8 @@ describe.each(both)("止まったあと GitHub で直して、受信して送信
       await fs.promises.unlink(`${DIR}/${onDisk}`);
       await noteDeleted(fs, DIR, onDisk);
     }
-    expect((await send([onDisk])).kind).toBe("same_names");
+    // 触っていなければ、送る物に数えない
+    expect((await send([onDisk])).kind).toBe(here === "そのまま" ? "nothing_to_push" : "same_names");
     await gh.commitFiles({ [moved]: null, ...(there === "別名" ? { "本文/別名.txt": text[moved]! } : {}) });
     await fetch();
 
@@ -641,8 +643,33 @@ describe.each(both)("2つ並んでいない作品へ、同じファイルにな�
   });
 });
 
+test.each(both)("中身の違う2つが残る作品でも、触っていなければ、ほかの話を送れる。触った話だけを止める（%s）", async (_name, kind, a, b) => {
+  for (const onDisk of [a, b]) {
+    const text: Files = { [a]: "あ\n", [b]: "び\n", ...MANY };
+    const { fs, gh, send, write } = await withGitHub(kind, text, { [onDisk]: text[onDisk]!, ...MANY });
+    expect(await readWorkSync(fs, "灯台_確認用", "/works")).toEqual({ unsent: [], otherCount: 0 });
+    expect(await ledgerOutsideChanges(fs, "灯台_確認用", "/works")).toEqual([]);
+    await write(OTHER, "二話の続き。\n");
+    expect((await send([OTHER, onDisk])).kind).toBe("pushed");
+    expect(await gh.files()).toEqual({ ...text, [OTHER]: "二話の続き。\n" });
+    expect((await send([onDisk])).kind).toBe("nothing_to_push");
+
+    await write(onDisk, "書き足し\n");
+    const counted = (await readWorkSync(fs, "灯台_確認用", "/works"))!;
+    expect(counted.unsent.length + counted.otherCount).toBe(1);
+    expect((await send([onDisk])).kind).toBe("same_names");
+    expect(await gh.files()).toEqual({ ...text, [OTHER]: "二話の続き。\n" });
+  }
+});
+
+test("濁点を分けた名前の話の「未送信の話」は、一覧と同じ名前で1つだけ出す", async () => {
+  const { fs, write } = await withGitHub("ios", { [NFD]: "一話。\n" }, { [NFD]: "一話。\n" });
+  await write(NFD, "一話の続き。\n");
+  expect((await readWorkSync(fs, "灯台_確認用", "/works"))!.unsent.map((one) => one.path)).toEqual([`灯台_確認用/${NFC}`]);
+});
+
 test("知らせは、どの話かと次の操作を言う", () => {
   const paths = [NFC, NFD];
-  expect(outcomeText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。端末の話はそのままです。パソコンか GitHub で、片方を別の名前に変更してから、もう一度お試しください");
-  expect(importResultText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、追加できませんでした。パソコンか GitHub で、片方を別の名前に変更してから、もう一度お試しください。");
+  expect(outcomeText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、同期していません。端末の話はそのままです。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください");
+  expect(importResultText({ kind: "same_names", paths })).toBe("GitHub に、この端末では区別できない名前のファイルが2つあり（第1話_がけの灯）、内容が違うため、追加できませんでした。パソコンか GitHub で、どちらか片方を別の名前に変更してから（どちらでもかまいません）、もう一度お試しください。");
 });

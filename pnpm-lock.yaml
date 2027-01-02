@@ -52,6 +52,9 @@ importers:
       buffer:
         specifier: ^6.0.3
         version: 6.0.3
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       isomorphic-git:
         specifier: 1.45.16
         version: 1.45.16
@@ -74,9 +77,6 @@ importers:
       '@types/path-browserify':
         specifier: ^1.0.3
         version: 1.0.3
-      fflate:
-        specifier: 0.8.3
-        version: 0.8.3
       typescript:
         specifier: ~6.0.2
         version: 6.0.3

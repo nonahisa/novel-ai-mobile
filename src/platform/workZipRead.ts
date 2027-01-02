@@ -1,3 +1,4 @@
+import { inflateSync } from "fflate";
 import { hashBytes } from "novel-ai-assistant/src/core/hash";
 import { decodeBytes } from "../shared";
 import { readWorkMemoMarkers } from "./memoMarkers";
@@ -15,7 +16,7 @@ import { isRecoveryPath } from "./workPush";
  * - 中身は CRC を照らしてから渡す。1字でも合わなければ投げる
  * - **このアプリの書き出しと認めるのは、外のフォルダーが1つだけで、その直下の `.aiwriter/` にファイルが在る物**（投稿サイトのバックアップには無い）。
  *   外を指す名前が1つでもあれば、何も読まない
- * - 圧縮は、パソコンで固め直した物だけ（自分の物は無圧縮）。開けない端末では、訳を言う
+ * - 圧縮は、パソコンで固め直した物と、投稿サイトの物だけ（自分の物は無圧縮）
  */
 export interface ZipSource {
   name: string;
@@ -28,7 +29,7 @@ export const fileSource = (file: File): ZipSource => ({
   read: async (from, to) => new Uint8Array(await file.slice(from, to).arrayBuffer()),
 });
 
-interface ZipEntry {
+export interface ZipEntry {
   name: string;
   method: number;
   crc: number;
@@ -41,6 +42,8 @@ interface ZipEntry {
 }
 /** 画面に出す訳（使う人の言葉） */
 export class WorkZipProblem extends Error {}
+/** ZIP としては読めたが、このアプリの書き出しではない */
+export class NotOurZip extends WorkZipProblem {}
 
 const BROKEN = "この ZIP は読み込めません。途中までしか保存されていないか、破損しています。";
 const NOT_OURS = "このアプリの［書き出す（ZIP）］で作った ZIP ではありません。";
@@ -49,7 +52,7 @@ const STORY_LIMIT = 20 * 1024 * 1024;
 
 const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-async function exactly(source: ZipSource, from: number, length: number): Promise<Uint8Array> {
+export async function exactly(source: ZipSource, from: number, length: number): Promise<Uint8Array> {
   if (from < 0 || length < 0 || from + length > source.size) throw new WorkZipProblem(BROKEN);
   const bytes = await source.read(from, from + length);
   if (bytes.length !== length) throw new WorkZipProblem(BROKEN);
@@ -84,13 +87,15 @@ export async function readZipEntries(source: ZipSource): Promise<ZipEntry[]> {
     }
     p += 46 + nameSize + extraSize + noteSize;
   }
+  // 4GB を超える物のための形は読まない（統合の部品が使う fflate 0.8.3 は、この形の欠けた物で止まらなくなりうる）
+  if (entries.some(({ packed, size, at }) => [packed, size, at].includes(0xffffffff))) throw new WorkZipProblem("この ZIP は大きすぎて、読み込めません。");
   return entries;
 }
 
 /** 1つを取り出す。大きさと CRC が合わなければ投げる */
-export async function readZipEntry(source: ZipSource, entry: ZipEntry): Promise<Uint8Array> {
+export async function readZipEntry(source: ZipSource, entry: ZipEntry, limit = STORY_LIMIT): Promise<Uint8Array> {
   if (entry.encrypted) throw new WorkZipProblem("パスワードの付いた ZIP は読み込めません。");
-  if (entry.size > STORY_LIMIT || entry.packed > STORY_LIMIT) throw new WorkZipProblem("中のファイルが大きすぎて、読み込めません。");
+  if (entry.size > limit || entry.packed > limit) throw new WorkZipProblem("中のファイルが大きすぎて、読み込めません。");
   const head = await exactly(source, entry.at, 30);
   if (view(head).getUint32(0, true) !== 0x04034b50) throw new WorkZipProblem(BROKEN);
   const packed = await exactly(source, entry.at + 30 + view(head).getUint16(26, true) + view(head).getUint16(28, true), entry.packed);
@@ -100,13 +105,17 @@ export async function readZipEntry(source: ZipSource, entry: ZipEntry): Promise<
 }
 
 async function inflate(packed: Uint8Array, entry: ZipEntry): Promise<Uint8Array> {
-  const refused = "この ZIP は圧縮されているため、この端末では読み込めません。このアプリで書き出したままの ZIP を選択してください。";
-  if (entry.method !== 8) throw new WorkZipProblem(refused);
+  if (entry.method !== 8) throw new WorkZipProblem("この ZIP の圧縮の形式には対応していません。");
   let stream: ReadableStream<Uint8Array>;
   try {
     stream = new Blob([packed as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
   } catch {
-    throw new WorkZipProblem(refused);
+    // 古い端末には、開く口が無い
+    try {
+      return inflateSync(packed, { out: new Uint8Array(entry.size) });
+    } catch {
+      throw new WorkZipProblem(BROKEN);
+    }
   }
   const out = new Uint8Array(entry.size);
   let used = 0;
@@ -138,15 +147,17 @@ export interface WorkZip {
   entries: Map<string, ZipEntry>;
 }
 
+/** Mac が固め直したときに足す物は、作品の中身ではない */
+export const isMacExtra = (name: string): boolean => name.startsWith("__MACOSX/") || name.endsWith("/.DS_Store") || name === ".DS_Store";
+
 /** 書き出した ZIP として開く。違えば、訳を持った {@link WorkZipProblem} を投げる */
 export async function openWorkZip(source: ZipSource): Promise<WorkZip> {
   const list = await readZipEntries(source);
-  // Mac が固め直したときに足す物は、作品の中身ではない
-  const real = list.filter(({ name }) => !name.startsWith("__MACOSX/") && !name.endsWith("/.DS_Store") && name !== ".DS_Store");
+  const real = list.filter(({ name }) => !isMacExtra(name));
   if (real.some(({ name }) => /^(\/|[A-Za-z]:)/.test(name) || name.includes("\0") || name.split("/").some((part) => part === ".." || part === "." || part === ""))) throw new WorkZipProblem("作品のフォルダーの外を指すファイルが入っているため、読み込みません。");
   const folders = new Set(real.map(({ name }) => (name.includes("/") ? name.slice(0, name.indexOf("/")) : "")));
   const folder = [...folders][0];
-  if (folders.size !== 1 || !folder || !real.some(({ name }) => name.startsWith(`${folder}/.aiwriter/`))) throw new WorkZipProblem(NOT_OURS);
+  if (folders.size !== 1 || !folder || !real.some(({ name }) => name.startsWith(`${folder}/.aiwriter/`))) throw new NotOurZip(NOT_OURS);
   const entries = new Map<string, ZipEntry>();
   for (const entry of real) {
     const path = entry.name.slice(folder.length + 1);

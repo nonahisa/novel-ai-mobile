@@ -9,10 +9,11 @@ import { githubFetch } from "./githubFetch";
  */
 export type ChangeSender = "パソコン" | "モバイル版";
 
-/** 統合の `syncCommitMessage` と、受け取る前の自動保存。モバイル版は `workSyncRun.ts` の送信の説明 */
+/** 統合の `syncCommitMessage` と、受け取る前の自動保存。Windows版は「Windows版で書いた」「Windows版で作品を書庫に入れた」（2027-01-02 に聞いた形）。モバイル版は `workSyncRun.ts` の送信の説明 */
 export function senderOfMessage(message: string): ChangeSender | undefined {
   const first = message.split("\n")[0]!;
   if (/^モバイル版で書いた(：|$)/.test(first)) return "モバイル版";
+  if (/^Windows版で(書いた(：|$)|作品を書庫に入れた$)/.test(first)) return "パソコン";
   return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} の執筆（\d+件）$/.test(first) || /^取り込む前の自動保存（\d+件）$/.test(first) ? "パソコン" : undefined;
 }
 

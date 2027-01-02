@@ -9,6 +9,9 @@ test.each<[string, string | undefined]>([
   ["2026-12-31 15:58 の執筆（3件）", "パソコン"],
   ["2026-12-31 15:58 の執筆（3件） 直した", undefined],
   ["取り込む前の自動保存（2件）", "パソコン"],
+  ["Windows版で書いた：第1話・第2話・第3話 ほか2話", "パソコン"],
+  ["Windows版で作品を書庫に入れた", "パソコン"],
+  ["Windows版で試した", undefined],
   ["Update char_001.json", undefined],
   ["", undefined],
 ])("送信の説明「%s」→ %s", (message, expected) => expect(senderOfMessage(message)).toBe(expected));

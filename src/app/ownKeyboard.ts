@@ -29,6 +29,7 @@ import {
 } from "./kanaKeys";
 import { noteFailure } from "../platform/failureLog";
 import { MODELS_BYTES } from "../platform/rittokuModels";
+import type { UserWord } from "../platform/userDictionary";
 import { escapeHtml } from "./menuScreen";
 import type { OwnKeyboardPane } from "./ownKeyboardPane";
 
@@ -74,7 +75,13 @@ export interface OwnKeyboard {
   destroy(): void;
 }
 
-export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, conversion?: Pick<KeyboardConversion, "open" | "wake" | "close" | "convert" | "picked" | "fetch" | "segments">, toast: (text: string) => void = () => {}, toDevice?: () => void, learning?: { label(): Promise<string | undefined>; open(): Promise<void> }): OwnKeyboard {
+/** ユーザー辞書。`words` は候補に出す語、`open` は［形］の行から開く画面 */
+export interface UserDictionaryRow {
+  words(): Promise<readonly UserWord[]>;
+  open(): void;
+}
+
+export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, storage: Pick<Storage, "getItem" | "setItem"> | undefined, conversion?: Pick<KeyboardConversion, "open" | "wake" | "close" | "convert" | "picked" | "fetch" | "segments">, toast: (text: string) => void = () => {}, toDevice?: () => void, learning?: { label(): Promise<string | undefined>; open(): Promise<void> }, dictionary?: UserDictionaryRow): OwnKeyboard {
   const layout = root.closest<HTMLElement>(".ms-layout");
   const parts = { left: document.createElement("div"), right: document.createElement("div"), band: document.createElement("div") };
   for (const [name, part] of Object.entries(parts)) {
@@ -95,6 +102,10 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     showLive();
     paintCandidates();
   });
+  const clauseTools = {
+    convert: async (reading: string, before: string): Promise<readonly string[]> => (await conversion?.convert(reading, before)) ?? [],
+    userHits: (reading: string) => book.userHits(reading),
+  };
   /** ［取消］でかなへ戻した読み。この途中のかなでは、もう変換した字を見せない */
   let raw = false;
   /** ライブ変換：打つそばから、エンジンの1番目を欄に見せる（作者 2026-12-27「基本はライブ変換にしたい」） */
@@ -301,7 +312,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const parts = await conversion.segments(first, before, composing ? toHiragana(finishRomaji(pane.composition())) : undefined);
     // 待つあいだに打った・動かしたら、やめる
     if (gone || parts.length === 0 || pane.getText() !== text || pane.getSelection().start !== caret || pane.isComposing() !== composing) return;
-    const edit: ClauseEdit = new ClauseEdit(conversion, before, parts, 0, () => {
+    const edit: ClauseEdit = new ClauseEdit(clauseTools, before, parts, 0, () => {
       if (clause?.edit === edit) applyClause();
     });
     clause = { edit, composing, base: run.start, length: first.length, first };
@@ -312,7 +323,7 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     if (!clause || !conversion) return;
     const from = clause.edit;
     // 写しの上で選ぶ（［戻る］なら、何も替えない）
-    const edit: ClauseEdit = new ClauseEdit(conversion, pane.getText().slice(0, clause.base), from.clauses, from.focus, () => {
+    const edit: ClauseEdit = new ClauseEdit(clauseTools, pane.getText().slice(0, clause.base), from.clauses, from.focus, () => {
       if (large?.edit === edit) large.screen.paint();
     });
     large = {
@@ -473,7 +484,8 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
     const data = converting === "needsModels" && fetching === undefined ? [{ id: "models", label: `変換のデータのダウンロード（${megabytes}MB）` }] : [];
     // 同期できるエンジンが無いあいだは、行を出さない
     const label = converting === "ready" ? await learning?.label() : undefined;
-    const answer = await chooseFrom([...items, ...live, ...data, ...(label ? [{ id: "learning", label }] : [])], "やめる", "キーボードの形");
+    const answer = await chooseFrom([...items, ...live, ...data, ...(label ? [{ id: "learning", label }] : []), ...(dictionary ? [{ id: "dictionary", label: "ユーザー辞書" }] : [])], "やめる", "キーボードの形");
+    if (answer === "dictionary") return dictionary!.open();
     if (answer === "learning") await learning!.open();
     if (answer === "models") void fetchModels();
     if (answer === "live") {
@@ -681,6 +693,14 @@ export function mountOwnKeyboard(root: HTMLElement, pane: OwnKeyboardPane, stora
   const hide = () => run("hide", "board");
   root.addEventListener(HIDE_KEYBOARD, hide);
   render();
+  void dictionary
+    ?.words()
+    .then((words) => {
+      if (gone) return;
+      book.setUserWords(words);
+      paintCandidates();
+    })
+    .catch((error: unknown) => noteFailure("ユーザー辞書の読み込み", error));
   void conversion?.open().then(async (state) => {
     if (gone) return;
     converting = state;

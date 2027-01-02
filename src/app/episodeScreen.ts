@@ -61,7 +61,7 @@ import { noteRules } from "./noteShape";
 import { linkTarget, visibleSelection, wrapVisible } from "./noteWrap";
 import { applyNoteFormat, memoLineMask, noteFormatRefusal, type NoteFormatRequest } from "../shared";
 import { isNoteArticle } from "../platform/noteArticle";
-import { mountOwnKeyboard } from "./ownKeyboard";
+import { mountOwnKeyboard, type UserDictionaryRow } from "./ownKeyboard";
 import { mountOwnKeyboardPane } from "./ownKeyboardPane";
 import { acceptMarkersFor, decideEditorProposal, decisionFailedText, handPlaceOf, isAppliedUnrecorded, placeDetectedProposal, placeHandProposal, readPendingEditorProposals } from "../platform/editorProposals";
 import { isOpinionOnlyAnswer, quoteHandTarget, type HandProposalKind } from "../shared";
@@ -670,7 +670,8 @@ function mountRightLinePane(
   toast: (text: string) => void = () => {},
   /** ［端末の⌨］：端末のキーボードで打つ欄へ替える */
   toDevice?: () => void,
-  learning?: { label(): Promise<string | undefined>; open(): Promise<void> }
+  learning?: { label(): Promise<string | undefined>; open(): Promise<void> },
+  dictionary?: UserDictionaryRow
 ): WritingPane {
   const element = document.createElement("div");
   element.className = `ms-editor ms-editor-right ${orientation}`;
@@ -708,7 +709,7 @@ function mountRightLinePane(
   // 受け口の行（キー・変換・選び）も同じ記録へ書く。打った字は伏せる（2026-12-04。0.2.49 の Mac の記録で、
   // 原稿の画面の行が「範囲」しか出ず、字が消えた順を追えなかった。引継ぎ書 248章。`sinkLogRedact.ts`）
   const ownPane = own ? mountOwnKeyboardPane(element, "", orientation, (text) => onChange(text, "type")) : undefined;
-  const keyboard = ownPane ? mountOwnKeyboard(host.parentElement!, ownPane, globalThis.localStorage, keyboardConversion(), toast, toDevice, learning) : undefined;
+  const keyboard = ownPane ? mountOwnKeyboard(host.parentElement!, ownPane, globalThis.localStorage, keyboardConversion(), toast, toDevice, learning, dictionary) : undefined;
   const pane = ownPane ?? (support.ok
     ? mountEditContextPane(element, "", orientation, (text) => onChange(text, "type"))
     : mountImeSinkPane(element, "", orientation, (text) => onChange(text, "type"), (line) => log(redactSinkLog(line)), readSinkTrial()));
@@ -900,6 +901,8 @@ export function mountEpisodeScreen(
     workRoot?: string;
     /** 学習した文字変換の同期（`learningFlow.ts`。自前のキーボードで漢字に変換できるときだけ出番がある） */
     learning?: LearningFlow;
+    /** ユーザー辞書（自前のキーボードの［形］の行と、変換の候補） */
+    userDictionary?: UserDictionaryRow;
     /** 同じ作品のほかの話を開き、`offset` にカーソルを置く（名前が出る行へ飛ぶ。保存は離れるときに済ませる） */
     openEpisodeAt?: (path: string, offset: number) => void;
     /** 開いたらカーソルを置く所（`openEpisodeAt` で来たとき） */
@@ -2639,7 +2642,7 @@ export function mountEpisodeScreen(
           ownCaret: Capacitor.getPlatform() === "ios" || globalThis.localStorage?.getItem("novelai.debug.ownCaret") === "on",
         })
       : usesOwnKeyboard(globalThis.localStorage) || readCompositionLine() === "right"
-        ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), usesOwnKeyboard(globalThis.localStorage), options.toast, () => switchKeyboard(false), learningRow)
+        ? mountRightLinePane(host, shownOrientation(), onEdit, (id) => onSelectionBand(id), usesOwnKeyboard(globalThis.localStorage), options.toast, () => switchKeyboard(false), learningRow, options.userDictionary)
         : mountWritingPane(host, shownOrientation(), onEdit, readLeftLineTermColors(), onVerticalBroken);
   /**
    * 自前のキーボードと端末のキーボードを替える。欄ごと作り直し、本文・カーソル・取り消しの手はそのまま持つ。

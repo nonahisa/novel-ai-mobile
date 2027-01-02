@@ -28,7 +28,7 @@ interface Button {
   className?: string;
 }
 /** `list` は縦に積むボタン、`actions` はいちばん下の並び。背景と端末の［戻る］は、`actions` の1つ目 */
-function openWindow(body: readonly HTMLElement[], list: readonly Button[], actions: readonly Button[]): Promise<string> {
+export function openWindow(body: readonly HTMLElement[], list: readonly Button[], actions: readonly Button[]): Promise<string> {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div");
     backdrop.className = "dialog-backdrop";
@@ -68,7 +68,7 @@ function openWindow(body: readonly HTMLElement[], list: readonly Button[], actio
     foot.querySelector("button")!.focus({ preventScroll: true });
   });
 }
-const element = (tag: string, text: string, className = "") => {
+export const element = (tag: string, text: string, className = "") => {
   const made = document.createElement(tag);
   made.textContent = text;
   if (className) made.className = className;
@@ -103,7 +103,7 @@ export async function askLearningSync(): Promise<boolean> {
   }
 }
 
-/** GitHub の記録を消すかの問い。どこから来たか（見本に無い窓。文は作者に見せる表へ） */
+/** GitHub の記録を消すかの問い。どこから来たか（見本は `docs/試作/辞書連携の案2/見本.png` の A-1〜A-4。D0357） */
 export type RemovalReason = "asked" | "stopped" | "shared" | "public";
 const REMOVAL: Record<RemovalReason, readonly string[]> = {
   asked: ["GitHub の記録を削除しますか", "この作品の GitHub から、学習した文字変換の記録を削除します。この端末での同期も、すべての作品で停止します。"],
@@ -116,7 +116,7 @@ const REMOVAL_NOTE = "削除しても、GitHub の変更履歴と、同期済み
 /** 背景と端末の［戻る］は、消さない側 */
 export async function askLearningRemoval(title: string, reason: RemovalReason): Promise<boolean> {
   const [heading, text] = REMOVAL[reason];
-  const answer = await openWindow([element("h2", heading!), element("p", `「${title}」`), element("p", text!), element("p", REMOVAL_NOTE)], [], [{ id: "no", label: reason === "asked" ? "やめる" : "残す" }, { id: "yes", label: "削除する", className: "primary" }]);
+  const answer = await openWindow([element("h2", heading!), element("p", `「${title}」`), element("p", text!), element("p", REMOVAL_NOTE, "learning-note")], [], [{ id: "no", label: reason === "asked" ? "やめる" : "残す" }, { id: "yes", label: "削除する", className: "primary" }]);
   return answer === "yes";
 }
 

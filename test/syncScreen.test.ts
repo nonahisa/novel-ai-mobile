@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { DELETED_STORY_LABEL, renderSyncScreen } from "../src/app/syncScreen";
+import { DELETED_STORY_LABEL, NEEDS_SEND_WHY, renderSyncScreen } from "../src/app/syncScreen";
 import { syncFlag } from "../src/app/workListView";
 import { parseRoute, syncHash } from "../src/app/shell";
 
@@ -121,4 +121,10 @@ test("GitHub の古い名前に前の内容が残っているあいだは「送�
   expect(html).toContain(`<span class="flag warn">送信が必要な話：1</span>`);
   expect(html).not.toContain("送信済み");
   expect(html).not.toContain("未送信");
+  expect(html.indexOf(NEEDS_SEND_WHY)).toBeGreaterThan(html.indexOf("送信が必要な話"));
+  // 未送信の話と並んでも、訳を出す。要らなければ出さない
+  const both = renderSyncScreen("灯台_確認用", { unsent: [{ path: "灯台_確認用/本文/第2話.txt", deleted: false }], otherCount: 0, toAlign: 1 }, "ready");
+  expect(both).toContain("未送信の話：1");
+  expect(both).toContain(NEEDS_SEND_WHY);
+  expect(renderSyncScreen("灯台_確認用", { unsent: [], otherCount: 0 }, "ready")).not.toContain(NEEDS_SEND_WHY);
 });

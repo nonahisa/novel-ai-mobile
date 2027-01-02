@@ -16,6 +16,8 @@ export interface ClauseTools {
   /** 字を文節に分ける。`reading` を省くと読みも引く */
   segments(text: string, before: string, reading?: string): Promise<readonly Clause[]>;
   convert(reading: string, before: string): Promise<readonly string[]>;
+  /** ユーザー辞書の、読みの合う語。候補の先頭に並べる（区切り直したときに入れる字は、エンジンの答えのまま） */
+  userHits?(reading: string): readonly string[];
 }
 
 /** 句読点・かっこ・記法の印。確定した字を直すときは、ここで区切った中だけを見る（ルビの記法を壊さない） */
@@ -56,7 +58,7 @@ export class ClauseEdit {
   private readonly chosen = new Map<string, string>();
 
   constructor(
-    private readonly tools: Pick<ClauseTools, "convert">,
+    private readonly tools: Pick<ClauseTools, "convert" | "userHits">,
     private readonly before: string,
     clauses: readonly Clause[],
     focus: number,
@@ -155,7 +157,7 @@ export class ClauseEdit {
     const answer = await this.tools.convert(reading, this.before + this.lead(this.at)).catch(() => []);
     if (turn !== this.turn) return;
     const seen = new Set<string>();
-    this.list = [text, ...keepEnding(answer, text, reading), toHiragana(reading), toKatakana(reading)].filter((item) => {
+    this.list = [text, ...(this.tools.userHits?.(reading) ?? []), ...keepEnding(answer, text, reading), toHiragana(reading), toKatakana(reading)].filter((item) => {
       const key = item.normalize("NFC");
       if (item === "" || seen.has(key)) return false;
       seen.add(key);

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 端末の自動バックアップ（Android 11 まで）から外す物。外す物だけを書くと、ほかは今までどおり入る。
+     ユーザー辞書は「この端末にだけ保存します」と画面に書いている（src/platform/userDictionary.ts） -->
+<full-backup-content>
+    <exclude domain="file" path="user-dictionary/" />
+</full-backup-content>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 端末の自動バックアップ（Android 12 から）から外す物。backup_rules.xml と同じ。端末どうしの引っ越しは止めない -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="user-dictionary/" />
+    </cloud-backup>
+</data-extraction-rules>

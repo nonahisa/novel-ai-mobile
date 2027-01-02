@@ -93,6 +93,8 @@ import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { countedState, latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
 import { LearningFlow } from "./learningFlow";
+import { UserDictionary } from "../platform/userDictionary";
+import { mountUserDictionary } from "./userDictionaryScreen";
 import { keyboardConversion, workUidOf } from "./keyboardConversion";
 import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
 import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess } from "./syncScreen";
@@ -203,6 +205,7 @@ import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./epis
  * | `#/materials[/<作品>[/<種類>/<id>[/enrich|/relations|/edit|/sameId]]]` | 設定資料（E。作品を選ぶ・種類ごとの一覧・1件・本文から読み直す・関係を見る・直す・番号の重なりの修正） |
  * | `#/ai` | 設定 → AI（クラウドの AI の鍵） |
  * | `#/drafts` | 設定 → 書きかけの控え（どの話にも合わない控えを見て消す） |
+ * | `#/userDictionary` | ユーザー辞書（キーボードの［形］から。［←］は開いた元の話へ。`userDictionaryScreen.ts`） |
  * | `#/update` | 設定 → 更新（新しい版の確かめ。引継ぎ書 154章） |
  * | `#/check` | 動作確認ページ（開発用） |
  *
@@ -241,6 +244,7 @@ type Route =
   | { kind: "ai" }
   | { kind: "drafts" }
   | { kind: "editorMode" }
+  | { kind: "userDictionary" }
   | { kind: "stats" }
   | { kind: "materials"; root?: string; materialKind?: string; id?: string; enrich?: true; relations?: true; edit?: true; sameId?: true }
   | { kind: "update" };
@@ -326,6 +330,7 @@ export function parseRoute(hash: string): Route {
   if (name === "ai") return { kind: "ai" };
   if (name === "drafts") return { kind: "drafts" };
   if (name === "editorMode") return { kind: "editorMode" };
+  if (name === "userDictionary") return { kind: "userDictionary" };
   if (name === "stats") return { kind: "stats" };
   if (name === "materials" || name.startsWith("materials/")) {
     const pieces = name === "materials" ? [] : name.slice("materials/".length).split("/");
@@ -608,6 +613,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
   let materialsReturn: string | undefined;
   /** 別に残した内容を開いた画面。［←］で戻る */
   let keptReturn: string | undefined;
+  /** ユーザー辞書を開いた元の話 */
+  let dictionaryReturn = "#/works";
   /** 描くたびに増やす。作品を読み終えたとき、もう別の画面へ移っていたら描かない */
   let renderSeq = 0;
   /**
@@ -1091,7 +1098,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
     // 話の画面は窓にぴったり収め、ページを送れないようにする（`style.css` の data-episode。引継ぎ書 336章）
     document.documentElement.toggleAttribute("data-episode", route.kind === "episode");
     const currentTab =
-      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "foreshadows" || route.kind === "keepwords" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "kept" || route.kind === "episode" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
+      route.kind === "tab" ? route.tab.id : route.kind === "typo" || route.kind === "notation" || route.kind === "foreshadows" || route.kind === "keepwords" || route.kind === "suite" ? "proposals" : route.kind === "synopsis" || route.kind === "work" || route.kind === "sync" || route.kind === "conflict" || route.kind === "kept" || route.kind === "episode" || route.kind === "userDictionary" || route.kind === "import" ? "works" : route.kind === "all" || route.kind === "github" || route.kind === "display" || route.kind === "licenses" || route.kind === "issueReport" || route.kind === "aloud" || route.kind === "stats" || route.kind === "materials" || route.kind === "ai" || route.kind === "drafts" || route.kind === "editorMode" || route.kind === "update" ? "other" : undefined;
     const seq = ++renderSeq;
     const stillHere = () => seq === renderSeq;
     tabbar.innerHTML = renderTabBar(TABS, currentTab, tabBadges());
@@ -1197,6 +1204,12 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             stillHere,
             workRoot: episodeRoot,
             learning: learningFlow(),
+            userDictionary: {
+              words: () => new UserDictionary().read(),
+              open: () => {
+                location.hash = "#/userDictionary";
+              },
+            },
             openEpisodeAt: (target, offset) => {
               pendingCaret = { path: target, offset };
               location.hash = episodeHash(episodeRoot, target);
@@ -1348,6 +1361,12 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       case "drafts":
         lastTabHash = "#/other";
         mountOrphanDrafts(screen, store, stillHere, toast);
+        return;
+      case "userDictionary":
+        if (parseRoute(previousHash).kind === "episode") dictionaryReturn = previousHash;
+        lastTabHash = dictionaryReturn;
+        screen.innerHTML = `${renderAppBar("ユーザー辞書", { back: true })}<div id="dictionarySlot" aria-busy="true"></div>`;
+        mountUserDictionary(screen.querySelector<HTMLElement>("#dictionarySlot")!, stillHere);
         return;
       case "editorMode":
         lastTabHash = "#/other";
@@ -1577,6 +1596,8 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
       ),
     canRun: () => {
       const kind = parseRoute(location.hash).kind;
+      // ユーザー辞書も外す：ファイルを選んで戻ったときに受信が始まると、開いていた話へすぐ戻れない
+      if (kind === "userDictionary") return false;
       // 同期の画面（G）も外す（［取ってくる］［送る］と同じ作品の git を重ねて触らない）
       return !pulling && !leaveGuard && !bulkRunning && kind !== "episode" && kind !== "conflict" && kind !== "kept" && kind !== "tategaki" && kind !== "import" && kind !== "sync";
     },

@@ -903,6 +903,10 @@ a.menu-item {
   margin: 0 0 8px;
   font-size: 14px;
 }
+.learning-body .learning-note {
+  color: var(--muted);
+  font-size: 13px;
+}
 .learning-body ul {
   margin: 0;
   padding-inline-start: 1.3em;
@@ -920,6 +924,76 @@ a.menu-item {
 }
 .learning-dialog .dialog-list button {
   text-align: center;
+}
+/* ユーザー辞書（`userDictionaryScreen.ts`） */
+.ud-page p {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.ud-page .ud-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ud-button {
+  inline-size: 100%;
+  min-block-size: 44px;
+  margin-block-end: 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.ud-button.danger {
+  color: var(--shu);
+}
+.ud-page .menu-search {
+  margin-block-end: 12px;
+  border-radius: 999px;
+}
+.ud-list {
+  margin: 0 0 12px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  list-style: none;
+}
+.ud-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline-start: 12px;
+  border-block-end: 1px solid var(--line);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.ud-list li:last-child {
+  border-block-end: 0;
+}
+.ud-list .ud-reading {
+  flex: 0 1 auto;
+  max-inline-size: 40%;
+}
+.ud-list b {
+  flex: 1 1 0;
+  padding-block: 8px;
+}
+.ud-list i {
+  color: var(--muted);
+  font-size: 13px;
+  font-style: normal;
+  white-space: nowrap;
+}
+.ud-list button {
+  flex: none;
+  inline-size: 44px;
+  min-block-size: 44px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 18px;
 }
 /* 字を1行打つ窓（`dialog.ts` の askText） */
 .dialog-input {

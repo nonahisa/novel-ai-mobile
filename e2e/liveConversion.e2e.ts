@@ -317,3 +317,48 @@ test("［空白］を滑らせるとカーソルが動く。押すだけなら�
   await act(page, "space").click();
   expect(await shown(page)).toBe("霧が出てい　た");
 });
+
+test("ユーザー辞書の語は、エンジンの答えと違っても先頭の札に出て、1回目の［空白］で選べる。［確定］だけなら見えている字。打った直後に辞書の画面へ移っても字は残る", async ({ page }) => {
+  await open(page);
+  await flick(page, A);
+  await flick(page, KA);
+  await expect.poll(() => shown(page)).toBe("赤");
+  await act(page, "enter").click();
+  // 確定した直後に［形］から移り、ファイルから1語足す
+  await act(page, "settings").click();
+  await page.locator('[data-choice="dictionary"]').click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("[data-ud=add]").click();
+  await (await chooser).setFiles({ name: "辞書.txt", mimeType: "text/plain", buffer: Buffer.from("さか\t佐賀\t地名\nあ\t亜\t名詞") });
+  const back = () => page.evaluate(() => document.dispatchEvent(new Event("backbutton")));
+  // 端末の［戻る］：窓では足さずに閉じ、画面では話へ戻る
+  await expect(page.locator(".dialog")).toContainText("2語を追加しますか");
+  await back();
+  await expect(page.locator(".dialog")).toHaveCount(0);
+  await expect(page.locator(".ud-list li")).toHaveCount(0);
+  const again = page.waitForEvent("filechooser");
+  await page.locator("[data-ud=add]").click();
+  await (await again).setFiles({ name: "辞書.txt", mimeType: "text/plain", buffer: Buffer.from("さか\t佐賀\t地名\nあ\t亜\t名詞") });
+  await page.locator(".dialog").getByRole("button", { name: "追加する" }).click();
+  await expect(page.locator(".ud-list li")).toHaveCount(2);
+  await back();
+  await expect(page.locator("#msEditor")).toHaveAttribute("data-keyboard", "own");
+  expect(await shown(page)).toBe("赤");
+  expect(await readFakeFile(page, PATH)).toBe("赤");
+
+  await page.locator("#msEditor").focus();
+  await flick(page, SA);
+  await flick(page, KA);
+  await expect.poll(() => shown(page)).toMatch(/坂/);
+  await expect(page.locator(".own-kb .kb-cand").first()).toHaveText("佐賀");
+  await act(page, "space").click();
+  await expect.poll(() => shown(page)).toMatch(/佐賀/);
+  await act(page, "enter").click();
+  await flick(page, SA);
+  await flick(page, KA);
+  await expect.poll(() => shown(page)).toMatch(/坂/);
+  await act(page, "enter").click();
+  expect((await shown(page)).replace("赤", "")).toBe("佐賀坂");
+  // ユーザー辞書だけに在る語は、学習に書かない
+  expect(await page.evaluate(() => (window as unknown as { learned: unknown[] }).learned)).toEqual([]);
+});

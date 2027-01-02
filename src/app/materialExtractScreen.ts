@@ -9,6 +9,7 @@ import type { FileStore } from "../platform/fileStore";
 import type { EnrichKind } from "../platform/materialEnrich";
 import { UNREADABLE_ANSWER, estimateExtract, prepareExtract, runExtract, type ExtractMaterial, type ExtractOutcome } from "../platform/materialExtract";
 import { newRecordId, writeExtraction, type ExtractProposal } from "../platform/materialMerge";
+import { findSamePeople } from "../platform/samePeople";
 import { toStorePath } from "../platform/paths";
 import type { SecretVault } from "../platform/secretVault";
 import type { ModelCall } from "../platform/typoCheck";
@@ -45,8 +46,8 @@ export interface MaterialExtractDeps {
   beforeWrite?: (path: string) => Promise<void>;
   /** 同期しているあいだは書かない（書いている物と、受け取る物が混ざらないように） */
   syncing?: () => boolean;
-  /** 設定資料の一覧へ */
-  done: () => void;
+  /** 設定資料の一覧へ。`samePeople` なら、同じ人に見える組を確かめる画面へ（D0166「抽出の終わりに」） */
+  done: (samePeople?: boolean) => void;
   background?: BackgroundWork;
   /** 裏に回ったら、いまの1か所で止めるか（既定は iOS だけ。`typoScreen.ts` と同じ） */
   pauseWhenHidden?: boolean;
@@ -472,8 +473,11 @@ export function mountMaterialExtract(screen: HTMLElement, deps: MaterialExtractD
         for (const refused of result.refused) noteFailure(`${EXTRACT_LABEL}（保存）`, refused.reason);
         if (!deps.stillHere()) return;
         if (result.written.length > 0 && result.refused.length === 0) {
+          const people = result.written.some((one) => one.key.startsWith("character:"));
+          const same = people ? await findSamePeople(deps.store, deps.root, layout.settings).catch(() => []) : [];
+          if (!deps.stillHere()) return;
           deps.toast(result.notice);
-          return deps.done();
+          return deps.done(same.length > 0);
         }
         // 入れられなかった物の訳は長いので、流さずに画面へ残す
         setTitle(EXTRACT_LABEL);

@@ -5034,3 +5034,23 @@ html:has(.pull-zone) body {
   font-size: 13px;
   line-height: 1.6;
 }
+.extract-foot.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.extract-foot.two button {
+  min-height: 48px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.extract-foot.two button:not(.primary) {
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+}
+.same-ask {
+  margin: 0;
+  color: inherit;
+  font-size: 17px;
+}

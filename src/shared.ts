@@ -632,3 +632,7 @@ export {
   type PlannedChange,
 } from "novel-ai-assistant/src/core/duplicateIds";
 export { applyNoteFormat, noteFormatRefusal, type NoteFormatRequest } from "novel-ai-assistant/src/core/noteSurface";
+// 同じ人物の確認（D0166。`platform/samePeople.ts`）：だれを並べるか・何をどう書くかは本体のまま
+export { describeGroupClues, findDuplicateGroups } from "novel-ai-assistant/src/core/characterDuplicateGroups";
+export { applyCharacterGroup, type GroupApplied, type GroupChoice } from "novel-ai-assistant/src/core/characterGroupDecision";
+export { distinctPairRefusal } from "novel-ai-assistant/src/core/characterSeparate";

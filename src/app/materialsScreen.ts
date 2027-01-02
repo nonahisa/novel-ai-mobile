@@ -4,6 +4,7 @@ import { SAME_ID_REPAIR_LABEL } from "../platform/sameIdRepair";
 import { classifyWorks, readEditorMode } from "../platform/editorWorkspace";
 import { findMaterial, readWorkMaterials, type MaterialItem, type WorkMaterials } from "../platform/workMaterials";
 import { findWorkRoots, readWorkLayout } from "../platform/workScan";
+import { findSamePeople } from "../platform/samePeople";
 import { escapeHtml, renderAppBar } from "./menuScreen";
 import { markAiOff, pressAiOff, type AiAction, type AiBlock } from "./aiReach";
 
@@ -36,6 +37,11 @@ export function materialEnrichHash(root: string, kind: string, id: string): stri
 /** 本文から資料を作る画面（`materialExtractScreen.ts`） */
 export function materialExtractHash(root: string): string {
   return `${materialsHash(root)}/extract`;
+}
+
+/** 同じ人に見える組を確かめる画面（`samePeopleScreen.ts`） */
+export function samePeopleHash(root: string): string {
+  return `${materialsHash(root)}/same`;
 }
 
 /** 1件を手で直す画面（`materialEditScreen.ts`） */
@@ -218,6 +224,11 @@ export function mountMaterialsScreen(
       // 編集者モードと、編集部として受け取った作品では、資料を書き足さない（番号の重なりの修正と同じ）
       const extract = canRepair ? `<div class="menu-items"><a class="menu-item built" id="materialExtract" href="${escapeHtml(materialExtractHash(route.root))}">資料の抽出</a></div>` : "";
       done(resume + extract + renderMaterialsList(route.root, materials));
+      // 同じ人に見える組が在るときだけ、確かめる画面への道を足す（抽出のあとで途中でやめても、ここから続けられる）
+      const same = canRepair ? await findSamePeople(store, route.root, (await readWorkLayout(store, route.root)).settings).catch(() => []) : [];
+      if (same.length > 0 && stillHere()) {
+        slot.querySelector("#materialExtract")?.insertAdjacentHTML("afterend", `<a class="menu-item built" id="materialSame" href="${escapeHtml(samePeopleHash(route.root))}">同じ人物の確認<span class="menu-badge">${same.length}</span></a>`);
+      }
       return grayOut("#materialExtract", "extract");
     }
     if (route.relations && route.kind === "character") {

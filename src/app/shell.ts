@@ -110,7 +110,8 @@ import { syncAllWorks } from "./syncAll";
 import { toastTime } from "./toastTime";
 import { checkLocations, locationCheckText } from "../platform/locationCheck";
 import { MASS_DELETE_KEEP, MASS_DELETE_RESTORE, MASS_DELETE_SEND, massDeletionCount, massDeletionQuestion, type MassDeletion } from "../platform/massDelete";
-import { materialsHash, mountMaterialsScreen } from "./materialsScreen";
+import { mountSamePeople } from "./samePeopleScreen";
+import { materialsHash, mountMaterialsScreen, samePeopleHash } from "./materialsScreen";
 import { usesOwnKeyboard } from "./kanaKeys";
 import { mountMaterialExtract } from "./materialExtractScreen";
 import { mountMaterialEnrich } from "./materialEnrichScreen";
@@ -204,6 +205,7 @@ import { readResumeEpisode, setResumeEpisode, shouldResumeEpisode } from "./epis
  * | `#/aloud` | 設定 → 読み上げ（速さと声。`aloudSettings.ts`） |
  * | `#/licenses` | ライセンス |
  * | `#/stats` | 執筆統計（I。今日・今週の字数。読むだけ） |
+ * | `#/materials/<作品>/same` | 同じ人に見える組を確かめてまとめる（`samePeopleScreen.ts`） |
  * | `#/materials/<作品>/extract` | 本文から設定資料を作る（`materialExtractScreen.ts`） |
  * | `#/materials[/<作品>[/<種類>/<id>[/enrich|/relations|/edit|/sameId]]]` | 設定資料（E。作品を選ぶ・種類ごとの一覧・1件・本文から読み直す・関係を見る・直す・番号の重なりの修正） |
  * | `#/ai` | 設定 → AI（クラウドの AI の鍵） |
@@ -249,7 +251,7 @@ type Route =
   | { kind: "editorMode" }
   | { kind: "userDictionary" }
   | { kind: "stats" }
-  | { kind: "materials"; root?: string; materialKind?: string; id?: string; extract?: true; enrich?: true; relations?: true; edit?: true; sameId?: true }
+  | { kind: "materials"; root?: string; materialKind?: string; id?: string; extract?: true; same?: true; enrich?: true; relations?: true; edit?: true; sameId?: true }
   | { kind: "update" };
 
 /** 書庫の中の作品は「書庫/作品」。置き場の外や隠したフォルダーは指させない */
@@ -341,6 +343,7 @@ export function parseRoute(hash: string): Route {
       const [root, kind, id] = pieces.map((piece) => decodeURIComponent(piece));
       if (pieces.length === 1 && isWorkRoot(root!)) return { kind: "materials", root };
       if (pieces.length === 2 && kind === "extract" && isWorkRoot(root!)) return { kind: "materials", root, extract: true };
+      if (pieces.length === 2 && kind === "same" && isWorkRoot(root!)) return { kind: "materials", root, same: true };
       if (pieces.length === 3 && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id };
       if (pieces.length === 4 && pieces[3] === "enrich" && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id, enrich: true };
       if (pieces.length === 4 && pieces[3] === "edit" && isWorkRoot(root!)) return { kind: "materials", root, materialKind: kind, id, edit: true };
@@ -1403,6 +1406,21 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
         if (route.id !== undefined && !route.enrich && !route.relations && !route.edit && !route.sameId && parseRoute(previousHash).kind === "episode") materialsReturn = previousHash;
         else if (route.id === undefined) materialsReturn = undefined;
         lastTabHash = route.root === undefined ? "#/other" : route.id === undefined ? materialsHash() : (materialsReturn ?? materialsHash(route.root));
+        if (route.same && route.root !== undefined) {
+          const sameRoot = route.root;
+          const list = materialsHash(sameRoot);
+          lastTabHash = list;
+          leaveGuard = mountSamePeople(screen, {
+            store,
+            root: sameRoot,
+            ...(touchedRecorder(store) ? { beforeWrite: touchedRecorder(store)! } : {}),
+            syncing: () => isSyncing(sameRoot),
+            toast,
+            stillHere,
+            done: () => location.replace(list),
+          });
+          return;
+        }
         if (route.extract && route.root !== undefined) {
           const extractRoot = route.root;
           const list = materialsHash(extractRoot);
@@ -1419,7 +1437,7 @@ export function mountShell(root: HTMLElement, store: FileStore = new CapacitorFi
             vault: secretVault(),
             toast,
             stillHere,
-            done: () => location.replace(list),
+            done: (samePeople) => location.replace(samePeople ? samePeopleHash(extractRoot) : list),
           });
           leaveGuard = { isDirty: () => false, destroy: stop };
           return;

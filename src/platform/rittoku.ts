@@ -75,7 +75,7 @@ export class RittokuEngine implements LearningEngine {
   }
 
   /**
-   * 学習を書き出せるエンジンか。**いま組み込んでいるエンジン（0.12.4）は、この頼みを知らずにエラーを返すので false**。
+   * 学習を書き出せるエンジンか。エンジンの入っていない端末では false。
    * 学習の3つの頼みは、起きていなくても答える（送信のためだけに、大きいモデルを読み込ませない）
    */
   canSync(): Promise<boolean> {

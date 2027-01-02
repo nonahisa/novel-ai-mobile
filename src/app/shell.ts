@@ -88,14 +88,14 @@ import { mountEditorModeScreen } from "./editorModeScreen";
 import { readWorkWritingDays, statsDayKey, writingSummary } from "../platform/writingStatsRead";
 import { renderWritingStats, todayLineHtml, type WorkWriting } from "./writingStatsView";
 import { lastCommitTime, lastCommitTimeCached } from "../platform/git";
-import { dayLabel, libraryWorkUnsent, revisedEpisodeLabel, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary } from "./workListView";
+import { dayLabel, libraryWorkUnsent, revisedEpisodeLabel, syncFlag, unpostedEpisodeLabel, unpostedWorkFlag, workSummary, type UndecidedCount } from "./workListView";
 import { createGitFs, CapacitorGitFsBackend } from "../platform/gitFs";
 import { countedState, latestUnsentTime, readWorkSync, workRepo, type WorkSyncState, type WorkSyncView } from "../platform/workSync";
 import { libraryOf, renderEpisodeList, renderWorkError, renderWorkList } from "./workScreens";
 import { LearningFlow } from "./learningFlow";
 import { keyboardConversion, workUidOf } from "./keyboardConversion";
 import { EDITOR_BLOCKED_TEXT, mountEpisodeScreen, readCompositionLine, readLeftLineTermColors, writeCompositionLine, writeLeftLineTermColors } from "./episodeScreen";
-import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess, type SyncConflictRow } from "./syncScreen";
+import { renderLocalOnlyScreen, renderSyncScreen, type SyncAccess } from "./syncScreen";
 import { applyFailureText, renderConflictView, theirsQuestion, type ConflictView } from "./conflictScreen";
 import { hasIncoming, type ConflictChoice, type ConflictMaterial } from "../platform/syncConflict";
 import { fetchGithubLogin, pickGithubClientId, mountGithubScreen, readGithubUser, writeGithubUser, type GithubUser } from "./githubScreen";
@@ -143,7 +143,8 @@ import {
   fetchWork,
   githubIdentity,
   ledgerOutsideChanges,
-  listConflicts,
+  readIncomingView,
+  type IncomingView,
   outcomeText,
   outsideLedgerText,
   sendLedger,
@@ -2321,7 +2322,7 @@ async function syncStateOf(store: FileStore, root: string): Promise<WorkSyncView
  * 同期の札。押すと同期の画面（G）。作品一覧の作品の行・書庫の見出し・話の一覧の頭に置く。
  * 「同期」の字を添えた大きいボタンにする（2026-12-03 作者「各作品の札を大きくして同期の字を添えてください」。引継ぎ書 247章）
  */
-function flagButtonHtml(state: WorkSyncView, root: string, undecided = 0, inCard = false): string {
+function flagButtonHtml(state: WorkSyncView, root: string, undecided: UndecidedCount = 0, inCard = false): string {
   const flag = syncFlag(state, undecided);
   if (!flag) return "";
   const inner = `<span class="sync-open-word">同期</span><span class="sync-open-state" data-sync-flag>${escapeHtml(flag.text)}</span>`;
@@ -2345,15 +2346,16 @@ function keepWordDeps(store: FileStore, toast: (text: string) => void, busyRepos
   return { store, toast, busyRepos, undecidedConflicts: (root) => undecidedConflictPaths(store, root), ...(beforeWrite ? { beforeWrite } : {}) };
 }
 
-/** 取ってきた版と競合して、まだ選んでいない話の数（作品一覧・話の一覧の印。読めなければ 0） */
-async function undecidedCountOf(store: FileStore, root: string): Promise<number> {
-  return (await conflictsOf(store, root).catch(() => [])).filter((row) => !row.decision).length;
+/** 取ってきた版と競合して、まだ選んでいない話の数（作品一覧・話の一覧の印。読めなければ 0）。名前で受信が止まっていれば `same_names` */
+async function undecidedCountOf(store: FileStore, root: string): Promise<UndecidedCount> {
+  const incoming = await incomingOf(store, root).catch((): IncomingView => ({ conflicts: [] }));
+  return incoming.sameNames ? "same_names" : incoming.conflicts.filter((row) => !row.decision).length;
 }
 
-/** 取ってきた版と競合している話（端末の置き場のときだけ） */
-async function conflictsOf(store: FileStore, root: string, strict = false): Promise<SyncConflictRow[]> {
-  if (!(store instanceof CapacitorFileStore)) return [];
-  return listConflicts(createGitFs(new CapacitorGitFsBackend()), root, "", strict);
+/** 取ってきた版と競合している話と、受信が止まっている名前（端末の置き場のときだけ） */
+async function incomingOf(store: FileStore, root: string, strict = false): Promise<IncomingView> {
+  if (!(store instanceof CapacitorFileStore)) return { conflicts: [] };
+  return readIncomingView(createGitFs(new CapacitorGitFsBackend()), root, "", strict);
 }
 
 /**
@@ -2366,7 +2368,7 @@ async function undecidedConflictPaths(store: FileStore, root: string): Promise<s
   if (!Capacitor.isNativePlatform() && Array.isArray(fake)) return fake;
   const repo = root.split("/")[0];
   // 書く前の守りに使うので、調べに失敗したら投げる
-  return (await conflictsOf(store, root, true)).filter((row) => !row.decision).map((row) => `${repo}/${row.path}`);
+  return (await incomingOf(store, root, true)).conflicts.filter((row) => !row.decision).map((row) => `${repo}/${row.path}`);
 }
 
 /** 番号の重なりを直せる作品か（本体と同じく、設定資料を書き換えない編集者モードと、編集部として受け取った作品では直さない） */
@@ -2611,11 +2613,11 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
   let state: WorkSyncView;
   let running = false;
   const paint = async (result?: string) => {
-    const [next, access, conflicts, library] = await Promise.all([
+    const [next, access, incoming, library] = await Promise.all([
       syncStateOf(store, root),
       syncAccessOf(store, root),
       // 調べられない回に「競合なし・送り済み」と見せない（「状態を読めません」にする。引継ぎ書 392章）
-      conflictsOf(store, root, true).catch((error: unknown) => {
+      incomingOf(store, root, true).catch((error: unknown) => {
         noteFailure("競合を調べる", error, { 作品: root });
         return undefined;
       }),
@@ -2626,11 +2628,13 @@ function mountSyncScreen(screen: HTMLElement, store: FileStore, root: string, st
       ),
     ]);
     if (!stillHere()) return;
-    state = conflicts ? next : "unreadable";
+    state = incoming ? next : "unreadable";
     if (library) knownLibraries.add(root);
     // 書庫の中の作品は、書庫ごと同期するので出さない
     const local = state === undefined && !library && !root.includes("/") && store instanceof CapacitorFileStore;
-    slot.innerHTML = local ? renderLocalOnlyScreen(lastExportLabel(root)) : renderSyncScreen(root, state, access, conflicts ?? [], library);
+    // 止まっている訳は、画面を開き直しても出す
+    const stopped = incoming?.sameNames ? outcomeText({ kind: "same_names", paths: incoming.sameNames }, true) : undefined;
+    slot.innerHTML = local ? renderLocalOnlyScreen(lastExportLabel(root)) : renderSyncScreen(root, state, access, incoming?.conflicts ?? [], library, stopped);
     // 競合を選び終えて取り込んだ結果は、戻ってきたこの画面に出す
     const shown = result ?? takeSyncNotice(root);
     if (shown) slot.querySelector<HTMLElement>("#syncResult")!.textContent = shown;
@@ -2776,8 +2780,8 @@ async function timed<T extends { kind: string }>(label: string, run: () => Promi
 }
 
 /** 札の数え（同じ書庫は1つにまとめる。`sharedCount.ts`）。書いた所は一覧の覚えが知らせる */
-let flagCounts: { store: FileStore; shared: SharedCount<[WorkSyncView, number]> } | undefined;
-function countFlag(store: FileStore, options: ScanOptions, repo: string): Promise<[WorkSyncView, number]> {
+let flagCounts: { store: FileStore; shared: SharedCount<[WorkSyncView, UndecidedCount]> } | undefined;
+function countFlag(store: FileStore, options: ScanOptions, repo: string): Promise<[WorkSyncView, UndecidedCount]> {
   workListOf(store, options); // 書いた所の知らせを受け始める
   if (flagCounts?.store !== store) flagCounts = { store, shared: createSharedCount((root) => Promise.all([syncStateOf(store, root), undecidedCountOf(store, root)])) };
   return flagCounts.shared.count(repo);

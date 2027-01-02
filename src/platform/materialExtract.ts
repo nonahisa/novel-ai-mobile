@@ -223,6 +223,9 @@ export interface RunExtractOptions {
   onAnswer?: (hash: string, answer: ExtractAnswer) => void;
 }
 
+/** 答えの形が崩れていた・途中で切れていたときの訳 */
+export const UNREADABLE_ANSWER = "AI の回答を読み込めませんでした";
+
 /** 外した訳の呼び名（本体の `describeRejectedCandidates` と同じ分け方を、ふつうの言葉で） */
 const EXCLUDED_REASONS: Readonly<Record<string, string>> = {
   invalid_shape: "AI の回答の形が不正",
@@ -286,7 +289,7 @@ export async function runExtract(material: ExtractMaterial, call: ModelCall, opt
       }
       const parsed = parseExtractAnswer(text);
       if (!parsed) {
-        failures.push({ label, reason: "AI の回答を読み込めませんでした" });
+        failures.push({ label, reason: UNREADABLE_ANSWER });
         continue;
       }
       answer = parsed;

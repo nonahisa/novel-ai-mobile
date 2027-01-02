@@ -2781,7 +2781,7 @@ async function timed<T extends { kind: string }>(label: string, run: () => Promi
 
 /** 札の数え（同じ書庫は1つにまとめる。`sharedCount.ts`）。書いた所は一覧の覚えが知らせる */
 let flagCounts: { store: FileStore; shared: SharedCount<[WorkSyncView, UndecidedCount]> } | undefined;
-function countFlag(store: FileStore, options: ScanOptions, repo: string): Promise<[WorkSyncView, number]> {
+function countFlag(store: FileStore, options: ScanOptions, repo: string): Promise<[WorkSyncView, UndecidedCount]> {
   workListOf(store, options); // 書いた所の知らせを受け始める
   if (flagCounts?.store !== store) flagCounts = { store, shared: createSharedCount((root) => Promise.all([syncStateOf(store, root), undecidedCountOf(store, root)])) };
   return flagCounts.shared.count(repo);

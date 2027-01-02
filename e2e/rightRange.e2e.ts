@@ -56,7 +56,7 @@ async function extend(page: Page, count: number): Promise<void> {
   for (let n = 0; n < count; n++) await page.keyboard.press(vertical ? "Shift+ArrowDown" : "Shift+ArrowRight");
 }
 
-const tool = (page: Page, label: string) => page.locator("#msTools button", { hasText: label });
+const tool = (page: Page, label: string) => page.locator("#msTools").getByRole("button", { name: label, exact: true });
 
 for (const build of ["EditContext", "受け口"] as const) {
   test.describe(`右の線の欄の範囲（${build}の作り）`, () => {

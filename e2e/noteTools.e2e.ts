@@ -526,7 +526,7 @@ test("［区切り線］［目次］［リンク］［コード］が入る。�
 
 test("小説の道具帯は変わらない", async ({ page }) => {
   await open(page, "文\n");
-  const names = () => page.locator("#msTools button:visible").allTextContents();
+  const names = () => page.locator("#msTools button:visible").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label") ?? el.textContent));
   expect((await names()).slice(0, 7)).toEqual(["取り消し", "やり直し", "見出し", "太字", "箇条書き", "引用", "番号つき"]);
   await page.evaluate((hash) => (location.hash = hash), `#/episode/${encodeURIComponent("小説_確認用")}/${encodeURIComponent("本文/第1話.md")}`);
   await expect(page.locator("#msEditor")).toHaveClass(/vertical/);

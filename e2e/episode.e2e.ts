@@ -356,7 +356,7 @@ test.describe("原稿エディター（C）の土台", () => {
         area.focus();
         area.setSelectionRange(s!, e!);
       }, [start, end]);
-    const tool = (page: Page, label: string) => page.locator("#msTools button", { hasText: label });
+    const tool = (page: Page, label: string) => page.locator("#msTools").getByRole("button", { name: label, exact: true });
 
     test("――・「」を入れ、取り消し・やり直しで戻る。保存もされる", async ({ page }) => {
       await openEpisode(page);

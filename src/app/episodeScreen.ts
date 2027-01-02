@@ -31,7 +31,7 @@ import { escapeHtml, renderAppBar } from "./menuScreen";
 import { mountEpisodePlotStrip, renderEpisodePlotBody } from "./episodePlotStrip";
 import { manuscriptEpisodePlotChapter, readEpisodePlotView, type EpisodePlotView } from "../platform/episodePlotView";
 import type { EpisodeFile } from "../shared";
-import { TOOL_STRIP, applyRuby, insertText, rubyPlan, toggleEmphasis, wrapBrackets, type TextEdit, type ToolId } from "./manuscriptTools";
+import { TOOL_STRIP, toolIcon, applyRuby, insertText, rubyPlan, toggleEmphasis, wrapBrackets, type TextEdit, type ToolId } from "./manuscriptTools";
 import { UndoHistory, keepHistory, takeHistory } from "./undoHistory";
 import { Capacitor } from "@capacitor/core";
 import { editContextSupport } from "./editContextModel";
@@ -201,7 +201,11 @@ export function episodeScreenTitle(path: string): string {
 
 /** 道具帯（話を開くまで隠す） */
 function renderToolStrip(): string {
-  const buttons = TOOL_STRIP.map((tool) => `<button type="button" data-tool="${tool.id}"${tool.id === "consult" ? " hidden" : ""}>${escapeHtml(tool.label)}</button>`).join("");
+  const buttons = TOOL_STRIP.map((tool) => {
+    const name = escapeHtml(tool.label);
+    const icon = toolIcon(tool.id);
+    return `<button type="button" data-tool="${tool.id}"${icon ? ` aria-label="${name}" title="${name}"` : ""}${tool.id === "consult" ? " hidden" : ""}>${icon ?? name}</button>`;
+  }).join("");
   return `<div class="ms-tools" id="msTools" role="toolbar" aria-label="編集の操作" hidden><button type="button" data-own-keyboard hidden>アプリの⌨</button>${buttons}</div>`;
 }
 
@@ -290,11 +294,33 @@ function mountWritingPane(
   area.spellcheck = false;
   area.setAttribute("autocapitalize", "off");
   area.setAttribute("autocomplete", "off");
+  /**
+   * iOS は確定のときに、変換中の字を1度消してから（`deleteCompositionText`）、確定した字を入れる（`insertFromComposition`）。
+   * そのまま渡すと［取り消し］の手が「入る・消える・入る」に分かれ、消した語が次の［取り消し］で戻る（受付 T0118）。
+   * 消えた知らせは持っておき、字が入ればまとめて1回で渡す。入らずに変換が終われば（消しきったとき）、そこで渡す
+   */
+  let heldDelete = false;
+  let heldTimer = 0;
+  const dropHeldDelete = () => {
+    heldDelete = false;
+    window.clearTimeout(heldTimer);
+  };
+  const giveHeldDelete = () => {
+    if (!heldDelete) return;
+    dropHeldDelete();
+    onChange(area.value, "type");
+  };
   // 打った字・⌫ の1字消し・変換中の字はまとめてよい手。改行・貼り付けなどはいつも1手
   const onInput = (event: Event) => {
     const type = (event as InputEvent).inputType ?? "";
-    const kind = /^(insertText|insertCompositionText|deleteContentBackward|deleteContentForward)$/.test(type) ? "type" : "other";
-    onChange(area.value, kind);
+    if (type === "deleteCompositionText") {
+      heldDelete = true;
+      heldTimer = window.setTimeout(giveHeldDelete, 0);
+    } else {
+      dropHeldDelete();
+      const kind = /^(insertText|insertCompositionText|insertFromComposition|deleteContentBackward|deleteContentForward)$/.test(type) ? "type" : "other";
+      onChange(area.value, kind);
+    }
     if (type.startsWith("delete") && !(event as InputEvent).isComposing) repaintVertical();
   };
   /**
@@ -347,6 +373,7 @@ function mountWritingPane(
   const onCompositionStart = () => (composing = true);
   const onCompositionEnd = (event: CompositionEvent) => {
     composing = false;
+    giveHeldDelete();
     // 変換中の字を ⌫ で消しきって変換が終わったとき
     if ((event.data ?? "") === "") repaintVertical();
   };
@@ -354,6 +381,7 @@ function mountWritingPane(
   area.addEventListener("compositionend", onCompositionEnd);
   return {
     composing: () => composing,
+    settleHeld: giveHeldDelete,
     finishComposition() {
       if (document.activeElement === area) area.blur();
     },
@@ -396,6 +424,7 @@ function mountWritingPane(
       showKeepAnchor(area, textareaMeasure(area), { offset, place: "caret" });
     },
     destroy() {
+      dropHeldDelete();
       area.removeEventListener("input", onInput);
       area.removeEventListener("beforeinput", onBeforeInput);
       area.removeEventListener("compositionstart", onCompositionStart);

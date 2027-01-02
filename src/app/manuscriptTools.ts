@@ -77,3 +77,15 @@ export const TOOL_STRIP = [
 ] as const;
 
 export type ToolId = (typeof TOOL_STRIP)[number]["id"];
+
+/**
+ * 字の代わりにアイコンで出すボタン（2027-01-02 作者の選択「案2 折り返す矢印」。見本は `docs/試作/取り消しのアイコンの案`）。
+ * 字が無くなるので、読み上げのための名前（`aria-label`）を必ず付ける
+ */
+export function toolIcon(id: ToolId): string | undefined {
+  const path = {
+    undo: '<path d="M9 5L4 10l5 5"/><path d="M4 10h10.5a5 5 0 0 1 0 10H9"/>',
+    redo: '<path d="M15 5l5 5-5 5"/><path d="M20 10H9.5a5 5 0 0 0 0 10H15"/>',
+  }[id as string];
+  return path && `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}

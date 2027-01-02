@@ -42,6 +42,11 @@ for (const pane of ["ふつうの欄", "右の欄", "自前のキーボード"] 
     await page.locator(".ep-list .ep").first().click();
     await expect.poll(() => text(page)).toBe("霧が出た。");
     await expect(tool(page, "取り消し")).toBeDisabled();
+    // 字ではなくアイコンで出す。名前は読み上げのために残す（`tool` はその名前で探している）
+    for (const name of ["取り消し", "やり直し"]) {
+      await expect(tool(page, name)).toHaveText("");
+      await expect(tool(page, name).locator("svg")).toHaveCount(1);
+    }
     await page.locator("#msEditor").focus();
     await page.keyboard.press("Control+Home");
     await (pane === "自前のキーボード" ? page.locator('.own-kb [data-act="enter"]').first() : tool(page, "――")).click();

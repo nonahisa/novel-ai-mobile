@@ -14,6 +14,7 @@ import {
 import { gitHttp } from "./gitHttp";
 import { noteFailure } from "./failureLog";
 import { isLearningPath } from "./learningShare";
+import { clashingNames, nameKeyOf } from "./sameFileNames";
 import { withoutRecord } from "./deletedPaths";
 import { massDeletion, type MassDeletion } from "./massDelete";
 import { RECOVERY_DIRECTORY_NAME } from "./textFile";
@@ -53,6 +54,35 @@ async function headBlobOid(fs: GitFs, dir: string, head: string, filepath: strin
   } catch {
     return undefined;
   }
+}
+
+/** 版の中の、道と中身の名前 */
+async function headFiles(fs: GitFs, dir: string, ref: string): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  await git.walk({
+    fs,
+    cache: gitCache(fs),
+    dir,
+    trees: [git.TREE({ ref })],
+    map: async (path, [entry]) => {
+      if ((await entry?.type()) === "blob") files.set(path, (await entry!.oid())!);
+      return undefined;
+    },
+  });
+  return files;
+}
+
+/** 最後に同期した版に、この端末では同じファイルになり、中身の違う名前が並んでいれば、その名前 */
+export async function clashingInHead(fs: GitFs, dir: string, touches?: (path: string, key: (path: string) => string) => boolean): Promise<string[]> {
+  const key = await nameKeyOf(fs, dir);
+  if (!key) return [];
+  // 版が1つも無ければ、比べる物も無い
+  const head = await git.resolveRef({ fs, dir, ref: "HEAD" }).catch((error: unknown) => {
+    if ((error as { code?: string }).code === "NotFoundError") return undefined;
+    throw error;
+  });
+  if (!head) return [];
+  return clashingNames(await headFiles(fs, dir, head), key, touches && ((path) => touches(path, key)));
 }
 
 /** 消した話と決める前に待つ長さ（保存の名前の変更が済むまで） */
@@ -100,6 +130,21 @@ export async function collectChanges(
   }
   // 控えは置き場の一覧の名前のまま残っていることがある（iOS の NFD。引継ぎ書 263章）。版の木と同じ NFC で比べる
   for (const path of touched.map((path) => path.normalize("NFC"))) if (keep(path)) candidates.add(path);
+
+  // この端末では同じファイルになる名前で GitHub に在る話は、GitHub の名前で見る。端末の名前のままだと「新しい話」に見え、送ると2つずつになる
+  const key = candidates.size > 0 ? await nameKeyOf(fs, dir) : undefined;
+  if (key) {
+    const known = await headFiles(fs, dir, head);
+    const byKey = new Map<string, string[]>();
+    for (const path of known.keys()) byKey.set(key(path), [...(byKey.get(key(path)) ?? []), path]);
+    for (const path of [...candidates]) {
+      const names = byKey.get(key(path));
+      if (!names) continue;
+      candidates.delete(path);
+      // 同じ中身の2つが並んでいれば、両方とも送る。1つだけ送る絞り方（`filter`）で片方を古いまま残すと、中身の違う2つになって次から送れない
+      for (const name of names) candidates.add(name);
+    }
+  }
 
   // 保存は一時のファイルを名前の変更で置くので、端末では一瞬だけ話が無くなる。無いものがあれば1回だけ待ち（件数ぶん待たない）、
   // まだ無いものだけを消した話にする
@@ -162,6 +207,8 @@ export type WorkPushResult =
   | { kind: "mass_delete"; found: MassDeletion }
   /** 競合の印が新しく入った物があるので送っていない（リポジトリの中の道） */
   | { kind: "conflict_markers"; paths: string[] }
+  /** この端末では同じファイルになり、中身の違う名前が GitHub に並んでいるので送っていない（片方の中身を、もう片方へ書いてしまう） */
+  | { kind: "same_names"; paths: string[] }
   /** 送れた。`adopted` が false なら、手元の枝はまだ前の版（次の同期で取り込む） */
   | { kind: "pushed"; commit: string; tree: string; adopted: boolean };
 
@@ -299,6 +346,12 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
   if (changes.length === 0) return { kind: "nothing_to_push" };
 
   const baseCommit = await git.resolveRef({ fs, dir, ref: "HEAD" });
+  const clashing = async (): Promise<string[]> => {
+    if (input.removeLearning) return [];
+    return clashingInHead(fs, dir, (path, key) => changes.some((change) => key(change.path) === key(path)));
+  };
+  const same = await clashing();
+  if (same.length > 0) return { kind: "same_names", paths: same };
   // 確かめの窓を出しているあいだに話が戻る・変わることがあるので、［自分で消した］のあとは集め直し、見せた物と違えばもう一度訊く
   let agreed: string | undefined;
   let prepared = !input.prepareLearning;
@@ -325,6 +378,9 @@ export async function pushWork(input: WorkPushInput): Promise<WorkPushResult> {
     changes = await collect();
     if (changes.length === 0) return { kind: "nothing_to_push" };
   }
+  // 窓を出しているあいだ・用意のあいだに書いた話も見る
+  const late = await clashing();
+  if (late.length > 0) return { kind: "same_names", paths: late };
   const marked = await newlyMarked(input, baseCommit, changes);
   if (marked.length > 0) return { kind: "conflict_markers", paths: marked };
   const baseTree = (await git.readCommit({ fs, cache: gitCache(fs), dir, oid: baseCommit })).commit.tree;

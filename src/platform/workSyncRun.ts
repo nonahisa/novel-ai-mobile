@@ -1,5 +1,6 @@
 import "./bufferShim";
 import { episodeNameOf } from "./paths";
+import { SAME_NAMES_NEXT, sameNamesText } from "./sameFileNames";
 import git, { Errors } from "isomorphic-git";
 import type { createGitFs } from "./gitFs";
 import type { FileStore } from "./fileStore";
@@ -105,6 +106,8 @@ export type SyncOutcome =
   | { kind: "mass_delete"; found: MassDeletion }
   /** 競合の印が新しく入った物があるので送っていない */
   | { kind: "conflict_markers"; paths: string[] }
+  /** この端末では同じファイルになり、中身の違う名前が GitHub に並んでいる。何も送っていない・取り込んでいない（`sameFileNames.ts`） */
+  | { kind: "same_names"; paths: string[] }
   /** 前の保存の途中で無くなったファイルが無いかを調べられなかった（`rescueLost.ts`）。何も動かしていない */
   | { kind: "unchecked_loss" }
   /** GitHub から追加している途中で止まった作品（`halfImport.ts`）。何もしていない */
@@ -145,6 +148,8 @@ export function outcomeText(outcome: SyncOutcome, onSyncScreen = false): string 
       return `${massDeletionCount(outcome.found)}、この端末で見つからないため、送信を中止しました。GitHub からは削除していません。自分で削除した場合は、${onSyncScreen ? "もう一度［GitHub へ送信］を押すと送信できます" : "同期の画面の［GitHub へ送信］から同期できます"}`;
     case "conflict_markers":
       return `競合の印（<<<<<<<）が残っているため送信していません（${episodeNameOf(outcome.paths[0]!)}${outcome.paths.length > 1 ? ` ほか${outcome.paths.length - 1}件` : ""}）。パソコンで開いて直してから、もう一度同期してください`;
+    case "same_names":
+      return `${sameNamesText(outcome.paths)}、同期していません。端末の話はそのままです。${SAME_NAMES_NEXT}`;
     case "rewound":
       return "GitHub の内容が、この端末で前回同期した内容より古くなっているため、同期していません。端末の話はそのままです。パソコンなどで GitHub の内容を元に戻してから、もう一度同期してください";
     case "rewritten":
@@ -277,6 +282,8 @@ async function fetchWorkNow(
     const plan = await planIncoming({ fs: deps.fs, dir, theirs, touched });
     lap("下調べ");
     if (plan.theirs === plan.base) return { kind: "up_to_date" };
+    // 区別できない名前が並んだ回は、競合にも数えられる。「競合」と出しても選べないので、先に訳を返す
+    if (plan.sameNames) return { kind: "same_names", paths: plan.sameNames };
     if (!(await autoFetchAllows(deps.fs, dir, plan))) return { kind: "held" };
     return integrateOutcome(await integrateIncoming({ fs: deps.fs, dir, theirs, store: deps.store, storeDir, touched, plan, timing: deps.timing }));
   }
@@ -345,6 +352,8 @@ function integrateOutcome(result: IntegrateResult): SyncOutcome {
       return { kind: "held" };
     case "conflicts":
       return { kind: "conflicts", paths: result.plan.undecided.map((entry) => entry.path) };
+    case "same_names":
+      return result;
     case "changed_meanwhile":
       return { kind: "changed_meanwhile" };
     case "open_unsaved":
@@ -419,6 +428,7 @@ async function sendWorkNow(
     }
     case "mass_delete":
     case "conflict_markers":
+    case "same_names":
       return result;
     case "failed":
       return { kind: "failed", reason: result.error.kind };
@@ -498,6 +508,7 @@ async function sendLedgerOnce(
       return { kind: "behind" };
     case "mass_delete":
     case "conflict_markers":
+    case "same_names":
       return result;
     case "failed":
       return { kind: "failed", reason: result.error.kind };

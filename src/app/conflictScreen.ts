@@ -39,7 +39,7 @@ export function applyFailureText(result: Extract<ApplyChoiceResult, { ok: false 
     case "encoding_error":
       return result.detail ?? "元の文字コードで保存できない文字があります";
     case "not_offered":
-      return "この話では選べません";
+      return result.detail ?? "この話では選べません";
     case "review_locked":
       return result.detail ?? "編集者が校閲中の話のため、書き込めません";
     default:

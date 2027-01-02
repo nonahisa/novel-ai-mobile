@@ -137,6 +137,8 @@ export function createGitFs(
     return names;
   };
   return {
+    /** 名前の濁点の書き方を区別しない置き場か（`sameFileNames.ts`） */
+    decomposesNames: backend.decomposesNames === true,
     promises: {
       async readFile(path: string, options?: ReadOptions): Promise<Uint8Array | string> {
         // isomorphic-git は操作を呼ぶたびに、場所を渡さずに読んで「Promise で答えるか」を確かめる（答えの中身は見ない）。

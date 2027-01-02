@@ -19,6 +19,7 @@ import { clearReceived, forgetReceived, readReceived, receivedRecorder } from ".
 import { deleteTextFileWithRecovery, encodeForNewFile, writeTextFilePreservingFormat, type WriteTextFailureReason } from "./textFile";
 import { collectChanges } from "./workPush";
 import { isLearningPath } from "./learningShare";
+import { SAME_NAMES_NEXT, clashingNames, nameKeyOf, sameFileGroups, sameNamesText } from "./sameFileNames";
 
 /**
  * 同期の食い違いの扱い（設計書 6章「競合したら、両方とも残す」。決まりは共通設計書 2.8・本体の設計書 5.5.4）。
@@ -128,6 +129,8 @@ export interface IncomingPlan {
   conflicts: IncomingEntry[];
   /** 競合のうち、まだ選んでいない話（ここにある話には AI を当てない） */
   undecided: IncomingEntry[];
+  /** あちらに、この端末では同じファイルになり、中身の違う名前が並んでいる（`sameFileNames.ts`）。在れば取り込まない */
+  sameNames?: string[];
 }
 
 export interface IncomingInput {
@@ -236,26 +239,75 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
   const received = await readReceived(fs, dir, base);
   for (const path of received.keys()) if (!theirsChanged.has(path) && (await worktreeOid(fs, dir, path)) !== null) theirsChanged.add(path);
 
+  /*
+    この端末では同じファイルになる、別の名前（`sameFileNames.ts`）。古い名前は「もう無い」と見せ、そのファイルは残る名前の話として見比べる。
+    古い名前のまま比べると、残る話のファイルまで「あちらが消した」と消してしまう
+  */
+  const key = await nameKeyOf(fs, dir);
+  /** もう無いと見せる名前 */
+  const absent = new Set<string>();
+  /** 残る名前 → 古い名前のときの中身（分かれる前） */
+  const before = new Map<string, (string | null)[]>();
+  /** 途中で止まった受信で「あちらが消した」と控えた名前を含む組の、残る名前 */
+  const erased = new Set<string>();
+  // 変わった名前そのものでなく、同じファイルになる名前が変わった組も見る（3つのうち1つだけを直した回に、残る2つの違いを見落とさない）
+  const changedKeys = new Set(key ? [...theirsChanged].map(key) : []);
+  const clashing = key ? clashingNames(theirsFiles, key, (path) => changedKeys.has(key(path))) : [];
+  if (key) {
+    const names = new Set([...baseFiles.keys(), ...theirsFiles.keys(), ...theirsChanged]);
+    for (const group of sameFileGroups(names, key).values()) {
+      const gone = group.filter((path) => !theirsFiles.has(path));
+      const left = group.filter((path) => theirsFiles.has(path));
+      if (gone.length === 0 || !group.some((path) => theirsChanged.has(path))) continue;
+      const oids = gone.map((path) => baseFiles.get(path) ?? received.get(path) ?? null);
+      if (left.length > 0) {
+        for (const path of gone) absent.add(path);
+        // 途中で止まった受信で、古い名前のときに受け取った中身も「こちらでは直していない」中身
+        const taken = gone.map((path) => received.get(path) ?? null);
+        for (const path of left) before.set(path, [...oids, ...taken]), theirsChanged.add(path);
+        if (group.some((path) => received.get(path) === null)) for (const path of left) erased.add(path);
+      } else {
+        // どの名前も消された：1つの話として扱う（名前ごとに訊くと、［こちら］で残した話を、もう1つの名前の分が消す）
+        const now = await worktreeOid(fs, dir, gone[0]!);
+        const keep = gone[Math.max(0, oids.indexOf(now))]!;
+        for (const path of gone) if (path !== keep) absent.add(path);
+      }
+    }
+  }
+
   const record = await readChoices(fs, dir);
   const entries: IncomingEntry[] = [];
   for (const path of [...theirsChanged].sort()) {
     const t = theirsFiles.get(path) ?? null;
+    if (absent.has(path)) {
+      entries.push({ path, kind: "same", base: baseFiles.get(path) ?? null, ours: null, theirs: null });
+      continue;
+    }
     const o = await worktreeOid(fs, dir, path);
     // 学習の写しは作者に選ばせない。いつもあちらの中身にする（元はエンジンの記録にあり、次に送るとき書き直す）
     if (isLearningPath(path)) {
       entries.push({ path, kind: o === t ? "same" : "theirs_only", base: o, ours: o, theirs: t });
       continue;
     }
-    const taken = o === null ? undefined : received.get(path);
-    const b = taken === undefined ? (baseFiles.get(path) ?? null) : taken;
+    const old = before.get(path);
+    // 同じファイルになる名前の組では、「消した」という控えは端末のファイルの中身を言わない（もう片方の名前の中身かもしれない）ので、使わない
+    const taken = o === null || (old !== undefined && received.get(path) === null) ? undefined : received.get(path);
+    // 古い名前のときの中身のままなら、こちらでは直していない
+    const untouched = old !== undefined && o !== null && old.includes(o) ? o : undefined;
+    // 前に同期した版に、中身の違う2つが並んでいた：端末の1つだけのファイルを、どちらから書いた・どちらを消したのかは決められない。
+    // 残る名前の中身から書いたとみなすと、訊かずにもう片方の話を上書きする・消すので、必ず訊く
+    const mixed = old !== undefined && taken === undefined && untouched === undefined && new Set([baseFiles.get(path) ?? null, ...old].filter((one) => one !== null)).size > 1;
+    // 消したと控えたあとに端末で書いた物も、前の版から直した物とはみなさない
+    const unsure = mixed || (old !== undefined && taken === undefined && untouched === undefined && o !== null && erased.has(path));
+    const b = unsure ? null : taken === undefined ? (untouched ?? baseFiles.get(path) ?? old?.find((one) => one !== null) ?? null) : taken;
     // 「こちらだけ」は、受け取ったあとにこちらで直した物だけ（ここに来るのは、あちらが HEAD から変えた道か、受け取り終えた道）
     // 新しく増えた資料を受け取ったあとに消したなら、黙って作り直さない
     const removed = o === null && t !== null && typeof received.get(path) === "string";
-    const kind: IncomingKind = removed ? "conflict" : o === t ? "same" : o === b ? "theirs_only" : t === b ? "ours_only" : "conflict";
+    const kind: IncomingKind = removed || (unsure && o !== t) ? "conflict" : o === t ? "same" : o === b ? "theirs_only" : t === b ? "ours_only" : "conflict";
     const entry: IncomingEntry = { path, kind, base: b, ours: o, theirs: t };
     const chosen = record?.theirs === theirs ? record.entries[path] : undefined;
     if (kind === "conflict" && chosen && chosen.ours === o) entry.decision = chosen.choice;
-    if (kind === "conflict" && !entry.decision) {
+    if (kind === "conflict" && !entry.decision && (!unsure || isAppendOnlyPath(path))) {
       const merged = await mergeableLedger(fs, dir, entry, base, theirs);
       if (merged !== undefined) {
         entry.decision = "merge";
@@ -277,7 +329,18 @@ export async function planIncoming(input: IncomingInput): Promise<IncomingPlan> 
   }
   entries.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
   const conflicts = entries.filter((entry) => entry.kind === "conflict");
-  return { base, theirs, entries, conflicts, undecided: conflicts.filter((entry) => !entry.decision) };
+  return { base, theirs, entries, conflicts, undecided: conflicts.filter((entry) => !entry.decision), ...(clashing.length > 0 ? { sameNames: clashing } : {}) };
+}
+
+/**
+ * 消す直前の見張り：消す名前と、この端末では同じファイルになる名前が、あちらの版に残っているか。残っていれば、消すと残る話も消える。
+ * ふつうは `planIncoming` が先に分けるので、ここまで来ない
+ */
+async function remainingNames(fs: GitFs, dir: string, theirs: string): Promise<(path: string) => boolean> {
+  const key = await nameKeyOf(fs, dir);
+  if (!key) return () => false;
+  const names = new Set([...(await flattenCommit(fs, dir, theirs)).keys()].map(key));
+  return (path) => names.has(key(path));
 }
 
 /** 置き場（`FileStore`）の側で、作品フォルダーがどこにあるか */
@@ -319,6 +382,8 @@ export type IntegrateResult =
   | { kind: "held" }
   /** 選んでいない競合がある。何も動かしていない */
   | { kind: "conflicts"; plan: IncomingPlan }
+  /** この端末では同じファイルになり、中身の違う名前が GitHub に並んでいる。何も動かしていない */
+  | { kind: "same_names"; paths: string[] }
   /** 開いている話の保存が済まなかった（外で変わった・書けない字など）。何も動かしていない */
   | { kind: "open_unsaved"; path: string; status: string }
   /** 書く直前に読み直したら、こちらで書き換わっていた。HEAD は動かしていない（もう一度 `planIncoming` から） */
@@ -358,6 +423,7 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   const plan = input.plan ?? (await planIncoming(input));
   if (!input.plan) lap("下調べ");
   if (plan.theirs === plan.base) return { kind: "up_to_date" };
+  if (plan.sameNames) return { kind: "same_names", paths: plan.sameNames };
   if (plan.undecided.length > 0) return { kind: "conflicts", plan };
   if (input.accept && !(await input.accept(plan))) return { kind: "held" };
 
@@ -394,6 +460,10 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
   for (const { path, ours } of plan.entries) if (isPosting(path) && ours !== null) ledgers[path] = { before: await store.readFile(joinStorePath(storeDir, path)).then((bytes) => decodeBytes(bytes).text, () => "") };
   if (!(await readTaking(fs, dir, plan.base))) await noteTaking(fs, dir, plan.base, ledgers);
   const taken: string[] = [];
+  // 消す話が在るときだけ、1回だけ読む（1話ごとに GitHub の木を全部読み直さない）
+  let remains: ((path: string) => boolean) | undefined;
+  const key = await nameKeyOf(fs, dir);
+  const paired = new Set(key ? [...sameFileGroups(plan.entries.map((entry) => entry.path), key).values()].flat() : []);
   const received = receivedRecorder(fs, dir, plan.base, await readReceived(fs, dir, plan.base));
   try {
     // 前の回に書けて、控える前に止まった物（もうあちらと同じ）
@@ -406,8 +476,17 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
       // 学習の写しは、こちらで書き換わっていても止めない（原稿の受信を巻き込まない。次に送るとき、元の記録から書き直す）
       const skippable = isLearningPath(entry.path);
       let expectedHash: string | undefined;
+      // 同じファイルになる2つの名前（`sameFileNames.ts`）の片方で、もうあちらの中身になっている
+      const alreadyTheirs = async (now: string | null | undefined): Promise<boolean> => {
+        if (!paired.has(entry.path) || entry.theirs === null || now !== entry.theirs) return false;
+        taken.push(entry.path);
+        if (isReceivable(entry.path)) await received.add(entry.path, entry.theirs);
+        return true;
+      };
       if (entry.base === null) {
-        if ((await worktreeOid(fs, dir, entry.path).catch(() => undefined)) !== null) {
+        const now = await worktreeOid(fs, dir, entry.path).catch(() => undefined);
+        if (await alreadyTheirs(now)) continue;
+        if (now !== null) {
           if (skippable) continue;
           return { kind: "changed_meanwhile", path: entry.path };
         }
@@ -420,7 +499,9 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
           if (error instanceof FileNotFoundError) return { kind: "changed_meanwhile", path: entry.path };
           throw error;
         }
-        if ((await git.hashBlob({ object: now })).oid !== entry.base) {
+        const oid = (await git.hashBlob({ object: now })).oid;
+        if (await alreadyTheirs(oid)) continue;
+        if (oid !== entry.base) {
           if (skippable) continue;
           return { kind: "changed_meanwhile", path: entry.path };
         }
@@ -429,6 +510,8 @@ export async function integrateIncoming(input: IncomingInput & StoreSide): Promi
       if (isReceivable(entry.path)) await received.forget(entry.path);
       try {
         if (entry.theirs === null) {
+          remains ??= await remainingNames(fs, dir, plan.theirs);
+          if (remains(entry.path)) return { kind: "changed_meanwhile", path: entry.path };
           await store.deleteFile(storePath, { expectedHash });
         } else {
           // あちらの中身をそのまま書く（取り込んだ版の木と作業の木を同じにするため。形を変えると「変わった話」になる）
@@ -691,6 +774,7 @@ export async function applyConflictChoice(
   if (!material.choices.includes(choice)) return { ok: false, reason: "not_offered" };
   const plan = await planIncoming(input);
   if (plan.theirs !== material.theirsCommit) return { ok: false, reason: "stale" };
+  if (plan.sameNames) return { ok: false, reason: "not_offered", detail: `${sameNamesText(plan.sameNames)}、選べません。${SAME_NAMES_NEXT}` };
   const entry = plan.conflicts.find((candidate) => candidate.path === material.path);
   if (!entry || entry.theirs !== material.theirs.oid) return { ok: false, reason: "stale" };
   // 作者が見たこちらの中身のままか
@@ -716,6 +800,7 @@ export async function applyConflictChoice(
         await noteTheirs();
         return { ok: true, choice, exact: true };
       }
+      if ((await remainingNames(fs, dir, plan.theirs))(material.path)) return { ok: false, reason: "stale" };
       const deleted = await deleteTextFileWithRecovery(store, storePath, original.hash);
       if (!deleted.ok) return { ok: false, reason: deleted.reason, ...(deleted.detail ? { detail: deleted.detail } : {}) };
       await noteTheirs();
@@ -755,7 +840,8 @@ export async function applyConflictChoice(
     const folder = dirname(storePath);
     let existing = new Set<string>();
     try {
-      existing = new Set(await store.listFiles(folder));
+      // 一覧は1字の形、`material.path` は2字の形のことがある（iPhone・iPad）。どちらの書き方でも、在る名前に気づくように
+      existing = new Set((await store.listFiles(folder)).flatMap((name) => [name, name.normalize("NFC"), name.normalize("NFD")]));
     } catch {
       // 読めなくても止めない。作るのは「無いときだけ」なので、在るファイルは潰さない
     }

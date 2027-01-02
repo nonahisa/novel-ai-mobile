@@ -23,6 +23,11 @@ import {
   normalizeLocationName,
   normalizeOrganizationName,
   normalizeWorldItemName,
+  nextAbilityId,
+  nextCharacterId,
+  nextLocationId,
+  nextOrganizationId,
+  nextWorldItemId,
   organizationFileName,
   parseAbilitySystem,
   planCharacterSave,
@@ -55,9 +60,9 @@ import { readAllSettled, readErrorMessage } from "./workTerms";
  *
  * 1. 在る資料が1件でも読めなければ、案を作らない・書かない（読めない1件を抜いて合わせると、同じ人物を新しく作り、番号も重なる）
  * 2. 書くのは、作者が選んだ物だけ
- * 3. **新しい資料の番号は、ここでは決めない**（`WriteExtractionInput.newId`）。本体の「在る番号の最大＋1」のままだと、2台で別々に
- *    足したときに同じ番号のファイルが2つでき、片方が読まれなくなる。決め方が統合で決まるまで、アプリのどこからも渡さない
- *    （渡さなければ、新しい資料は1件も書かない）。渡されたときも「新しく作る」だけで書き、同じ番号・同じ名前が在れば書かない
+ * 3. **新しい資料の番号は、書く直前に読み直した資料から決める**（{@link newRecordId}。本体と同じ数え方で、案の仮の番号は使わない）。
+ *    「新しく作る」だけで書き、同じ番号・同じ名前が在れば書かない。2台で別々に足して番号が重なったときは、［番号の重なりの修正］で直す
+ *    （0.15.0・407章）
  * 4. 在る資料は `saveRecord`（読んだときの中身と照らす・知らない欄や新しい形なら書かない・元を退避する）
  * 5. 書く直前に、作者だけの欄が変わっていないかをもう一度見る（本体の部品が変わっても、ここで止まる）
  * 6. パソコンで承認待ちの案がある人物には書かない（後の承認で、案の古い写しに巻き戻るため）
@@ -268,9 +273,14 @@ const AUTHOR_KEYS: Readonly<Record<string, string>> = {
   aiNotes: "承認したメモ",
   sketchPosition: "見取り図の位置",
   introductionUse: "まとめた紹介を使うか",
+  // 統合 1.39.0 の欄。部品を上げる前から見張る（パソコンで付いた印を、端末の抽出が落とさない）
+  personalitySummaryUse: "まとめた性格を使うか",
   placement: "略図の置き場",
   group: "まとまり",
 };
+
+/** 中に細目を持つ欄の呼び名 */
+const PARTS_LABELS: Readonly<Record<string, string>> = { physical: "容姿の細目", firstPerson: "一人称" };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -292,6 +302,15 @@ export function authorDataTouched(before: EnrichRecord, after: EnrichRecord): st
   for (const key of keys) {
     const value = left[key];
     if (typeof value === "string" && value.trim() && !(typeof right[key] === "string" && (right[key] as string).trim())) touched.add(AUTHOR_KEYS[key] ?? key);
+  }
+  // 中に細目を持つ欄（容姿の細目 physical・一人称）も、1つでも空にしない
+  for (const [key, label] of Object.entries(PARTS_LABELS)) {
+    const parts = left[key];
+    if (!parts || typeof parts !== "object") continue;
+    const next = (right[key] ?? {}) as Record<string, unknown>;
+    for (const [part, value] of Object.entries(parts)) {
+      if (typeof value === "string" && value.trim() && !(typeof next[part] === "string" && (next[part] as string).trim())) touched.add(label);
+    }
   }
   if (before.appearedChapters.some((chapter) => !after.appearedChapters.includes(chapter))) touched.add("登場話");
   if (before.aliases.some((alias) => !after.aliases.includes(alias))) touched.add("別名");
@@ -361,6 +380,17 @@ export interface WriteExtractionInput {
    */
   newId?: (kind: EnrichKind, record: EnrichRecord, taken: ReadonlySet<string>) => string;
 }
+
+const NEXT_ID: Record<EnrichKind, (existing: never[]) => string> = {
+  character: nextCharacterId,
+  ability: nextAbilityId,
+  organization: nextOrganizationId,
+  location: nextLocationId,
+  world: nextWorldItemId,
+};
+
+/** 本体と同じ番号の付け方（在る番号の最大＋1） */
+export const newRecordId: NonNullable<WriteExtractionInput["newId"]> = (kind, _record, taken) => NEXT_ID[kind]([...taken].map((id) => ({ id })) as never[]);
 
 /** 番号の決め方が無いので、新しい資料を書かなかった訳 */
 export const NEW_RECORDS_WAITING_TEXT = "新しい資料の作成は、モバイル版では未対応です（既存の資料への追加はできます）";

@@ -14,6 +14,7 @@ import { markAiOff, pressAiOff, type AiAction, type AiBlock } from "./aiReach";
  * - `#/materials/<作品>`：種類ごとの一覧（名前・短い紹介・「作者」「モブ」の印）と、読めなかったファイル
  * - `#/materials/<作品>/<種類>/<id>`：1件。値の入った欄だけ（`platform/workMaterials.ts`）
  *
+ * - `#/materials/<作品>/extract`：本文から資料を作る（`materialExtractScreen.ts`。2027-01-02 D0384）
  * - `#/materials/<作品>/<種類>/<id>/enrich`：1件を本文から読み直す（`materialEnrichScreen.ts`。2026-11-22）
  * - `#/materials/<作品>/character/<id>/relations`：その人物の関係を見る（`platform/materialRelations.ts`。読むだけ。2026-11-22）
  * - `#/materials/<作品>/<種類>/<id>/edit`：1件を手で直す（`materialEditScreen.ts`。2026-11-27 作者の答え「全部の欄」。伏線は除く）
@@ -30,6 +31,11 @@ export function materialsHash(root?: string, kind?: string, id?: string): string
 /** 1件を本文から読み直す画面（`materialEnrichScreen.ts`） */
 export function materialEnrichHash(root: string, kind: string, id: string): string {
   return `${materialsHash(root, kind, id)}/enrich`;
+}
+
+/** 本文から資料を作る画面（`materialExtractScreen.ts`） */
+export function materialExtractHash(root: string): string {
+  return `${materialsHash(root)}/extract`;
 }
 
 /** 1件を手で直す画面（`materialEditScreen.ts`） */
@@ -163,6 +169,20 @@ export function mountMaterialsScreen(
     const el = screen.querySelector<HTMLElement>(".appbar-title");
     if (el) el.textContent = title;
   };
+  /** AI が使えなければ、そのリンクを灰色にする。押したらその場でもう一度確かめ、使えればそのまま進む */
+  const grayOut = async (selector: string, action: AiAction) => {
+    const link = slot.querySelector<HTMLAnchorElement>(selector);
+    if (!link || !aiBlocks) return;
+    const block = (await aiBlocks([action]).catch(() => new Map<AiAction, AiBlock>())).get(action);
+    if (!block || !stillHere()) return;
+    markAiOff(link, true);
+    link.addEventListener("click", (event) => {
+      if (!link.classList.contains("off")) return;
+      event.preventDefault();
+      const href = link.getAttribute("href") ?? "";
+      void pressAiOff(action, async () => (await aiBlocks([action])).get(action), () => (location.hash = href));
+    });
+  };
   void (async () => {
     if (route.root === undefined) {
       // ［作品］と同じ分け方（編集者モードでは編集部として受け取った作品だけ、作者のときは自分の作品だけ。設計書 13.2）
@@ -195,7 +215,10 @@ export function mountMaterialsScreen(
       const resume = stopped
         ? `<p class="enrich-note">番号の重なりの修正が、途中で止まっています。</p><div class="menu-items"><a class="menu-item built" id="materialSameId" href="${escapeHtml(sameIdRepairHash(route.root, stopped.kind, stopped.id))}">${SAME_ID_REPAIR_LABEL}</a></div>`
         : "";
-      return done(resume + renderMaterialsList(route.root, materials));
+      // 編集者モードと、編集部として受け取った作品では、資料を書き足さない（番号の重なりの修正と同じ）
+      const extract = canRepair ? `<div class="menu-items"><a class="menu-item built" id="materialExtract" href="${escapeHtml(materialExtractHash(route.root))}">資料の抽出</a></div>` : "";
+      done(resume + extract + renderMaterialsList(route.root, materials));
+      return grayOut("#materialExtract", "extract");
     }
     if (route.relations && route.kind === "character") {
       const relations = await readMaterialRelations(store, (await readWorkLayout(store, route.root)).settings, route.id).catch(() => undefined);
@@ -204,17 +227,6 @@ export function mountMaterialsScreen(
     }
     const item = findMaterial(materials, route.kind, route.id);
     done(item ? renderMaterialDetail(item, route.root, canRepair) : `<p class="materials-missing">${MATERIAL_MISSING}</p>`);
-    const enrich = slot.querySelector<HTMLAnchorElement>("#materialEnrich");
-    if (!enrich || !aiBlocks) return;
-    const block = (await aiBlocks(["enrich"]).catch(() => new Map<AiAction, AiBlock>())).get("enrich");
-    if (!block || !stillHere()) return;
-    markAiOff(enrich, true);
-    // 灰色なら、その場でもう一度確かめ、使えればそのまま読み直しの画面へ
-    enrich.addEventListener("click", (event) => {
-      if (!enrich.classList.contains("off")) return;
-      event.preventDefault();
-      const href = enrich.getAttribute("href") ?? "";
-      void pressAiOff("enrich", async () => (await aiBlocks(["enrich"])).get("enrich"), () => (location.hash = href));
-    });
+    await grayOut("#materialEnrich", "enrich");
   })();
 }
